@@ -706,3 +706,41 @@ describe('blocking and privacy', () => {
     expect((await a.req('PUT', '/api/me/privacy', { lastSeen: 'maybe' })).status).toBe(400);
   });
 });
+
+describe('voice messages', () => {
+  it('stores voice notes with duration and waveform, round videos as their own kind', async () => {
+    const a = await register('voicea');
+    const boundary = '----v';
+    const wave = JSON.stringify(Array.from({ length: 48 }, (_, i) => i % 32));
+    const field = (name: string, value: string) =>
+      `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+    const upload = (as: string, mime: string, extra: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/files',
+        payload: Buffer.concat([
+          Buffer.from(field('as', as) + extra),
+          Buffer.from(
+            `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="rec"\r\nContent-Type: ${mime}\r\n\r\n`,
+          ),
+          Buffer.from('fake-media'),
+          Buffer.from(`\r\n--${boundary}--\r\n`),
+        ]),
+        headers: { cookie: a.cookie, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      });
+
+    const v = JSON.parse((await upload('voice', 'audio/webm;codecs=opus', field('duration', '3.4') + field('waveform', wave))).body);
+    expect(v).toMatchObject({ kind: 'voice', mime: 'audio/webm', duration: 3.4 });
+    expect(v.waveform).toHaveLength(48);
+    const r = JSON.parse((await upload('round', 'video/mp4', field('duration', '999'))).body);
+    expect(r).toMatchObject({ kind: 'round', duration: 60 });
+    // audio without "as" is an ordinary file
+    expect(JSON.parse((await upload('', 'audio/mpeg', '')).body).kind).toBe('file');
+
+    const pm = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
+    const m = (await a.req('POST', `/api/chats/${pm.id}/messages`, { fileIds: [v.id] })).body;
+    expect(m.attachments[0].kind).toBe('voice');
+    const tab = (await a.req('GET', `/api/chats/${pm.id}/media?kind=voice`)).body;
+    expect(tab.map((x: { file: { id: string } }) => x.file.id)).toEqual([v.id]);
+  });
+});

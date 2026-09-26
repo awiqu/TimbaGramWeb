@@ -65,6 +65,8 @@ function preview(m: MessageDTO): string {
   if (m.text) return m.text.length > 200 ? `${m.text.slice(0, 200)}…` : m.text;
   const a = m.attachments;
   if (!a.length) return '';
+  if (a[0]!.kind === 'voice') return txt.labels.voice;
+  if (a[0]!.kind === 'round') return txt.labels.round;
   if (a.every((x) => x.kind === 'photo')) return txt.labels.photo;
   if (a.every((x) => x.kind === 'video')) return txt.labels.video;
   if (a.every((x) => x.kind === 'file')) return a[0]!.name;

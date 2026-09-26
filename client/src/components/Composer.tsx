@@ -7,6 +7,7 @@ import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
 import { addMessage, addPending, dropPending, rememberOwnClientId, replaceMessage, toast, toastError, useStore } from '../store';
 import { PollCreateModal } from './Poll';
+import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPreview, useRecorder } from './Voice';
 import { Avatar, ContextMenu, ProgressRing } from './ui';
 import { t } from '../strings';
 
@@ -38,6 +39,7 @@ export default function Composer({
   onCancelReply,
   onCancelEdit,
   onSent,
+  threadId,
   ref,
 }: {
   chat: ChatDTO;
@@ -46,6 +48,8 @@ export default function Composer({
   onCancelReply: () => void;
   onCancelEdit: () => void;
   onSent: () => void;
+  /** comments under a channel post */
+  threadId?: number | null;
   ref?: Ref<ComposerHandle>;
 }) {
   const me = useStore((s) => s.me)!;
@@ -53,6 +57,23 @@ export default function Composer({
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  const [recordMode, setRecordModeState] = useState<RecordKind>(() => {
+    try {
+      return localStorage.getItem('recordMode') === 'round' ? 'round' : 'voice';
+    } catch {
+      return 'voice';
+    }
+  });
+  const setRecordMode = (m: RecordKind) => {
+    setRecordModeState(m);
+    try {
+      localStorage.setItem('recordMode', m);
+    } catch {
+      /* ignore */
+    }
+  };
+  const [sendingRec, setSendingRec] = useState(false);
+  const recorder = useRecorder((r) => void sendRecording(r));
   // @mention autocomplete
   const [members, setMembers] = useState<UserDTO[] | null>(null);
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
@@ -61,7 +82,7 @@ export default function Composer({
   const taRef = useRef<HTMLTextAreaElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const draftKey = `draft:${chat.id}`;
+  const draftKey = threadId ? `draft:${chat.id}:${threadId}` : `draft:${chat.id}`;
 
   // drafts per chat
   useEffect(() => {
@@ -215,7 +236,7 @@ export default function Composer({
         signature: null,
         views: null,
         reactions: [],
-        threadId: null,
+        threadId: threadId ?? null,
         commentCount: null,
         commenters: [],
         editedAt: null,
@@ -233,6 +254,7 @@ export default function Composer({
         replyToId: replyTo?.id ?? null,
         fileIds,
         clientId,
+        threadId: threadId ?? null,
       });
       addMessage(m, { fromSelf: true });
     } catch (e) {
@@ -286,6 +308,38 @@ export default function Composer({
       ta.focus();
       ta.setSelectionRange(pos, pos);
     }, 0);
+  }
+
+  async function sendRecording(r: Recording) {
+    setSendingRec(true);
+    const replyTo = reply;
+    try {
+      const file = await uploadFile(r.file, {
+        as: r.kind,
+        meta: {
+          duration: r.duration,
+          waveform: r.waveform ? JSON.stringify(r.waveform) : undefined,
+          width: r.size,
+          height: r.size,
+        },
+      }).promise;
+      const clientId = `r${Date.now()}`;
+      rememberOwnClientId(clientId);
+      const m = await post<MessageDTO>(`/api/chats/${chat.id}/messages`, {
+        text: '',
+        fileIds: [file.id],
+        replyToId: replyTo?.id ?? null,
+        clientId,
+        threadId: threadId ?? null,
+      });
+      addMessage(m, { fromSelf: true });
+      onCancelReply();
+      onSent();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setSendingRec(false);
+    }
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -433,7 +487,15 @@ export default function Composer({
             <Paperclip size={22} />
           </button>
         )}
+        {recorder.state ? (
+          <RecordingBar recorder={recorder} />
+        ) : sendingRec ? (
+          <div className="recording-bar">
+            <span className="rec-hint">{t.voice.sending}</span>
+          </div>
+        ) : null}
         <textarea
+          hidden={!!recorder.state || sendingRec}
           ref={taRef}
           rows={1}
           value={text}
@@ -449,6 +511,9 @@ export default function Composer({
           onPaste={onPaste}
           maxLength={MAX_MESSAGE_LENGTH}
         />
+        {!editing && !text.trim() && !atts.length && chat.me.canSendMedia ? (
+          <RecordButton mode={recordMode} onModeChange={setRecordMode} recorder={recorder} />
+        ) : (
         <button
           className={`send-btn${canSubmit ? ' ready' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
@@ -458,6 +523,7 @@ export default function Composer({
         >
           {editing ? <Check size={22} /> : <Send size={20} />}
         </button>
+        )}
       </div>
 
       <input
@@ -495,6 +561,7 @@ export default function Composer({
           ]}
         />
       )}
+      <RoundPreview recorder={recorder} />
       {pollOpen && (
         <PollCreateModal
           chat={chat}

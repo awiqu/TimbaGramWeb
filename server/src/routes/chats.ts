@@ -506,7 +506,7 @@ export default async function chatRoutes(app: FastifyInstance) {
   });
 
   app.get<IdParams & { Querystring: { kind?: string; before?: string } }>('/api/chats/:id/media', async (req) => {
-    const kind = req.query.kind === 'file' ? 'file' : 'media';
+    const kind = req.query.kind === 'file' ? 'file' : req.query.kind === 'voice' ? 'voice' : 'media';
     const rows = sharedMedia(intParam(req.params.id), req.auth.user, kind, optInt(req.query.before));
     return rows.map((r) => ({ messageId: r.message_id, file: fileDTO(r) }));
   });

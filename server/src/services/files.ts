@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FileKind } from '@timba/shared';
+import { ROUND_MAX_SECONDS, VOICE_MAX_SECONDS, waveformSchema } from '@timba/shared';
 import type { FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
 import sharp from 'sharp';
@@ -14,6 +15,9 @@ import { txt } from '../strings.js';
 
 const PHOTO_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg']);
+const AUDIO_MIME = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/x-m4a', 'audio/wav']);
+/** "audio/webm;codecs=opus" -> "audio/webm" */
+const baseMime = (m: string) => m.split(';')[0]!.trim().toLowerCase();
 
 function fieldValue(fields: Record<string, unknown>, name: string): string | undefined {
   const f = fields[name] as { value?: unknown } | undefined;
@@ -44,16 +48,20 @@ export async function saveUpload(req: FastifyRequest, user: UserRow) {
   }
   const size = fs.statSync(abs).size;
   const asFile = fieldValue(part.fields, 'asFile') === '1';
-  const mime = part.mimetype || 'application/octet-stream';
+  const as = fieldValue(part.fields, 'as');
+  const mime = baseMime(part.mimetype || 'application/octet-stream');
 
   let kind: FileKind = 'file';
-  if (!asFile && PHOTO_MIME.has(mime)) kind = 'photo';
+  if (as === 'voice' && (AUDIO_MIME.has(mime) || mime === 'video/webm')) kind = 'voice';
+  else if (as === 'round' && VIDEO_MIME.has(mime)) kind = 'round';
+  else if (!asFile && PHOTO_MIME.has(mime)) kind = 'photo';
   else if (!asFile && VIDEO_MIME.has(mime)) kind = 'video';
 
   let width: number | null = null;
   let height: number | null = null;
   let duration: number | null = null;
   let thumbRel: string | null = null;
+  let waveform: string | null = null;
 
   if (kind === 'photo') {
     try {
@@ -73,21 +81,31 @@ export async function saveUpload(req: FastifyRequest, user: UserRow) {
       kind = 'file';
       thumbRel = null;
     }
-  } else if (kind === 'video') {
+  } else if (kind === 'video' || kind === 'round' || kind === 'voice') {
     const num = (n: string) => {
       const v = Number(fieldValue(part.fields, n));
       return Number.isFinite(v) && v > 0 ? v : null;
     };
-    width = num('width');
-    height = num('height');
+    width = kind === 'voice' ? null : num('width');
+    height = kind === 'voice' ? null : num('height');
     duration = num('duration');
+    if (duration && kind === 'voice') duration = Math.min(duration, VOICE_MAX_SECONDS);
+    if (duration && kind === 'round') duration = Math.min(duration, ROUND_MAX_SECONDS);
+    if (kind === 'voice') {
+      try {
+        const w = waveformSchema.safeParse(JSON.parse(fieldValue(part.fields, 'waveform') ?? 'null'));
+        if (w.success) waveform = JSON.stringify(w.data);
+      } catch {
+        /* no waveform */
+      }
+    }
   }
 
   const name = (part.filename || `file${ext}`).slice(0, 200);
   db.prepare(
-    `INSERT INTO files (id, uploader_id, kind, path, thumb_path, mime, size, name, width, height, duration, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, user.id, kind, rel, thumbRel, mime, size, name, width, height, duration, now());
+    `INSERT INTO files (id, uploader_id, kind, path, thumb_path, mime, size, name, width, height, duration, waveform, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, user.id, kind, rel, thumbRel, mime, size, name, width, height, duration, waveform, now());
   return fileDTO(db.prepare('SELECT * FROM files WHERE id = ?').get(id) as FileRow);
 }
 

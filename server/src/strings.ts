@@ -44,6 +44,8 @@ export const txt = {
     media: 'Медиа',
     photo: 'Фото',
     video: 'Видео',
+    voice: '🎤 Голосовое сообщение',
+    round: '📹 Видеосообщение',
     pollPreview: (question: string) => `📊 ${question}`,
     defaultMaintenance: 'TimbaGram временно уничтожен. Попробуйте позже.',
     clientNotBuilt: 'npm run build` или `npm run dev`.',

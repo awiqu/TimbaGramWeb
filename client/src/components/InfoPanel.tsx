@@ -37,6 +37,7 @@ import {
 } from './GroupModals';
 import MediaViewer from './MediaViewer';
 import { FileRow } from './MessageBubble';
+import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 
@@ -199,7 +200,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
 }
 
 function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label: string; node: React.ReactNode } }) {
-  const [tab, setTab] = useState<'extra' | 'media' | 'file'>(extraTab ? 'extra' : 'media');
+  const [tab, setTab] = useState<'extra' | 'media' | 'file' | 'voice'>(extraTab ? 'extra' : 'media');
   const [items, setItems] = useState<{ messageId: number; file: FileDTO }[] | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
 
@@ -225,10 +226,28 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
         <button className={tab === 'file' ? 'on' : ''} onClick={() => setTab('file')}>
           {t.info.files}
         </button>
+        <button className={tab === 'voice' ? 'on' : ''} onClick={() => setTab('voice')}>
+          {t.voice.tab}
+        </button>
       </div>
       {tab === 'extra' && extraTab?.node}
       {tab !== 'extra' && !items && <Spinner />}
-      {tab !== 'extra' && items && !items.length && <div className="list-hint">{tab === 'media' ? t.info.noMedia : t.info.noFiles}</div>}
+      {tab !== 'extra' && items && !items.length && (
+        <div className="list-hint">{tab === 'media' ? t.info.noMedia : tab === 'voice' ? t.voice.noVoice : t.info.noFiles}</div>
+      )}
+      {tab === 'voice' && items && (
+        <div className="shared-files">
+          {items.map((it) =>
+            it.file.kind === 'round' ? (
+              <div key={`${it.messageId}-${it.file.id}`} className="shared-round">
+                <RoundPlayer f={it.file} />
+              </div>
+            ) : (
+              <VoicePlayer key={`${it.messageId}-${it.file.id}`} f={it.file} mine={false} />
+            ),
+          )}
+        </div>
+      )}
       {tab === 'media' && items && (
         <div className="shared-grid">
           {items.map((it, i) => (

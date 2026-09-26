@@ -415,14 +415,14 @@ export function setPinned(chatId: number, messageId: number, user: UserRow, pinn
   toChat(chatId, EV.pinsChanged, { chatId, pinned: pins });
 }
 
-export function sharedMedia(chatId: number, viewer: UserRow, kind: 'media' | 'file', before?: number) {
+export function sharedMedia(chatId: number, viewer: UserRow, kind: 'media' | 'file' | 'voice', before?: number) {
   requireView(chatId, viewer);
-  const kinds = kind === 'media' ? "('photo','video')" : "('file')";
+  const kinds = kind === 'media' ? "('photo','video')" : kind === 'voice' ? "('voice','round')" : "('file')";
   const rows = db
     .prepare(
       `SELECT f.*, m.id AS message_id FROM message_files mf
        JOIN messages m ON m.id = mf.message_id JOIN files f ON f.id = mf.file_id
-       WHERE m.chat_id = ? AND f.kind IN ${kinds} AND m.id < ?
+       WHERE m.chat_id = ? AND m.thread_id IS NULL AND f.kind IN ${kinds} AND m.id < ?
        AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
        ORDER BY m.id DESC, mf.position LIMIT 60`,
     )

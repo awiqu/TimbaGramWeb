@@ -6,6 +6,7 @@ import { fileUrl } from '../lib/api';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
 import { PollView } from './Poll';
 import { ReactionChips } from './Reactions';
+import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
 
@@ -171,9 +172,11 @@ function MessageBubble({
     );
   }
 
-  const media = msg.attachments.filter((a) => a.kind !== 'file');
+  const media = msg.attachments.filter((a) => a.kind === 'photo' || a.kind === 'video');
   const files = msg.attachments.filter((a) => a.kind === 'file');
-  const mediaOnly = media.length > 0 && !msg.text && !files.length;
+  const voice = msg.attachments.find((a) => a.kind === 'voice');
+  const round = msg.attachments.find((a) => a.kind === 'round');
+  const mediaOnly = (media.length > 0 || !!round) && !msg.text && !files.length;
   const pending = msg.id < 0;
   const showName = isGroup && !mine && first;
   const sender = msg.sender;
@@ -296,6 +299,8 @@ function MessageBubble({
           {files.map((f) => (
             <FileRow key={f.id} f={f} />
           ))}
+          {voice && <VoicePlayer f={voice} mine={mine} />}
+          {round && <RoundPlayer f={round} />}
           {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
           {msg.text && (
             <div className="msg-text">
