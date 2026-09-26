@@ -572,3 +572,43 @@ describe('read receipts', () => {
     expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).status).toBe(403);
   });
 });
+
+describe('message search', () => {
+  it('finds messages by word prefix, case-insensitively, in one chat or everywhere', async () => {
+    const a = await register('searcha');
+    const b = await register('searchb');
+    const outsider = await register('searchc');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'S', memberIds: [b.id] })).body;
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const m1 = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'Привет, МИР! Как дела?' })).body;
+    await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'совсем другое' });
+    const m3 = (await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'мирный договор' })).body;
+
+    const inChat = (await b.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('мир')}`)).body;
+    expect(inChat.messages.map((m: { id: number }) => m.id)).toEqual([m1.id]);
+    const both = (await b.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('привет мир')}`)).body;
+    expect(both.messages).toHaveLength(1);
+
+    const all = (await a.req('GET', `/api/search/messages?q=${encodeURIComponent('МИР')}`)).body;
+    expect(all.messages.map((m: { id: number }) => m.id)).toEqual([m3.id, m1.id]);
+    // strangers see nothing, edited text is re-indexed, junk queries are harmless
+    expect((await outsider.req('GET', `/api/search/messages?q=${encodeURIComponent('мир')}`)).body.messages).toEqual([]);
+    expect((await outsider.req('GET', `/api/chats/${g.id}/search?q=x`)).status).toBe(403);
+    await a.req('PATCH', `/api/messages/${m1.id}`, { text: 'Пока' });
+    expect((await a.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('привет')}`)).body.messages).toEqual([]);
+    expect((await a.req('GET', `/api/search/messages?q=${encodeURIComponent('" OR * (')}`)).status).toBe(200);
+  });
+
+  it('loads a window around a message or a date', async () => {
+    const a = await register('arounda');
+    const pm = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
+    const ids: number[] = [];
+    for (let i = 0; i < 30; i++) ids.push((await a.req('POST', `/api/chats/${pm.id}/messages`, { text: `n${i}` })).body.id);
+    const win = (await a.req('GET', `/api/chats/${pm.id}/messages?around=${ids[10]}&limit=10`)).body as { id: number }[];
+    expect(win.map((m) => m.id)).toEqual(ids.slice(5, 16));
+    const future = (await a.req('GET', `/api/chats/${pm.id}/messages?date=${Date.now() + 86400_000}&limit=5`)).body;
+    expect(future.map((m: { id: number }) => m.id)).toEqual(ids.slice(25));
+    const past = (await a.req('GET', `/api/chats/${pm.id}/messages?date=1&limit=4`)).body;
+    expect(past[0].id).toBe(ids[0]);
+  });
+});

@@ -1,4 +1,4 @@
-import type { ReaderDTO } from '@timba/shared';
+import type { MessageSearchResult, ReaderDTO } from '@timba/shared';
 import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/shared';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
@@ -20,24 +20,89 @@ import {
 import { serviceMessage, touchChat } from './chats.js';
 import { txt } from '../strings.js';
 
-export function listMessages(chatId: number, viewer: UserRow, opts: { before?: number; after?: number; limit?: number }) {
+export interface ListOptions {
+  before?: number;
+  after?: number;
+  /** load a window centered on this message */
+  around?: number;
+  /** load a window around the first message sent at or after this time */
+  date?: number;
+  limit?: number;
+  /** comments under a channel post instead of the main feed */
+  threadId?: number;
+}
+
+export function listMessages(chatId: number, viewer: UserRow, opts: ListOptions) {
   const limit = Math.min(Math.max(opts.limit ?? MESSAGES_PAGE, 1), 100);
-  const hidden = 'id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)';
-  let rows: MessageRow[];
-  if (opts.after) {
-    rows = db
-      .prepare(`SELECT * FROM messages WHERE chat_id = @chat AND id > @after AND ${hidden} ORDER BY id ASC LIMIT @limit`)
-      .all({ chat: chatId, after: opts.after, viewer: viewer.id, limit }) as MessageRow[];
-  } else {
-    rows = (
+  const where = `chat_id = @chat AND ${opts.threadId ? 'thread_id = @thread' : 'thread_id IS NULL'}
+    AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)`;
+  const params = { chat: chatId, thread: opts.threadId ?? null, viewer: viewer.id, limit };
+  const older = (before: number, n: number) =>
+    (
       db
-        .prepare(
-          `SELECT * FROM messages WHERE chat_id = @chat AND id < @before AND ${hidden} ORDER BY id DESC LIMIT @limit`,
-        )
-        .all({ chat: chatId, before: opts.before ?? Number.MAX_SAFE_INTEGER, viewer: viewer.id, limit }) as MessageRow[]
+        .prepare(`SELECT * FROM messages WHERE ${where} AND id < @before ORDER BY id DESC LIMIT @n`)
+        .all({ ...params, before, n }) as MessageRow[]
     ).reverse();
+  const newer = (after: number, n: number) =>
+    db
+      .prepare(`SELECT * FROM messages WHERE ${where} AND id > @after ORDER BY id ASC LIMIT @n`)
+      .all({ ...params, after, n }) as MessageRow[];
+
+  let around = opts.around;
+  if (!around && opts.date) {
+    const first = db
+      .prepare(`SELECT id FROM messages WHERE ${where} AND created_at >= @date ORDER BY id ASC LIMIT 1`)
+      .get({ ...params, date: opts.date }) as { id: number } | undefined;
+    around = first?.id;
+    if (!around) return messagesDTO(older(Number.MAX_SAFE_INTEGER, limit), viewer.id);
+  }
+
+  let rows: MessageRow[];
+  if (around) {
+    const half = Math.floor(limit / 2);
+    rows = [...older(around + 1, half + 1), ...newer(around, half)];
+  } else if (opts.after) {
+    rows = newer(opts.after, limit);
+  } else {
+    rows = older(opts.before ?? Number.MAX_SAFE_INTEGER, limit);
   }
   return messagesDTO(rows, viewer.id);
+}
+
+/** Words of the query as FTS5 prefix terms: `привет мир` -> `"привет"* "мир"*` (all must match). */
+function ftsQuery(q: string): string | null {
+  const words = q
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}_]+/gu, ''))
+    .filter(Boolean)
+    .slice(0, 8);
+  return words.length ? words.map((w) => `"${w}"*`).join(' ') : null;
+}
+
+const SEARCH_PAGE = 40;
+
+/** Full-text search in one chat (chatId) or in every chat the viewer is a member of. */
+export function searchMessages(viewer: UserRow, q: string, opts: { chatId?: number; before?: number }): MessageSearchResult {
+  const match = ftsQuery(q);
+  if (!match) return { messages: [], hasMore: false };
+  if (opts.chatId) requireView(opts.chatId, viewer);
+  const rows = db
+    .prepare(
+      `SELECT m.* FROM messages_fts f JOIN messages m ON m.id = f.rowid
+       WHERE messages_fts MATCH @match AND m.id < @before AND m.thread_id IS NULL
+       AND ${opts.chatId ? 'm.chat_id = @chat' : 'm.chat_id IN (SELECT chat_id FROM chat_members WHERE user_id = @viewer)'}
+       AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)
+       ORDER BY m.id DESC LIMIT @limit`,
+    )
+    .all({
+      match,
+      before: opts.before ?? Number.MAX_SAFE_INTEGER,
+      chat: opts.chatId ?? null,
+      viewer: viewer.id,
+      limit: SEARCH_PAGE + 1,
+    }) as MessageRow[];
+  return { messages: messagesDTO(rows.slice(0, SEARCH_PAGE), viewer.id), hasMore: rows.length > SEARCH_PAGE };
 }
 
 function loadOwnFiles(fileIds: string[], user: UserRow): FileRow[] {

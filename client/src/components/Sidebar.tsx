@@ -1,10 +1,10 @@
-import type { ChatDTO, SearchResult } from '@timba/shared';
+import type { ChatDTO, MessageDTO, MessageSearchResult, SearchResult } from '@timba/shared';
 import { ArrowLeft, Bell, BellOff, Check, CheckCheck, Eraser, Megaphone, Menu, Pencil, Search, Trash2, Users, X } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { chatListTime, fullName, messagePreview } from '../lib/format';
-import { fetchChat, setNotifications, toastError, ui, upsertChat, useStore } from '../store';
+import { fetchChat, setNotifications, setPendingJump, toastError, ui, upsertChat, useStore } from '../store';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
@@ -30,6 +30,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
+  const [found, setFound] = useState<MessageDTO[]>([]);
   const [fabMenu, setFabMenu] = useState<{ x: number; y: number } | null>(null);
   const navigate = useNavigate();
 
@@ -45,11 +46,15 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
     const q = query.trim();
     if (!q) {
       setResult(null);
+      setFound([]);
       return;
     }
     const timer = setTimeout(() => {
       get<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`)
         .then(setResult)
+        .catch(() => {});
+      get<MessageSearchResult>(`/api/search/messages?q=${encodeURIComponent(q)}`)
+        .then((r) => setFound(r.messages))
         .catch(() => {});
     }, 250);
     return () => clearTimeout(timer);
@@ -184,7 +189,42 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                 </div>
               );
             })}
-            {!local.length && !result.users.length && !result.groups.length && (
+            {found.length > 0 && <div className="list-section">{t.search.messages}</div>}
+            {found.map((m) => {
+              const c = chatsMap[m.chatId];
+              const peer = c?.peer;
+              return (
+                <button
+                  key={`m${m.id}`}
+                  className="chat-item"
+                  onClick={() => {
+                    setPendingJump({ chatId: m.chatId, messageId: m.id });
+                    setQuery('');
+                    navigate(`/c/${m.chatId}`);
+                  }}
+                >
+                  <Avatar
+                    id={c?.type === 'private' && peer ? peer.id : m.chatId}
+                    name={c?.title ?? '?'}
+                    fileId={c?.type === 'private' ? peer?.avatarFileId : c?.avatarFileId}
+                    saved={c?.type === 'private' && peer?.id === meId}
+                  />
+                  <div className="chat-item-body">
+                    <div className="chat-item-top">
+                      <span className="chat-item-title">{c?.title ?? ''}</span>
+                      <span className="chat-item-time">{chatListTime(m.createdAt)}</span>
+                    </div>
+                    <div className="chat-item-bottom">
+                      <span className="chat-item-preview">
+                        {m.sender && c?.type === 'group' && <span className="sender">{m.sender.firstName || m.sender.username}: </span>}
+                        {messagePreview(m)}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+            {!local.length && !result.users.length && !result.groups.length && !found.length && (
               <div className="list-hint">{t.common.nothingFound}</div>
             )}
           </>
@@ -338,7 +378,7 @@ const ChatItem = memo(function ChatItem({
           onConfirm={async () => {
             try {
               upsertChat(await post<ChatDTO>(`/api/chats/${chat.id}/clear`));
-              useStore.setState((s) => ({ messages: { ...s.messages, [chat.id]: { items: [], hasMore: false, loading: false, loaded: true } } }));
+              useStore.setState((s) => ({ messages: { ...s.messages, [chat.id]: { items: [], hasMore: false, hasNewer: false, loading: false, loaded: true } } }));
             } catch (e) {
               toastError(e);
             }

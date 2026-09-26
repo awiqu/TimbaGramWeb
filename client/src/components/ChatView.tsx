@@ -16,6 +16,7 @@ import {
   Pin,
   PinOff,
   Reply,
+  Search,
   Trash2,
   Undo2,
   Upload,
@@ -30,11 +31,14 @@ import { watchChat } from '../lib/socket';
 import {
   consumeMention,
   fetchChat,
+  loadAround,
   loadMessages,
+  loadNewer,
   markRead,
   react,
   removeMessages,
   setNotifications,
+  setPendingJump,
   toast,
   toastError,
   ui,
@@ -48,6 +52,7 @@ import MessageBubble from './MessageBubble';
 import { pollVoted, retractVote, stopPoll } from './Poll';
 import { QuickReactions, ReactorsModal } from './Reactions';
 import { ReadersModal } from './Readers';
+import ChatSearch from './ChatSearch';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
 
@@ -104,6 +109,8 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   const [stopPollMsg, setStopPollMsg] = useState<MessageDTO | null>(null);
   const [reactorsMsg, setReactorsMsg] = useState<MessageDTO | null>(null);
   const [readersMsg, setReadersMsg] = useState<MessageDTO | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [highlight, setHighlight] = useState('');
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
@@ -157,36 +164,75 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
     if (el) el.scrollIntoView({ block: 'center' });
   }, [msgs?.loaded]);
 
+  // no automatic paging while a jump scrolls to its target
+  const jumpingUntil = useRef(0);
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    if (Date.now() < jumpingUntil.current) return;
     const fromTop = el.scrollHeight - el.clientHeight + el.scrollTop;
     if (fromTop < 400 && msgs?.hasMore && !msgs.loading) loadMessages(chatId, true).catch(() => {});
-    setShowDown(el.scrollTop < -300);
+    // the column is reversed: scrollTop 0 is the bottom
+    if (el.scrollTop > -400 && msgs?.hasNewer && !msgs.loading) loadNewer(chatId).catch(() => {});
+    setShowDown(el.scrollTop < -300 || !!msgs?.hasNewer);
     if (el.scrollTop > -150) markRead(chatId);
   };
 
-  const scrollToBottom = () => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  const scrollToBottom = async () => {
+    if (useStore.getState().messages[chatId]?.hasNewer) {
+      await loadMessages(chatId).catch(toastError);
+      setShowDown(false);
+    }
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
+  const flash = (el: HTMLElement) => {
+    jumpingUntil.current = Date.now() + 1200;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1500);
+  };
+
+  /** Scroll to a message, loading the part of the history around it if needed. */
   const jumpTo = useCallback(
     async (id: number) => {
-      for (let i = 0; i < 20; i++) {
-        const el = document.getElementById(`msg-${id}`);
-        if (el) {
-          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          el.classList.add('flash');
-          setTimeout(() => el.classList.remove('flash'), 1500);
-          return;
-        }
-        const st = useStore.getState().messages[chatId];
-        if (!st?.hasMore) break;
-        await loadMessages(chatId, true);
-        await new Promise((r) => setTimeout(r, 30));
+      const el = document.getElementById(`msg-${id}`);
+      if (el) return flash(el);
+      jumpingUntil.current = Date.now() + 2000;
+      try {
+        await loadAround(chatId, { id });
+      } catch (e) {
+        return toastError(e);
       }
-      toast(t.chat.messageNotFound);
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+      const loaded = document.getElementById(`msg-${id}`);
+      if (loaded) {
+        setShowDown(true);
+        flash(loaded);
+      } else toast(t.chat.messageNotFound);
     },
     [chatId],
   );
+
+  /** Calendar: first message of the day. */
+  const jumpToDate = async (ts: number) => {
+    try {
+      await loadAround(chatId, { date: ts });
+    } catch (e) {
+      return toastError(e);
+    }
+    const first = useStore.getState().messages[chatId]?.items.find((m) => m.createdAt >= ts && m.id > 0);
+    if (first) void jumpTo(first.id);
+  };
+
+  // opened from the global message search
+  const pendingJump = useStore((s) => s.pendingJump);
+  useEffect(() => {
+    if (!pendingJump || pendingJump.chatId !== chatId || !msgs?.loaded) return;
+    setPendingJump(null);
+    void jumpTo(pendingJump.messageId);
+  }, [pendingJump, chatId, msgs?.loaded, jumpTo]);
 
   function startEdit(m: MessageDTO) {
     setReply(null);
@@ -389,11 +435,12 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
           canReact={canReact}
           onReact={onReact}
           onShowReactors={onShowReactors}
+          highlight={highlight}
         />,
       );
     });
     return out;
-  }, [items, selected, selectionMode, chat.othersReadId, isGroup, isChannel, me.id, canReact, onReact, onShowReactors, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
+  }, [items, selected, selectionMode, chat.othersReadId, isGroup, isChannel, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
 
   return (
     <div className="chat-view" {...dropHandlers}>
@@ -410,6 +457,17 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
             <Trash2 size={22} />
           </button>
         </header>
+      ) : searchOpen ? (
+        <ChatSearch
+          chatId={chatId}
+          onClose={() => {
+            setSearchOpen(false);
+            setHighlight('');
+          }}
+          onJump={(id) => void jumpTo(id)}
+          onQuery={setHighlight}
+          onDate={(ts) => void jumpToDate(ts)}
+        />
       ) : (
         <header className="chat-head">
           <button className="icon-btn back-btn" onClick={() => navigate('/')} aria-label={t.common.back}>
@@ -428,6 +486,9 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
               <div className="chat-head-sub">{subtitle}</div>
             </div>
           </div>
+          <button className="icon-btn" onClick={() => setSearchOpen(true)} aria-label={t.search.inChat}>
+            <Search size={21} />
+          </button>
           <button className="icon-btn" onClick={() => ui.openInfo({ kind: 'chat' })} aria-label={t.chat.info}>
             <Info size={22} />
           </button>
@@ -492,7 +553,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
           </button>
         )}
         {showDown && (
-          <button className="down-btn" onClick={scrollToBottom} aria-label={t.chat.scrollDown}>
+          <button className="down-btn" onClick={() => void scrollToBottom()} aria-label={t.chat.scrollDown}>
             <ArrowDown size={22} />
             {chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
           </button>

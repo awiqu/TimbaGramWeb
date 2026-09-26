@@ -31,6 +31,8 @@ export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
 interface ChatMessages {
   items: MessageDTO[];
   hasMore: boolean;
+  /** the window does not reach the latest message (after a jump to an old message) */
+  hasNewer: boolean;
   loading: boolean;
   loaded: boolean;
 }
@@ -54,6 +56,7 @@ interface State {
   users: Record<number, UserDTO>;
   typing: Record<number, Record<number, number>>;
   membersVersion: Record<number, number>;
+  pendingJump: { chatId: number; messageId: number } | null;
 
   sidebar: SidebarView;
   info: InfoTarget | null;
@@ -61,7 +64,7 @@ interface State {
   toasts: Toast[];
 }
 
-const emptyMessages = (): ChatMessages => ({ items: [], hasMore: true, loading: false, loaded: false });
+const emptyMessages = (): ChatMessages => ({ items: [], hasMore: true, hasNewer: false, loading: false, loaded: false });
 
 export const useStore = create<State>(() => ({
   phase: 'loading',
@@ -75,6 +78,7 @@ export const useStore = create<State>(() => ({
   users: {},
   typing: {},
   membersVersion: {},
+  pendingJump: null,
   sidebar: 'chats',
   info: null,
   adminOpen: false,
@@ -219,31 +223,78 @@ export function patchChat(id: number, patch: Partial<ChatDTO>) {
 }
 
 // ---------- messages ----------
-export async function loadMessages(chatId: number, older = false) {
-  const cur = st().messages[chatId] ?? emptyMessages();
-  if (cur.loading || (older && !cur.hasMore)) return;
-  set((s) => ({ messages: { ...s.messages, [chatId]: { ...cur, loading: true } } }));
-  const before = older ? cur.items.find((m) => m.id > 0)?.id : undefined;
+/**
+ * Messages are stored per feed: a chat's main feed under its id, the comments under a
+ * channel post under the negative post id.
+ */
+export const feedKey = (chatId: number, threadId?: number | null) => (threadId ? -threadId : chatId);
+const feedUrl = (chatId: number, threadId?: number | null) =>
+  threadId ? `/api/chats/${chatId}/threads/${threadId}` : `/api/chats/${chatId}/messages`;
+
+async function loadFeed(
+  chatId: number,
+  threadId: number | null | undefined,
+  query: string,
+  apply: (list: MessageDTO[], prev: ChatMessages) => Partial<ChatMessages>,
+  guard: (cur: ChatMessages) => boolean = () => true,
+) {
+  const key = feedKey(chatId, threadId);
+  const cur = st().messages[key] ?? emptyMessages();
+  if (cur.loading || !guard(cur)) return;
+  set((s) => ({ messages: { ...s.messages, [key]: { ...cur, loading: true } } }));
   try {
-    const list = await get<MessageDTO[]>(
-      `/api/chats/${chatId}/messages?limit=${MESSAGES_PAGE}${before ? `&before=${before}` : ''}`,
-    );
+    const list = await get<MessageDTO[]>(`${feedUrl(chatId, threadId)}?limit=${MESSAGES_PAGE}${query}`);
     rememberUsers(list.map((m) => m.sender));
     set((s) => {
-      const prev = s.messages[chatId] ?? emptyMessages();
-      const pending = prev.items.filter((m) => m.id < 0);
-      const items = older ? [...list, ...prev.items] : [...list, ...pending];
-      return {
-        messages: {
-          ...s.messages,
-          [chatId]: { items, hasMore: list.length >= MESSAGES_PAGE, loading: false, loaded: true },
-        },
-      };
+      const prev = s.messages[key] ?? emptyMessages();
+      return { messages: { ...s.messages, [key]: { ...prev, ...apply(list, prev), loading: false, loaded: true } } };
     });
   } catch (e) {
-    set((s) => ({ messages: { ...s.messages, [chatId]: { ...cur, loading: false } } }));
+    set((s) => ({ messages: { ...s.messages, [key]: { ...(s.messages[key] ?? cur), loading: false } } }));
     throw e;
   }
+}
+
+/** Latest messages (or, with `older`, the page before the loaded ones). */
+export async function loadMessages(chatId: number, older = false, threadId?: number | null) {
+  const cur = st().messages[feedKey(chatId, threadId)] ?? emptyMessages();
+  const before = older ? cur.items.find((m) => m.id > 0)?.id : undefined;
+  await loadFeed(
+    chatId,
+    threadId,
+    before ? `&before=${before}` : '',
+    (list, prev) =>
+      older
+        ? { items: [...list, ...prev.items], hasMore: list.length >= MESSAGES_PAGE }
+        : { items: [...list, ...prev.items.filter((m) => m.id < 0)], hasMore: list.length >= MESSAGES_PAGE, hasNewer: false },
+    (c) => !older || c.hasMore,
+  );
+}
+
+/** Next page after the loaded window (it was detached from the latest messages). */
+export async function loadNewer(chatId: number, threadId?: number | null) {
+  const cur = st().messages[feedKey(chatId, threadId)];
+  const after = cur && [...cur.items].reverse().find((m) => m.id > 0)?.id;
+  if (!cur?.hasNewer || !after) return;
+  await loadFeed(chatId, threadId, `&after=${after}`, (list, prev) => ({
+    items: [...prev.items, ...list.filter((m) => !prev.items.some((x) => x.id === m.id))],
+    hasNewer: list.length >= MESSAGES_PAGE,
+  }));
+}
+
+/** Replace the loaded window with one around a message or a date (search results, calendar). */
+export async function loadAround(chatId: number, where: { id?: number; date?: number }, threadId?: number | null) {
+  const query = where.id ? `&around=${where.id}` : `&date=${where.date}`;
+  await loadFeed(chatId, threadId, query, (list) => {
+    const latest = threadId ? undefined : st().chats[chatId]?.lastMessage?.id;
+    const last = list[list.length - 1]?.id ?? 0;
+    return { items: list, hasMore: true, hasNewer: latest !== undefined ? last < latest : list.length >= MESSAGES_PAGE / 2 };
+  });
+}
+
+/** Chat + message to scroll to once the chat opens (global search). */
+export function setPendingJump(jump: { chatId: number; messageId: number } | null) {
+  set({ pendingJump: jump });
 }
 
 function chatMsgs(chatId: number) {
@@ -339,7 +390,7 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
         items = items.map((x) => (x.id === m.id ? mergeMessage(x, m) : x));
       } else if (m.clientId && items.some((x) => x.clientId === m.clientId)) {
         items = items.map((x) => (x.clientId === m.clientId ? m : x));
-      } else {
+      } else if (!cm.hasNewer) {
         items = [...items, m];
       }
       messages[m.chatId] = { ...cm, items };

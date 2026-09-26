@@ -16,6 +16,7 @@ import {
   forwardMessages,
   listMessages,
   messageReaders,
+  searchMessages,
   sendMessage,
 } from '../services/messages.js';
 import { createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
@@ -27,16 +28,31 @@ type IdParams = { Params: { id: string } };
 export default async function messageRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAuth);
 
-  app.get<{ Params: { id: string }; Querystring: { before?: string; after?: string; limit?: string } }>(
-    '/api/chats/:id/messages',
-    async (req) => {
-      const chat = requireView(intParam(req.params.id), req.auth.user);
-      return listMessages(chat.id, req.auth.user, {
+  app.get<{
+    Params: { id: string };
+    Querystring: { before?: string; after?: string; around?: string; date?: string; limit?: string };
+  }>('/api/chats/:id/messages', async (req) => {
+    const chat = requireView(intParam(req.params.id), req.auth.user);
+    return listMessages(chat.id, req.auth.user, {
+      before: optInt(req.query.before),
+      after: optInt(req.query.after),
+      around: optInt(req.query.around),
+      date: optInt(req.query.date),
+      limit: optInt(req.query.limit),
+    });
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { q?: string; before?: string } }>(
+    '/api/chats/:id/search',
+    async (req) =>
+      searchMessages(req.auth.user, String(req.query.q ?? ''), {
+        chatId: intParam(req.params.id),
         before: optInt(req.query.before),
-        after: optInt(req.query.after),
-        limit: optInt(req.query.limit),
-      });
-    },
+      }),
+  );
+
+  app.get<{ Querystring: { q?: string; before?: string } }>('/api/search/messages', async (req) =>
+    searchMessages(req.auth.user, String(req.query.q ?? ''), { before: optInt(req.query.before) }),
   );
 
   app.post<IdParams>('/api/chats/:id/messages', async (req) => {

@@ -221,6 +221,16 @@ export const t = {
     preview: (q: string) => `📊 ${q}`,
   },
 
+  search: {
+    inChat: 'Поиск',
+    counter: (i: number, n: number, more: boolean) => `${i} из ${n}${more ? '+' : ''}`,
+    none: 'Не найдено',
+    older: 'Раньше',
+    newer: 'Позже',
+    toDate: 'Перейти к дате',
+    messages: 'Сообщения',
+  },
+
   readers: {
     menu: 'Кто прочитал',
     title: (n: number) => `Прочитали: ${n}`,

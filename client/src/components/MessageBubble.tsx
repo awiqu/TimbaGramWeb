@@ -11,12 +11,32 @@ import { t } from '../strings';
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[a-zA-Z][a-zA-Z0-9_]{2,31})/g;
 
-export function RichText({ text }: { text: string }) {
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Wrap words that start with a search term in <mark>. */
+function marked(text: string, highlight: string | undefined, key: string): ReactNode {
+  const words = highlight?.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words?.length) return text;
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_])(${words.map(escapeRe).join('|')})`, 'giu');
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const i = m.index!;
+    if (i > last) parts.push(text.slice(last, i));
+    parts.push(<mark key={`${key}-${i}`}>{m[0]}</mark>);
+    last = i + m[0].length;
+  }
+  if (!parts.length) return text;
+  if (last < text.length) parts.push(text.slice(last));
+  return <Fragment key={key}>{parts}</Fragment>;
+}
+
+export function RichText({ text, highlight }: { text: string; highlight?: string }) {
   const out: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(URL_RE)) {
     const i = m.index!;
-    if (i > last) out.push(text.slice(last, i));
+    if (i > last) out.push(marked(text.slice(last, i), highlight, `h${i}`));
     if (m[1]) {
       out.push(
         <a key={i} href={m[1]} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
@@ -32,7 +52,7 @@ export function RichText({ text }: { text: string }) {
     }
     last = i + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(marked(text.slice(last), highlight, `h${last}`));
   return <>{out.map((x, i) => (typeof x === 'string' ? <Fragment key={`t${i}`}>{x}</Fragment> : x))}</>;
 }
 
@@ -107,6 +127,7 @@ interface Props {
   canReact: boolean;
   onReact: (m: MessageDTO, emoji: string) => void;
   onShowReactors: (m: MessageDTO) => void;
+  highlight?: string;
 }
 
 function MessageBubble({
@@ -128,6 +149,7 @@ function MessageBubble({
   canReact,
   onReact,
   onShowReactors,
+  highlight,
 }: Props) {
   const press = useLongPress((x, y) => onMenu(x, y, msg));
   const rowRef = useRef<HTMLDivElement>(null);
@@ -277,7 +299,7 @@ function MessageBubble({
           {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
           {msg.text && (
             <div className="msg-text">
-              <RichText text={msg.text} />
+              <RichText text={msg.text} highlight={highlight} />
               {!msg.reactions.length && time}
             </div>
           )}
