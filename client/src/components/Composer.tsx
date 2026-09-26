@@ -202,13 +202,17 @@ export default function Composer({
         kind: 'text',
         text: body,
         replyTo: replyTo
-          ? { id: replyTo.id, senderName: replyTo.sender ? fullName(replyTo.sender) : '', text: messagePreview(replyTo), kind: replyTo.kind, deleted: false }
+          ? { id: replyTo.id, senderId: replyTo.senderId, senderName: replyTo.sender ? fullName(replyTo.sender) : '', text: messagePreview(replyTo), kind: replyTo.kind, deleted: false }
           : null,
         forwardedFrom: null,
         attachments: [],
         poll: null,
         signature: null,
         views: null,
+        reactions: [],
+        threadId: null,
+        commentCount: null,
+        commenters: [],
         editedAt: null,
         createdAt: Date.now(),
         clientId,

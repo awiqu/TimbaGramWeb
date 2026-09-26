@@ -22,6 +22,8 @@ import {
   messageDTO,
   messagesDTO,
   userDTO,
+  userDTOFor,
+  isBlockedBy,
   usersByIds,
 } from '../serialize.js';
 import { txt } from '../strings.js';
@@ -61,7 +63,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
 
   const last = db
     .prepare(
-      `SELECT * FROM messages WHERE chat_id = ?
+      `SELECT * FROM messages WHERE chat_id = ? AND thread_id IS NULL
        AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
        ORDER BY id DESC LIMIT 1`,
     )
@@ -72,22 +74,36 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     ? (
         db
           .prepare(
-            `SELECT COUNT(*) c FROM messages WHERE chat_id = ? AND id > ? AND (sender_id IS NULL OR sender_id != ?)
+            `SELECT COUNT(*) c FROM messages WHERE chat_id = ? AND id > ? AND thread_id IS NULL
+             AND (sender_id IS NULL OR sender_id != ?)
              AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)`,
           )
           .get(chat.id, lastReadId, viewer.id, viewer.id) as { c: number }
       ).c
     : 0;
 
+  const unreadMentions = member
+    ? (
+        db
+          .prepare(
+            `SELECT message_id FROM message_mentions WHERE user_id = ? AND chat_id = ? AND message_id > ?
+             AND message_id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?) ORDER BY message_id`,
+          )
+          .all(viewer.id, chat.id, lastReadId, viewer.id) as { message_id: number }[]
+      ).map((r) => r.message_id)
+    : [];
+
   const othersReadId = members.filter((m) => m.user_id !== viewer.id).reduce((a, m) => Math.max(a, m.last_read_id), 0);
 
   let peer = null;
   let title = chat.title;
+  let peerBlocked = false;
   if (chat.type === 'private') {
     const peerId = members.find((m) => m.user_id !== viewer.id)?.user_id ?? viewer.id;
+    peerBlocked = peerId !== viewer.id && isBlockedBy(viewer.id, peerId);
     const peerRow = getUserRow(peerId);
     if (peerRow) {
-      peer = userDTO(peerRow);
+      peer = userDTOFor(peerRow, viewer.id);
       title = peerId === viewer.id ? txt.labels.savedMessages : displayName(peerRow);
     }
   }
@@ -113,6 +129,12 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     pinned: pinnedFor(chat.id, viewer.id),
     defaultPermissions: parsePerms(chat),
     signMessages: !!chat.sign_messages,
+    reactionsEnabled: !!chat.reactions_enabled,
+    commentsEnabled: chat.type === 'channel' && !!chat.comments_enabled,
+    pinnedAt: member?.pinned_at ?? null,
+    archived: !!member?.archived,
+    unreadMentions,
+    peerBlocked,
     me,
     createdAt: chat.created_at,
     lastActivityAt: chat.last_activity_at,

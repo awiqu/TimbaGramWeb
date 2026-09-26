@@ -1,6 +1,6 @@
 export type Role = 'owner' | 'admin' | 'member';
 export type ChatType = 'private' | 'group' | 'channel';
-export type FileKind = 'photo' | 'video' | 'file';
+export type FileKind = 'photo' | 'video' | 'file' | 'voice' | 'round';
 export type MessageKind = 'text' | 'media' | 'service' | 'poll';
 
 export interface UserDTO {
@@ -12,11 +12,23 @@ export interface UserDTO {
   avatarFileId: string | null;
   lastSeenAt: number | null;
   online: boolean;
+  /** set when the user hides their last seen time */
+  lastSeenApprox: LastSeenApprox | null;
+}
+
+export type LastSeenApprox = 'recently' | 'week' | 'month' | 'long';
+export type PrivacyValue = 'everybody' | 'nobody';
+
+export interface Privacy {
+  lastSeen: PrivacyValue;
+  avatar: PrivacyValue;
+  groupInvites: PrivacyValue;
 }
 
 export interface MeDTO extends UserDTO {
   isAdmin: boolean;
   prefs: Prefs;
+  privacy: Privacy;
 }
 
 export interface Prefs {
@@ -38,10 +50,13 @@ export interface FileDTO {
   height: number | null;
   duration: number | null;
   hasThumb: boolean;
+  /** voice messages: WAVEFORM_BARS levels 0..31 */
+  waveform: number[] | null;
 }
 
 export interface ReplyPreview {
   id: number;
+  senderId: number | null;
   senderName: string;
   text: string;
   kind: MessageKind;
@@ -71,6 +86,33 @@ export interface PollDTO {
   myVotes?: number[];
 }
 
+export interface ReactionDTO {
+  emoji: string;
+  count: number;
+  /** the viewer's own reaction; absent in broadcasts */
+  mine?: boolean;
+  /** last people who reacted (empty in channels) */
+  recent: UserDTO[];
+}
+
+export interface ReactionsEvent {
+  chatId: number;
+  messageId: number;
+  reactions: ReactionDTO[];
+  userId: number;
+  emoji: string | null;
+}
+
+export interface ReactorDTO {
+  user: UserDTO;
+  emoji: string;
+}
+
+export interface ReaderDTO {
+  user: UserDTO;
+  readAt: number;
+}
+
 export interface PollVotersDTO {
   option: number;
   users: UserDTO[];
@@ -92,6 +134,12 @@ export interface MessageDTO {
   signature: string | null;
   /** channel posts: view count */
   views: number | null;
+  reactions: ReactionDTO[];
+  /** comments: id of the channel post */
+  threadId: number | null;
+  /** channel posts with comments enabled */
+  commentCount: number | null;
+  commenters: UserDTO[];
   editedAt: number | null;
   createdAt: number;
   clientId?: string;
@@ -156,6 +204,16 @@ export interface ChatDTO {
   defaultPermissions: GroupPermissions;
   /** channels: show the author's name under posts */
   signMessages: boolean;
+  reactionsEnabled: boolean;
+  /** channels: comments under posts */
+  commentsEnabled: boolean;
+  /** personal: pinned in the chat list */
+  pinnedAt: number | null;
+  archived: boolean;
+  /** ids of unread messages that mention the viewer or reply to them */
+  unreadMentions: number[];
+  /** private chats: the viewer blocked the peer */
+  peerBlocked: boolean;
   me: MyMembership;
   createdAt: number;
   lastActivityAt: number;
@@ -228,6 +286,29 @@ export interface AdminGroupDTO {
 export interface SearchResult {
   users: UserDTO[];
   groups: ChatDTO[];
+}
+
+export interface FolderFilters {
+  private: boolean;
+  groups: boolean;
+  channels: boolean;
+  excludeMuted: boolean;
+  excludeRead: boolean;
+  excludeArchived: boolean;
+}
+
+export interface FolderDTO {
+  id: number;
+  title: string;
+  filters: FolderFilters;
+  includeIds: number[];
+  excludeIds: number[];
+}
+
+export interface MessageSearchResult {
+  messages: MessageDTO[];
+  /** more results before the last one */
+  hasMore: boolean;
 }
 
 export interface InvitePreview {

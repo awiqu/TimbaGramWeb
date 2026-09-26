@@ -3,7 +3,7 @@ import { requireAuth } from '../auth.js';
 import { db } from '../db.js';
 import { notFound } from '../errors.js';
 import type { ChatRow } from '../permissions.js';
-import { type UserRow, getUserByUsername, getUserRow, userDTO } from '../serialize.js';
+import { type UserRow, getUserByUsername, getUserRow, userDTOFor } from '../serialize.js';
 import { chatDTO } from '../services/chats.js';
 import { intParam } from '../util.js';
 import { txt } from '../strings.js';
@@ -31,7 +31,7 @@ export default async function userRoutes(app: FastifyInstance) {
       )
       .all({ prefix: `${like}%`, any: `%${like}%` }) as ChatRow[];
     return {
-      users: users.map(userDTO),
+      users: users.map((u) => userDTOFor(u, req.auth.user.id)),
       groups: groups.map((g) => chatDTO(g, req.auth.user)),
     };
   });
@@ -39,13 +39,13 @@ export default async function userRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/users/:id', async (req) => {
     const u = getUserRow(intParam(req.params.id));
     if (!u) throw notFound(txt.errors.userNotFound);
-    return userDTO(u);
+    return userDTOFor(u, req.auth.user.id);
   });
 
   app.get<{ Params: { username: string } }>('/api/resolve/:username', async (req) => {
     const name = req.params.username.replace(/^@/, '');
     const u = getUserByUsername(name);
-    if (u) return { type: 'user', user: userDTO(u) };
+    if (u) return { type: 'user', user: userDTOFor(u, req.auth.user.id) };
     const c = db.prepare(`SELECT * FROM chats WHERE public_username = ? AND is_public = 1`).get(name) as
       | ChatRow
       | undefined;
