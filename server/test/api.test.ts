@@ -552,3 +552,23 @@ describe('mentions', () => {
     expect(m1.id).toBeLessThan(own.id);
   });
 });
+
+describe('read receipts', () => {
+  it('lists who read your message in a small group', async () => {
+    const a = await register('reada');
+    const b = await register('readb');
+    const c = await register('readc');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'Read', memberIds: [b.id, c.id] })).body;
+    const m = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'read me' })).body;
+    expect((await a.req('GET', `/api/messages/${m.id}/readers`)).body).toEqual([]);
+    await b.req('POST', `/api/chats/${g.id}/read`, { messageId: m.id });
+    const readers = (await a.req('GET', `/api/messages/${m.id}/readers`)).body;
+    expect(readers.map((r: { user: { id: number } }) => r.user.id)).toEqual([b.id]);
+    expect(readers[0].readAt).toBeGreaterThan(0);
+    // only the author may ask, and only in groups
+    expect((await b.req('GET', `/api/messages/${m.id}/readers`)).status).toBe(403);
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const pmsg = (await a.req('POST', `/api/chats/${pm.id}/messages`, { text: 'x' })).body;
+    expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).status).toBe(403);
+  });
+});

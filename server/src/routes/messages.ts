@@ -10,7 +10,14 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { requireView } from '../permissions.js';
-import { deleteMessages, editMessage, forwardMessages, listMessages, sendMessage } from '../services/messages.js';
+import {
+  deleteMessages,
+  editMessage,
+  forwardMessages,
+  listMessages,
+  messageReaders,
+  sendMessage,
+} from '../services/messages.js';
 import { createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
 import { listReactors, setReaction } from '../services/reactions.js';
 import { intParam, optInt, parse } from '../util.js';
@@ -57,6 +64,8 @@ export default async function messageRoutes(app: FastifyInstance) {
   });
 
   app.delete<IdParams>('/api/messages/:id/reaction', async (req) => setReaction(intParam(req.params.id), req.auth.user, null));
+
+  app.get<IdParams>('/api/messages/:id/readers', async (req) => messageReaders(intParam(req.params.id), req.auth.user));
 
   app.get<IdParams>('/api/messages/:id/reactions', async (req) => listReactors(intParam(req.params.id), req.auth.user));
 

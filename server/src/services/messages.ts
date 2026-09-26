@@ -1,7 +1,8 @@
-import { EV, MESSAGES_PAGE } from '@timba/shared';
+import type { ReaderDTO } from '@timba/shared';
+import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/shared';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { type ChatRow, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
+import { type ChatRow, getChat, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
 import { notifyNewMessage } from '../push.js';
 import { toChat, toChatExcept, toUser } from '../realtime.js';
 import {
@@ -13,6 +14,8 @@ import {
   getUserRow,
   messageDTO,
   messagesDTO,
+  userDTO,
+  usersByIds,
 } from '../serialize.js';
 import { serviceMessage, touchChat } from './chats.js';
 import { txt } from '../strings.js';
@@ -253,7 +256,52 @@ export function markRead(chatId: number, user: UserRow, messageId: number) {
   const maxId = (db.prepare('SELECT COALESCE(MAX(id), 0) id FROM messages WHERE chat_id = ?').get(chatId) as { id: number }).id;
   const id = Math.min(messageId, maxId);
   db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(id, chatId, user.id);
+  // remember when, for "who read" in small groups
+  const chat = getChat(chatId);
+  if (chat?.type === 'group' && memberCount(chatId) <= READERS_MAX_MEMBERS) {
+    db.prepare('INSERT INTO read_log (chat_id, user_id, up_to_id, read_at) VALUES (?, ?, ?, ?)').run(chatId, user.id, id, now());
+  }
   toChat(chatId, EV.messageRead, { chatId, userId: user.id, lastReadId: id });
+}
+
+const memberCount = (chatId: number) =>
+  (db.prepare('SELECT COUNT(*) c FROM chat_members WHERE chat_id = ?').get(chatId) as { c: number }).c;
+
+/** Who has read the user's own message (small groups, recent messages only — like Telegram). */
+export function messageReaders(messageId: number, user: UserRow): ReaderDTO[] {
+  const m = getMessageRow(messageId);
+  if (!m) throw notFound(txt.errors.messageNotFound);
+  const chat = requireView(m.chat_id, user);
+  if (m.sender_id !== user.id || chat.type !== 'group') throw forbidden(txt.errors.readersUnavailable);
+  if (memberCount(chat.id) > READERS_MAX_MEMBERS || m.created_at < now() - READERS_DAYS * 86400_000) {
+    throw forbidden(txt.errors.readersUnavailable);
+  }
+  const rows = db
+    .prepare(
+      `SELECT l.user_id, MIN(l.read_at) read_at FROM read_log l
+       JOIN chat_members cm ON cm.chat_id = l.chat_id AND cm.user_id = l.user_id
+       WHERE l.chat_id = ? AND l.up_to_id >= ? AND l.user_id != ?
+       GROUP BY l.user_id ORDER BY read_at DESC`,
+    )
+    .all(chat.id, m.id, user.id) as { user_id: number; read_at: number }[];
+  const users = usersByIds(rows.map((r) => r.user_id));
+  return rows.filter((r) => users.has(r.user_id)).map((r) => ({ user: userDTO(users.get(r.user_id)!), readAt: r.read_at }));
+}
+
+let cleanup: ReturnType<typeof setInterval> | null = null;
+/** Hourly housekeeping: read receipts are only kept for READERS_DAYS. */
+export function startCleanupTimer() {
+  if (cleanup) return;
+  const run = () => {
+    try {
+      db.prepare('DELETE FROM read_log WHERE read_at < ?').run(now() - READERS_DAYS * 86400_000);
+    } catch {
+      /* db closed during shutdown */
+    }
+  };
+  run();
+  cleanup = setInterval(run, 3600_000);
+  cleanup.unref();
 }
 
 export function setPinned(chatId: number, messageId: number, user: UserRow, pinned: boolean) {

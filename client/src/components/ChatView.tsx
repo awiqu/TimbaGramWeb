@@ -1,4 +1,5 @@
 import type { ChatDTO, FileDTO, MessageDTO } from '@timba/shared';
+import { READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/shared';
 import {
   ArrowDown,
   ArrowLeft,
@@ -7,6 +8,7 @@ import {
   BellOff,
   CheckSquare,
   CircleStop,
+  Eye,
   Copy,
   Forward,
   Info,
@@ -45,6 +47,7 @@ import MediaViewer from './MediaViewer';
 import MessageBubble from './MessageBubble';
 import { pollVoted, retractVote, stopPoll } from './Poll';
 import { QuickReactions, ReactorsModal } from './Reactions';
+import { ReadersModal } from './Readers';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
 
@@ -100,6 +103,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   const [pinIndex, setPinIndex] = useState(0);
   const [stopPollMsg, setStopPollMsg] = useState<MessageDTO | null>(null);
   const [reactorsMsg, setReactorsMsg] = useState<MessageDTO | null>(null);
+  const [readersMsg, setReadersMsg] = useState<MessageDTO | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
@@ -227,6 +231,16 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
     if (m.kind === 'service') {
       out.push({ label: t.chat.delete, icon: <Trash2 size={18} />, danger: true, onClick: () => setDeleteIds([m.id]) });
       return out;
+    }
+    // "who read": own messages in small groups, for a week, once somebody has read them
+    if (
+      isGroup &&
+      m.senderId === me.id &&
+      chat.memberCount <= READERS_MAX_MEMBERS &&
+      Date.now() - m.createdAt < READERS_DAYS * 86400_000 &&
+      chat.othersReadId >= m.id
+    ) {
+      out.push({ label: t.readers.menu, icon: <Eye size={18} />, onClick: () => setReadersMsg(m) });
     }
     if (chat.me.canSend) out.push({ label: t.chat.reply, icon: <Reply size={18} />, onClick: () => { setEditing(null); setReply(m); } });
     const canEdit = m.senderId === me.id ? chat.me.canSend : isChannel && chat.me.rights.editMessages;
@@ -573,6 +587,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
         />
       )}
       {viewer && <MediaViewer files={viewer.files} index={viewer.index} onClose={() => setViewer(null)} />}
+      {readersMsg && <ReadersModal msg={readersMsg} onClose={() => setReadersMsg(null)} />}
       {reactorsMsg && <ReactorsModal msg={reactorsMsg} onClose={() => setReactorsMsg(null)} />}
       {stopPollMsg && (
         <Confirm

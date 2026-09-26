@@ -221,6 +221,15 @@ export const t = {
     preview: (q: string) => `📊 ${q}`,
   },
 
+  readers: {
+    menu: 'Кто прочитал',
+    title: (n: number) => `Прочитали: ${n}`,
+    loading: 'Прочитали',
+    nobody: 'Пока никто не прочитал',
+    at: (time: string) => `прочитано в ${time}`,
+    on: (day: string, time: string) => `прочитано ${day} в ${time}`,
+  },
+
   reactions: {
     title: 'Реакции',
     all: (n: number) => `Все ${n}`,
