@@ -1,9 +1,21 @@
+import type { UserProfileDTO } from '@timba/shared';
+import { EV } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth.js';
-import { db } from '../db.js';
-import { notFound } from '../errors.js';
+import { db, now } from '../db.js';
+import { badRequest, notFound } from '../errors.js';
 import type { ChatRow } from '../permissions.js';
-import { type UserRow, getUserByUsername, getUserRow, userDTOFor } from '../serialize.js';
+import { toUser } from '../realtime.js';
+import {
+  type UserRow,
+  blockedIdsOf,
+  getUserByUsername,
+  getUserRow,
+  isBlockedBy,
+  userDTO,
+  userDTOFor,
+  usersByIds,
+} from '../serialize.js';
 import { chatDTO } from '../services/chats.js';
 import { intParam } from '../util.js';
 import { txt } from '../strings.js';
@@ -36,10 +48,43 @@ export default async function userRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get<{ Params: { id: string } }>('/api/users/:id', async (req) => {
+  app.get<{ Params: { id: string } }>('/api/users/:id', async (req): Promise<UserProfileDTO> => {
     const u = getUserRow(intParam(req.params.id));
     if (!u) throw notFound(txt.errors.userNotFound);
-    return userDTOFor(u, req.auth.user.id);
+    return { ...userDTOFor(u, req.auth.user.id), blockedByMe: isBlockedBy(req.auth.user.id, u.id) };
+  });
+
+  /** After (un)blocking both sides see the change live: the private chat and the other user's profile. */
+  function blockChanged(me: UserRow, other: UserRow) {
+    const pm = db
+      .prepare(`SELECT * FROM chats WHERE private_key = ?`)
+      .get([me.id, other.id].sort((a, b) => a - b).join(':')) as ChatRow | undefined;
+    if (pm) toUser(me.id, EV.chatUpdate, chatDTO(pm, me));
+    toUser(other.id, EV.userUpdate, userDTOFor(me, other.id));
+  }
+
+  app.post<{ Params: { id: string } }>('/api/users/:id/block', async (req) => {
+    const me = req.auth.user;
+    const other = getUserRow(intParam(req.params.id));
+    if (!other) throw notFound(txt.errors.userNotFound);
+    if (other.id === me.id) throw badRequest(txt.errors.cannotBlockSelf);
+    db.prepare('INSERT OR IGNORE INTO user_blocks (user_id, blocked_id, created_at) VALUES (?, ?, ?)').run(me.id, other.id, now());
+    blockChanged(me, other);
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/users/:id/block', async (req) => {
+    const me = req.auth.user;
+    const other = getUserRow(intParam(req.params.id));
+    if (!other) throw notFound(txt.errors.userNotFound);
+    db.prepare('DELETE FROM user_blocks WHERE user_id = ? AND blocked_id = ?').run(me.id, other.id);
+    blockChanged(me, other);
+    return { ok: true };
+  });
+
+  app.get('/api/me/blocks', async (req) => {
+    const users = usersByIds(blockedIdsOf(req.auth.user.id));
+    return [...users.values()].map((u) => userDTO(u));
   });
 
   app.get<{ Params: { username: string } }>('/api/resolve/:username', async (req) => {

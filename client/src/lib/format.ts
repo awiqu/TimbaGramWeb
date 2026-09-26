@@ -53,6 +53,7 @@ export const isSameDay = (a: number, b: number) => sameDay(new Date(a), new Date
 
 export function lastSeen(u: UserDTO) {
   if (u.online) return t.format.online;
+  if (u.lastSeenApprox) return t.format.approx[u.lastSeenApprox];
   if (!u.lastSeenAt) return t.format.seenLongAgo;
   const diff = Date.now() - u.lastSeenAt;
   if (diff < 60_000) return t.format.seenJustNow;

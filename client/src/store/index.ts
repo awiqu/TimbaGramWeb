@@ -173,7 +173,9 @@ export async function logout() {
 // ---------- users ----------
 export function rememberUsers(list: (UserDTO | null | undefined)[]) {
   const add: Record<number, UserDTO> = {};
-  for (const u of list) if (u) add[u.id] = u;
+  const meId = st().me?.id;
+  // our own profile comes from /me; public copies may have privacy applied
+  for (const u of list) if (u && u.id !== meId) add[u.id] = u;
   if (Object.keys(add).length) set((s) => ({ users: { ...s.users, ...add } }));
 }
 
@@ -466,6 +468,17 @@ export function unreadTotal(chats: Record<number, ChatDTO>) {
 }
 
 // ---------- chat list: pins, archive, folders ----------
+export async function setBlocked(userId: number, blocked: boolean) {
+  try {
+    await (blocked ? post(`/api/users/${userId}/block`) : del(`/api/users/${userId}/block`));
+    toast(blocked ? t.privacy.blockedDone : t.privacy.unblockedDone);
+    return true;
+  } catch (e) {
+    toastError(e);
+    return false;
+  }
+}
+
 export async function pinChat(chatId: number, pinned: boolean) {
   try {
     upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/pin`, { pinned }));

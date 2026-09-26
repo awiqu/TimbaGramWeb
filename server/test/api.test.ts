@@ -659,3 +659,50 @@ describe('pinned chats, archive, folders', () => {
     expect((await a.req('POST', '/api/folders', { title: '' })).status).toBe(400);
   });
 });
+
+describe('blocking and privacy', () => {
+  it('blocks private messages both ways and hides the blocker', async () => {
+    const a = await register('blocka');
+    const b = await register('blockb');
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    expect((await a.req('POST', `/api/users/${b.id}/block`)).status).toBe(200);
+    expect((await a.req('GET', `/api/users/${b.id}`)).body.blockedByMe).toBe(true);
+    expect((await a.req('GET', `/api/chats/${pm.id}`)).body.peerBlocked).toBe(true);
+
+    const fromB = await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'hi' });
+    expect(fromB.status).toBe(403);
+    expect(fromB.body.error).toBe('blocked_by_user');
+    expect((await a.req('POST', `/api/chats/${pm.id}/messages`, { text: 'hi' })).body.error).toBe('you_blocked');
+    // the blocked user sees no avatar / last seen
+    const seen = (await b.req('GET', `/api/users/${a.id}`)).body;
+    expect(seen.lastSeenApprox).toBe('long');
+    expect(seen.online).toBe(false);
+    // and cannot add the blocker to groups
+    const g = (await b.req('POST', '/api/chats/group', { title: 'x', memberIds: [a.id] })).body;
+    expect(g.memberCount).toBe(1);
+    expect((await b.req('POST', `/api/chats/${g.id}/members`, { userIds: [a.id] })).body).toEqual({ added: 0, restricted: 1 });
+
+    expect((await a.req('GET', '/api/me/blocks')).body.map((u: { id: number }) => u.id)).toEqual([b.id]);
+    await a.req('DELETE', `/api/users/${b.id}/block`);
+    expect((await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'hi' })).status).toBe(200);
+  });
+
+  it('applies privacy settings', async () => {
+    const a = await register('priva');
+    const b = await register('privb');
+    const me = (await a.req('PUT', '/api/me/privacy', { lastSeen: 'nobody', groupInvites: 'nobody', avatar: 'nobody' })).body;
+    expect(me.privacy).toEqual({ lastSeen: 'nobody', avatar: 'nobody', groupInvites: 'nobody' });
+    // the user still sees their own data
+    expect((await a.req('GET', '/api/auth/me')).body.lastSeenApprox).toBeNull();
+    const seen = (await b.req('GET', `/api/users/${a.id}`)).body;
+    expect(seen.lastSeenAt).toBeNull();
+    expect(seen.lastSeenApprox).toBe('recently');
+    const found = (await b.req('GET', '/api/search?q=priva')).body.users.find((u: { id: number }) => u.id === a.id);
+    expect(found.lastSeenAt).toBeNull();
+    const g = (await b.req('POST', '/api/chats/group', { title: 'y' })).body;
+    expect((await b.req('POST', `/api/chats/${g.id}/members`, { userIds: [a.id] })).body.restricted).toBe(1);
+    // joining by link is still possible
+    expect((await a.req('POST', `/api/invite/${g.inviteToken}`)).status).toBe(200);
+    expect((await a.req('PUT', '/api/me/privacy', { lastSeen: 'maybe' })).status).toBe(400);
+  });
+});

@@ -12,6 +12,7 @@ import {
   displayName,
   getMessageRow,
   getUserRow,
+  isBlockedBy,
   messageDTO,
   messagesDTO,
   userDTO,
@@ -212,6 +213,19 @@ export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, 
   return own;
 }
 
+/** In a private chat nobody writes past a block, in either direction. */
+export function assertNotBlocked(chat: ChatRow, user: UserRow) {
+  if (chat.type !== 'private') return;
+  const peer = (
+    db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ?').get(chat.id, user.id) as
+      | { user_id: number }
+      | undefined
+  )?.user_id;
+  if (!peer) return;
+  if (isBlockedBy(user.id, peer)) throw forbidden(txt.errors.youBlocked, 'you_blocked');
+  if (isBlockedBy(peer, user.id)) throw forbidden(txt.errors.blockedByUser, 'blocked_by_user');
+}
+
 export function replyTarget(chat: ChatRow, replyToId: number | null | undefined): number | null {
   if (!replyToId) return null;
   const r = getMessageRow(replyToId);
@@ -227,6 +241,7 @@ export function sendMessage(
   const me = membership(chat, user);
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   if (input.fileIds.length && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
+  assertNotBlocked(chat, user);
   const files = loadOwnFiles(input.fileIds, user);
   const row = insertMessage(chat, user, { text: input.text.trim(), replyToId: replyTarget(chat, input.replyToId), files });
   return publishMessage(chat, user, row, input.clientId);
@@ -285,6 +300,7 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
   const target = requireView(toChatId, user);
   const tm = membership(target, user);
   if (!tm.canSend) throw forbidden(txt.errors.cannotWrite);
+  assertNotBlocked(target, user);
   const rows = db
     .prepare(
       `SELECT * FROM messages WHERE chat_id = ? AND kind != 'service' AND id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,

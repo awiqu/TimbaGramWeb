@@ -1,9 +1,10 @@
-import type { MeDTO, SessionDTO } from '@timba/shared';
+import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/shared';
 import { APP_NAME, APP_VERSION } from '@timba/shared';
 import {
   ArrowLeft,
   Bell,
   FolderOpen,
+  Lock,
   Camera,
   Info,
   LogOut,
@@ -19,7 +20,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ChatDTO } from '@timba/shared';
-import { del, get, patch, post } from '../lib/api';
+import { del, get, patch, post, put } from '../lib/api';
 import { fullName, userAgentLabel } from '../lib/format';
 import { pickAndUploadPhoto } from '../lib/pick';
 import {
@@ -31,7 +32,7 @@ import {
   pushSupported,
 } from '../lib/push';
 import { ACCENTS, WALLPAPERS, resolvedTheme } from '../lib/theme';
-import { logout, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
+import { logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
 import { FoldersSettings } from './Folders';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
@@ -45,6 +46,7 @@ export default function Settings() {
     appearance: t.settings.appearance,
     notifications: t.settings.notifications,
     folders: t.folders.title,
+    privacy: t.privacy.title,
     sessions: t.settings.sessions,
     about: t.settings.about,
   };
@@ -62,6 +64,7 @@ export default function Settings() {
         {view === 'appearance' && <Appearance />}
         {view === 'notifications' && <Notifications />}
         {view === 'folders' && <FoldersSettings />}
+        {view === 'privacy' && <PrivacySettings />}
         {view === 'sessions' && <Sessions />}
         {view === 'about' && <About />}
       </div>
@@ -103,6 +106,9 @@ function SettingsHome() {
         </button>
         <button onClick={() => ui.setSidebar('notifications')}>
           <Bell size={22} /> {t.settings.notifications}
+        </button>
+        <button onClick={() => ui.setSidebar('privacy')}>
+          <Lock size={22} /> {t.privacy.title}
         </button>
         <button onClick={() => ui.setSidebar('folders')}>
           <FolderOpen size={22} /> {t.folders.title}
@@ -380,6 +386,68 @@ function Notifications() {
         <button className="btn small" onClick={playNotificationSound}>
           {t.settings.notifyTest}
         </button>
+      </div>
+    </div>
+  );
+}
+
+function PrivacySettings() {
+  const me = useStore((s) => s.me)!;
+  const [blocked, setBlockedList] = useState<UserDTO[] | null>(null);
+  const loadBlocked = () => get<UserDTO[]>('/api/me/blocks').then(setBlockedList).catch(toastError);
+  useEffect(() => {
+    void loadBlocked();
+  }, []);
+
+  async function change(key: keyof Privacy, value: PrivacyValue) {
+    try {
+      setMe(await put<MeDTO>('/api/me/privacy', { [key]: value }));
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  const rows: [keyof Privacy, string, string][] = [
+    ['lastSeen', t.privacy.lastSeen, t.privacy.lastSeenHint],
+    ['avatar', t.privacy.avatar, t.privacy.avatarHint],
+    ['groupInvites', t.privacy.groupInvites, t.privacy.groupInvitesHint],
+  ];
+
+  return (
+    <div className="form-pad">
+      {rows.map(([key, label, hint]) => (
+        <div key={key} className="settings-group">
+          <div className="settings-caption">{label}</div>
+          {(['everybody', 'nobody'] as PrivacyValue[]).map((v) => (
+            <label key={v} className="check-row">
+              <input type="radio" name={key} checked={me.privacy[key] === v} onChange={() => void change(key, v)} />
+              <span>{v === 'everybody' ? t.privacy.everybody : t.privacy.nobody}</span>
+            </label>
+          ))}
+          <small className="muted-text">{hint}</small>
+        </div>
+      ))}
+      <div className="settings-group">
+        <div className="settings-caption">{t.privacy.blockedTitle}</div>
+        {!blocked && <Spinner />}
+        {blocked && !blocked.length && <small className="muted-text">{t.privacy.noBlocked}</small>}
+        {blocked?.map((u) => (
+          <div key={u.id} className="chat-item compact">
+            <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={36} />
+            <div className="chat-item-body">
+              <span className="chat-item-title">{fullName(u)}</span>
+              <span className="chat-item-preview">@{u.username}</span>
+            </div>
+            <button
+              className="btn text small"
+              onClick={async () => {
+                if (await setBlocked(u.id, false)) void loadBlocked();
+              }}
+            >
+              {t.privacy.unblock}
+            </button>
+          </div>
+        ))}
       </div>
     </div>
   );

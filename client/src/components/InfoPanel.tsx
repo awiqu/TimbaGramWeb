@@ -1,4 +1,4 @@
-import type { ChatDTO, FileDTO, MemberDTO, UserDTO } from '@timba/shared';
+import type { ChatDTO, FileDTO, MemberDTO, UserProfileDTO } from '@timba/shared';
 import {
   ArrowLeft,
   AtSign,
@@ -18,6 +18,7 @@ import {
   User,
   UserMinus,
   UserPlus,
+  UserX,
   Volume2,
   X,
 } from 'lucide-react';
@@ -26,7 +27,7 @@ import { useNavigate } from 'react-router-dom';
 import { del, fileUrl, get, patch, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, duration, fullName, lastSeen } from '../lib/format';
-import { setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
+import { setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
 import {
   AddMembersModal,
   AdminRightsModal,
@@ -92,16 +93,21 @@ function NotificationsRow({ chat }: { chat: ChatDTO }) {
 function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?: () => void }) {
   const cached = useStore((s) => s.users[userId]);
   const meId = useStore((s) => s.me?.id);
-  const [user, setUser] = useState<UserDTO | null>(cached ?? null);
+  const [user, setUser] = useState<UserProfileDTO | null>(null);
+  const [confirmBlock, setConfirmBlock] = useState(false);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    get<UserDTO>(`/api/users/${userId}`)
+  const load = () =>
+    get<UserProfileDTO>(`/api/users/${userId}`)
       .then((u) => setUser(u))
       .catch(toastError);
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  const u = user ? { ...user, ...(cached ?? {}) } : null;
+  const base = user ?? (cached ? { ...cached, blockedByMe: false } : null);
+  const u = base ? { ...base, ...(cached ?? {}) } : null;
   const isPeerOfChat = chat.type === 'private' && chat.peer?.id === userId;
   const saved = userId === meId;
 
@@ -161,7 +167,33 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           )}
         </div>
         {isPeerOfChat && <SharedMedia chatId={chat.id} />}
+        {!saved && user && (
+          <div className="info-rows danger-rows">
+            <button
+              className={`info-row${user.blockedByMe ? '' : ' danger'}`}
+              onClick={async () => {
+                if (!user.blockedByMe) return setConfirmBlock(true);
+                if (await setBlocked(user.id, false)) void load();
+              }}
+            >
+              <UserX size={22} />
+              <div>{user.blockedByMe ? t.privacy.unblock : t.privacy.block}</div>
+            </button>
+          </div>
+        )}
       </div>
+      {confirmBlock && user && (
+        <Confirm
+          title={t.privacy.blockTitle}
+          text={t.privacy.blockText(fullName(user))}
+          confirmLabel={t.privacy.block}
+          danger
+          onClose={() => setConfirmBlock(false)}
+          onConfirm={async () => {
+            if (await setBlocked(user.id, true)) void load();
+          }}
+        />
+      )}
     </>
   );
 }

@@ -9,6 +9,7 @@ import type {
   ReactionDTO,
   UserDTO,
 } from '@timba/shared';
+import { ADMIN_USERNAME } from '@timba/shared';
 import { db } from './db.js';
 import { isOnline } from './realtime.js';
 import { txt } from './strings.js';
@@ -112,13 +113,26 @@ export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean } 
     avatarFileId: hideAvatar ? null : r.avatar_file_id,
     lastSeenAt: hideSeen ? null : r.last_seen_at,
     online: hideSeen ? false : online,
-    lastSeenApprox: hideSeen ? (opts.blocked ? 'long' : lastSeenApprox(online, r.last_seen_at)) : null,
+    lastSeenApprox: hideSeen ? (opts.blocked ? 'long' : lastSeenApprox(online, r.last_seen_at ?? r.created_at)) : null,
   };
 }
 
 /** Did `ownerId` block `viewerId`? */
 export function isBlockedBy(ownerId: number, viewerId: number): boolean {
   return !!db.prepare('SELECT 1 FROM user_blocks WHERE user_id = ? AND blocked_id = ?').get(ownerId, viewerId);
+}
+
+/** May `actor` add `target` to a group? (privacy "groupInvites" and blocks; the global admin always may) */
+export function canInviteUser(actor: UserRow, target: UserRow): boolean {
+  if (actor.username.toLowerCase() === ADMIN_USERNAME) return true;
+  if (isBlockedBy(target.id, actor.id)) return false;
+  return parsePrivacy(target).groupInvites !== 'nobody';
+}
+
+export function blockedIdsOf(userId: number): number[] {
+  return (db.prepare('SELECT blocked_id FROM user_blocks WHERE user_id = ?').all(userId) as { blocked_id: number }[]).map(
+    (r) => r.blocked_id,
+  );
 }
 
 /** userDTO as seen by a specific viewer (blocks + privacy). */

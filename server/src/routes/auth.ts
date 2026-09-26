@@ -5,6 +5,7 @@ import {
   changePasswordSchema,
   loginSchema,
   prefsSchema,
+  privacySchema,
   registerSchema,
   updateProfileSchema,
 } from '@timba/shared';
@@ -122,6 +123,16 @@ export default async function authRoutes(app: FastifyInstance) {
     const prefs = parse(prefsSchema, req.body);
     db.prepare('UPDATE users SET prefs = ? WHERE id = ?').run(JSON.stringify(prefs), req.auth.user.id);
     return { ok: true };
+  });
+
+  app.put('/api/me/privacy', { preHandler: requireAuth }, async (req) => {
+    const user = req.auth.user;
+    const privacy = { ...parsePrivacy(user), ...parse(privacySchema, req.body) };
+    db.prepare('UPDATE users SET privacy = ? WHERE id = ?').run(JSON.stringify(privacy), user.id);
+    const updated = getUserRow(user.id)!;
+    // everybody else sees the user through the new settings
+    toAll(EV.userUpdate, userDTO(updated));
+    return meDTO(updated);
   });
 
   app.post('/api/me/password', { preHandler: requireAuth }, async (req) => {

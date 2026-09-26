@@ -24,6 +24,7 @@ import {
   userDTO,
   userDTOFor,
   isBlockedBy,
+  canInviteUser,
   usersByIds,
 } from '../serialize.js';
 import { txt } from '../strings.js';
@@ -276,8 +277,11 @@ export function createGroup(
     channel ? txt.service.channelCreated(input.title) : txt.service.created(displayName(owner), input.title),
   );
   const others = usersByIds(input.memberIds.filter((id) => id !== owner.id));
-  for (const u of others.values()) {
-    if (u.is_banned) continue;
+  for (const u of [...others.values()]) {
+    if (u.is_banned || !canInviteUser(owner, u)) {
+      others.delete(u.id);
+      continue;
+    }
     addMember(chatId, u.id);
   }
   if (others.size && !channel) {

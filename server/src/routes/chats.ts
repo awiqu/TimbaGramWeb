@@ -30,7 +30,7 @@ import {
   rightsOf,
 } from '../permissions.js';
 import { toChat, toUser } from '../realtime.js';
-import { type UserRow, displayName, fileDTO, getUserRow, userDTO, usersByIds } from '../serialize.js';
+import { type UserRow, canInviteUser, displayName, fileDTO, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import {
   addMember,
   broadcastChat,
@@ -269,8 +269,13 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (!me.canInvite) throw forbidden(txt.errors.cannotInvite);
     const { userIds } = parse(z.object({ userIds: z.array(z.number().int().positive()).min(1).max(100) }), req.body);
     const added: UserRow[] = [];
+    let restricted = 0;
     for (const u of usersByIds(userIds).values()) {
       if (u.is_banned || getMember(chat.id, u.id)) continue;
+      if (!canInviteUser(user, u)) {
+        restricted++;
+        continue;
+      }
       if (isChatBanned(chat.id, u.id)) {
         if (!me.rights.banUsers) continue;
         db.prepare('DELETE FROM chat_bans WHERE chat_id = ? AND user_id = ?').run(chat.id, u.id);
@@ -282,7 +287,7 @@ export default async function chatRoutes(app: FastifyInstance) {
       memberEvent(chat, user.id, txt.service.added(displayName(user), added.map(displayName).join(', ')));
       membersChanged(chat.id);
     }
-    return { added: added.length };
+    return { added: added.length, restricted };
   });
 
   app.patch<MemberParams>('/api/chats/:id/members/:userId', async (req) => {

@@ -37,6 +37,7 @@ import {
   markRead,
   react,
   removeMessages,
+  setBlocked,
   setNotifications,
   setPendingJump,
   toast,
@@ -561,7 +562,11 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       </div>
 
       <footer className="chat-foot">
-        {chat.me.canSend ? (
+        {chat.peerBlocked && chat.peer ? (
+          <button className="join-btn danger-text" onClick={() => void setBlocked(chat.peer!.id, false)}>
+            {t.privacy.unblock}
+          </button>
+        ) : chat.me.canSend ? (
           <Composer
             ref={composerRef}
             chat={chat}

@@ -103,8 +103,11 @@ export function AddMembersModal({ chat, exclude, onClose }: { chat: ChatDTO; exc
             disabled={!selected.size}
             onClick={async () => {
               try {
-                const r = await post<{ added: number }>(`/api/chats/${chat.id}/members`, { userIds: [...selected.keys()] });
+                const r = await post<{ added: number; restricted: number }>(`/api/chats/${chat.id}/members`, {
+                  userIds: [...selected.keys()],
+                });
                 toast(r.added ? t.group.added(r.added) : t.group.noneAdded);
+                if (r.restricted) toast(t.privacy.restrictedInvite(r.restricted), 'error');
                 onClose();
               } catch (e) {
                 toastError(e);

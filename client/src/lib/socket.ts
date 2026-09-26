@@ -94,10 +94,11 @@ export function connectSocket() {
   s.on(EV.foldersUpdate, (list: FolderDTO[]) => setFolders(list));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
   s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
-  s.on(EV.presence, (d: { userId: number; online: boolean; lastSeenAt: number }) =>
-    patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt }),
-  );
-  s.on(EV.userUpdate, (u: UserDTO) => patchUser(u.id, u));
+  s.on(EV.presence, (d: Pick<UserDTO, 'online' | 'lastSeenAt' | 'lastSeenApprox'> & { userId: number }) => {
+    if (d.userId === useStore.getState().me?.id) return;
+    patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt, lastSeenApprox: d.lastSeenApprox ?? null });
+  });
+  s.on(EV.userUpdate, (u: UserDTO) => u.id !== useStore.getState().me?.id && patchUser(u.id, u));
   s.on(EV.accountBanned, (d: { reason: string }) => {
     disconnectSocket();
     useStore.setState({ phase: 'banned', banReason: d.reason });

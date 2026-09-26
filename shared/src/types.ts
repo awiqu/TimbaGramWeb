@@ -16,6 +16,11 @@ export interface UserDTO {
   lastSeenApprox: LastSeenApprox | null;
 }
 
+export interface UserProfileDTO extends UserDTO {
+  /** the viewer blocked this user */
+  blockedByMe: boolean;
+}
+
 export type LastSeenApprox = 'recently' | 'week' | 'month' | 'long';
 export type PrivacyValue = 'everybody' | 'nobody';
 
