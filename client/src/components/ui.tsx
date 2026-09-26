@@ -1,0 +1,309 @@
+import { X } from 'lucide-react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { fileUrl } from '../lib/api';
+import { avatarColor, initials } from '../lib/format';
+import { useStore } from '../store';
+import { t } from '../strings';
+
+export function Avatar({
+  id,
+  name,
+  fileId,
+  size = 48,
+  online,
+  saved,
+  onClick,
+}: {
+  id: number;
+  name: string;
+  fileId?: string | null;
+  size?: number;
+  online?: boolean;
+  saved?: boolean;
+  onClick?: () => void;
+}) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [fileId]);
+  return (
+    <div
+      className={`avatar${onClick ? ' clickable' : ''}`}
+      style={{ width: size, height: size, fontSize: size * 0.38, background: saved ? 'var(--accent)' : avatarColor(id) }}
+      onClick={onClick}
+    >
+      {saved ? (
+        <svg viewBox="0 0 24 24" width={size * 0.5} height={size * 0.5} fill="#fff">
+          <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" />
+        </svg>
+      ) : fileId && !broken ? (
+        <img src={fileUrl(fileId, { thumb: true })} alt="" onError={() => setBroken(true)} draggable={false} />
+      ) : (
+        <span>{initials(name)}</span>
+      )}
+      {online && <i className="online-dot" style={{ width: size * 0.28, height: size * 0.28 }} />}
+    </div>
+  );
+}
+
+export function Modal({
+  title,
+  onClose,
+  children,
+  footer,
+  wide,
+  className,
+}: {
+  title?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+  className?: string;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal${wide ? ' wide' : ''} ${className ?? ''}`}>
+        {title !== undefined && (
+          <div className="modal-head">
+            <div className="modal-title">{title}</div>
+            <button className="icon-btn" onClick={onClose} aria-label={t.common.close}>
+              <X size={20} />
+            </button>
+          </div>
+        )}
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  icon?: ReactNode;
+  danger?: boolean;
+  onClick: () => void;
+}
+
+export function ContextMenu({
+  x,
+  y,
+  items,
+  onClose,
+  header,
+}: {
+  x: number;
+  y: number;
+  items: MenuItem[];
+  onClose: () => void;
+  header?: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y, ready: false });
+  const openedAt = useRef(Date.now());
+  // ignore close attempts right after opening (finger still lifting after a long-press)
+  const closeFromBackdrop = () => Date.now() - openedAt.current > 400 && onClose();
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const pad = 8;
+    let left = x;
+    let top = y;
+    if (left + r.width > window.innerWidth - pad) left = Math.max(pad, x - r.width);
+    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - r.height - pad);
+    setPos({ left, top, ready: true });
+  }, [x, y]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onClose);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [onClose]);
+  return createPortal(
+    <div
+      className="menu-backdrop"
+      onMouseDown={(e) => e.target === e.currentTarget && closeFromBackdrop()}
+      onTouchStart={(e) => e.target === e.currentTarget && closeFromBackdrop()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        closeFromBackdrop();
+      }}
+    >
+      <div
+        ref={ref}
+        className={`ctx-menu${pos.ready ? ' ready' : ''}`}
+        style={{ left: pos.left, top: pos.top }}
+      >
+        {header}
+        {items.map((it) => (
+          <button
+            key={it.label}
+            className={`ctx-item${it.danger ? ' danger' : ''}`}
+            onClick={() => {
+              onClose();
+              it.onClick();
+            }}
+          >
+            {it.icon}
+            <span>{it.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Opens a context menu on right click (desktop) or long-press (touch). */
+export function useLongPress(onOpen: (x: number, y: number) => void, delay = 450) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const opened = useRef(0);
+  const cancel = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  // after a long-press opened the menu, swallow the synthetic mouse/click events that
+  // the browser fires on finger release — otherwise they land on the menu backdrop and close it
+  const end = (e?: React.TouchEvent) => {
+    cancel();
+    if (e && Date.now() - opened.current < 1500) e.preventDefault();
+  };
+  return {
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      if (Date.now() - opened.current < 800) return;
+      onOpen(e.clientX, e.clientY);
+    },
+    onTouchStart: (e: React.TouchEvent) => {
+      const touch = e.touches[0]!;
+      start.current = { x: touch.clientX, y: touch.clientY };
+      cancel();
+      timer.current = setTimeout(() => {
+        opened.current = Date.now();
+        navigator.vibrate?.(15);
+        onOpen(start.current!.x, start.current!.y);
+      }, delay);
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const touch = e.touches[0]!;
+      if (start.current && Math.hypot(touch.clientX - start.current.x, touch.clientY - start.current.y) > 10) cancel();
+    },
+    onTouchEnd: end,
+    onTouchCancel: cancel,
+  };
+}
+
+export function Toasts() {
+  const toasts = useStore((s) => s.toasts);
+  return (
+    <div className="toasts">
+      {toasts.map((item) => (
+        <div key={item.id} className={`toast ${item.kind}`}>
+          {item.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Confirm({
+  title,
+  text,
+  confirmLabel = 'OK',
+  danger,
+  checkbox,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  text?: ReactNode;
+  confirmLabel?: string;
+  danger?: boolean;
+  checkbox?: string;
+  onConfirm: (checked: boolean) => void;
+  onClose: () => void;
+}) {
+  const [checked, setChecked] = useState(false);
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button
+            className={`btn text${danger ? ' danger' : ''}`}
+            onClick={() => {
+              onClose();
+              onConfirm(checked);
+            }}
+          >
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      {text && <p className="muted-text">{text}</p>}
+      {checkbox && (
+        <label className="check-row">
+          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+          <span>{checkbox}</span>
+        </label>
+      )}
+    </Modal>
+  );
+}
+
+export function Spinner({ size = 28 }: { size?: number }) {
+  return <div className="spinner" style={{ width: size, height: size }} />;
+}
+
+export function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      className={`toggle${checked ? ' on' : ''}`}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      role="switch"
+      aria-checked={checked}
+    >
+      <i />
+    </button>
+  );
+}
+
+export function ProgressRing({ value, size = 44 }: { value: number; size?: number }) {
+  const r = size / 2 - 3;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} className="progress-ring">
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.3)" strokeWidth="3" />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke="#fff"
+        strokeWidth="3"
+        strokeDasharray={c}
+        strokeDashoffset={c * (1 - Math.max(0.03, value))}
+        strokeLinecap="round"
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      />
+    </svg>
+  );
+}

@@ -1,0 +1,130 @@
+import type { AppStatus, ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
+import { EV } from '@timba/shared';
+import { type Socket, io } from 'socket.io-client';
+import {
+  addMessage,
+  bootstrap,
+  bumpMembers,
+  clearTyping,
+  loadChats,
+  loadMessages,
+  markReadLocal,
+  patchChat,
+  patchUser,
+  removeChat,
+  removeMessages,
+  replaceMessage,
+  resetSession,
+  setTyping,
+  upsertChat,
+  useStore,
+} from '../store';
+import { API_BASE, get } from './api';
+
+let socket: Socket | null = null;
+let navigateHome: () => void = () => {};
+let activeChatId: () => number | null = () => null;
+
+export function setNavigation(home: () => void, active: () => number | null) {
+  navigateHome = home;
+  activeChatId = active;
+}
+
+export function getSocket() {
+  return socket;
+}
+
+export function connectSocket() {
+  if (socket) return socket;
+  const s = io(API_BASE || undefined, { withCredentials: true, transports: ['websocket', 'polling'] });
+  socket = s;
+  let connectedOnce = false;
+
+  s.on('connect', () => {
+    if (connectedOnce) {
+      // resync after reconnect
+      void loadChats().catch(() => {});
+      const id = activeChatId();
+      if (id) {
+        void loadMessages(id).catch(() => {});
+        s.emit('chat:watch', { chatId: id });
+      }
+    }
+    connectedOnce = true;
+  });
+
+  s.on('connect_error', (err) => {
+    if (err.message === 'banned' || err.message === 'maintenance' || err.message === 'unauthorized') {
+      disconnectSocket();
+      if (err.message === 'unauthorized') resetSession();
+      else void bootstrap();
+    }
+  });
+
+  s.on(EV.messageNew, (m: MessageDTO) => {
+    addMessage(m);
+    if (m.senderId) clearTyping(m.chatId, m.senderId);
+  });
+  s.on(EV.messageEdit, (m: MessageDTO) => replaceMessage(m));
+  s.on(EV.messageDelete, (d: { chatId: number; ids: number[] }) => removeMessages(d.chatId, d.ids));
+  s.on(EV.messageRead, (d: { chatId: number; userId: number; lastReadId: number }) =>
+    markReadLocal(d.chatId, d.userId, d.lastReadId),
+  );
+  s.on(EV.chatUpdate, (c: ChatDTO) => upsertChat(c));
+  s.on(EV.chatRemoved, (d: { chatId: number }) => {
+    const chat = useStore.getState().chats[d.chatId];
+    if (chat && !chat.me.isMember && chat.type === 'group') {
+      // previewing a group we are not in: only drop it if it was deleted
+      get(`/api/chats/${d.chatId}`).catch(() => {
+        removeChat(d.chatId);
+        if (activeChatId() === d.chatId) navigateHome();
+      });
+      return;
+    }
+    removeChat(d.chatId);
+    if (activeChatId() === d.chatId) navigateHome();
+  });
+  s.on(EV.membersChanged, (d: { chatId: number }) => bumpMembers(d.chatId));
+  s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
+  s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
+  s.on(EV.presence, (d: { userId: number; online: boolean; lastSeenAt: number }) =>
+    patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt }),
+  );
+  s.on(EV.userUpdate, (u: UserDTO) => patchUser(u.id, u));
+  s.on(EV.accountBanned, (d: { reason: string }) => {
+    disconnectSocket();
+    useStore.setState({ phase: 'banned', banReason: d.reason });
+  });
+  s.on(EV.sessionRevoked, () => {
+    disconnectSocket();
+    resetSession();
+  });
+  s.on(EV.appStatus, (status: AppStatus) => {
+    const st = useStore.getState();
+    useStore.setState({ status });
+    if (status.maintenance && !st.me?.isAdmin) {
+      disconnectSocket();
+      useStore.setState({ phase: 'maintenance' });
+    }
+  });
+
+  return s;
+}
+
+export function disconnectSocket() {
+  socket?.removeAllListeners();
+  socket?.disconnect();
+  socket = null;
+}
+
+let lastTyping = 0;
+export function emitTyping(chatId: number) {
+  const t = Date.now();
+  if (t - lastTyping < 3000) return;
+  lastTyping = t;
+  socket?.emit('typing', { chatId });
+}
+
+export function watchChat(chatId: number) {
+  socket?.emit('chat:watch', { chatId });
+}

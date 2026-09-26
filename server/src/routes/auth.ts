@@ -1,0 +1,168 @@
+import {
+  ADMIN_USERNAME,
+  EV,
+  type MeDTO,
+  changePasswordSchema,
+  loginSchema,
+  prefsSchema,
+  registerSchema,
+  updateProfileSchema,
+} from '@timba/shared';
+import type { FastifyInstance } from 'fastify';
+import {
+  SESSION_COOKIE,
+  assertAccess,
+  createSession,
+  deleteSession,
+  hashPassword,
+  isAdmin,
+  rateLimit,
+  requireAuth,
+  resolveToken,
+  setSessionCookie,
+  verifyPassword,
+} from '../auth.js';
+import { db, now } from '../db.js';
+import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
+import { disconnectSessions, toAll } from '../realtime.js';
+import { type UserRow, getUserByUsername, getUserRow, userDTO } from '../serialize.js';
+import { isUsernameTaken } from '../services/chats.js';
+import { requireOwnPhoto } from '../services/files.js';
+import { appStatus, getSettings } from '../settings.js';
+import { parse } from '../util.js';
+import { txt } from '../strings.js';
+
+export function meDTO(u: UserRow): MeDTO {
+  return { ...userDTO(u), isAdmin: isAdmin(u), prefs: JSON.parse(u.prefs || '{}') };
+}
+
+async function revokeOthers(userId: number, keepSessionId: string) {
+  const ids = (
+    db.prepare('SELECT id FROM sessions WHERE user_id = ? AND id != ?').all(userId, keepSessionId) as { id: string }[]
+  ).map((r) => r.id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(userId, keepSessionId);
+  await disconnectSessions(new Set(ids), EV.sessionRevoked);
+}
+
+export default async function authRoutes(app: FastifyInstance) {
+  app.get('/api/app/status', async () => appStatus());
+
+  app.post('/api/auth/register', async (req, reply) => {
+    rateLimit(`reg:${req.ip}`, 10, 10 * 60_000);
+    const s = getSettings();
+    if (!s.registrationOpen) throw forbidden(txt.errors.registrationClosed, 'registration_closed');
+    if (s.maintenance) throw new HttpError(503, 'maintenance', s.maintenanceMessage);
+    const body = parse(registerSchema, req.body);
+    if (body.username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(body.username)) {
+      throw conflict(txt.errors.usernameTaken, 'username_taken');
+    }
+    const res = db
+      .prepare('INSERT INTO users (username, first_name, last_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(body.username, body.firstName, body.lastName, await hashPassword(body.password), now());
+    const user = getUserRow(Number(res.lastInsertRowid))!;
+    setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
+    return meDTO(user);
+  });
+
+  app.post('/api/auth/login', async (req, reply) => {
+    rateLimit(`login:${req.ip}`, 20, 5 * 60_000);
+    const body = parse(loginSchema, req.body);
+    const user = getUserByUsername(body.username);
+    if (!user || !(await verifyPassword(user.password_hash, body.password))) {
+      throw new HttpError(401, 'invalid_credentials', txt.errors.invalidCredentials);
+    }
+    assertAccess(user);
+    setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
+    return meDTO(user);
+  });
+
+  app.post('/api/auth/logout', async (req, reply) => {
+    const auth = resolveToken(req.cookies[SESSION_COOKIE]);
+    if (auth) deleteSession(auth.session.id);
+    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  app.get('/api/auth/me', async (req) => {
+    const auth = resolveToken(req.cookies[SESSION_COOKIE]);
+    if (!auth) throw unauthorized();
+    assertAccess(auth.user);
+    return meDTO(auth.user);
+  });
+
+  app.patch('/api/me', { preHandler: requireAuth }, async (req) => {
+    const user = req.auth.user;
+    const body = parse(updateProfileSchema, req.body);
+    if (body.username && body.username.toLowerCase() !== user.username.toLowerCase()) {
+      if (isAdmin(user)) throw forbidden(txt.errors.adminUsernameLocked);
+      if (body.username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(body.username, undefined, user.id)) {
+        throw conflict(txt.errors.usernameTaken, 'username_taken');
+      }
+    }
+    if (body.avatarFileId) requireOwnPhoto(body.avatarFileId, user);
+    db.prepare(
+      `UPDATE users SET username = COALESCE(?, username), first_name = COALESCE(?, first_name),
+       last_name = COALESCE(?, last_name), bio = COALESCE(?, bio),
+       avatar_file_id = CASE WHEN ? THEN ? ELSE avatar_file_id END WHERE id = ?`,
+    ).run(
+      body.username ?? null,
+      body.firstName ?? null,
+      body.lastName ?? null,
+      body.bio ?? null,
+      body.avatarFileId !== undefined ? 1 : 0,
+      body.avatarFileId ?? null,
+      user.id,
+    );
+    const updated = getUserRow(user.id)!;
+    toAll(EV.userUpdate, userDTO(updated));
+    return meDTO(updated);
+  });
+
+  app.put('/api/me/prefs', { preHandler: requireAuth }, async (req) => {
+    const prefs = parse(prefsSchema, req.body);
+    db.prepare('UPDATE users SET prefs = ? WHERE id = ?').run(JSON.stringify(prefs), req.auth.user.id);
+    return { ok: true };
+  });
+
+  app.post('/api/me/password', { preHandler: requireAuth }, async (req) => {
+    const body = parse(changePasswordSchema, req.body);
+    if (!(await verifyPassword(req.auth.user.password_hash, body.oldPassword))) {
+      throw badRequest(txt.errors.wrongPassword);
+    }
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(body.newPassword), req.auth.user.id);
+    await revokeOthers(req.auth.user.id, req.auth.session.id);
+    return { ok: true };
+  });
+
+  app.get('/api/me/sessions', { preHandler: requireAuth }, async (req) => {
+    const rows = db
+      .prepare('SELECT * FROM sessions WHERE user_id = ? ORDER BY last_used_at DESC')
+      .all(req.auth.user.id) as {
+      id: string;
+      user_agent: string;
+      ip: string;
+      created_at: number;
+      last_used_at: number;
+    }[];
+    return rows.map((r) => ({
+      id: r.id,
+      userAgent: r.user_agent,
+      ip: r.ip,
+      createdAt: r.created_at,
+      lastUsedAt: r.last_used_at,
+      current: r.id === req.auth.session.id,
+    }));
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/me/sessions/:id', { preHandler: requireAuth }, async (req) => {
+    const r = db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(req.params.id, req.auth.user.id);
+    if (!r.changes) throw notFound(txt.errors.sessionNotFound);
+    await disconnectSessions(new Set([req.params.id]), EV.sessionRevoked);
+    return { ok: true };
+  });
+
+  app.delete('/api/me/sessions', { preHandler: requireAuth }, async (req) => {
+    await revokeOthers(req.auth.user.id, req.auth.session.id);
+    return { ok: true };
+  });
+}

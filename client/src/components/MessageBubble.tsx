@@ -1,0 +1,258 @@
+import type { FileDTO, MessageDTO } from '@timba/shared';
+import { Check, CheckCheck, Clock, Download, FileText, Play, Reply } from 'lucide-react';
+import { Fragment, memo, type ReactNode, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { fileUrl } from '../lib/api';
+import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
+import { Avatar, useLongPress } from './ui';
+import { t } from '../strings';
+
+const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[a-zA-Z][a-zA-Z0-9_]{2,31})/g;
+
+export function RichText({ text }: { text: string }) {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    const i = m.index!;
+    if (i > last) out.push(text.slice(last, i));
+    if (m[1]) {
+      out.push(
+        <a key={i} href={m[1]} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
+          {m[1]}
+        </a>,
+      );
+    } else if (m[2]) {
+      out.push(
+        <Link key={i} to={`/u/${m[2].slice(1)}`} onClick={(e) => e.stopPropagation()}>
+          {m[2]}
+        </Link>,
+      );
+    }
+    last = i + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return <>{out.map((x, i) => (typeof x === 'string' ? <Fragment key={`t${i}`}>{x}</Fragment> : x))}</>;
+}
+
+export function MediaGrid({ files, onOpen }: { files: FileDTO[]; onOpen: (index: number) => void }) {
+  const single = files.length === 1;
+  return (
+    <div className={`media-grid n${Math.min(files.length, 4)}${single ? ' single' : ''}`}>
+      {files.map((f, i) => {
+        const ratio = f.width && f.height ? f.width / f.height : 4 / 3;
+        const style = single
+          ? { aspectRatio: String(Math.min(Math.max(ratio, 0.5), 2.2)), width: `min(${f.width ?? 360}px, var(--media-max))` }
+          : undefined;
+        return (
+          <div
+            key={f.id}
+            className="media-cell"
+            style={style}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen(i);
+            }}
+          >
+            {f.kind === 'photo' ? (
+              <img src={fileUrl(f.id, { thumb: f.hasThumb })} alt="" loading="lazy" draggable={false} />
+            ) : (
+              <>
+                <video src={`${fileUrl(f.id)}#t=0.1`} preload="metadata" muted playsInline />
+                <span className="play-btn">
+                  <Play size={22} fill="#fff" />
+                </span>
+                {f.duration ? <span className="media-badge">{duration(f.duration)}</span> : null}
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function FileRow({ f }: { f: FileDTO }) {
+  return (
+    <a className="file-row" href={fileUrl(f.id, { download: true })} download={f.name} onClick={(e) => e.stopPropagation()}>
+      <span className="file-icon">
+        <FileText size={22} />
+        <Download size={14} className="file-dl" />
+      </span>
+      <span className="file-meta">
+        <span className="file-name">{f.name}</span>
+        <span className="file-size">{fileSize(f.size)}</span>
+      </span>
+    </a>
+  );
+}
+
+interface Props {
+  msg: MessageDTO;
+  isGroup: boolean;
+  mine: boolean;
+  read: boolean;
+  first: boolean;
+  last: boolean;
+  selected: boolean;
+  selectionMode: boolean;
+  onMenu: (x: number, y: number, m: MessageDTO) => void;
+  onToggleSelect: (m: MessageDTO) => void;
+  onReplyClick: (id: number) => void;
+  onOpenMedia: (files: FileDTO[], index: number) => void;
+  onSwipeReply: (m: MessageDTO) => void;
+  onUserClick: (userId: number) => void;
+}
+
+function MessageBubble({
+  msg,
+  isGroup,
+  mine,
+  read,
+  first,
+  last,
+  selected,
+  selectionMode,
+  onMenu,
+  onToggleSelect,
+  onReplyClick,
+  onOpenMedia,
+  onSwipeReply,
+  onUserClick,
+}: Props) {
+  const press = useLongPress((x, y) => onMenu(x, y, msg));
+  const rowRef = useRef<HTMLDivElement>(null);
+  const swipe = useRef<{ x: number; y: number; dx: number; active: boolean } | null>(null);
+
+  if (msg.kind === 'service') {
+    return (
+      <div className="service-row" id={`msg-${msg.id}`} {...press}>
+        <span className="service-pill">{msg.text}</span>
+      </div>
+    );
+  }
+
+  const media = msg.attachments.filter((a) => a.kind !== 'file');
+  const files = msg.attachments.filter((a) => a.kind === 'file');
+  const mediaOnly = media.length > 0 && !msg.text && !files.length;
+  const pending = msg.id < 0;
+  const showName = isGroup && !mine && first;
+  const sender = msg.sender;
+
+  const touchHandlers = {
+    onTouchStart: (e: React.TouchEvent) => {
+      press.onTouchStart(e);
+      const touch = e.touches[0]!;
+      swipe.current = { x: touch.clientX, y: touch.clientY, dx: 0, active: false };
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      press.onTouchMove(e);
+      const s = swipe.current;
+      if (!s || selectionMode) return;
+      const touch = e.touches[0]!;
+      const dx = touch.clientX - s.x;
+      const dy = touch.clientY - s.y;
+      if (!s.active && dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.5) s.active = true;
+      if (s.active) {
+        s.dx = Math.max(-80, Math.min(0, dx));
+        if (rowRef.current) {
+          rowRef.current.style.transform = `translateX(${s.dx}px)`;
+          rowRef.current.classList.toggle('swiping', s.dx <= -60);
+        }
+      }
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      press.onTouchEnd(e);
+      const s = swipe.current;
+      if (s?.active) {
+        if (s.dx <= -60) onSwipeReply(msg);
+        if (rowRef.current) {
+          rowRef.current.style.transition = 'transform .2s';
+          rowRef.current.style.transform = '';
+          rowRef.current.classList.remove('swiping');
+          setTimeout(() => rowRef.current && (rowRef.current.style.transition = ''), 200);
+        }
+      }
+      swipe.current = null;
+    },
+  };
+
+  const time = (
+    <span className={`msg-time${mediaOnly ? ' over' : ''}`}>
+      {msg.editedAt && <span className="edited">{t.message.edited}</span>}
+      {timeHM(msg.createdAt)}
+      {mine &&
+        (pending ? <Clock size={13} /> : read ? <CheckCheck size={16} className="ticks read" /> : <Check size={16} className="ticks" />)}
+    </span>
+  );
+
+  return (
+    <div
+      className={`msg-row${mine ? ' out' : ' in'}${last ? ' last' : ''}${first ? ' first' : ''}${selected ? ' selected' : ''}${selectionMode ? ' selecting' : ''}`}
+      id={`msg-${msg.id}`}
+      onClick={() => selectionMode && onToggleSelect(msg)}
+    >
+      {selectionMode && <span className={`select-dot${selected ? ' on' : ''}`}>{selected && <Check size={14} />}</span>}
+      {isGroup && !mine && (
+        <div className="msg-avatar">
+          {last && sender && (
+            <Avatar
+              id={sender.id}
+              name={fullName(sender)}
+              fileId={sender.avatarFileId}
+              size={34}
+              onClick={() => !selectionMode && onUserClick(sender.id)}
+            />
+          )}
+        </div>
+      )}
+      <div className="swipe-wrap" ref={rowRef}>
+        <div
+          className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}`}
+          onContextMenu={press.onContextMenu}
+          {...touchHandlers}
+          onTouchCancel={press.onTouchCancel}
+        >
+          {showName && sender && (
+            <div className="msg-sender" style={{ color: nameColor(sender.id) }} onClick={() => onUserClick(sender.id)}>
+              {fullName(sender)}
+            </div>
+          )}
+          {msg.forwardedFrom && (
+            <div className="msg-forward">
+              {t.message.forwardedFrom} <b>{msg.forwardedFrom.name}</b>
+            </div>
+          )}
+          {msg.replyTo && (
+            <div
+              className="msg-reply"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!msg.replyTo!.deleted) onReplyClick(msg.replyTo!.id);
+              }}
+            >
+              <b>{msg.replyTo.senderName}</b>
+              <span>{msg.replyTo.text || t.message.fallback}</span>
+            </div>
+          )}
+          {media.length > 0 && <MediaGrid files={media} onOpen={(i) => !selectionMode && onOpenMedia(media, i)} />}
+          {files.map((f) => (
+            <FileRow key={f.id} f={f} />
+          ))}
+          {msg.text ? (
+            <div className="msg-text">
+              <RichText text={msg.text} />
+              {time}
+            </div>
+          ) : (
+            time
+          )}
+        </div>
+        <span className="swipe-icon">
+          <Reply size={18} />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export default memo(MessageBubble);

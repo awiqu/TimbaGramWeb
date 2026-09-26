@@ -1,0 +1,17 @@
+import os from 'node:os';
+import { buildApp } from './app.js';
+import { config } from './config.js';
+import { attachSocket } from './socket.js';
+
+const app = await buildApp({ logger: true });
+attachSocket(app.server);
+await app.listen({ port: config.port, host: config.host });
+
+const lan = Object.values(os.networkInterfaces())
+  .flat()
+  .filter((i) => i && i.family === 'IPv4' && !i.internal)
+  .map((i) => `http://${i!.address}:${config.port}`);
+if (!process.env.ADMIN_PASSWORD) {
+  console.warn('\n  ⚠ ADMIN_PASSWORD не задан — у @admin пароль по умолчанию "admin12345". Смените его в настройках профиля.');
+}
+console.log(`\n  TimbaGram запущен:\n    http://localhost:${config.port}\n${lan.map((u) => `    ${u}`).join('\n')}\n`);

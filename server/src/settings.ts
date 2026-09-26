@@ -1,0 +1,50 @@
+import { APP_VERSION, type AppStatus } from '@timba/shared';
+import { db } from './db.js';
+import { txt } from './strings.js';
+
+interface Settings {
+  maintenance: boolean;
+  maintenanceMessage: string;
+  registrationOpen: boolean;
+  maxUploadMb: number;
+}
+
+const defaults: Settings = {
+  maintenance: false,
+  maintenanceMessage: txt.labels.defaultMaintenance,
+  registrationOpen: true,
+  maxUploadMb: 100,
+};
+
+let cache: Settings | null = null;
+
+export function getSettings(): Settings {
+  if (cache) return cache;
+  const rows = db.prepare('SELECT key, value FROM app_settings').all() as { key: string; value: string }[];
+  const s: Settings = { ...defaults };
+  for (const r of rows) {
+    if (r.key in s) (s as unknown as Record<string, unknown>)[r.key] = JSON.parse(r.value);
+  }
+  cache = s;
+  return s;
+}
+
+export function updateSettings(patch: Partial<Settings>): Settings {
+  const stmt = db.prepare(
+    'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  );
+  for (const [k, v] of Object.entries(patch)) {
+    if (v !== undefined && k in defaults) stmt.run(k, JSON.stringify(v));
+  }
+  cache = null;
+  return getSettings();
+}
+
+export function appStatus(): AppStatus {
+  const s = getSettings();
+  return { ...s, version: APP_VERSION };
+}
+
+export function resetSettingsCache() {
+  cache = null;
+}

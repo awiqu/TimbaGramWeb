@@ -1,0 +1,562 @@
+import type { ChatDTO, FileDTO, MessageDTO } from '@timba/shared';
+import {
+  ArrowDown,
+  ArrowLeft,
+  CheckSquare,
+  Copy,
+  Forward,
+  Info,
+  Pencil,
+  Pin,
+  PinOff,
+  Reply,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { post } from '../lib/api';
+import { copyText } from '../lib/clipboard';
+import { dayLabel, fullName, isSameDay, lastSeen, membersLabel, messagePreview } from '../lib/format';
+import { watchChat } from '../lib/socket';
+import {
+  fetchChat,
+  loadMessages,
+  markRead,
+  removeMessages,
+  toast,
+  toastError,
+  ui,
+  upsertChat,
+  useStore,
+} from '../store';
+import Composer, { type ComposerHandle } from './Composer';
+import ForwardDialog from './ForwardDialog';
+import MediaViewer from './MediaViewer';
+import MessageBubble from './MessageBubble';
+import { Avatar, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
+import { t } from '../strings';
+
+export default function ChatView({ chatId }: { chatId: number }) {
+  const chat = useStore((s) => s.chats[chatId]);
+  const [missing, setMissing] = useState(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    watchChat(chatId);
+    if (!useStore.getState().chats[chatId]) {
+      fetchChat(chatId).then((c) => !c && setMissing(true));
+    }
+  }, [chatId]);
+
+  if (missing) {
+    return (
+      <div className="empty-main">
+        <div className="empty-pill">{t.chat.notFound}</div>
+        <button className="btn text" onClick={() => navigate('/')}>
+          {t.chat.toChatList}
+        </button>
+      </div>
+    );
+  }
+  if (!chat) {
+    return (
+      <div className="empty-main">
+        <Spinner />
+      </div>
+    );
+  }
+  return <ChatInner chat={chat} />;
+}
+
+function ChatInner({ chat }: { chat: ChatDTO }) {
+  const chatId = chat.id;
+  const me = useStore((s) => s.me)!;
+  const msgs = useStore((s) => s.messages[chatId]);
+  const users = useStore((s) => s.users);
+  const typing = useStore((s) => s.typing[chatId]);
+  const navigate = useNavigate();
+
+  const [reply, setReply] = useState<MessageDTO | null>(null);
+  const [editing, setEditing] = useState<MessageDTO | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [menu, setMenu] = useState<{ x: number; y: number; msg: MessageDTO } | null>(null);
+  const [forwardIds, setForwardIds] = useState<number[] | null>(null);
+  const [deleteIds, setDeleteIds] = useState<number[] | null>(null);
+  const [viewer, setViewer] = useState<{ files: FileDTO[]; index: number } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [showDown, setShowDown] = useState(false);
+  const [pinIndex, setPinIndex] = useState(0);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<ComposerHandle>(null);
+  const firstUnreadRef = useRef<number>(chat.unreadCount > 0 ? chat.lastReadId : Number.MAX_SAFE_INTEGER);
+  const dragDepth = useRef(0);
+
+  const items = msgs?.items ?? [];
+  const selectionMode = selected.size > 0;
+  const peer = chat.peer ? (users[chat.peer.id] ?? chat.peer) : null;
+  const saved = chat.type === 'private' && peer?.id === me.id;
+  const isGroup = chat.type === 'group';
+
+  // initial load
+  useEffect(() => {
+    if (!useStore.getState().messages[chatId]?.loaded) loadMessages(chatId).catch(toastError);
+    else loadMessages(chatId).catch(() => {});
+  }, [chatId]);
+
+  // edit via ArrowUp from composer
+  useEffect(() => {
+    const onEdit = (e: Event) => {
+      const m = (e as CustomEvent<MessageDTO>).detail;
+      if (m.chatId === chatId) startEdit(m);
+    };
+    window.addEventListener('tg-edit', onEdit);
+    return () => window.removeEventListener('tg-edit', onEdit);
+  });
+
+  // mark as read when visible and near bottom
+  const nearBottom = () => (scrollRef.current ? scrollRef.current.scrollTop > -150 : true);
+  useEffect(() => {
+    if (document.visibilityState === 'visible' && nearBottom()) markRead(chatId);
+  }, [items.length, chatId]);
+  useEffect(() => {
+    const onVis = () => document.visibilityState === 'visible' && nearBottom() && markRead(chatId);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+    };
+  }, [chatId]);
+
+  // scroll to first unread on open
+  const didInitialScroll = useRef(false);
+  useLayoutEffect(() => {
+    if (didInitialScroll.current || !msgs?.loaded) return;
+    didInitialScroll.current = true;
+    const el = document.querySelector('.unread-sep');
+    if (el) el.scrollIntoView({ block: 'center' });
+  }, [msgs?.loaded]);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const fromTop = el.scrollHeight - el.clientHeight + el.scrollTop;
+    if (fromTop < 400 && msgs?.hasMore && !msgs.loading) loadMessages(chatId, true).catch(() => {});
+    setShowDown(el.scrollTop < -300);
+    if (el.scrollTop > -150) markRead(chatId);
+  };
+
+  const scrollToBottom = () => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+
+  const jumpTo = useCallback(
+    async (id: number) => {
+      for (let i = 0; i < 20; i++) {
+        const el = document.getElementById(`msg-${id}`);
+        if (el) {
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          el.classList.add('flash');
+          setTimeout(() => el.classList.remove('flash'), 1500);
+          return;
+        }
+        const st = useStore.getState().messages[chatId];
+        if (!st?.hasMore) break;
+        await loadMessages(chatId, true);
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      toast(t.chat.messageNotFound);
+    },
+    [chatId],
+  );
+
+  function startEdit(m: MessageDTO) {
+    setReply(null);
+    setEditing(m);
+  }
+
+  const toggleSelect = useCallback((m: MessageDTO) => {
+    if (m.id < 0 || m.kind === 'service') return;
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(m.id)) n.delete(m.id);
+      else n.add(m.id);
+      return n;
+    });
+  }, []);
+
+  const onMenu = useCallback((x: number, y: number, msg: MessageDTO) => {
+    if (msg.id < 0) return;
+    setMenu({ x, y, msg });
+  }, []);
+
+  const onOpenMedia = useCallback((files: FileDTO[], index: number) => setViewer({ files, index }), []);
+  const onSwipeReply = useCallback(
+    (m: MessageDTO) => {
+      if (m.id > 0 && chat.me.canSend) {
+        setEditing(null);
+        setReply(m);
+      }
+    },
+    [chat.me.canSend],
+  );
+  const onUserClick = useCallback((userId: number) => ui.openInfo({ kind: 'user', userId }), []);
+
+  const canDeleteForAll = (m: MessageDTO) =>
+    m.senderId === me.id || chat.type === 'private' || chat.me.rights.deleteMessages;
+
+  function menuItems(m: MessageDTO): MenuItem[] {
+    const out: MenuItem[] = [];
+    if (m.kind === 'service') {
+      out.push({ label: t.chat.delete, icon: <Trash2 size={18} />, danger: true, onClick: () => setDeleteIds([m.id]) });
+      return out;
+    }
+    if (chat.me.canSend) out.push({ label: t.chat.reply, icon: <Reply size={18} />, onClick: () => { setEditing(null); setReply(m); } });
+    if (m.senderId === me.id && !m.forwardedFrom && chat.me.canSend)
+      out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
+    if (m.text)
+      out.push({
+        label: t.chat.copyText,
+        icon: <Copy size={18} />,
+        onClick: async () => toast((await copyText(m.text)) ? t.chat.textCopied : t.common.copyFailed),
+      });
+    if (chat.me.canPin) {
+      const pinned = chat.pinned.some((p) => p.id === m.id);
+      out.push({
+        label: pinned ? t.chat.unpin : t.chat.pin,
+        icon: pinned ? <PinOff size={18} /> : <Pin size={18} />,
+        onClick: () => post(`/api/chats/${chatId}/pins`, { messageId: m.id, pinned: !pinned }).catch(toastError),
+      });
+    }
+    out.push({ label: t.chat.forward, icon: <Forward size={18} />, onClick: () => setForwardIds([m.id]) });
+    out.push({ label: t.chat.select, icon: <CheckSquare size={18} />, onClick: () => toggleSelect(m) });
+    out.push({ label: t.chat.delete, icon: <Trash2 size={18} />, danger: true, onClick: () => setDeleteIds([m.id]) });
+    return out;
+  }
+
+  async function doDelete(ids: number[], forAll: boolean) {
+    try {
+      await post('/api/messages/delete', { ids, forAll });
+      removeMessages(chatId, ids);
+      setSelected(new Set());
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  // drag & drop
+  const dropHandlers = chat.me.canSendMedia
+    ? {
+        onDragEnter: (e: React.DragEvent) => {
+          if (!e.dataTransfer.types.includes('Files')) return;
+          dragDepth.current++;
+          setDragOver(true);
+        },
+        onDragLeave: () => {
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (!dragDepth.current) setDragOver(false);
+        },
+        onDragOver: (e: React.DragEvent) => e.preventDefault(),
+        onDrop: (e: React.DragEvent) => {
+          e.preventDefault();
+          dragDepth.current = 0;
+          setDragOver(false);
+          const files = [...e.dataTransfer.files];
+          if (files.length) composerRef.current?.addFiles(files);
+        },
+      }
+    : {};
+
+  // subtitle
+  const typers = Object.entries(typing ?? {})
+    .filter(([id, until]) => until > Date.now() && Number(id) !== me.id)
+    .map(([id]) => users[Number(id)]);
+  let subtitle: React.ReactNode = '';
+  if (typers.length) {
+    subtitle = (
+      <span className="accent">
+        {isGroup
+          ? t.chat.groupTyping(
+              typers
+                .slice(0, 2)
+                .map((u) => u?.firstName || u?.username || t.common.someone)
+                .join(', '),
+              typers.length > 1,
+            )
+          : t.chat.typing}
+      </span>
+    );
+  } else if (isGroup) {
+    subtitle = `${membersLabel(chat.memberCount)}${chat.onlineCount > 1 ? t.chat.online(chat.onlineCount) : ''}`;
+  } else if (peer && !saved) {
+    subtitle = <span className={peer.online ? 'accent' : ''}>{lastSeen(peer)}</span>;
+  }
+
+  const pins = chat.pinned;
+  const pin = pins[Math.min(pinIndex, pins.length - 1)];
+
+  const rendered = useMemo(() => {
+    const out: React.ReactNode[] = [];
+    let unreadShown = false;
+    items.forEach((m, i) => {
+      const prev = items[i - 1];
+      const next = items[i + 1];
+      const newDay = !prev || !isSameDay(prev.createdAt, m.createdAt);
+      const groupBreak = (a: MessageDTO | undefined, b: MessageDTO | undefined) =>
+        !a || !b || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
+      if (newDay) {
+        out.push(
+          <div key={`d${m.id}`} className="day-sep">
+            <span>{dayLabel(m.createdAt)}</span>
+          </div>,
+        );
+      }
+      if (!unreadShown && m.id > firstUnreadRef.current && m.senderId !== me.id && m.id > 0) {
+        unreadShown = true;
+        out.push(
+          <div key="unread" className="unread-sep">
+            {t.chat.unreadMessages}
+          </div>,
+        );
+      }
+      const mine = m.senderId === me.id;
+      out.push(
+        <MessageBubble
+          key={m.clientId && m.id < 0 ? m.clientId : m.id}
+          msg={m}
+          isGroup={isGroup}
+          mine={mine}
+          read={mine && chat.othersReadId >= m.id}
+          first={groupBreak(prev, m) || newDay}
+          last={groupBreak(m, next)}
+          selected={selected.has(m.id)}
+          selectionMode={selectionMode}
+          onMenu={onMenu}
+          onToggleSelect={toggleSelect}
+          onReplyClick={jumpTo}
+          onOpenMedia={onOpenMedia}
+          onSwipeReply={onSwipeReply}
+          onUserClick={onUserClick}
+        />,
+      );
+    });
+    return out;
+  }, [items, selected, selectionMode, chat.othersReadId, isGroup, me.id, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
+
+  return (
+    <div className="chat-view" {...dropHandlers}>
+      {selectionMode ? (
+        <header className="chat-head selection">
+          <button className="icon-btn" onClick={() => setSelected(new Set())}>
+            <X size={22} />
+          </button>
+          <div className="chat-head-title">{t.chat.selected(selected.size)}</div>
+          <button className="icon-btn" onClick={() => setForwardIds([...selected])} aria-label={t.chat.forward}>
+            <Forward size={22} />
+          </button>
+          <button className="icon-btn danger" onClick={() => setDeleteIds([...selected])} aria-label={t.chat.delete}>
+            <Trash2 size={22} />
+          </button>
+        </header>
+      ) : (
+        <header className="chat-head">
+          <button className="icon-btn back-btn" onClick={() => navigate('/')} aria-label={t.common.back}>
+            <ArrowLeft size={22} />
+          </button>
+          <div className="chat-head-main" onClick={() => ui.openInfo({ kind: 'chat' })}>
+            <Avatar
+              id={peer && !isGroup ? peer.id : chat.id}
+              name={chat.title}
+              fileId={isGroup ? chat.avatarFileId : peer?.avatarFileId}
+              size={42}
+              saved={saved}
+            />
+            <div className="chat-head-text">
+              <div className="chat-head-title">{chat.title}</div>
+              <div className="chat-head-sub">{subtitle}</div>
+            </div>
+          </div>
+          <button className="icon-btn" onClick={() => ui.openInfo({ kind: 'chat' })} aria-label={t.chat.info}>
+            <Info size={22} />
+          </button>
+        </header>
+      )}
+
+      {pin && (
+        <div className="pinned-bar" onClick={() => { void jumpTo(pin.id); setPinIndex((i) => (i + 1) % pins.length); }}>
+          <div className="pinned-lines">
+            {pins.slice(0, 4).map((p, i) => (
+              <i key={p.id} className={i === Math.min(pinIndex, pins.length - 1) % 4 ? 'on' : ''} />
+            ))}
+          </div>
+          <div className="pinned-body">
+            <b>{t.chat.pinnedMessage}{pins.length > 1 ? ` #${pins.length - Math.min(pinIndex, pins.length - 1)}` : ''}</b>
+            <span>{messagePreview(pin)}</span>
+          </div>
+          {chat.me.canPin && (
+            <button
+              className="icon-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                post(`/api/chats/${chatId}/pins`, { messageId: pin.id, pinned: false }).catch(toastError);
+              }}
+              aria-label={t.chat.unpin}
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="messages scroll" ref={scrollRef} onScroll={onScroll}>
+        <div className="messages-inner">
+          {msgs?.loading && msgs.hasMore && (
+            <div className="list-loader">
+              <Spinner size={24} />
+            </div>
+          )}
+          {msgs?.loaded && !items.length && (
+            <div className="empty-chat">
+              <div className="empty-pill">{saved ? t.chat.savedEmpty : t.chat.empty}</div>
+            </div>
+          )}
+          {rendered}
+        </div>
+      </div>
+
+      {showDown && (
+        <button className="down-btn" onClick={scrollToBottom} aria-label={t.chat.scrollDown}>
+          <ArrowDown size={22} />
+          {chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
+        </button>
+      )}
+
+      <footer className="chat-foot">
+        {chat.me.canSend ? (
+          <Composer
+            ref={composerRef}
+            chat={chat}
+            reply={reply}
+            editing={editing}
+            onCancelReply={() => setReply(null)}
+            onCancelEdit={() => setEditing(null)}
+            onSent={scrollToBottom}
+          />
+        ) : !chat.me.isMember && isGroup ? (
+          chat.isPublic && !chat.me.isBanned ? (
+            <button
+              className="join-btn"
+              onClick={async () => {
+                try {
+                  upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/join`));
+                } catch (e) {
+                  toastError(e);
+                }
+              }}
+            >
+              {t.chat.joinGroup}
+            </button>
+          ) : (
+            <div className="foot-note">{t.chat.notMember}</div>
+          )
+        ) : chat.me.mutedUntil ? (
+          <div className="foot-note">
+            {t.chat.muted}
+            {chat.me.mutedUntil < 253402300799000 ? ` ${t.common.until(new Date(chat.me.mutedUntil).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' }))}` : ''}
+          </div>
+        ) : (
+          <div className="foot-note">{t.chat.restricted}</div>
+        )}
+      </footer>
+
+      {dragOver && (
+        <div className="drop-zone">
+          <Upload size={42} />
+          <span>{t.chat.dropFiles}</span>
+        </div>
+      )}
+
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={menuItems(menu.msg)}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {forwardIds && (
+        <ForwardDialog
+          fromChatId={chatId}
+          ids={forwardIds}
+          onClose={() => setForwardIds(null)}
+          onDone={() => setSelected(new Set())}
+        />
+      )}
+      {deleteIds && (
+        <DeleteDialog
+          chat={chat}
+          peerName={peer ? fullName(peer) : ''}
+          msgs={items.filter((m) => deleteIds.includes(m.id))}
+          canForAll={(m) => canDeleteForAll(m)}
+          onClose={() => setDeleteIds(null)}
+          onDelete={(forAll) => doDelete(deleteIds, forAll)}
+        />
+      )}
+      {viewer && <MediaViewer files={viewer.files} index={viewer.index} onClose={() => setViewer(null)} />}
+    </div>
+  );
+}
+
+function DeleteDialog({
+  chat,
+  peerName,
+  msgs,
+  canForAll,
+  onClose,
+  onDelete,
+}: {
+  chat: ChatDTO;
+  peerName: string;
+  msgs: MessageDTO[];
+  canForAll: (m: MessageDTO) => boolean;
+  onClose: () => void;
+  onDelete: (forAll: boolean) => void;
+}) {
+  const allForAll = msgs.length > 0 && msgs.every(canForAll);
+  const saved = chat.type === 'private' && chat.peer?.id === useStore.getState().me?.id;
+  const isGroup = chat.type === 'group';
+  const [forAll, setForAll] = useState(true);
+  const n = msgs.length;
+  return (
+    <Modal
+      title={n > 1 ? t.chat.deleteMany(n) : t.chat.deleteOne}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button
+            className="btn text danger"
+            onClick={() => {
+              onClose();
+              onDelete(allForAll && (saved || isGroup || forAll));
+            }}
+          >
+            {t.common.delete}
+          </button>
+        </>
+      }
+    >
+      {allForAll && !saved && !isGroup && (
+        <label className="check-row">
+          <input type="checkbox" checked={forAll} onChange={(e) => setForAll(e.target.checked)} />
+          <span>{t.chat.deleteAlsoFor(peerName || t.chat.peerFallback)}</span>
+        </label>
+      )}
+      {isGroup && allForAll && <p className="muted-text">{t.chat.deleteForAllGroup}</p>}
+      {!allForAll && <p className="muted-text">{t.chat.deleteOnlyForMe}</p>}
+    </Modal>
+  );
+}

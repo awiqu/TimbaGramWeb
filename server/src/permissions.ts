@@ -1,0 +1,172 @@
+import type { AdminRights, GroupPermissions, MyMembership, Role } from '@timba/shared';
+import { isAdmin } from './auth.js';
+import { db, now } from './db.js';
+import { forbidden, notFound } from './errors.js';
+import type { UserRow } from './serialize.js';
+import { txt } from './strings.js';
+
+export interface ChatRow {
+  id: number;
+  type: 'private' | 'group';
+  private_key: string | null;
+  title: string;
+  description: string;
+  avatar_file_id: string | null;
+  is_public: number;
+  public_username: string | null;
+  invite_token: string | null;
+  owner_id: number | null;
+  default_permissions: string;
+  created_at: number;
+  last_activity_at: number;
+}
+
+export interface MemberRow {
+  chat_id: number;
+  user_id: number;
+  role: Role;
+  admin_rights: string;
+  custom_title: string;
+  muted_until: number | null;
+  last_read_id: number;
+  joined_at: number;
+}
+
+export const ALL_RIGHTS: AdminRights = {
+  changeInfo: true,
+  deleteMessages: true,
+  banUsers: true,
+  inviteUsers: true,
+  pinMessages: true,
+  addAdmins: true,
+};
+
+export const NO_RIGHTS: AdminRights = {
+  changeInfo: false,
+  deleteMessages: false,
+  banUsers: false,
+  inviteUsers: false,
+  pinMessages: false,
+  addAdmins: false,
+};
+
+export const DEFAULT_ADMIN_RIGHTS: AdminRights = { ...ALL_RIGHTS, addAdmins: false };
+
+export const DEFAULT_PERMISSIONS: GroupPermissions = {
+  sendMessages: true,
+  sendMedia: true,
+  inviteUsers: true,
+  pinMessages: false,
+};
+
+export function getChat(id: number): ChatRow | undefined {
+  return db.prepare('SELECT * FROM chats WHERE id = ?').get(id) as ChatRow | undefined;
+}
+
+export function requireChat(id: number): ChatRow {
+  const c = getChat(id);
+  if (!c) throw notFound(txt.errors.chatNotFound);
+  return c;
+}
+
+export function getMember(chatId: number, userId: number): MemberRow | undefined {
+  return db.prepare('SELECT * FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, userId) as
+    | MemberRow
+    | undefined;
+}
+
+export function parsePerms(chat: ChatRow): GroupPermissions {
+  return { ...DEFAULT_PERMISSIONS, ...JSON.parse(chat.default_permissions || '{}') };
+}
+
+export function parseRights(m: MemberRow): AdminRights {
+  if (m.role === 'owner') return { ...ALL_RIGHTS };
+  if (m.role === 'admin') return { ...NO_RIGHTS, ...JSON.parse(m.admin_rights || '{}') };
+  return { ...NO_RIGHTS };
+}
+
+export function rightsOf(user: UserRow, chat: ChatRow, member: MemberRow | undefined): AdminRights {
+  if (chat.type === 'group' && isAdmin(user)) return { ...ALL_RIGHTS };
+  if (!member) return { ...NO_RIGHTS };
+  return parseRights(member);
+}
+
+export const isMuted = (m: MemberRow | undefined) => !!m?.muted_until && m.muted_until > now();
+
+export function isChatBanned(chatId: number, userId: number): boolean {
+  const b = db.prepare('SELECT until FROM chat_bans WHERE chat_id = ? AND user_id = ?').get(chatId, userId) as
+    | { until: number | null }
+    | undefined;
+  if (!b) return false;
+  if (b.until !== null && b.until <= now()) {
+    db.prepare('DELETE FROM chat_bans WHERE chat_id = ? AND user_id = ?').run(chatId, userId);
+    return false;
+  }
+  return true;
+}
+
+export function membership(chat: ChatRow, user: UserRow, member = getMember(chat.id, user.id)): MyMembership {
+  const rights = rightsOf(user, chat, member);
+  const isMember = !!member;
+  if (chat.type === 'private') {
+    return {
+      isMember,
+      role: member?.role ?? null,
+      rights: { ...NO_RIGHTS },
+      mutedUntil: null,
+      canSend: isMember,
+      canSendMedia: isMember,
+      canInvite: false,
+      canPin: isMember,
+      isBanned: false,
+    };
+  }
+  const perms = parsePerms(chat);
+  const superUser = isAdmin(user);
+  const elevated = superUser || member?.role === 'owner' || member?.role === 'admin';
+  const active = isMember || superUser;
+  const muted = isMuted(member);
+  return {
+    isMember,
+    role: member?.role ?? null,
+    rights,
+    mutedUntil: muted ? member!.muted_until : null,
+    canSend: active && !muted && (elevated || perms.sendMessages),
+    canSendMedia: active && !muted && (elevated || (perms.sendMessages && perms.sendMedia)),
+    canInvite: active && (rights.inviteUsers || perms.inviteUsers),
+    canPin: active && (rights.pinMessages || perms.pinMessages),
+    isBanned: isChatBanned(chat.id, user.id),
+  };
+}
+
+export function canView(chat: ChatRow, user: UserRow): boolean {
+  if (getMember(chat.id, user.id)) return true;
+  if (chat.type === 'group' && (isAdmin(user) || (chat.is_public && !isChatBanned(chat.id, user.id)))) return true;
+  return false;
+}
+
+export function requireView(chatId: number, user: UserRow): ChatRow {
+  const chat = requireChat(chatId);
+  if (!canView(chat, user)) throw forbidden(txt.errors.noAccess);
+  return chat;
+}
+
+export function requireRight(chat: ChatRow, user: UserRow, right: keyof AdminRights): AdminRights {
+  if (chat.type !== 'group') throw forbidden(txt.errors.groupsOnly);
+  const rights = rightsOf(user, chat, getMember(chat.id, user.id));
+  if (!rights[right]) throw forbidden();
+  return rights;
+}
+
+/** Can `actor` moderate `target` (kick/ban/mute/edit) in the group? */
+export function canActOn(chat: ChatRow, actor: UserRow, target: MemberRow | undefined): boolean {
+  if (target?.user_id === actor.id) return false;
+  // the global admin has power over everyone, including group owners
+  if (isAdmin(actor)) return true;
+  if (target?.role === 'owner') return false;
+  const am = getMember(chat.id, actor.id);
+  if (!am) return false;
+  if (am.role === 'owner') return true;
+  if (am.role === 'admin') return !target || target.role === 'member';
+  return false;
+}

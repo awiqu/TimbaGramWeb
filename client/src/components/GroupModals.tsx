@@ -1,0 +1,396 @@
+import type { AdminRights, BanDTO, ChatDTO, GroupPermissions, MemberDTO, SearchResult, UserDTO } from '@timba/shared';
+import { Camera, Check, Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { del, get, patch, post } from '../lib/api';
+import { fullName, lastSeen } from '../lib/format';
+import { pickAndUploadPhoto } from '../lib/pick';
+import { toast, toastError, upsertChat, useStore } from '../store';
+import { Avatar, Modal, Spinner, Toggle } from './ui';
+import { t } from '../strings';
+
+// ---------- user picker (search + multi select) ----------
+export function UserPicker({
+  selected,
+  onToggle,
+  exclude = [],
+}: {
+  selected: Map<number, UserDTO>;
+  onToggle: (u: UserDTO) => void;
+  exclude?: number[];
+}) {
+  const chats = useStore((s) => s.chats);
+  const meId = useStore((s) => s.me?.id);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<UserDTO[] | null>(null);
+
+  useEffect(() => {
+    const qq = q.trim();
+    if (!qq) {
+      setFound(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      get<SearchResult>(`/api/search?q=${encodeURIComponent(qq)}`)
+        .then((r) => setFound(r.users))
+        .catch(() => {});
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [q]);
+
+  const recent = Object.values(chats)
+    .filter((c) => c.type === 'private' && c.peer && c.peer.id !== meId)
+    .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+    .map((c) => c.peer!);
+  const list = (found ?? recent).filter((u) => u.id !== meId && !exclude.includes(u.id));
+
+  return (
+    <div className="user-picker">
+      {selected.size > 0 && (
+        <div className="chips">
+          {[...selected.values()].map((u) => (
+            <button key={u.id} className="chip" onClick={() => onToggle(u)}>
+              <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={24} />
+              {u.firstName || u.username}
+              <span>×</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="search-box inline">
+        <Search size={18} />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.group.searchUsers} />
+      </div>
+      <div className="picker-list">
+        {!found && recent.length > 0 && <div className="list-section">{t.group.recent}</div>}
+        {list.map((u) => (
+          <button key={u.id} className="chat-item compact" onClick={() => onToggle(u)}>
+            <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={42} />
+            <div className="chat-item-body">
+              <span className="chat-item-title">{fullName(u)}</span>
+              <span className="chat-item-preview">@{u.username}</span>
+            </div>
+            <span className={`select-dot${selected.has(u.id) ? ' on' : ''}`}>{selected.has(u.id) && <Check size={14} />}</span>
+          </button>
+        ))}
+        {found && !list.length && <div className="list-hint">{t.common.nobodyFound}</div>}
+        {!found && !recent.length && <div className="list-hint">{t.group.startTyping}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function AddMembersModal({ chat, exclude, onClose }: { chat: ChatDTO; exclude: number[]; onClose: () => void }) {
+  const [selected, setSelected] = useState<Map<number, UserDTO>>(new Map());
+  const toggle = (u: UserDTO) =>
+    setSelected((s) => {
+      const n = new Map(s);
+      if (n.has(u.id)) n.delete(u.id);
+      else n.set(u.id, u);
+      return n;
+    });
+  return (
+    <Modal
+      title={t.group.addMembersTitle}
+      onClose={onClose}
+      className="picker-modal"
+      footer={
+        <>
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button
+            className="btn text"
+            disabled={!selected.size}
+            onClick={async () => {
+              try {
+                const r = await post<{ added: number }>(`/api/chats/${chat.id}/members`, { userIds: [...selected.keys()] });
+                toast(r.added ? t.group.added(r.added) : t.group.noneAdded);
+                onClose();
+              } catch (e) {
+                toastError(e);
+              }
+            }}
+          >
+            {t.group.add}
+          </button>
+        </>
+      }
+    >
+      <UserPicker selected={selected} onToggle={toggle} exclude={exclude} />
+    </Modal>
+  );
+}
+
+// ---------- edit group ----------
+export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () => void }) {
+  const [title, setTitle] = useState(chat.title);
+  const [description, setDescription] = useState(chat.description);
+  const [avatar, setAvatar] = useState(chat.avatarFileId);
+  const [isPublic, setIsPublic] = useState(chat.isPublic);
+  const [publicUsername, setPublicUsername] = useState(chat.publicUsername ?? '');
+  const [perms, setPerms] = useState<GroupPermissions>(chat.defaultPermissions);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    try {
+      const c = await patch<ChatDTO>(`/api/chats/${chat.id}`, {
+        title,
+        description,
+        avatarFileId: avatar,
+        isPublic,
+        publicUsername: isPublic ? publicUsername : null,
+        defaultPermissions: perms,
+      });
+      upsertChat(c);
+      onClose();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={t.group.editTitle}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button className="btn text" disabled={busy || !title.trim()} onClick={save}>
+            {t.common.save}
+          </button>
+        </>
+      }
+    >
+      <div className="avatar-edit">
+        <button
+          className="avatar-upload"
+          onClick={async () => {
+            try {
+              const f = await pickAndUploadPhoto();
+              if (f) setAvatar(f.id);
+            } catch (e) {
+              toastError(e);
+            }
+          }}
+        >
+          <Avatar id={chat.id} name={title || '?'} fileId={avatar} size={96} />
+          <span className="avatar-upload-icon">
+            <Camera size={26} />
+          </span>
+        </button>
+        {avatar && (
+          <button className="btn text small" onClick={() => setAvatar(null)}>
+            {t.common.removePhoto}
+          </button>
+        )}
+      </div>
+      <label className="field">
+        <span>{t.group.name}</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={64} />
+      </label>
+      <label className="field">
+        <span>{t.group.description}</span>
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={255} rows={3} />
+      </label>
+
+      <div className="settings-group">
+        <div className="settings-row">
+          <div>
+            <div>{t.group.public}</div>
+            <small className="muted-text">
+              {isPublic ? t.group.publicHint : t.group.privateHint}
+            </small>
+          </div>
+          <Toggle checked={isPublic} onChange={setIsPublic} />
+        </div>
+        {isPublic && (
+          <label className="field">
+            <span>{t.group.publicLink}</span>
+            <div className="input-prefix">
+              <b>@</b>
+              <input value={publicUsername} onChange={(e) => setPublicUsername(e.target.value.replace(/\s/g, ''))} placeholder="groupname" />
+            </div>
+          </label>
+        )}
+      </div>
+
+      <div className="settings-group">
+        <div className="settings-caption">{t.group.whatMembersCan}</div>
+        {(Object.keys(t.perms) as (keyof GroupPermissions)[]).map((k) => (
+          <div className="settings-row" key={k}>
+            <span>{t.perms[k]}</span>
+            <Toggle checked={perms[k]} onChange={(v) => setPerms({ ...perms, [k]: v })} />
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+// ---------- admin rights ----------
+export function AdminRightsModal({
+  chat,
+  member,
+  onClose,
+}: {
+  chat: ChatDTO;
+  member: MemberDTO;
+  onClose: () => void;
+}) {
+  const isOwner = chat.me.role === 'owner' || useStore.getState().me?.isAdmin;
+  const [rights, setRights] = useState<AdminRights>(
+    member.role === 'admin'
+      ? member.rights
+      : { changeInfo: true, deleteMessages: true, banUsers: true, inviteUsers: true, pinMessages: true, addAdmins: false },
+  );
+  const [title, setTitle] = useState(member.customTitle);
+  return (
+    <Modal
+      title={member.role === 'admin' ? t.group.rightsTitle : t.group.promoteTitle}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button
+            className="btn text"
+            onClick={async () => {
+              try {
+                await patch(`/api/chats/${chat.id}/members/${member.user.id}`, { role: 'admin', rights, customTitle: title });
+                onClose();
+              } catch (e) {
+                toastError(e);
+              }
+            }}
+          >
+            {t.common.save}
+          </button>
+        </>
+      }
+    >
+      <div className="member-head">
+        <Avatar id={member.user.id} name={fullName(member.user)} fileId={member.user.avatarFileId} size={48} />
+        <div>
+          <b>{fullName(member.user)}</b>
+          <div className="muted-text small">{lastSeen(member.user)}</div>
+        </div>
+      </div>
+      <div className="settings-group">
+        <div className="settings-caption">{t.group.whatAdminCan}</div>
+        {(Object.keys(t.rights) as (keyof AdminRights)[]).map((k) => (
+          <div className="settings-row" key={k}>
+            <span>{t.rights[k]}</span>
+            <Toggle
+              checked={rights[k]}
+              disabled={!isOwner && !chat.me.rights[k]}
+              onChange={(v) => setRights({ ...rights, [k]: v })}
+            />
+          </div>
+        ))}
+      </div>
+      <label className="field">
+        <span>{t.group.customTitle}</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={16} placeholder={t.group.customTitlePlaceholder} />
+      </label>
+    </Modal>
+  );
+}
+
+// ---------- durations for mute / ban ----------
+export function DurationModal({
+  title,
+  onPick,
+  onClose,
+  confirmLabel,
+}: {
+  title: string;
+  onPick: (until: number | null) => void;
+  onClose: () => void;
+  confirmLabel: string;
+}) {
+  const options: [string, number | null][] = [
+    [t.group.durations.hour, 3600_000],
+    [t.group.durations.day, 86400_000],
+    [t.group.durations.week, 7 * 86400_000],
+    [t.group.durations.month, 30 * 86400_000],
+    [t.group.durations.forever, null],
+  ];
+  const [pick, setPick] = useState<number | null>(null);
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button
+            className="btn text danger"
+            onClick={() => {
+              onClose();
+              onPick(pick === null ? null : Date.now() + pick);
+            }}
+          >
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      {options.map(([label, v]) => (
+        <label key={label} className="check-row">
+          <input type="radio" name="dur" checked={pick === v} onChange={() => setPick(v)} />
+          <span>{label}</span>
+        </label>
+      ))}
+    </Modal>
+  );
+}
+
+// ---------- banned list ----------
+export function BansModal({ chat, onClose }: { chat: ChatDTO; onClose: () => void }) {
+  const [bans, setBans] = useState<BanDTO[] | null>(null);
+  const load = () => get<BanDTO[]>(`/api/chats/${chat.id}/bans`).then(setBans).catch(toastError);
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <Modal title={t.group.bannedTitle} onClose={onClose} className="picker-modal">
+      {!bans && <Spinner />}
+      {bans && !bans.length && <div className="list-hint">{t.group.nobodyBanned}</div>}
+      <div className="picker-list">
+        {bans?.map((b) => (
+          <div key={b.user.id} className="chat-item compact">
+            <Avatar id={b.user.id} name={fullName(b.user)} fileId={b.user.avatarFileId} size={42} />
+            <div className="chat-item-body">
+              <span className="chat-item-title">{fullName(b.user)}</span>
+              <span className="chat-item-preview">
+                {b.until ? t.common.until(new Date(b.until).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' })) : t.common.forever}
+              </span>
+            </div>
+            <button
+              className="btn text small"
+              onClick={async () => {
+                try {
+                  await del(`/api/chats/${chat.id}/bans/${b.user.id}`);
+                  void load();
+                } catch (e) {
+                  toastError(e);
+                }
+              }}
+            >
+              {t.group.unban}
+            </button>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}

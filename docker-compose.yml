@@ -1,0 +1,13 @@
+services:
+  timbagram:
+    build: .
+    container_name: timbagram
+    restart: unless-stopped
+    ports:
+      - "8080:3000"
+    env_file:
+      - .env
+    environment:
+      TZ: Europe/Moscow
+    volumes:
+      - ./data:/app/data

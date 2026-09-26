@@ -1,0 +1,273 @@
+import crypto from 'node:crypto';
+import type { ChatDTO, MemberDTO, MessageDTO } from '@timba/shared';
+import { EV } from '@timba/shared';
+import { isAdmin } from '../auth.js';
+import { db, now } from '../db.js';
+import { badRequest, conflict } from '../errors.js';
+import {
+  type ChatRow,
+  type MemberRow,
+  getChat,
+  getMember,
+  membership,
+  parsePerms,
+  parseRights,
+} from '../permissions.js';
+import { isOnline, joinChat, leaveChat, toChat, toUser } from '../realtime.js';
+import {
+  type MessageRow,
+  type UserRow,
+  displayName,
+  getUserRow,
+  messageDTO,
+  messagesDTO,
+  userDTO,
+  usersByIds,
+} from '../serialize.js';
+import { txt } from '../strings.js';
+
+export const newInviteToken = () => crypto.randomBytes(12).toString('base64url');
+
+export function memberIds(chatId: number): number[] {
+  return (db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ?').all(chatId) as { user_id: number }[]).map(
+    (r) => r.user_id,
+  );
+}
+
+export function isUsernameTaken(name: string, exceptChatId?: number, exceptUserId?: number): boolean {
+  const u = db.prepare('SELECT id FROM users WHERE username = ?').get(name) as { id: number } | undefined;
+  if (u && u.id !== exceptUserId) return true;
+  const c = db.prepare('SELECT id FROM chats WHERE public_username = ?').get(name) as { id: number } | undefined;
+  return !!c && c.id !== exceptChatId;
+}
+
+function pinnedFor(chatId: number, viewerId: number): MessageDTO[] {
+  const rows = db
+    .prepare(
+      `SELECT m.* FROM pinned_messages p JOIN messages m ON m.id = p.message_id
+       WHERE p.chat_id = ? AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+       ORDER BY m.id DESC LIMIT 50`,
+    )
+    .all(chatId, viewerId) as MessageRow[];
+  return messagesDTO(rows);
+}
+
+export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
+  const member = getMember(chat.id, viewer.id);
+  const me = membership(chat, viewer, member);
+  const members = db
+    .prepare('SELECT user_id, last_read_id FROM chat_members WHERE chat_id = ?')
+    .all(chat.id) as { user_id: number; last_read_id: number }[];
+
+  const last = db
+    .prepare(
+      `SELECT * FROM messages WHERE chat_id = ?
+       AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+       ORDER BY id DESC LIMIT 1`,
+    )
+    .get(chat.id, viewer.id) as MessageRow | undefined;
+
+  const lastReadId = member?.last_read_id ?? 0;
+  const unread = member
+    ? (
+        db
+          .prepare(
+            `SELECT COUNT(*) c FROM messages WHERE chat_id = ? AND id > ? AND (sender_id IS NULL OR sender_id != ?)
+             AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)`,
+          )
+          .get(chat.id, lastReadId, viewer.id, viewer.id) as { c: number }
+      ).c
+    : 0;
+
+  const othersReadId = members.filter((m) => m.user_id !== viewer.id).reduce((a, m) => Math.max(a, m.last_read_id), 0);
+
+  let peer = null;
+  let title = chat.title;
+  if (chat.type === 'private') {
+    const peerId = members.find((m) => m.user_id !== viewer.id)?.user_id ?? viewer.id;
+    const peerRow = getUserRow(peerId);
+    if (peerRow) {
+      peer = userDTO(peerRow);
+      title = peerId === viewer.id ? txt.labels.savedMessages : displayName(peerRow);
+    }
+  }
+
+  const canSeeInvite = me.canInvite || me.rights.inviteUsers;
+  return {
+    id: chat.id,
+    type: chat.type,
+    title,
+    description: chat.description,
+    avatarFileId: chat.avatar_file_id,
+    isPublic: !!chat.is_public,
+    publicUsername: chat.public_username,
+    inviteToken: canSeeInvite ? chat.invite_token : null,
+    ownerId: chat.owner_id,
+    memberCount: members.length,
+    onlineCount: members.filter((m) => isOnline(m.user_id)).length,
+    peer,
+    lastMessage: last ? messageDTO(last) : null,
+    unreadCount: unread,
+    lastReadId,
+    othersReadId,
+    pinned: pinnedFor(chat.id, viewer.id),
+    defaultPermissions: parsePerms(chat),
+    me,
+    createdAt: chat.created_at,
+    lastActivityAt: chat.last_activity_at,
+  };
+}
+
+export function listChats(viewer: UserRow): ChatDTO[] {
+  const rows = db
+    .prepare(
+      `SELECT c.* FROM chats c JOIN chat_members m ON m.chat_id = c.id
+       WHERE m.user_id = ? ORDER BY c.last_activity_at DESC`,
+    )
+    .all(viewer.id) as ChatRow[];
+  return rows.map((c) => chatDTO(c, viewer));
+}
+
+/** Push a fresh ChatDTO to each member (each gets their own view). */
+export function broadcastChat(chatId: number, extraUserIds: number[] = []) {
+  const chat = getChat(chatId);
+  if (!chat) return;
+  const ids = new Set([...memberIds(chatId), ...extraUserIds]);
+  const users = usersByIds(ids);
+  for (const u of users.values()) toUser(u.id, EV.chatUpdate, chatDTO(chat, u));
+}
+
+export function membersDTO(chatId: number): MemberDTO[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM chat_members WHERE chat_id = ?
+       ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, joined_at`,
+    )
+    .all(chatId) as MemberRow[];
+  const users = usersByIds(rows.map((r) => r.user_id));
+  return rows
+    .filter((r) => users.has(r.user_id))
+    .map((r) => ({
+      user: userDTO(users.get(r.user_id)!),
+      role: r.role,
+      rights: parseRights(r),
+      customTitle: r.custom_title,
+      mutedUntil: r.muted_until && r.muted_until > now() ? r.muted_until : null,
+      joinedAt: r.joined_at,
+    }));
+}
+
+export function addMember(chatId: number, userId: number, role: MemberRow['role'] = 'member', rights = {}) {
+  db.prepare(
+    `INSERT OR IGNORE INTO chat_members (chat_id, user_id, role, admin_rights, joined_at, last_read_id)
+     VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM messages WHERE chat_id = ?))`,
+  ).run(chatId, userId, role, JSON.stringify(rights), now(), chatId);
+  joinChat(userId, chatId);
+}
+
+export function removeMember(chatId: number, userId: number) {
+  db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?').run(chatId, userId);
+  leaveChat(userId, chatId);
+  toUser(userId, EV.chatRemoved, { chatId });
+}
+
+export function touchChat(chatId: number, t = now()) {
+  db.prepare('UPDATE chats SET last_activity_at = ? WHERE id = ?').run(t, chatId);
+}
+
+/** Insert a service message ("X added Y") and broadcast it. */
+export function serviceMessage(chatId: number, actorId: number | null, text: string) {
+  const t = now();
+  const res = db
+    .prepare(`INSERT INTO messages (chat_id, sender_id, kind, text, created_at) VALUES (?, ?, 'service', ?, ?)`)
+    .run(chatId, actorId, text, t);
+  touchChat(chatId, t);
+  const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(res.lastInsertRowid) as MessageRow;
+  toChat(chatId, EV.messageNew, messageDTO(row));
+}
+
+export function getOrCreatePrivate(a: UserRow, b: UserRow): ChatRow {
+  const key = [a.id, b.id].sort((x, y) => x - y).join(':');
+  const existing = db.prepare('SELECT * FROM chats WHERE private_key = ?').get(key) as ChatRow | undefined;
+  if (existing) {
+    // re-add members if someone somehow left
+    for (const u of [a, b]) if (!getMember(existing.id, u.id)) addMember(existing.id, u.id);
+    return existing;
+  }
+  const t = now();
+  const res = db
+    .prepare(`INSERT INTO chats (type, private_key, created_at, last_activity_at) VALUES ('private', ?, ?, ?)`)
+    .run(key, t, t);
+  const id = Number(res.lastInsertRowid);
+  addMember(id, a.id);
+  if (b.id !== a.id) addMember(id, b.id);
+  return getChat(id)!;
+}
+
+export function createGroup(
+  owner: UserRow,
+  input: {
+    title: string;
+    description: string;
+    avatarFileId?: string | null;
+    isPublic: boolean;
+    publicUsername?: string | null;
+    memberIds: number[];
+  },
+): ChatRow {
+  if (input.isPublic) {
+    if (!input.publicUsername) throw badRequest(txt.errors.publicLinkRequired);
+    if (isUsernameTaken(input.publicUsername)) throw conflict(txt.errors.linkTaken, 'username_taken');
+  }
+  const t = now();
+  const chatId = db.transaction(() => {
+    const res = db
+      .prepare(
+        `INSERT INTO chats (type, title, description, avatar_file_id, is_public, public_username, invite_token,
+           owner_id, default_permissions, created_at, last_activity_at)
+         VALUES ('group', ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)`,
+      )
+      .run(
+        input.title,
+        input.description,
+        input.avatarFileId ?? null,
+        input.isPublic ? 1 : 0,
+        input.isPublic ? input.publicUsername : null,
+        newInviteToken(),
+        owner.id,
+        t,
+        t,
+      );
+    const id = Number(res.lastInsertRowid);
+    addMember(id, owner.id, 'owner');
+    return id;
+  })();
+  serviceMessage(chatId, owner.id, txt.service.created(displayName(owner), input.title));
+  const others = usersByIds(input.memberIds.filter((id) => id !== owner.id));
+  for (const u of others.values()) {
+    if (u.is_banned) continue;
+    addMember(chatId, u.id);
+  }
+  if (others.size) {
+    serviceMessage(
+      chatId,
+      owner.id,
+      txt.service.added(displayName(owner), [...others.values()].map(displayName).join(', ')),
+    );
+  }
+  broadcastChat(chatId);
+  return getChat(chatId)!;
+}
+
+export function deleteChat(chatId: number) {
+  const ids = memberIds(chatId);
+  db.prepare('DELETE FROM chats WHERE id = ?').run(chatId);
+  for (const id of ids) {
+    leaveChat(id, chatId);
+    toUser(id, EV.chatRemoved, { chatId });
+  }
+}
+
+export function isGlobalAdmin(u: UserRow) {
+  return isAdmin(u);
+}

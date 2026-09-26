@@ -1,0 +1,387 @@
+import type { AppStatus, ChatDTO, MeDTO, MessageDTO, Prefs, UserDTO } from '@timba/shared';
+import { MESSAGES_PAGE } from '@timba/shared';
+import { create } from 'zustand';
+import { ApiError, get, post, put, setApiErrorHook } from '../lib/api';
+import { applyPrefs, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
+import { t } from '../strings';
+
+export type Phase = 'loading' | 'auth' | 'main' | 'banned' | 'maintenance';
+export type SidebarView = 'chats' | 'settings' | 'profile' | 'appearance' | 'sessions' | 'about' | 'newGroup';
+export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
+
+interface ChatMessages {
+  items: MessageDTO[];
+  hasMore: boolean;
+  loading: boolean;
+  loaded: boolean;
+}
+
+interface Toast {
+  id: number;
+  text: string;
+  kind: 'info' | 'error';
+}
+
+interface State {
+  phase: Phase;
+  me: MeDTO | null;
+  status: AppStatus | null;
+  banReason: string;
+  prefs: Prefs;
+
+  chats: Record<number, ChatDTO>;
+  chatsLoaded: boolean;
+  messages: Record<number, ChatMessages>;
+  users: Record<number, UserDTO>;
+  typing: Record<number, Record<number, number>>;
+  membersVersion: Record<number, number>;
+
+  sidebar: SidebarView;
+  info: InfoTarget | null;
+  adminOpen: boolean;
+  toasts: Toast[];
+}
+
+const emptyMessages = (): ChatMessages => ({ items: [], hasMore: true, loading: false, loaded: false });
+
+export const useStore = create<State>(() => ({
+  phase: 'loading',
+  me: null,
+  status: null,
+  banReason: '',
+  prefs: loadLocalPrefs(),
+  chats: {},
+  chatsLoaded: false,
+  messages: {},
+  users: {},
+  typing: {},
+  membersVersion: {},
+  sidebar: 'chats',
+  info: null,
+  adminOpen: false,
+  toasts: [],
+}));
+
+const set = useStore.setState;
+const st = useStore.getState;
+
+// ---------- global error routing ----------
+setApiErrorHook((e: ApiError) => {
+  if (e.status === 401 && st().phase === 'main') resetSession();
+  else if (e.code === 'banned') set({ phase: 'banned', banReason: String(e.data?.reason ?? '') });
+  else if (e.code === 'maintenance') set({ phase: 'maintenance' });
+});
+
+// ---------- toasts ----------
+let toastId = 0;
+export function toast(text: string, kind: Toast['kind'] = 'info') {
+  const id = ++toastId;
+  set((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
+  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3500);
+}
+
+export function toastError(e: unknown) {
+  if (e instanceof ApiError && (e.code === 'banned' || e.code === 'maintenance' || e.code === 'aborted')) return;
+  toast(e instanceof Error ? e.message : t.common.error, 'error');
+}
+
+// ---------- session ----------
+export function resetSession() {
+  set({
+    phase: 'auth',
+    me: null,
+    chats: {},
+    chatsLoaded: false,
+    messages: {},
+    users: {},
+    typing: {},
+    sidebar: 'chats',
+    info: null,
+    adminOpen: false,
+  });
+}
+
+export async function bootstrap() {
+  try {
+    const status = await get<AppStatus>('/api/app/status');
+    set({ status });
+  } catch {
+    /* offline: continue */
+  }
+  try {
+    const me = await get<MeDTO>('/api/auth/me');
+    setMe(me);
+    set({ phase: 'main' });
+  } catch (e) {
+    if (e instanceof ApiError && (e.code === 'banned' || e.code === 'maintenance')) return;
+    set({ phase: 'auth' });
+  }
+}
+
+export function setMe(me: MeDTO) {
+  const prefs = { ...loadLocalPrefs(), ...me.prefs };
+  saveLocalPrefs(prefs);
+  applyPrefs(prefs);
+  set((s) => ({ me, prefs, users: { ...s.users, [me.id]: me } }));
+}
+
+export function updatePrefs(patch: Prefs) {
+  const prefs = { ...st().prefs, ...patch };
+  set({ prefs });
+  saveLocalPrefs(prefs);
+  applyPrefs(prefs);
+  put('/api/me/prefs', prefs).catch(() => {});
+}
+
+export async function logout() {
+  await post('/api/auth/logout').catch(() => {});
+  resetSession();
+}
+
+// ---------- users ----------
+export function rememberUsers(list: (UserDTO | null | undefined)[]) {
+  const add: Record<number, UserDTO> = {};
+  for (const u of list) if (u) add[u.id] = u;
+  if (Object.keys(add).length) set((s) => ({ users: { ...s.users, ...add } }));
+}
+
+export function patchUser(id: number, patch: Partial<UserDTO>) {
+  set((s) => {
+    const cur = s.users[id];
+    const chats = { ...s.chats };
+    for (const c of Object.values(chats)) {
+      if (c.peer?.id === id) chats[c.id] = { ...c, peer: { ...c.peer, ...patch } };
+    }
+    const me = s.me && s.me.id === id ? { ...s.me, ...patch } : s.me;
+    return { users: cur ? { ...s.users, [id]: { ...cur, ...patch } } : s.users, chats, me };
+  });
+}
+
+// ---------- chats ----------
+export async function loadChats() {
+  const list = await get<ChatDTO[]>('/api/chats');
+  const chats: Record<number, ChatDTO> = {};
+  for (const c of list) chats[c.id] = c;
+  // keep non-member chats being previewed
+  for (const c of Object.values(st().chats)) if (!c.me.isMember && !chats[c.id]) chats[c.id] = c;
+  rememberUsers(list.map((c) => c.peer));
+  set({ chats, chatsLoaded: true });
+}
+
+export function upsertChat(c: ChatDTO) {
+  rememberUsers([c.peer]);
+  set((s) => ({ chats: { ...s.chats, [c.id]: c } }));
+}
+
+export async function fetchChat(id: number): Promise<ChatDTO | null> {
+  try {
+    const c = await get<ChatDTO>(`/api/chats/${id}`);
+    upsertChat(c);
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+export function removeChat(id: number) {
+  set((s) => {
+    const chats = { ...s.chats };
+    delete chats[id];
+    const messages = { ...s.messages };
+    delete messages[id];
+    return { chats, messages };
+  });
+}
+
+export function patchChat(id: number, patch: Partial<ChatDTO>) {
+  set((s) => (s.chats[id] ? { chats: { ...s.chats, [id]: { ...s.chats[id]!, ...patch } } } : {}));
+}
+
+// ---------- messages ----------
+export async function loadMessages(chatId: number, older = false) {
+  const cur = st().messages[chatId] ?? emptyMessages();
+  if (cur.loading || (older && !cur.hasMore)) return;
+  set((s) => ({ messages: { ...s.messages, [chatId]: { ...cur, loading: true } } }));
+  const before = older ? cur.items.find((m) => m.id > 0)?.id : undefined;
+  try {
+    const list = await get<MessageDTO[]>(
+      `/api/chats/${chatId}/messages?limit=${MESSAGES_PAGE}${before ? `&before=${before}` : ''}`,
+    );
+    rememberUsers(list.map((m) => m.sender));
+    set((s) => {
+      const prev = s.messages[chatId] ?? emptyMessages();
+      const pending = prev.items.filter((m) => m.id < 0);
+      const items = older ? [...list, ...prev.items] : [...list, ...pending];
+      return {
+        messages: {
+          ...s.messages,
+          [chatId]: { items, hasMore: list.length >= MESSAGES_PAGE, loading: false, loaded: true },
+        },
+      };
+    });
+  } catch (e) {
+    set((s) => ({ messages: { ...s.messages, [chatId]: { ...cur, loading: false } } }));
+    throw e;
+  }
+}
+
+function chatMsgs(chatId: number) {
+  return st().messages[chatId];
+}
+
+export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
+  rememberUsers([m.sender]);
+  set((s) => {
+    const cm = s.messages[m.chatId];
+    const messages = { ...s.messages };
+    if (cm) {
+      let items = cm.items;
+      if (items.some((x) => x.id === m.id)) {
+        items = items.map((x) => (x.id === m.id ? m : x));
+      } else if (m.clientId && items.some((x) => x.clientId === m.clientId)) {
+        items = items.map((x) => (x.clientId === m.clientId ? m : x));
+      } else {
+        items = [...items, m];
+      }
+      messages[m.chatId] = { ...cm, items };
+    }
+    const chat = s.chats[m.chatId];
+    const chats = { ...s.chats };
+    if (chat && m.id > 0) {
+      const mine = m.senderId === s.me?.id;
+      const isNew = !chat.lastMessage || m.id > chat.lastMessage.id;
+      chats[m.chatId] = {
+        ...chat,
+        lastMessage: isNew ? m : chat.lastMessage,
+        lastActivityAt: isNew ? m.createdAt : chat.lastActivityAt,
+        unreadCount: isNew && !mine && !opts.fromSelf ? chat.unreadCount + 1 : chat.unreadCount,
+        lastReadId: mine && isNew ? m.id : chat.lastReadId,
+      };
+    }
+    return { messages, chats };
+  });
+  if (!st().chats[m.chatId]) void fetchChat(m.chatId);
+}
+
+export function addPending(m: MessageDTO) {
+  set((s) => {
+    const cm = s.messages[m.chatId] ?? { ...emptyMessages(), loaded: true, hasMore: false };
+    return { messages: { ...s.messages, [m.chatId]: { ...cm, items: [...cm.items, m] } } };
+  });
+}
+
+export function dropPending(chatId: number, clientId: string) {
+  set((s) => {
+    const cm = s.messages[chatId];
+    if (!cm) return {};
+    return { messages: { ...s.messages, [chatId]: { ...cm, items: cm.items.filter((x) => x.clientId !== clientId) } } };
+  });
+}
+
+export function replaceMessage(m: MessageDTO) {
+  set((s) => {
+    const cm = s.messages[m.chatId];
+    const messages = cm
+      ? { ...s.messages, [m.chatId]: { ...cm, items: cm.items.map((x) => (x.id === m.id ? m : x)) } }
+      : s.messages;
+    const chat = s.chats[m.chatId];
+    const chats = chat
+      ? {
+          ...s.chats,
+          [m.chatId]: {
+            ...chat,
+            lastMessage: chat.lastMessage?.id === m.id ? m : chat.lastMessage,
+            pinned: chat.pinned.map((p) => (p.id === m.id ? m : p)),
+          },
+        }
+      : s.chats;
+    return { messages, chats };
+  });
+}
+
+export function removeMessages(chatId: number, ids: number[]) {
+  const idset = new Set(ids);
+  const hadLast = !!st().chats[chatId]?.lastMessage && idset.has(st().chats[chatId]!.lastMessage!.id);
+  set((s) => {
+    const cm = s.messages[chatId];
+    const messages = cm
+      ? { ...s.messages, [chatId]: { ...cm, items: cm.items.filter((x) => !idset.has(x.id)) } }
+      : s.messages;
+    const chat = s.chats[chatId];
+    const chats = chat
+      ? { ...s.chats, [chatId]: { ...chat, pinned: chat.pinned.filter((p) => !idset.has(p.id)) } }
+      : s.chats;
+    return { messages, chats };
+  });
+  // refresh last message / unread counters from server
+  if (hadLast || st().chats[chatId]?.unreadCount) void fetchChat(chatId);
+}
+
+export function markReadLocal(chatId: number, userId: number, lastReadId: number) {
+  set((s) => {
+    const chat = s.chats[chatId];
+    if (!chat) return {};
+    if (userId === s.me?.id) {
+      const unread = (s.messages[chatId]?.items ?? []).filter(
+        (m) => m.id > lastReadId && m.senderId !== s.me?.id && m.id > 0,
+      ).length;
+      return {
+        chats: {
+          ...s.chats,
+          [chatId]: {
+            ...chat,
+            lastReadId: Math.max(chat.lastReadId, lastReadId),
+            unreadCount: Math.min(chat.unreadCount, unread),
+          },
+        },
+      };
+    }
+    return { chats: { ...s.chats, [chatId]: { ...chat, othersReadId: Math.max(chat.othersReadId, lastReadId) } } };
+  });
+}
+
+const readTimers: Record<number, ReturnType<typeof setTimeout>> = {};
+export function markRead(chatId: number) {
+  const s = st();
+  const chat = s.chats[chatId];
+  const items = s.messages[chatId]?.items ?? [];
+  const last = [...items].reverse().find((m) => m.id > 0);
+  if (!chat || !chat.me.isMember || !last || last.id <= chat.lastReadId) return;
+  markReadLocal(chatId, s.me!.id, last.id);
+  clearTimeout(readTimers[chatId]);
+  readTimers[chatId] = setTimeout(() => {
+    post(`/api/chats/${chatId}/read`, { messageId: last.id }).catch(() => {});
+  }, 300);
+}
+
+// ---------- typing ----------
+export function setTyping(chatId: number, userId: number) {
+  const until = Date.now() + 5000;
+  set((s) => ({ typing: { ...s.typing, [chatId]: { ...(s.typing[chatId] ?? {}), [userId]: until } } }));
+  setTimeout(() => {
+    set((s) => {
+      const t = { ...(s.typing[chatId] ?? {}) };
+      if ((t[userId] ?? 0) <= Date.now()) delete t[userId];
+      return { typing: { ...s.typing, [chatId]: t } };
+    });
+  }, 5100);
+}
+
+export function clearTyping(chatId: number, userId: number) {
+  set((s) => {
+    const t = { ...(s.typing[chatId] ?? {}) };
+    delete t[userId];
+    return { typing: { ...s.typing, [chatId]: t } };
+  });
+}
+
+export function bumpMembers(chatId: number) {
+  set((s) => ({ membersVersion: { ...s.membersVersion, [chatId]: (s.membersVersion[chatId] ?? 0) + 1 } }));
+}
+
+export const ui = {
+  setSidebar: (sidebar: SidebarView) => set({ sidebar }),
+  openInfo: (info: InfoTarget) => set({ info }),
+  closeInfo: () => set({ info: null }),
+  setAdminOpen: (adminOpen: boolean) => set({ adminOpen }),
+};

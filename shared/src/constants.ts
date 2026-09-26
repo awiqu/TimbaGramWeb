@@ -1,0 +1,30 @@
+export const APP_NAME = 'TimbaGram';
+export const APP_VERSION = '0.1.0';
+
+export const ADMIN_USERNAME = 'admin';
+export const USERNAME_RE = /^[a-zA-Z][a-zA-Z0-9_]{2,31}$/;
+export const MAX_MESSAGE_LENGTH = 4096;
+export const MAX_ATTACHMENTS = 10;
+export const MESSAGES_PAGE = 50;
+/** muted_until value meaning "forever" */
+export const MUTE_FOREVER = 253402300799000;
+
+
+
+/** Socket.IO event names (server -> client) */
+export const EV = {
+  messageNew: 'message:new',
+  messageEdit: 'message:edit',
+  messageDelete: 'message:delete',
+  messageRead: 'message:read',
+  chatUpdate: 'chat:update',
+  chatRemoved: 'chat:removed',
+  membersChanged: 'chat:members',
+  pinsChanged: 'chat:pins',
+  typing: 'typing',
+  presence: 'presence',
+  userUpdate: 'user:update',
+  accountBanned: 'account:banned',
+  sessionRevoked: 'session:revoked',
+  appStatus: 'app:status',
+} as const;

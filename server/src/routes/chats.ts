@@ -1,0 +1,433 @@
+import {
+  EV,
+  MUTE_FOREVER,
+  createGroupSchema,
+  updateGroupSchema,
+  updateMemberSchema,
+  untilSchema,
+} from '@timba/shared';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { isAdmin, requireAuth } from '../auth.js';
+import { db, now } from '../db.js';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import {
+  ALL_RIGHTS,
+  DEFAULT_ADMIN_RIGHTS,
+  type ChatRow,
+  canActOn,
+  getMember,
+  isChatBanned,
+  membership,
+  parseRights,
+  requireChat,
+  requireRight,
+  requireView,
+  rightsOf,
+} from '../permissions.js';
+import { toChat } from '../realtime.js';
+import { type UserRow, displayName, fileDTO, getUserRow, userDTO, usersByIds } from '../serialize.js';
+import {
+  addMember,
+  broadcastChat,
+  chatDTO,
+  createGroup,
+  deleteChat,
+  getOrCreatePrivate,
+  isUsernameTaken,
+  listChats,
+  memberIds,
+  membersDTO,
+  newInviteToken,
+  removeMember,
+  serviceMessage,
+} from '../services/chats.js';
+import { requireOwnPhoto } from '../services/files.js';
+import { markRead, setPinned, sharedMedia } from '../services/messages.js';
+import { intParam, optInt, parse } from '../util.js';
+import { txt } from '../strings.js';
+
+type IdParams = { Params: { id: string } };
+type MemberParams = { Params: { id: string; userId: string } };
+
+function requireGroup(id: number): ChatRow {
+  const chat = requireChat(id);
+  if (chat.type !== 'group') throw badRequest(txt.errors.notAGroup);
+  return chat;
+}
+
+function requireTargetUser(id: number): UserRow {
+  const u = getUserRow(id);
+  if (!u) throw notFound(txt.errors.userNotFound);
+  return u;
+}
+
+function membersChanged(chatId: number) {
+  toChat(chatId, EV.membersChanged, { chatId });
+  broadcastChat(chatId);
+}
+
+/** Pass ownership to the best remaining member (admins first). Returns false if nobody is left. */
+function handOverOwnership(chatId: number, fromUserId: number): boolean {
+  const heir = db
+    .prepare(
+      `SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ?
+       ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, joined_at LIMIT 1`,
+    )
+    .get(chatId, fromUserId) as { user_id: number } | undefined;
+  if (!heir) {
+    db.prepare('UPDATE chats SET owner_id = NULL WHERE id = ?').run(chatId);
+    return false;
+  }
+  db.prepare(`UPDATE chat_members SET role = 'owner', admin_rights = '{}' WHERE chat_id = ? AND user_id = ?`).run(
+    chatId,
+    heir.user_id,
+  );
+  db.prepare('UPDATE chats SET owner_id = ? WHERE id = ?').run(heir.user_id, chatId);
+  return true;
+}
+
+function formatUntil(until: number | null) {
+  if (!until || until >= MUTE_FOREVER) return txt.service.forever;
+  return txt.service.until(new Date(until).toLocaleString(txt.locale, { dateStyle: 'short', timeStyle: 'short' }));
+}
+
+export default async function chatRoutes(app: FastifyInstance) {
+  app.addHook('preHandler', requireAuth);
+
+  app.get('/api/chats', async (req) => listChats(req.auth.user));
+
+  app.get<IdParams>('/api/chats/:id', async (req) => {
+    const chat = requireView(intParam(req.params.id), req.auth.user);
+    return chatDTO(chat, req.auth.user);
+  });
+
+  app.post('/api/chats/private', async (req) => {
+    const { userId } = parse(z.object({ userId: z.number().int().positive() }), req.body);
+    const peer = requireTargetUser(userId);
+    const chat = getOrCreatePrivate(req.auth.user, peer);
+    return chatDTO(chat, req.auth.user);
+  });
+
+  app.post('/api/chats/group', async (req) => {
+    const body = parse(createGroupSchema, req.body);
+    if (body.avatarFileId) requireOwnPhoto(body.avatarFileId, req.auth.user);
+    const chat = createGroup(req.auth.user, body);
+    return chatDTO(chat, req.auth.user);
+  });
+
+  app.patch<IdParams>('/api/chats/:id', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, user, 'changeInfo');
+    const body = parse(updateGroupSchema, req.body);
+    if (body.avatarFileId) requireOwnPhoto(body.avatarFileId, user);
+
+    const isPublic = body.isPublic ?? !!chat.is_public;
+    let publicUsername = body.publicUsername !== undefined ? body.publicUsername : chat.public_username;
+    if (isPublic) {
+      if (!publicUsername) throw badRequest(txt.errors.publicLinkRequired);
+      if (isUsernameTaken(publicUsername, chat.id)) throw conflict(txt.errors.linkTaken, 'username_taken');
+    } else {
+      publicUsername = null;
+    }
+
+    db.prepare(
+      `UPDATE chats SET title = ?, description = ?, avatar_file_id = ?, is_public = ?, public_username = ?,
+       default_permissions = ? WHERE id = ?`,
+    ).run(
+      body.title ?? chat.title,
+      body.description ?? chat.description,
+      body.avatarFileId !== undefined ? body.avatarFileId : chat.avatar_file_id,
+      isPublic ? 1 : 0,
+      publicUsername,
+      body.defaultPermissions ? JSON.stringify(body.defaultPermissions) : chat.default_permissions,
+      chat.id,
+    );
+    if (body.title && body.title !== chat.title) {
+      serviceMessage(chat.id, user.id, txt.service.renamed(displayName(user), body.title));
+    }
+    if (body.avatarFileId !== undefined && body.avatarFileId !== chat.avatar_file_id) {
+      serviceMessage(chat.id, user.id, txt.service.photoChanged(displayName(user)));
+    }
+    broadcastChat(chat.id);
+    return chatDTO(requireChat(chat.id), user);
+  });
+
+  app.delete<IdParams>('/api/chats/:id', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    const m = getMember(chat.id, user.id);
+    if (!isAdmin(user) && m?.role !== 'owner') throw forbidden(txt.errors.onlyOwnerCanDelete);
+    toChat(chat.id, EV.chatRemoved, { chatId: chat.id });
+    deleteChat(chat.id);
+    return { ok: true };
+  });
+
+  app.post<IdParams>('/api/chats/:id/leave', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    const m = getMember(chat.id, user.id);
+    if (!m) throw badRequest(txt.errors.notInGroup);
+    if (m.role === 'owner' && !handOverOwnership(chat.id, user.id)) {
+      deleteChat(chat.id);
+      return { ok: true };
+    }
+    removeMember(chat.id, user.id);
+    serviceMessage(chat.id, user.id, txt.service.left(displayName(user)));
+    membersChanged(chat.id);
+    return { ok: true };
+  });
+
+  app.post<IdParams>('/api/chats/:id/join', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    if (!chat.is_public) throw forbidden(txt.errors.privateGroup);
+    if (isChatBanned(chat.id, user.id)) throw forbidden(txt.errors.bannedInGroup);
+    if (!getMember(chat.id, user.id)) {
+      addMember(chat.id, user.id);
+      serviceMessage(chat.id, user.id, txt.service.joined(displayName(user)));
+      membersChanged(chat.id);
+    }
+    return chatDTO(chat, user);
+  });
+
+  app.get<{ Params: { token: string } }>('/api/invite/:token', async (req) => {
+    const chat = db.prepare('SELECT * FROM chats WHERE invite_token = ?').get(req.params.token) as ChatRow | undefined;
+    if (!chat) throw notFound(txt.errors.invalidInvite);
+    return {
+      id: chat.id,
+      title: chat.title,
+      description: chat.description,
+      avatarFileId: chat.avatar_file_id,
+      memberCount: memberIds(chat.id).length,
+      isMember: !!getMember(chat.id, req.auth.user.id),
+    };
+  });
+
+  app.post<{ Params: { token: string } }>('/api/invite/:token', async (req) => {
+    const user = req.auth.user;
+    const chat = db.prepare('SELECT * FROM chats WHERE invite_token = ?').get(req.params.token) as ChatRow | undefined;
+    if (!chat) throw notFound(txt.errors.invalidInvite);
+    if (isChatBanned(chat.id, user.id)) throw forbidden(txt.errors.bannedInGroup);
+    if (!getMember(chat.id, user.id)) {
+      addMember(chat.id, user.id);
+      serviceMessage(chat.id, user.id, txt.service.joinedByLink(displayName(user)));
+      membersChanged(chat.id);
+    }
+    return chatDTO(chat, user);
+  });
+
+  app.post<IdParams>('/api/chats/:id/invite/reset', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'inviteUsers');
+    db.prepare('UPDATE chats SET invite_token = ? WHERE id = ?').run(newInviteToken(), chat.id);
+    broadcastChat(chat.id);
+    return chatDTO(requireChat(chat.id), req.auth.user);
+  });
+
+  app.get<IdParams>('/api/chats/:id/members', async (req) => {
+    const chat = requireView(intParam(req.params.id), req.auth.user);
+    return membersDTO(chat.id);
+  });
+
+  app.post<IdParams>('/api/chats/:id/members', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    const me = membership(chat, user);
+    if (!me.canInvite) throw forbidden(txt.errors.cannotInvite);
+    const { userIds } = parse(z.object({ userIds: z.array(z.number().int().positive()).min(1).max(100) }), req.body);
+    const added: UserRow[] = [];
+    for (const u of usersByIds(userIds).values()) {
+      if (u.is_banned || getMember(chat.id, u.id)) continue;
+      if (isChatBanned(chat.id, u.id)) {
+        if (!me.rights.banUsers) continue;
+        db.prepare('DELETE FROM chat_bans WHERE chat_id = ? AND user_id = ?').run(chat.id, u.id);
+      }
+      addMember(chat.id, u.id);
+      added.push(u);
+    }
+    if (added.length) {
+      serviceMessage(chat.id, user.id, txt.service.added(displayName(user), added.map(displayName).join(', ')));
+      membersChanged(chat.id);
+    }
+    return { added: added.length };
+  });
+
+  app.patch<MemberParams>('/api/chats/:id/members/:userId', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    const actorRights = requireRight(chat, user, 'addAdmins');
+    const target = getMember(chat.id, intParam(req.params.userId));
+    if (!target) throw notFound(txt.errors.memberNotFound);
+    if (!canActOn(chat, user, target)) throw forbidden(txt.errors.cannotEditRights);
+    if (target.role === 'owner') throw forbidden(txt.errors.ownerRightsViaTransfer);
+    const body = parse(updateMemberSchema, req.body);
+    const actorIsOwner = isAdmin(user) || getMember(chat.id, user.id)?.role === 'owner';
+
+    const role = body.role ?? target.role;
+    let rights = role === 'admin' ? body.rights ?? (target.role === 'admin' ? parseRights(target) : DEFAULT_ADMIN_RIGHTS) : {};
+    if (!actorIsOwner && role === 'admin') {
+      // an admin can only grant rights they have themselves
+      rights = Object.fromEntries(
+        Object.entries(rights).map(([k, v]) => [k, v && actorRights[k as keyof typeof actorRights]]),
+      ) as typeof rights;
+    }
+    db.prepare(
+      'UPDATE chat_members SET role = ?, admin_rights = ?, custom_title = ? WHERE chat_id = ? AND user_id = ?',
+    ).run(
+      role,
+      JSON.stringify(rights),
+      role === 'admin' ? (body.customTitle ?? target.custom_title) : '',
+      chat.id,
+      target.user_id,
+    );
+    membersChanged(chat.id);
+    return { ok: true };
+  });
+
+  app.post<MemberParams>('/api/chats/:id/members/:userId/kick', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, user, 'banUsers');
+    const target = getMember(chat.id, intParam(req.params.userId));
+    if (!target) throw notFound(txt.errors.memberNotFound);
+    if (!canActOn(chat, user, target)) throw forbidden(txt.errors.cannotKick);
+    if (target.role === 'owner') handOverOwnership(chat.id, target.user_id);
+    removeMember(chat.id, target.user_id);
+    const tu = requireTargetUser(target.user_id);
+    serviceMessage(chat.id, user.id, txt.service.kicked(displayName(user), displayName(tu)));
+    membersChanged(chat.id);
+    return { ok: true };
+  });
+
+  app.post<MemberParams>('/api/chats/:id/members/:userId/ban', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, user, 'banUsers');
+    const tu = requireTargetUser(intParam(req.params.userId));
+    const target = getMember(chat.id, tu.id);
+    if (tu.id === user.id || !canActOn(chat, user, target)) throw forbidden(txt.errors.cannotBan);
+    const { until } = parse(untilSchema, req.body);
+    db.prepare(
+      `INSERT INTO chat_bans (chat_id, user_id, banned_by, until, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(chat_id, user_id) DO UPDATE SET until = excluded.until, banned_by = excluded.banned_by`,
+    ).run(chat.id, tu.id, user.id, until, now());
+    if (target?.role === 'owner') handOverOwnership(chat.id, tu.id);
+    if (target) removeMember(chat.id, tu.id);
+    serviceMessage(chat.id, user.id, txt.service.banned(displayName(user), displayName(tu), formatUntil(until)));
+    membersChanged(chat.id);
+    return { ok: true };
+  });
+
+  app.get<IdParams>('/api/chats/:id/bans', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'banUsers');
+    const rows = db
+      .prepare('SELECT * FROM chat_bans WHERE chat_id = ? AND (until IS NULL OR until > ?) ORDER BY created_at DESC')
+      .all(chat.id, now()) as { user_id: number; banned_by: number | null; until: number | null; created_at: number }[];
+    const users = usersByIds(rows.map((r) => r.user_id));
+    return rows
+      .filter((r) => users.has(r.user_id))
+      .map((r) => ({ user: userDTO(users.get(r.user_id)!), bannedBy: r.banned_by, until: r.until, createdAt: r.created_at }));
+  });
+
+  app.delete<MemberParams>('/api/chats/:id/bans/:userId', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'banUsers');
+    db.prepare('DELETE FROM chat_bans WHERE chat_id = ? AND user_id = ?').run(chat.id, intParam(req.params.userId));
+    return { ok: true };
+  });
+
+  app.post<MemberParams>('/api/chats/:id/members/:userId/mute', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, user, 'banUsers');
+    const target = getMember(chat.id, intParam(req.params.userId));
+    if (!target) throw notFound(txt.errors.memberNotFound);
+    if (!canActOn(chat, user, target)) throw forbidden(txt.errors.cannotMute);
+    const { until } = parse(untilSchema, req.body);
+    const value = until ?? MUTE_FOREVER;
+    db.prepare('UPDATE chat_members SET muted_until = ? WHERE chat_id = ? AND user_id = ?').run(value, chat.id, target.user_id);
+    const tu = requireTargetUser(target.user_id);
+    serviceMessage(chat.id, user.id, txt.service.muted(displayName(user), displayName(tu), formatUntil(value)));
+    membersChanged(chat.id);
+    return { ok: true };
+  });
+
+  app.post<MemberParams>('/api/chats/:id/members/:userId/unmute', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, user, 'banUsers');
+    const target = getMember(chat.id, intParam(req.params.userId));
+    if (!target) throw notFound(txt.errors.memberNotFound);
+    if (!canActOn(chat, user, target)) throw forbidden();
+    db.prepare('UPDATE chat_members SET muted_until = NULL WHERE chat_id = ? AND user_id = ?').run(chat.id, target.user_id);
+    const tu = requireTargetUser(target.user_id);
+    serviceMessage(chat.id, user.id, txt.service.unmuted(displayName(user), displayName(tu)));
+    membersChanged(chat.id);
+    return { ok: true };
+  });
+
+  app.post<IdParams>('/api/chats/:id/transfer', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    const me = getMember(chat.id, user.id);
+    if (!isAdmin(user) && me?.role !== 'owner') throw forbidden(txt.errors.onlyOwnerCanTransfer);
+    const { userId } = parse(z.object({ userId: z.number().int().positive() }), req.body);
+    // the global admin may take ownership of any group, joining it if needed
+    if (isAdmin(user) && userId === user.id && !getMember(chat.id, user.id)) addMember(chat.id, user.id);
+    const target = getMember(chat.id, userId);
+    if (!target) throw notFound(txt.errors.memberNotFound);
+    if (target.role === 'owner') return { ok: true };
+    db.transaction(() => {
+      db.prepare(`UPDATE chat_members SET role = 'admin', admin_rights = ? WHERE chat_id = ? AND role = 'owner'`).run(
+        JSON.stringify(ALL_RIGHTS),
+        chat.id,
+      );
+      db.prepare(`UPDATE chat_members SET role = 'owner', admin_rights = '{}' WHERE chat_id = ? AND user_id = ?`).run(
+        chat.id,
+        userId,
+      );
+      db.prepare('UPDATE chats SET owner_id = ? WHERE id = ?').run(userId, chat.id);
+    })();
+    const tu = requireTargetUser(userId);
+    serviceMessage(chat.id, user.id, txt.service.newOwner(displayName(tu)));
+    membersChanged(chat.id);
+    return { ok: true };
+  });
+
+  app.post<IdParams>('/api/chats/:id/read', async (req) => {
+    const { messageId } = parse(z.object({ messageId: z.number().int().positive() }), req.body);
+    markRead(intParam(req.params.id), req.auth.user, messageId);
+    return { ok: true };
+  });
+
+  app.post<IdParams>('/api/chats/:id/pins', async (req) => {
+    const { messageId, pinned } = parse(
+      z.object({ messageId: z.number().int().positive(), pinned: z.boolean() }),
+      req.body,
+    );
+    setPinned(intParam(req.params.id), messageId, req.auth.user, pinned);
+    return { ok: true };
+  });
+
+  app.post<IdParams>('/api/chats/:id/clear', async (req) => {
+    const chat = requireView(intParam(req.params.id), req.auth.user);
+    db.prepare(
+      `INSERT OR IGNORE INTO message_hidden (message_id, user_id) SELECT id, ? FROM messages WHERE chat_id = ?`,
+    ).run(req.auth.user.id, chat.id);
+    return chatDTO(chat, req.auth.user);
+  });
+
+  app.get<IdParams & { Querystring: { kind?: string; before?: string } }>('/api/chats/:id/media', async (req) => {
+    const kind = req.query.kind === 'file' ? 'file' : 'media';
+    const rows = sharedMedia(intParam(req.params.id), req.auth.user, kind, optInt(req.query.before));
+    return rows.map((r) => ({ messageId: r.message_id, file: fileDTO(r) }));
+  });
+
+  app.get<IdParams>('/api/chats/:id/rights', async (req) => {
+    const chat = requireView(intParam(req.params.id), req.auth.user);
+    return rightsOf(req.auth.user, chat, getMember(chat.id, req.auth.user.id));
+  });
+}

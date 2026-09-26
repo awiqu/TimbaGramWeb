@@ -1,0 +1,519 @@
+import type { ChatDTO, FileDTO, MemberDTO, UserDTO } from '@timba/shared';
+import {
+  ArrowLeft,
+  AtSign,
+  Ban,
+  Crown,
+  Info,
+  Link2,
+  LogOut,
+  MessageCircle,
+  MicOff,
+  Pencil,
+  RefreshCw,
+  Shield,
+  ShieldOff,
+  Trash2,
+  User,
+  UserMinus,
+  UserPlus,
+  Volume2,
+  X,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { del, fileUrl, get, patch, post } from '../lib/api';
+import { copyText } from '../lib/clipboard';
+import { duration, fullName, lastSeen, membersLabel } from '../lib/format';
+import { toast, toastError, ui, upsertChat, useStore } from '../store';
+import {
+  AddMembersModal,
+  AdminRightsModal,
+  BansModal,
+  DurationModal,
+  GroupEditModal,
+} from './GroupModals';
+import MediaViewer from './MediaViewer';
+import { FileRow } from './MessageBubble';
+import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner } from './ui';
+import { t } from '../strings';
+
+export default function InfoPanel({ chatId }: { chatId: number }) {
+  const info = useStore((s) => s.info);
+  const chat = useStore((s) => s.chats[chatId]);
+  if (!info || !chat) return null;
+  return (
+    <aside className="info-panel">
+      {info.kind === 'user' ? (
+        <UserInfo userId={info.userId} chat={chat} back={chat.type === 'group' ? () => ui.openInfo({ kind: 'chat' }) : undefined} />
+      ) : chat.type === 'private' ? (
+        <UserInfo userId={chat.peer!.id} chat={chat} />
+      ) : (
+        <GroupInfo chat={chat} />
+      )}
+    </aside>
+  );
+}
+
+function PanelHead({ title, back, right }: { title: string; back?: () => void; right?: React.ReactNode }) {
+  return (
+    <div className="panel-head">
+      {back ? (
+        <button className="icon-btn" onClick={back}>
+          <ArrowLeft size={22} />
+        </button>
+      ) : (
+        <button className="icon-btn" onClick={ui.closeInfo}>
+          <X size={22} />
+        </button>
+      )}
+      <div className="panel-title">{title}</div>
+      {right}
+    </div>
+  );
+}
+
+function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?: () => void }) {
+  const cached = useStore((s) => s.users[userId]);
+  const meId = useStore((s) => s.me?.id);
+  const [user, setUser] = useState<UserDTO | null>(cached ?? null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    get<UserDTO>(`/api/users/${userId}`)
+      .then((u) => setUser(u))
+      .catch(toastError);
+  }, [userId]);
+
+  const u = user ? { ...user, ...(cached ?? {}) } : null;
+  const isPeerOfChat = chat.type === 'private' && chat.peer?.id === userId;
+  const saved = userId === meId;
+
+  if (!u) {
+    return (
+      <>
+        <PanelHead title={t.info.title} back={back} />
+        <Spinner />
+      </>
+    );
+  }
+  return (
+    <>
+      <PanelHead title={t.info.title} back={back} />
+      <div className="panel-scroll scroll">
+        <div className="profile-hero">
+          <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={120} saved={saved && isPeerOfChat} />
+          <h2>{saved && isPeerOfChat ? t.common.savedMessages : fullName(u)}</h2>
+          {!saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>}
+        </div>
+        <div className="info-rows">
+          <button className="info-row" onClick={async () => toast((await copyText(`@${u.username}`)) ? t.info.usernameCopied : t.common.copyFailed)}>
+            <AtSign size={22} />
+            <div>
+              <div>@{u.username}</div>
+              <small>{t.info.usernameLabel}</small>
+            </div>
+          </button>
+          {u.bio && (
+            <div className="info-row">
+              <Info size={22} />
+              <div>
+                <div className="pre-wrap">{u.bio}</div>
+                <small>{t.info.bio}</small>
+              </div>
+            </div>
+          )}
+          {!isPeerOfChat && (
+            <button
+              className="info-row"
+              onClick={async () => {
+                try {
+                  const c = await post<ChatDTO>('/api/chats/private', { userId: u.id });
+                  upsertChat(c);
+                  navigate(`/c/${c.id}`);
+                } catch (e) {
+                  toastError(e);
+                }
+              }}
+            >
+              <MessageCircle size={22} />
+              <div>
+                <div>{t.info.writeMessage}</div>
+              </div>
+            </button>
+          )}
+        </div>
+        {isPeerOfChat && <SharedMedia chatId={chat.id} />}
+      </div>
+    </>
+  );
+}
+
+function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label: string; node: React.ReactNode } }) {
+  const [tab, setTab] = useState<'extra' | 'media' | 'file'>(extraTab ? 'extra' : 'media');
+  const [items, setItems] = useState<{ messageId: number; file: FileDTO }[] | null>(null);
+  const [viewer, setViewer] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (tab === 'extra') return;
+    setItems(null);
+    get<{ messageId: number; file: FileDTO }[]>(`/api/chats/${chatId}/media?kind=${tab}`)
+      .then(setItems)
+      .catch(toastError);
+  }, [tab, chatId]);
+
+  return (
+    <div className="shared">
+      <div className="tabs">
+        {extraTab && (
+          <button className={tab === 'extra' ? 'on' : ''} onClick={() => setTab('extra')}>
+            {extraTab.label}
+          </button>
+        )}
+        <button className={tab === 'media' ? 'on' : ''} onClick={() => setTab('media')}>
+          {t.info.media}
+        </button>
+        <button className={tab === 'file' ? 'on' : ''} onClick={() => setTab('file')}>
+          {t.info.files}
+        </button>
+      </div>
+      {tab === 'extra' && extraTab?.node}
+      {tab !== 'extra' && !items && <Spinner />}
+      {tab !== 'extra' && items && !items.length && <div className="list-hint">{tab === 'media' ? t.info.noMedia : t.info.noFiles}</div>}
+      {tab === 'media' && items && (
+        <div className="shared-grid">
+          {items.map((it, i) => (
+            <button key={`${it.messageId}-${it.file.id}`} className="shared-cell" onClick={() => setViewer(i)}>
+              {it.file.kind === 'photo' ? (
+                <img src={fileUrl(it.file.id, { thumb: it.file.hasThumb })} alt="" loading="lazy" />
+              ) : (
+                <>
+                  <video src={`${fileUrl(it.file.id)}#t=0.1`} preload="metadata" muted playsInline />
+                  <span className="media-badge">{duration(it.file.duration) || t.info.video}</span>
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === 'file' && items && (
+        <div className="shared-files">
+          {items.map((it) => (
+            <FileRow key={`${it.messageId}-${it.file.id}`} f={it.file} />
+          ))}
+        </div>
+      )}
+      {viewer !== null && items && (
+        <MediaViewer files={items.map((x) => x.file)} index={viewer} onClose={() => setViewer(null)} />
+      )}
+    </div>
+  );
+}
+
+function GroupInfo({ chat }: { chat: ChatDTO }) {
+  const me = useStore((s) => s.me)!;
+  const version = useStore((s) => s.membersVersion[chat.id] ?? 0);
+  const users = useStore((s) => s.users);
+  const [members, setMembers] = useState<MemberDTO[] | null>(null);
+  const [modal, setModal] = useState<
+    | { kind: 'edit' | 'add' | 'bans' | 'leave' | 'delete' | 'takeOwner' }
+    | { kind: 'rights' | 'mute' | 'ban' | 'kick' | 'transfer'; member: MemberDTO }
+    | null
+  >(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; member: MemberDTO } | null>(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    get<MemberDTO[]>(`/api/chats/${chat.id}/members`).then(setMembers).catch(toastError);
+  }, [chat.id, version]);
+
+  const r = chat.me.rights;
+  const iAmOwner = chat.me.role === 'owner' || me.isAdmin;
+  const link = chat.isPublic && chat.publicUsername
+    ? `${location.origin}/u/${chat.publicUsername}`
+    : chat.inviteToken
+      ? `${location.origin}/join/${chat.inviteToken}`
+      : null;
+
+  const canActOn = (m: MemberDTO) => {
+    if (m.user.id === me.id) return false;
+    if (me.isAdmin) return true;
+    if (m.role === 'owner') return false;
+    if (chat.me.role === 'owner') return true;
+    return chat.me.role === 'admin' && m.role === 'member';
+  };
+
+  function memberMenu(m: MemberDTO): MenuItem[] {
+    const out: MenuItem[] = [
+      { label: t.info.openProfile, icon: <User size={18} />, onClick: () => ui.openInfo({ kind: 'user', userId: m.user.id }) },
+    ];
+    if (m.user.id !== me.id) {
+      out.push({
+        label: t.info.writeMessage,
+        icon: <MessageCircle size={18} />,
+        onClick: async () => {
+          try {
+            const c = await post<ChatDTO>('/api/chats/private', { userId: m.user.id });
+            upsertChat(c);
+            navigate(`/c/${c.id}`);
+          } catch (e) {
+            toastError(e);
+          }
+        },
+      });
+    }
+    if (canActOn(m)) {
+      if (r.addAdmins && m.role !== 'owner') {
+        if (m.role === 'member') {
+          out.push({ label: t.info.promote, icon: <Shield size={18} />, onClick: () => setModal({ kind: 'rights', member: m }) });
+        } else {
+          out.push({ label: t.info.editRights, icon: <Shield size={18} />, onClick: () => setModal({ kind: 'rights', member: m }) });
+          out.push({
+            label: t.info.demote,
+            icon: <ShieldOff size={18} />,
+            onClick: () => patch(`/api/chats/${chat.id}/members/${m.user.id}`, { role: 'member' }).catch(toastError),
+          });
+        }
+      }
+      if (r.banUsers) {
+        if (m.mutedUntil) {
+          out.push({
+            label: t.info.unmute,
+            icon: <Volume2 size={18} />,
+            onClick: () => post(`/api/chats/${chat.id}/members/${m.user.id}/unmute`).catch(toastError),
+          });
+        } else {
+          out.push({ label: t.info.mute, icon: <MicOff size={18} />, onClick: () => setModal({ kind: 'mute', member: m }) });
+        }
+        out.push({ label: t.info.kick, icon: <UserMinus size={18} />, danger: true, onClick: () => setModal({ kind: 'kick', member: m }) });
+        out.push({ label: t.info.ban, icon: <Ban size={18} />, danger: true, onClick: () => setModal({ kind: 'ban', member: m }) });
+      }
+      if (iAmOwner && m.role !== 'owner') {
+        out.push({ label: t.info.transfer, icon: <Crown size={18} />, danger: true, onClick: () => setModal({ kind: 'transfer', member: m }) });
+      }
+    }
+    return out;
+  }
+
+  const membersNode = (
+    <div className="members">
+      {chat.me.canInvite && chat.me.isMember && (
+        <button className="info-row accent-row" onClick={() => setModal({ kind: 'add' })}>
+          <UserPlus size={22} />
+          <div>{t.info.addMembers}</div>
+        </button>
+      )}
+      {!members && <Spinner />}
+      {members?.map((m) => {
+        const u = { ...m.user, ...(users[m.user.id] ?? {}) };
+        return (
+          <button
+            key={m.user.id}
+            className="chat-item compact"
+            onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, member: m })}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ x: e.clientX, y: e.clientY, member: m });
+            }}
+          >
+            <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={42} online={u.online} />
+            <div className="chat-item-body">
+              <span className="chat-item-title">
+                {fullName(u)}
+                {m.mutedUntil && <MicOff size={13} className="muted-icon" />}
+              </span>
+              <span className={`chat-item-preview${u.online ? ' accent' : ''}`}>{lastSeen(u)}</span>
+            </div>
+            {m.role !== 'member' && (
+              <span className="role-tag">{m.role === 'owner' ? t.info.roleOwner : m.customTitle || t.info.roleAdmin}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <>
+      <PanelHead
+        title={t.info.groupTitle}
+        right={
+          r.changeInfo ? (
+            <button className="icon-btn" onClick={() => setModal({ kind: 'edit' })} aria-label={t.info.edit}>
+              <Pencil size={20} />
+            </button>
+          ) : undefined
+        }
+      />
+      <div className="panel-scroll scroll">
+        <div className="profile-hero">
+          <Avatar id={chat.id} name={chat.title} fileId={chat.avatarFileId} size={120} />
+          <h2>{chat.title}</h2>
+          <div className="muted-text">
+            {membersLabel(chat.memberCount)}
+            {chat.onlineCount > 0 ? t.info.online(chat.onlineCount) : ''}
+          </div>
+        </div>
+        <div className="info-rows">
+          {chat.description && (
+            <div className="info-row">
+              <Info size={22} />
+              <div>
+                <div className="pre-wrap">{chat.description}</div>
+                <small>{t.info.description}</small>
+              </div>
+            </div>
+          )}
+          {link && (
+            <div className="info-row">
+              <Link2 size={22} />
+              <button className="info-row-main" onClick={async () => toast((await copyText(link)) ? t.info.linkCopied : t.common.copyFailed)}>
+                <div className="break">{chat.isPublic ? `@${chat.publicUsername}` : link}</div>
+                <small>{chat.isPublic ? t.info.publicLinkHint : t.info.inviteLinkHint}</small>
+              </button>
+              {!chat.isPublic && r.inviteUsers && (
+                <button
+                  className="icon-btn"
+                  aria-label={t.info.resetLink}
+                  onClick={async () => {
+                    try {
+                      upsertChat(await post<ChatDTO>(`/api/chats/${chat.id}/invite/reset`));
+                      toast(t.info.linkReset);
+                    } catch (e) {
+                      toastError(e);
+                    }
+                  }}
+                >
+                  <RefreshCw size={18} />
+                </button>
+              )}
+            </div>
+          )}
+          {me.isAdmin && chat.me.role !== 'owner' && (
+            <button className="info-row accent-row" onClick={() => setModal({ kind: 'takeOwner' })}>
+              <Crown size={22} />
+              <div>{t.info.becomeOwner}</div>
+            </button>
+          )}
+          {r.banUsers && (
+            <button className="info-row" onClick={() => setModal({ kind: 'bans' })}>
+              <Ban size={22} />
+              <div>{t.info.banned}</div>
+            </button>
+          )}
+        </div>
+
+        <SharedMedia chatId={chat.id} extraTab={{ label: t.info.members, node: membersNode }} />
+
+        <div className="info-rows danger-rows">
+          {chat.me.isMember && (
+            <button className="info-row danger" onClick={() => setModal({ kind: 'leave' })}>
+              <LogOut size={22} />
+              <div>{t.info.leaveGroup}</div>
+            </button>
+          )}
+          {iAmOwner && (
+            <button className="info-row danger" onClick={() => setModal({ kind: 'delete' })}>
+              <Trash2 size={22} />
+              <div>{t.info.deleteGroup}</div>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={memberMenu(menu.member)} onClose={() => setMenu(null)} />}
+      {modal?.kind === 'edit' && <GroupEditModal chat={chat} onClose={() => setModal(null)} />}
+      {modal?.kind === 'add' && (
+        <AddMembersModal chat={chat} exclude={members?.map((m) => m.user.id) ?? []} onClose={() => setModal(null)} />
+      )}
+      {modal?.kind === 'bans' && <BansModal chat={chat} onClose={() => setModal(null)} />}
+      {modal?.kind === 'rights' && <AdminRightsModal chat={chat} member={modal.member} onClose={() => setModal(null)} />}
+      {modal?.kind === 'mute' && (
+        <DurationModal
+          title={t.info.muteTitle(fullName(modal.member.user))}
+          confirmLabel={t.info.muteConfirm}
+          onClose={() => setModal(null)}
+          onPick={(until) => post(`/api/chats/${chat.id}/members/${modal.member.user.id}/mute`, { until }).catch(toastError)}
+        />
+      )}
+      {modal?.kind === 'ban' && (
+        <DurationModal
+          title={t.info.banTitle(fullName(modal.member.user))}
+          confirmLabel={t.info.banConfirm}
+          onClose={() => setModal(null)}
+          onPick={(until) => post(`/api/chats/${chat.id}/members/${modal.member.user.id}/ban`, { until }).catch(toastError)}
+        />
+      )}
+      {modal?.kind === 'kick' && (
+        <Confirm
+          title={t.info.kickTitle}
+          text={t.info.kickText(fullName(modal.member.user))}
+          confirmLabel={t.info.kickConfirm}
+          danger
+          onClose={() => setModal(null)}
+          onConfirm={() => post(`/api/chats/${chat.id}/members/${modal.member.user.id}/kick`).catch(toastError)}
+        />
+      )}
+      {modal?.kind === 'transfer' && (
+        <Confirm
+          title={t.info.transferTitle}
+          text={t.info.transferText(fullName(modal.member.user))}
+          confirmLabel={t.info.transferConfirm}
+          danger
+          onClose={() => setModal(null)}
+          onConfirm={() => post(`/api/chats/${chat.id}/transfer`, { userId: modal.member.user.id }).catch(toastError)}
+        />
+      )}
+      {modal?.kind === 'takeOwner' && (
+        <Confirm
+          title={t.info.becomeOwnerTitle}
+          text={t.info.becomeOwnerText(chat.title)}
+          confirmLabel={t.info.becomeOwnerTitle}
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            try {
+              await post(`/api/chats/${chat.id}/transfer`, { userId: me.id });
+              toast(t.info.becomeOwnerDone);
+            } catch (e) {
+              toastError(e);
+            }
+          }}
+        />
+      )}
+      {modal?.kind === 'leave' && (
+        <Confirm
+          title={t.info.leaveTitle}
+          text={t.info.leaveText(chat.title, chat.me.role === 'owner')}
+          confirmLabel={t.info.leaveConfirm}
+          danger
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            try {
+              await post(`/api/chats/${chat.id}/leave`);
+              navigate('/');
+            } catch (e) {
+              toastError(e);
+            }
+          }}
+        />
+      )}
+      {modal?.kind === 'delete' && (
+        <Confirm
+          title={t.info.deleteTitle}
+          text={t.info.deleteText(chat.title)}
+          confirmLabel={t.common.delete}
+          danger
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            try {
+              await del(`/api/chats/${chat.id}`);
+              navigate('/');
+            } catch (e) {
+              toastError(e);
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}

@@ -1,0 +1,131 @@
+import type { ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
+import { t } from '../strings';
+
+export const fullName = (u: Pick<UserDTO, 'firstName' | 'lastName' | 'username'>) =>
+  `${u.firstName} ${u.lastName}`.trim() || `@${u.username}`;
+
+export const initials = (name: string) =>
+  name
+    .replace(/^@/, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => [...w][0]?.toUpperCase() ?? '')
+    .join('') || '?';
+
+const AVATAR_COLORS = ['#e17076', '#faa774', '#a695e7', '#7bc862', '#6ec9cb', '#65aadd', '#ee7aae', '#f5b54a'];
+export const avatarColor = (id: number) => AVATAR_COLORS[Math.abs(id) % AVATAR_COLORS.length]!;
+export const nameColor = (id: number) => ['#d9534f', '#e67e22', '#8e44ad', '#27ae60', '#16a085', '#2980b9', '#c2185b', '#d4a017'][Math.abs(id) % 8]!;
+
+const pad = (n: number) => String(n).padStart(2, '0');
+export const timeHM = (ts: number) => {
+  const d = new Date(ts);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const sameDay = (a: Date, b: Date) =>
+  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+export function chatListTime(ts: number) {
+  const d = new Date(ts);
+  const n = new Date();
+  if (sameDay(d, n)) return timeHM(ts);
+  const diff = (n.getTime() - ts) / 86400000;
+  if (diff < 7) return d.toLocaleDateString(t.locale, { weekday: 'short' });
+  return d.toLocaleDateString(t.locale, { day: '2-digit', month: '2-digit', year: '2-digit' });
+}
+
+export function dayLabel(ts: number) {
+  const d = new Date(ts);
+  const n = new Date();
+  if (sameDay(d, n)) return t.format.today;
+  const y = new Date(n);
+  y.setDate(n.getDate() - 1);
+  if (sameDay(d, y)) return t.format.yesterday;
+  return d.toLocaleDateString(t.locale, {
+    day: 'numeric',
+    month: 'long',
+    year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric',
+  });
+}
+
+export const isSameDay = (a: number, b: number) => sameDay(new Date(a), new Date(b));
+
+export function lastSeen(u: UserDTO) {
+  if (u.online) return t.format.online;
+  if (!u.lastSeenAt) return t.format.seenLongAgo;
+  const diff = Date.now() - u.lastSeenAt;
+  if (diff < 60_000) return t.format.seenJustNow;
+  if (diff < 3600_000) return t.format.seenMinutesAgo(Math.floor(diff / 60_000));
+  if (isSameDay(u.lastSeenAt, Date.now())) return t.format.seenAt(timeHM(u.lastSeenAt));
+  return t.format.seenOn(dayLabel(u.lastSeenAt).toLowerCase(), timeHM(u.lastSeenAt));
+}
+
+export function fileSize(n: number) {
+  if (n < 1024) return `${n} ${t.format.bytes[0]}`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} ${t.format.bytes[1]}`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} ${t.format.bytes[2]}`;
+  return `${(n / 1024 ** 3).toFixed(2)} ${t.format.bytes[3]}`;
+}
+
+export function duration(sec: number | null) {
+  if (!sec) return '';
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${pad(s % 60)}`;
+}
+
+export function plural(n: number, one: string, few: string, many: string) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+export const membersLabel = (n: number) => `${n} ${plural(n, ...t.format.member)}`;
+
+export function messagePreview(m: MessageDTO | null): string {
+  if (!m) return '';
+  if (m.kind === 'service') return m.text;
+  if (m.text) return m.text.replace(/\s+/g, ' ');
+  const a = m.attachments;
+  if (!a.length) return '';
+  if (a.every((x) => x.kind === 'photo')) return a.length > 1 ? t.format.photos(a.length) : t.format.photo;
+  if (a.every((x) => x.kind === 'video')) return a.length > 1 ? t.format.videos(a.length) : t.format.video;
+  if (a.every((x) => x.kind === 'file')) return a.length > 1 ? t.format.files(a.length) : a[0]!.name;
+  const media = a.filter((x) => x.kind !== 'file');
+  if (media.length === 1) return media[0]!.kind === 'photo' ? t.format.photo : t.format.video;
+  return t.format.album;
+}
+
+export function chatTitle(c: ChatDTO) {
+  return c.title || t.format.untitled;
+}
+
+export function userAgentLabel(ua: string) {
+  const os = /Windows/.test(ua)
+    ? 'Windows'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /iPhone|iPad/.test(ua)
+        ? 'iOS'
+        : /Mac OS/.test(ua)
+          ? 'macOS'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : t.format.device;
+  const br = /Edg\//.test(ua)
+    ? 'Edge'
+    : /OPR\//.test(ua)
+      ? 'Opera'
+      : /YaBrowser/.test(ua)
+        ? t.format.yandex
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /Chrome\//.test(ua)
+            ? 'Chrome'
+            : /Safari\//.test(ua)
+              ? 'Safari'
+              : t.format.browser;
+  return `${br}, ${os}`;
+}

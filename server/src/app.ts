@@ -1,0 +1,68 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import fastifyCookie from '@fastify/cookie';
+import fastifyMultipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import Fastify from 'fastify';
+import { seedAdmin } from './auth.js';
+import { config, uploadsDir } from './config.js';
+import { initDb } from './db.js';
+import { HttpError } from './errors.js';
+import adminRoutes from './routes/admin.js';
+import authRoutes from './routes/auth.js';
+import chatRoutes from './routes/chats.js';
+import fileRoutes from './routes/files.js';
+import messageRoutes from './routes/messages.js';
+import userRoutes from './routes/users.js';
+import { resetSettingsCache } from './settings.js';
+import { txt } from './strings.js';
+
+export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {}) {
+  fs.mkdirSync(uploadsDir(), { recursive: true });
+  fs.mkdirSync(config.publicDir, { recursive: true });
+  initDb(opts.dbFile ?? path.join(config.dataDir, 'timbagram.db'));
+  resetSettingsCache();
+  await seedAdmin();
+
+  const app = Fastify({
+    logger: opts.logger ? { level: 'info' } : false,
+    disableRequestLogging: true,
+    trustProxy: true,
+    bodyLimit: 1024 * 1024,
+  });
+
+  await app.register(fastifyCookie);
+  await app.register(fastifyMultipart);
+  await app.register(fastifyStatic, { root: config.publicDir, wildcard: false });
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof HttpError) {
+      return reply.status(err.status).send({ error: err.code, message: err.message, ...err.extra });
+    }
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status >= 500) app.log.error(err);
+    const code = (err as { code?: string }).code;
+    const message =
+      code === 'FST_REQ_FILE_TOO_LARGE' ? txt.errors.fileTooLarge : status >= 500 ? txt.errors.internal : (err as Error).message;
+    return reply.status(status).send({ error: code ?? 'error', message });
+  });
+
+  await app.register(authRoutes);
+  await app.register(userRoutes);
+  await app.register(chatRoutes);
+  await app.register(messageRoutes);
+  await app.register(fileRoutes);
+  await app.register(adminRoutes);
+
+  // SPA fallback: any non-API GET serves index.html
+  app.setNotFoundHandler((req, reply) => {
+    if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/socket.io')) {
+      const index = path.join(config.publicDir, 'index.html');
+      if (fs.existsSync(index)) return reply.type('text/html').sendFile('index.html');
+      return reply.type('text/plain').send(txt.labels.clientNotBuilt);
+    }
+    return reply.status(404).send({ error: 'not_found', message: txt.errors.notFound });
+  });
+
+  return app;
+}
