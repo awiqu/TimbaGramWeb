@@ -1,11 +1,12 @@
 import type { ChatDTO, FileDTO, MessageDTO } from '@timba/shared';
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH } from '@timba/shared';
-import { FileText, Image, Paperclip, Pencil, Reply, Send, X, Check } from 'lucide-react';
+import { BarChart3, FileText, Image, Paperclip, Pencil, Reply, Send, X, Check } from 'lucide-react';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { type Upload, patch, post, uploadFile, videoMeta } from '../lib/api';
 import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
-import { addMessage, addPending, dropPending, replaceMessage, toast, toastError, useStore } from '../store';
+import { addMessage, addPending, dropPending, rememberOwnClientId, replaceMessage, toast, toastError, useStore } from '../store';
+import { PollCreateModal } from './Poll';
 import { ContextMenu, ProgressRing } from './ui';
 import { t } from '../strings';
 
@@ -51,6 +52,7 @@ export default function Composer({
   const [text, setText] = useState('');
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -187,6 +189,7 @@ export default function Composer({
     }
 
     const clientId = `c${Date.now()}-${++pendingSeq}`;
+    rememberOwnClientId(clientId);
     const fileIds = readyAtts.map((a) => a.result!.id);
     const replyTo = reply;
     // optimistic text-only messages
@@ -203,6 +206,9 @@ export default function Composer({
           : null,
         forwardedFrom: null,
         attachments: [],
+        poll: null,
+        signature: null,
+        views: null,
         editedAt: null,
         createdAt: Date.now(),
         clientId,
@@ -329,7 +335,7 @@ export default function Composer({
             aria-label={t.composer.attach}
             onClick={(e) => {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setAttachMenu({ x: r.left, y: r.top - 110 });
+              setAttachMenu({ x: r.left, y: r.top - (chat.me.canSendPolls ? 150 : 110) });
             }}
           >
             <Paperclip size={22} />
@@ -339,10 +345,12 @@ export default function Composer({
           ref={taRef}
           rows={1}
           value={text}
-          placeholder={editing ? t.composer.editPlaceholder : t.composer.placeholder}
+          placeholder={
+            editing ? t.composer.editPlaceholder : chat.type === 'channel' ? t.composer.broadcastPlaceholder : t.composer.placeholder
+          }
           onChange={(e) => {
             setText(e.target.value);
-            if (e.target.value) emitTyping(chat.id);
+            if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
@@ -388,7 +396,21 @@ export default function Composer({
           items={[
             { label: t.composer.photoOrVideo, icon: <Image size={18} />, onClick: () => mediaInput.current?.click() },
             { label: t.composer.file, icon: <FileText size={18} />, onClick: () => fileInput.current?.click() },
+            ...(chat.me.canSendPolls
+              ? [{ label: t.composer.poll, icon: <BarChart3 size={18} />, onClick: () => setPollOpen(true) }]
+              : []),
           ]}
+        />
+      )}
+      {pollOpen && (
+        <PollCreateModal
+          chat={chat}
+          replyToId={reply?.id ?? null}
+          onClose={() => setPollOpen(false)}
+          onCreated={() => {
+            onCancelReply();
+            onSent();
+          }}
         />
       )}
     </div>

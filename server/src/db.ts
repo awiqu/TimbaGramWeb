@@ -125,6 +125,48 @@ const migrations: string[] = [
     value TEXT NOT NULL
   );
   `,
+  // v2: channels, polls, notifications
+  `
+  ALTER TABLE chats ADD COLUMN sign_messages INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chat_members ADD COLUMN notify_muted INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE messages ADD COLUMN signature TEXT;
+  ALTER TABLE messages ADD COLUMN poll_id INTEGER REFERENCES polls(id);
+  CREATE INDEX idx_messages_poll ON messages(poll_id) WHERE poll_id IS NOT NULL;
+
+  CREATE TABLE polls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    creator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    question TEXT NOT NULL,
+    options TEXT NOT NULL,
+    anonymous INTEGER NOT NULL DEFAULT 1,
+    multiple INTEGER NOT NULL DEFAULT 0,
+    quiz INTEGER NOT NULL DEFAULT 0,
+    correct_option INTEGER,
+    explanation TEXT NOT NULL DEFAULT '',
+    closed INTEGER NOT NULL DEFAULT 0,
+    close_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_polls_close ON polls(close_at) WHERE close_at IS NOT NULL AND closed = 0;
+
+  CREATE TABLE poll_votes (
+    poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option_idx INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (poll_id, user_id, option_idx)
+  );
+
+  CREATE TABLE push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_push_user ON push_subscriptions(user_id);
+  `,
 ];
 
 export function initDb(file: string): DB {

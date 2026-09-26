@@ -15,6 +15,8 @@ export const config = {
   publicDir: path.resolve(root, process.env.PUBLIC_DIR ?? 'client/dist'),
   adminPassword: process.env.ADMIN_PASSWORD ?? 'admin12345',
   sessionDays: 180,
+  /** contact for push services (VAPID "subject"): mailto: or https: URL */
+  pushContact: process.env.PUSH_CONTACT ?? 'mailto:timbagram@example.com',
 };
 
 export const uploadsDir = () => path.join(config.dataDir, 'uploads');

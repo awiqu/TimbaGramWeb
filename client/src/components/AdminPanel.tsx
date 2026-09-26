@@ -1,5 +1,5 @@
 import type { AdminGroupDTO, AdminStats, AdminUserDTO, AppStatus, ChatDTO } from '@timba/shared';
-import { Ban, BarChart3, LogOut, MessageCircle, Search, Settings2, ShieldCheck, Users, UsersRound, X } from 'lucide-react';
+import { Ban, BarChart3, LogOut, Megaphone, MessageCircle, Search, Settings2, ShieldCheck, Users, UsersRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -65,6 +65,7 @@ function StatsTab() {
     [t.admin.statOnline, s.online],
     [t.admin.statBanned, s.bannedUsers],
     [t.admin.statGroups, s.groups],
+    [t.admin.statChannels, s.channels],
     [t.admin.statPrivate, s.privateChats],
     [t.admin.statMessages, s.messages],
     [t.admin.statFiles, s.files],
@@ -245,9 +246,17 @@ function GroupsTab() {
           <div key={g.id} className="admin-row">
             <Avatar id={g.id} name={g.title} fileId={g.avatarFileId} size={42} />
             <div className="admin-row-body">
-              <b>{g.title}</b>
+              <b className="row-title">
+                {g.type === 'channel' && <Megaphone size={14} className="title-icon" />}
+                {g.title}
+              </b>
               <small>
-                {g.isPublic ? `@${g.publicUsername}` : t.admin.groupPrivate} · {t.admin.groupStats(g.memberCount, g.messageCount)}
+                {g.isPublic
+                  ? `${g.type === 'channel' ? `${t.admin.channelPublic} ` : ''}@${g.publicUsername}`
+                  : g.type === 'channel'
+                    ? t.admin.channelPrivate
+                    : t.admin.groupPrivate}{' '}
+                · {t.admin.groupStats(g.memberCount, g.messageCount)}
                 {g.owner ? t.admin.groupOwner(g.owner.username) : ''}
               </small>
             </div>

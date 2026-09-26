@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, USERNAME_RE } from './constants.js';
+import {
+  MAX_ATTACHMENTS,
+  MAX_MESSAGE_LENGTH,
+  POLL_EXPLANATION_MAX,
+  POLL_MAX_OPTIONS,
+  POLL_MIN_OPTIONS,
+  POLL_OPTION_MAX,
+  POLL_QUESTION_MAX,
+  USERNAME_RE,
+} from './constants.js';
 
 export const usernameSchema = z
   .string()
@@ -44,6 +53,7 @@ export const prefsSchema = z.object({
   accent: z.string().max(16).optional(),
   wallpaper: z.string().max(32).optional(),
   fontSize: z.number().min(12).max(22).optional(),
+  notifySound: z.boolean().optional(),
 });
 
 export const sendMessageSchema = z
@@ -70,9 +80,48 @@ export const forwardSchema = z.object({
   toChatId: z.number().int().positive(),
 });
 
+export const createPollSchema = z
+  .object({
+    question: z.string().trim().min(1, 'Введите вопрос').max(POLL_QUESTION_MAX),
+    options: z
+      .array(z.string().trim().min(1, 'Пустой вариант ответа').max(POLL_OPTION_MAX))
+      .min(POLL_MIN_OPTIONS, `Нужно минимум ${POLL_MIN_OPTIONS} варианта`)
+      .max(POLL_MAX_OPTIONS, `Не больше ${POLL_MAX_OPTIONS} вариантов`),
+    anonymous: z.boolean().optional().default(true),
+    multiple: z.boolean().optional().default(false),
+    quiz: z.boolean().optional().default(false),
+    correctOption: z.number().int().min(0).nullable().optional().default(null),
+    explanation: z.string().trim().max(POLL_EXPLANATION_MAX).optional().default(''),
+    /** seconds until the poll closes automatically (5 min … 30 days) */
+    closePeriod: z.number().int().min(60).max(30 * 86400).nullable().optional().default(null),
+    replyToId: z.number().int().positive().nullable().optional(),
+    clientId: z.string().max(64).optional(),
+  })
+  .refine((v) => new Set(v.options.map((o) => o.toLowerCase())).size === v.options.length, 'Варианты не должны повторяться')
+  .refine((v) => !v.quiz || (v.correctOption !== null && v.correctOption < v.options.length), 'Выберите правильный ответ')
+  .refine((v) => !(v.quiz && v.multiple), 'В викторине можно выбрать только один ответ');
+
+export const votePollSchema = z.object({
+  /** empty = retract the vote */
+  options: z.array(z.number().int().min(0).max(POLL_MAX_OPTIONS - 1)).max(POLL_MAX_OPTIONS),
+});
+
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url().max(1000),
+  keys: z.object({
+    p256dh: z.string().min(1).max(200),
+    auth: z.string().min(1).max(100),
+  }),
+});
+
+export const notificationsSchema = z.object({
+  muted: z.boolean(),
+});
+
 export const groupPermissionsSchema = z.object({
   sendMessages: z.boolean(),
   sendMedia: z.boolean(),
+  sendPolls: z.boolean().optional().default(true),
   inviteUsers: z.boolean(),
   pinMessages: z.boolean(),
 });
@@ -84,6 +133,8 @@ export const adminRightsSchema = z.object({
   inviteUsers: z.boolean(),
   pinMessages: z.boolean(),
   addAdmins: z.boolean(),
+  postMessages: z.boolean().optional().default(false),
+  editMessages: z.boolean().optional().default(false),
 });
 
 export const createGroupSchema = z.object({
@@ -93,6 +144,8 @@ export const createGroupSchema = z.object({
   isPublic: z.boolean().optional().default(false),
   publicUsername: usernameSchema.nullable().optional(),
   memberIds: z.array(z.number().int().positive()).max(200).optional().default([]),
+  /** channels only */
+  signMessages: z.boolean().optional().default(false),
 });
 
 export const updateGroupSchema = z.object({
@@ -102,6 +155,7 @@ export const updateGroupSchema = z.object({
   isPublic: z.boolean().optional(),
   publicUsername: usernameSchema.nullable().optional(),
   defaultPermissions: groupPermissionsSchema.optional(),
+  signMessages: z.boolean().optional(),
 });
 
 export const updateMemberSchema = z.object({

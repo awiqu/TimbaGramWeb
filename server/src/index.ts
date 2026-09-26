@@ -1,10 +1,12 @@
 import os from 'node:os';
 import { buildApp } from './app.js';
 import { config } from './config.js';
+import { startPollTimer } from './services/polls.js';
 import { attachSocket } from './socket.js';
 
 const app = await buildApp({ logger: true });
 attachSocket(app.server);
+startPollTimer();
 await app.listen({ port: config.port, host: config.host });
 
 const lan = Object.values(os.networkInterfaces())

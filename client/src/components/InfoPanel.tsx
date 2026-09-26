@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   AtSign,
   Ban,
+  Bell,
   Crown,
   Info,
   Link2,
@@ -24,8 +25,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { del, fileUrl, get, patch, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
-import { duration, fullName, lastSeen, membersLabel } from '../lib/format';
-import { toast, toastError, ui, upsertChat, useStore } from '../store';
+import { chatMembersLabel, duration, fullName, lastSeen } from '../lib/format';
+import { setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
 import {
   AddMembersModal,
   AdminRightsModal,
@@ -35,7 +36,7 @@ import {
 } from './GroupModals';
 import MediaViewer from './MediaViewer';
 import { FileRow } from './MessageBubble';
-import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner } from './ui';
+import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 
 export default function InfoPanel({ chatId }: { chatId: number }) {
@@ -45,7 +46,7 @@ export default function InfoPanel({ chatId }: { chatId: number }) {
   return (
     <aside className="info-panel">
       {info.kind === 'user' ? (
-        <UserInfo userId={info.userId} chat={chat} back={chat.type === 'group' ? () => ui.openInfo({ kind: 'chat' }) : undefined} />
+        <UserInfo userId={info.userId} chat={chat} back={chat.type !== 'private' ? () => ui.openInfo({ kind: 'chat' }) : undefined} />
       ) : chat.type === 'private' ? (
         <UserInfo userId={chat.peer!.id} chat={chat} />
       ) : (
@@ -69,6 +70,21 @@ function PanelHead({ title, back, right }: { title: string; back?: () => void; r
       )}
       <div className="panel-title">{title}</div>
       {right}
+    </div>
+  );
+}
+
+function NotificationsRow({ chat }: { chat: ChatDTO }) {
+  if (!chat.me.isMember) return null;
+  const on = !chat.me.notificationsMuted;
+  return (
+    <div className="info-row">
+      <Bell size={22} />
+      <div className="info-row-main">
+        <div>{t.info.notifications}</div>
+        <small>{on ? t.info.notificationsOn : t.info.notificationsOff}</small>
+      </div>
+      <Toggle checked={on} onChange={(v) => void setNotifications(chat.id, !v)} />
     </div>
   );
 }
@@ -123,6 +139,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               </div>
             </div>
           )}
+          {isPeerOfChat && !saved && <NotificationsRow chat={chat} />}
           {!isPeerOfChat && (
             <button
               className="info-row"
@@ -223,9 +240,13 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
   const [menu, setMenu] = useState<{ x: number; y: number; member: MemberDTO } | null>(null);
   const navigate = useNavigate();
 
+  const isChannel = chat.type === 'channel';
+  const canSeeMembers = chat.me.canSeeMembers;
+
   useEffect(() => {
+    if (!canSeeMembers) return;
     get<MemberDTO[]>(`/api/chats/${chat.id}/members`).then(setMembers).catch(toastError);
-  }, [chat.id, version]);
+  }, [chat.id, version, canSeeMembers]);
 
   const r = chat.me.rights;
   const iAmOwner = chat.me.role === 'owner' || me.isAdmin;
@@ -276,7 +297,9 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
         }
       }
       if (r.banUsers) {
-        if (m.mutedUntil) {
+        if (isChannel) {
+          // subscribers cannot write anyway: no mute in channels
+        } else if (m.mutedUntil) {
           out.push({
             label: t.info.unmute,
             icon: <Volume2 size={18} />,
@@ -300,7 +323,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
       {chat.me.canInvite && chat.me.isMember && (
         <button className="info-row accent-row" onClick={() => setModal({ kind: 'add' })}>
           <UserPlus size={22} />
-          <div>{t.info.addMembers}</div>
+          <div>{isChannel ? t.info.addSubscribers : t.info.addMembers}</div>
         </button>
       )}
       {!members && <Spinner />}
@@ -336,7 +359,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
   return (
     <>
       <PanelHead
-        title={t.info.groupTitle}
+        title={isChannel ? t.info.channelTitle : t.info.groupTitle}
         right={
           r.changeInfo ? (
             <button className="icon-btn" onClick={() => setModal({ kind: 'edit' })} aria-label={t.info.edit}>
@@ -350,8 +373,8 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
           <Avatar id={chat.id} name={chat.title} fileId={chat.avatarFileId} size={120} />
           <h2>{chat.title}</h2>
           <div className="muted-text">
-            {membersLabel(chat.memberCount)}
-            {chat.onlineCount > 0 ? t.info.online(chat.onlineCount) : ''}
+            {chatMembersLabel(chat)}
+            {!isChannel && chat.onlineCount > 0 ? t.info.online(chat.onlineCount) : ''}
           </div>
         </div>
         <div className="info-rows">
@@ -389,10 +412,11 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
               )}
             </div>
           )}
+          <NotificationsRow chat={chat} />
           {me.isAdmin && chat.me.role !== 'owner' && (
             <button className="info-row accent-row" onClick={() => setModal({ kind: 'takeOwner' })}>
               <Crown size={22} />
-              <div>{t.info.becomeOwner}</div>
+              <div>{isChannel ? t.info.becomeChannelOwner : t.info.becomeOwner}</div>
             </button>
           )}
           {r.banUsers && (
@@ -403,19 +427,22 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
           )}
         </div>
 
-        <SharedMedia chatId={chat.id} extraTab={{ label: t.info.members, node: membersNode }} />
+        <SharedMedia
+          chatId={chat.id}
+          extraTab={canSeeMembers ? { label: isChannel ? t.info.subscribers : t.info.members, node: membersNode } : undefined}
+        />
 
         <div className="info-rows danger-rows">
           {chat.me.isMember && (
             <button className="info-row danger" onClick={() => setModal({ kind: 'leave' })}>
               <LogOut size={22} />
-              <div>{t.info.leaveGroup}</div>
+              <div>{isChannel ? t.info.leaveChannel : t.info.leaveGroup}</div>
             </button>
           )}
           {iAmOwner && (
             <button className="info-row danger" onClick={() => setModal({ kind: 'delete' })}>
               <Trash2 size={22} />
-              <div>{t.info.deleteGroup}</div>
+              <div>{isChannel ? t.info.deleteChannel : t.info.deleteGroup}</div>
             </button>
           )}
         </div>
@@ -447,7 +474,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
       {modal?.kind === 'kick' && (
         <Confirm
           title={t.info.kickTitle}
-          text={t.info.kickText(fullName(modal.member.user))}
+          text={isChannel ? t.info.channelKickText(fullName(modal.member.user)) : t.info.kickText(fullName(modal.member.user))}
           confirmLabel={t.info.kickConfirm}
           danger
           onClose={() => setModal(null)}
@@ -457,7 +484,9 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
       {modal?.kind === 'transfer' && (
         <Confirm
           title={t.info.transferTitle}
-          text={t.info.transferText(fullName(modal.member.user))}
+          text={
+            isChannel ? t.info.channelTransferText(fullName(modal.member.user)) : t.info.transferText(fullName(modal.member.user))
+          }
           confirmLabel={t.info.transferConfirm}
           danger
           onClose={() => setModal(null)}
@@ -483,7 +512,11 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
       {modal?.kind === 'leave' && (
         <Confirm
           title={t.info.leaveTitle}
-          text={t.info.leaveText(chat.title, chat.me.role === 'owner')}
+          text={
+            isChannel
+              ? t.info.channelLeaveText(chat.title, chat.me.role === 'owner')
+              : t.info.leaveText(chat.title, chat.me.role === 'owner')
+          }
           confirmLabel={t.info.leaveConfirm}
           danger
           onClose={() => setModal(null)}
@@ -500,7 +533,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
       {modal?.kind === 'delete' && (
         <Confirm
           title={t.info.deleteTitle}
-          text={t.info.deleteText(chat.title)}
+          text={isChannel ? t.info.channelDeleteText(chat.title) : t.info.deleteText(chat.title)}
           confirmLabel={t.common.delete}
           danger
           onClose={() => setModal(null)}

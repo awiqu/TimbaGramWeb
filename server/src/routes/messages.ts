@@ -1,9 +1,19 @@
-import { deleteMessagesSchema, editMessageSchema, forwardSchema, sendMessageSchema } from '@timba/shared';
+import {
+  createPollSchema,
+  deleteMessagesSchema,
+  editMessageSchema,
+  forwardSchema,
+  sendMessageSchema,
+  votePollSchema,
+} from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { requireView } from '../permissions.js';
 import { deleteMessages, editMessage, forwardMessages, listMessages, sendMessage } from '../services/messages.js';
+import { createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
 import { intParam, optInt, parse } from '../util.js';
+
+type IdParams = { Params: { id: string } };
 
 export default async function messageRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAuth);
@@ -20,12 +30,26 @@ export default async function messageRoutes(app: FastifyInstance) {
     },
   );
 
-  app.post<{ Params: { id: string } }>('/api/chats/:id/messages', async (req) => {
+  app.post<IdParams>('/api/chats/:id/messages', async (req) => {
     const body = parse(sendMessageSchema, req.body);
     return sendMessage(intParam(req.params.id), req.auth.user, body);
   });
 
-  app.patch<{ Params: { id: string } }>('/api/messages/:id', async (req) => {
+  app.post<IdParams>('/api/chats/:id/polls', async (req) => {
+    const body = parse(createPollSchema, req.body);
+    return createPoll(intParam(req.params.id), req.auth.user, body);
+  });
+
+  app.post<IdParams>('/api/messages/:id/vote', async (req) => {
+    const { options } = parse(votePollSchema, req.body);
+    return votePoll(intParam(req.params.id), req.auth.user, options);
+  });
+
+  app.post<IdParams>('/api/messages/:id/poll/stop', async (req) => stopPoll(intParam(req.params.id), req.auth.user));
+
+  app.get<IdParams>('/api/messages/:id/poll/voters', async (req) => pollVoters(intParam(req.params.id), req.auth.user));
+
+  app.patch<IdParams>('/api/messages/:id', async (req) => {
     const { text } = parse(editMessageSchema, req.body);
     return editMessage(intParam(req.params.id), req.auth.user, text);
   });

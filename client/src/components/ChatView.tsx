@@ -2,7 +2,10 @@ import type { ChatDTO, FileDTO, MessageDTO } from '@timba/shared';
 import {
   ArrowDown,
   ArrowLeft,
+  Bell,
+  BellOff,
   CheckSquare,
+  CircleStop,
   Copy,
   Forward,
   Info,
@@ -11,6 +14,7 @@ import {
   PinOff,
   Reply,
   Trash2,
+  Undo2,
   Upload,
   X,
 } from 'lucide-react';
@@ -18,13 +22,14 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useNavigate } from 'react-router-dom';
 import { post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
-import { dayLabel, fullName, isSameDay, lastSeen, membersLabel, messagePreview } from '../lib/format';
+import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview } from '../lib/format';
 import { watchChat } from '../lib/socket';
 import {
   fetchChat,
   loadMessages,
   markRead,
   removeMessages,
+  setNotifications,
   toast,
   toastError,
   ui,
@@ -35,7 +40,8 @@ import Composer, { type ComposerHandle } from './Composer';
 import ForwardDialog from './ForwardDialog';
 import MediaViewer from './MediaViewer';
 import MessageBubble from './MessageBubble';
-import { Avatar, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
+import { pollVoted, retractVote, stopPoll } from './Poll';
+import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
 
 export default function ChatView({ chatId }: { chatId: number }) {
@@ -88,6 +94,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   const [dragOver, setDragOver] = useState(false);
   const [showDown, setShowDown] = useState(false);
   const [pinIndex, setPinIndex] = useState(0);
+  const [stopPollMsg, setStopPollMsg] = useState<MessageDTO | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
@@ -99,6 +106,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   const peer = chat.peer ? (users[chat.peer.id] ?? chat.peer) : null;
   const saved = chat.type === 'private' && peer?.id === me.id;
   const isGroup = chat.type === 'group';
+  const isChannel = chat.type === 'channel';
 
   // initial load
   useEffect(() => {
@@ -213,8 +221,21 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       return out;
     }
     if (chat.me.canSend) out.push({ label: t.chat.reply, icon: <Reply size={18} />, onClick: () => { setEditing(null); setReply(m); } });
-    if (m.senderId === me.id && !m.forwardedFrom && chat.me.canSend)
+    const canEdit = m.senderId === me.id ? chat.me.canSend : isChannel && chat.me.rights.editMessages;
+    if (canEdit && !m.forwardedFrom && !m.poll)
       out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
+    if (m.poll && !m.poll.closed) {
+      if (pollVoted(m.poll) && !m.poll.quiz)
+        out.push({ label: t.chat.retractVote, icon: <Undo2 size={18} />, onClick: () => void retractVote(m) });
+      const canStop =
+        m.senderId === me.id || chat.me.rights.deleteMessages || (isChannel && chat.me.rights.editMessages);
+      if (canStop)
+        out.push({
+          label: m.poll.quiz ? t.chat.stopQuiz : t.chat.stopPoll,
+          icon: <CircleStop size={18} />,
+          onClick: () => setStopPollMsg(m),
+        });
+    }
     if (m.text)
       out.push({
         label: t.chat.copyText,
@@ -287,8 +308,10 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
           : t.chat.typing}
       </span>
     );
+  } else if (isChannel) {
+    subtitle = chatMembersLabel(chat);
   } else if (isGroup) {
-    subtitle = `${membersLabel(chat.memberCount)}${chat.onlineCount > 1 ? t.chat.online(chat.onlineCount) : ''}`;
+    subtitle = `${chatMembersLabel(chat)}${chat.onlineCount > 1 ? t.chat.online(chat.onlineCount) : ''}`;
   } else if (peer && !saved) {
     subtitle = <span className={peer.online ? 'accent' : ''}>{lastSeen(peer)}</span>;
   }
@@ -303,8 +326,9 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       const prev = items[i - 1];
       const next = items[i + 1];
       const newDay = !prev || !isSameDay(prev.createdAt, m.createdAt);
+      // channel posts are separate bubbles, never grouped
       const groupBreak = (a: MessageDTO | undefined, b: MessageDTO | undefined) =>
-        !a || !b || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
+        isChannel || !a || !b || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
       if (newDay) {
         out.push(
           <div key={`d${m.id}`} className="day-sep">
@@ -320,12 +344,14 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
           </div>,
         );
       }
-      const mine = m.senderId === me.id;
+      // channel posts are shown the same way to everybody, admins included
+      const mine = !isChannel && m.senderId === me.id;
       out.push(
         <MessageBubble
           key={m.clientId && m.id < 0 ? m.clientId : m.id}
           msg={m}
           isGroup={isGroup}
+          isChannel={isChannel}
           mine={mine}
           read={mine && chat.othersReadId >= m.id}
           first={groupBreak(prev, m) || newDay}
@@ -342,7 +368,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       );
     });
     return out;
-  }, [items, selected, selectionMode, chat.othersReadId, isGroup, me.id, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
+  }, [items, selected, selectionMode, chat.othersReadId, isGroup, isChannel, me.id, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
 
   return (
     <div className="chat-view" {...dropHandlers}>
@@ -368,7 +394,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
             <Avatar
               id={peer && !isGroup ? peer.id : chat.id}
               name={chat.title}
-              fileId={isGroup ? chat.avatarFileId : peer?.avatarFileId}
+              fileId={chat.type !== 'private' ? chat.avatarFileId : peer?.avatarFileId}
               size={42}
               saved={saved}
             />
@@ -418,7 +444,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
           )}
           {msgs?.loaded && !items.length && (
             <div className="empty-chat">
-              <div className="empty-pill">{saved ? t.chat.savedEmpty : t.chat.empty}</div>
+              <div className="empty-pill">{saved ? t.chat.savedEmpty : isChannel ? t.chat.channelEmpty : t.chat.empty}</div>
             </div>
           )}
           {rendered}
@@ -443,7 +469,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
             onCancelEdit={() => setEditing(null)}
             onSent={scrollToBottom}
           />
-        ) : !chat.me.isMember && isGroup ? (
+        ) : !chat.me.isMember && (isGroup || isChannel) ? (
           chat.isPublic && !chat.me.isBanned ? (
             <button
               className="join-btn"
@@ -455,11 +481,16 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
                 }
               }}
             >
-              {t.chat.joinGroup}
+              {isChannel ? t.chat.joinChannel : t.chat.joinGroup}
             </button>
           ) : (
-            <div className="foot-note">{t.chat.notMember}</div>
+            <div className="foot-note">{isChannel ? t.chat.notSubscriber : t.chat.notMember}</div>
           )
+        ) : isChannel ? (
+          <button className="join-btn" onClick={() => void setNotifications(chatId, !chat.me.notificationsMuted)}>
+            {chat.me.notificationsMuted ? <Bell size={18} /> : <BellOff size={18} />}
+            {chat.me.notificationsMuted ? t.chat.unmute : t.chat.mute}
+          </button>
         ) : chat.me.mutedUntil ? (
           <div className="foot-note">
             {t.chat.muted}
@@ -504,6 +535,16 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
         />
       )}
       {viewer && <MediaViewer files={viewer.files} index={viewer.index} onClose={() => setViewer(null)} />}
+      {stopPollMsg && (
+        <Confirm
+          title={t.chat.stopPollTitle}
+          text={t.chat.stopPollText}
+          confirmLabel={t.chat.stopPollConfirm}
+          danger
+          onClose={() => setStopPollMsg(null)}
+          onConfirm={() => void stopPoll(stopPollMsg)}
+        />
+      )}
     </div>
   );
 }
@@ -525,7 +566,7 @@ function DeleteDialog({
 }) {
   const allForAll = msgs.length > 0 && msgs.every(canForAll);
   const saved = chat.type === 'private' && chat.peer?.id === useStore.getState().me?.id;
-  const isGroup = chat.type === 'group';
+  const isGroup = chat.type !== 'private';
   const [forAll, setForAll] = useState(true);
   const n = msgs.length;
   return (

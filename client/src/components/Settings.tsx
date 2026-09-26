@@ -2,6 +2,7 @@ import type { MeDTO, SessionDTO } from '@timba/shared';
 import { APP_NAME, APP_VERSION } from '@timba/shared';
 import {
   ArrowLeft,
+  Bell,
   Camera,
   Info,
   LogOut,
@@ -20,9 +21,17 @@ import type { ChatDTO } from '@timba/shared';
 import { del, get, patch, post } from '../lib/api';
 import { fullName, userAgentLabel } from '../lib/format';
 import { pickAndUploadPhoto } from '../lib/pick';
+import {
+  currentSubscription,
+  disablePush,
+  enablePush,
+  notificationPermission,
+  playNotificationSound,
+  pushSupported,
+} from '../lib/push';
 import { ACCENTS, WALLPAPERS, resolvedTheme } from '../lib/theme';
 import { logout, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
-import { Avatar, Confirm, Spinner } from './ui';
+import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 
 export default function Settings() {
@@ -32,6 +41,7 @@ export default function Settings() {
     settings: t.settings.title,
     profile: t.settings.profile,
     appearance: t.settings.appearance,
+    notifications: t.settings.notifications,
     sessions: t.settings.sessions,
     about: t.settings.about,
   };
@@ -47,6 +57,7 @@ export default function Settings() {
         {view === 'settings' && <SettingsHome />}
         {view === 'profile' && <ProfileEdit />}
         {view === 'appearance' && <Appearance />}
+        {view === 'notifications' && <Notifications />}
         {view === 'sessions' && <Sessions />}
         {view === 'about' && <About />}
       </div>
@@ -85,6 +96,9 @@ function SettingsHome() {
         </button>
         <button onClick={() => ui.setSidebar('appearance')}>
           <Palette size={22} /> {t.settings.appearance}
+        </button>
+        <button onClick={() => ui.setSidebar('notifications')}>
+          <Bell size={22} /> {t.settings.notifications}
         </button>
         <button onClick={() => ui.setSidebar('sessions')}>
           <Monitor size={22} /> {t.settings.sessions}
@@ -296,6 +310,69 @@ function Appearance() {
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function Notifications() {
+  const prefs = useStore((s) => s.prefs);
+  const supported = pushSupported();
+  const [permission, setPermission] = useState(notificationPermission());
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ios = /iPhone|iPad/.test(navigator.userAgent) && !window.matchMedia('(display-mode: standalone)').matches;
+
+  useEffect(() => {
+    if (!supported) return;
+    currentSubscription()
+      .then((sub) => setEnabled(!!sub && Notification.permission === 'granted'))
+      .catch(() => setEnabled(false));
+  }, [supported]);
+
+  async function toggle(on: boolean) {
+    setBusy(true);
+    try {
+      if (on) {
+        const ok = await enablePush();
+        setPermission(notificationPermission());
+        setEnabled(ok);
+        toast(ok ? t.settings.pushEnabled : Notification.permission === 'denied' ? t.settings.pushDenied : t.settings.pushFailed);
+      } else {
+        await disablePush();
+        setEnabled(false);
+      }
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="form-pad">
+      <div className="settings-group">
+        <div className="settings-row">
+          <div>
+            <div>{t.settings.pushTitle}</div>
+            <small className="muted-text">{t.settings.pushHint}</small>
+          </div>
+          <Toggle checked={!!enabled} disabled={!supported || busy || enabled === null} onChange={(v) => void toggle(v)} />
+        </div>
+        {!supported && <p className="muted-text small">{ios && window.isSecureContext ? t.settings.pushIos : t.settings.pushUnsupported}</p>}
+        {supported && permission === 'denied' && <p className="muted-text small danger-text">{t.settings.pushDenied}</p>}
+      </div>
+      <div className="settings-group">
+        <div className="settings-row">
+          <div>
+            <div>{t.settings.soundTitle}</div>
+            <small className="muted-text">{t.settings.soundHint}</small>
+          </div>
+          <Toggle checked={prefs.notifySound !== false} onChange={(v) => updatePrefs({ notifySound: v })} />
+        </div>
+        <button className="btn small" onClick={playNotificationSound}>
+          {t.settings.notifyTest}
+        </button>
       </div>
     </div>
   );

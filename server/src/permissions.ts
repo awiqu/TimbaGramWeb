@@ -7,7 +7,7 @@ import { txt } from './strings.js';
 
 export interface ChatRow {
   id: number;
-  type: 'private' | 'group';
+  type: 'private' | 'group' | 'channel';
   private_key: string | null;
   title: string;
   description: string;
@@ -17,6 +17,7 @@ export interface ChatRow {
   invite_token: string | null;
   owner_id: number | null;
   default_permissions: string;
+  sign_messages: number;
   created_at: number;
   last_activity_at: number;
 }
@@ -30,6 +31,7 @@ export interface MemberRow {
   muted_until: number | null;
   last_read_id: number;
   joined_at: number;
+  notify_muted: number;
 }
 
 export const ALL_RIGHTS: AdminRights = {
@@ -39,6 +41,8 @@ export const ALL_RIGHTS: AdminRights = {
   inviteUsers: true,
   pinMessages: true,
   addAdmins: true,
+  postMessages: true,
+  editMessages: true,
 };
 
 export const NO_RIGHTS: AdminRights = {
@@ -48,6 +52,8 @@ export const NO_RIGHTS: AdminRights = {
   inviteUsers: false,
   pinMessages: false,
   addAdmins: false,
+  postMessages: false,
+  editMessages: false,
 };
 
 export const DEFAULT_ADMIN_RIGHTS: AdminRights = { ...ALL_RIGHTS, addAdmins: false };
@@ -55,9 +61,14 @@ export const DEFAULT_ADMIN_RIGHTS: AdminRights = { ...ALL_RIGHTS, addAdmins: fal
 export const DEFAULT_PERMISSIONS: GroupPermissions = {
   sendMessages: true,
   sendMedia: true,
+  sendPolls: true,
   inviteUsers: true,
   pinMessages: false,
 };
+
+/** Groups and channels (anything with members, roles and rights). */
+export const isGroupLike = (chat: Pick<ChatRow, 'type'>) => chat.type === 'group' || chat.type === 'channel';
+export const isChannel = (chat: Pick<ChatRow, 'type'>) => chat.type === 'channel';
 
 export function getChat(id: number): ChatRow | undefined {
   return db.prepare('SELECT * FROM chats WHERE id = ?').get(id) as ChatRow | undefined;
@@ -86,7 +97,7 @@ export function parseRights(m: MemberRow): AdminRights {
 }
 
 export function rightsOf(user: UserRow, chat: ChatRow, member: MemberRow | undefined): AdminRights {
-  if (chat.type === 'group' && isAdmin(user)) return { ...ALL_RIGHTS };
+  if (isGroupLike(chat) && isAdmin(user)) return { ...ALL_RIGHTS };
   if (!member) return { ...NO_RIGHTS };
   return parseRights(member);
 }
@@ -116,32 +127,56 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
       mutedUntil: null,
       canSend: isMember,
       canSendMedia: isMember,
+      canSendPolls: isMember,
       canInvite: false,
       canPin: isMember,
+      canSeeMembers: isMember,
       isBanned: false,
+      notificationsMuted: !!member?.notify_muted,
     };
   }
-  const perms = parsePerms(chat);
   const superUser = isAdmin(user);
   const elevated = superUser || member?.role === 'owner' || member?.role === 'admin';
   const active = isMember || superUser;
+  if (chat.type === 'channel') {
+    const canPost = active && rights.postMessages;
+    return {
+      isMember,
+      role: member?.role ?? null,
+      rights,
+      mutedUntil: null,
+      canSend: canPost,
+      canSendMedia: canPost,
+      canSendPolls: canPost,
+      canInvite: active && rights.inviteUsers,
+      canPin: active && rights.pinMessages,
+      canSeeMembers: elevated,
+      isBanned: isChatBanned(chat.id, user.id),
+      notificationsMuted: !!member?.notify_muted,
+    };
+  }
+  const perms = parsePerms(chat);
   const muted = isMuted(member);
+  const canSend = active && !muted && (elevated || perms.sendMessages);
   return {
     isMember,
     role: member?.role ?? null,
     rights,
     mutedUntil: muted ? member!.muted_until : null,
-    canSend: active && !muted && (elevated || perms.sendMessages),
-    canSendMedia: active && !muted && (elevated || (perms.sendMessages && perms.sendMedia)),
+    canSend,
+    canSendMedia: canSend && (elevated || perms.sendMedia),
+    canSendPolls: canSend && (elevated || perms.sendPolls),
     canInvite: active && (rights.inviteUsers || perms.inviteUsers),
     canPin: active && (rights.pinMessages || perms.pinMessages),
+    canSeeMembers: true,
     isBanned: isChatBanned(chat.id, user.id),
+    notificationsMuted: !!member?.notify_muted,
   };
 }
 
 export function canView(chat: ChatRow, user: UserRow): boolean {
   if (getMember(chat.id, user.id)) return true;
-  if (chat.type === 'group' && (isAdmin(user) || (chat.is_public && !isChatBanned(chat.id, user.id)))) return true;
+  if (isGroupLike(chat) && (isAdmin(user) || (chat.is_public && !isChatBanned(chat.id, user.id)))) return true;
   return false;
 }
 
@@ -152,7 +187,7 @@ export function requireView(chatId: number, user: UserRow): ChatRow {
 }
 
 export function requireRight(chat: ChatRow, user: UserRow, right: keyof AdminRights): AdminRights {
-  if (chat.type !== 'group') throw forbidden(txt.errors.groupsOnly);
+  if (!isGroupLike(chat)) throw forbidden(txt.errors.groupsOnly);
   const rights = rightsOf(user, chat, getMember(chat.id, user.id));
   if (!rights[right]) throw forbidden();
   return rights;

@@ -14,3 +14,14 @@ services:
       TZ: Europe/Moscow
     volumes:
       - ./data:/app/data
+
+  # Необязательно: бесплатный HTTPS-адрес без белого IP (нужен для пуш-уведомлений).
+  # Запуск: docker compose --profile tunnel up -d
+  # Адрес:  docker compose logs tunnel | grep trycloudflare.com
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://timbagram:3000
+    depends_on:
+      - timbagram

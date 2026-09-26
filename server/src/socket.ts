@@ -5,7 +5,7 @@ import { SESSION_COOKIE, assertAccess, resolveToken } from './auth.js';
 import { db, now } from './db.js';
 import { HttpError } from './errors.js';
 import { canView, getChat, getMember, membership } from './permissions.js';
-import { chatRoom, markOffline, markOnline, setIo, toAll, userRoom } from './realtime.js';
+import { chatRoom, markOffline, markOnline, setIo, setSocketActive, toAll, userRoom } from './realtime.js';
 import { getUserRow } from './serialize.js';
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -48,7 +48,8 @@ export function attachSocket(server: HttpServer): Server {
       if (!chatId || !socket.rooms.has(chatRoom(chatId))) return;
       const chat = getChat(chatId);
       const user = getUserRow(uid);
-      if (!chat || !user || !membership(chat, user).canSend) return;
+      // nobody sees who is typing a channel post
+      if (!chat || !user || chat.type === 'channel' || !membership(chat, user).canSend) return;
       socket.to(chatRoom(chatId)).emit(EV.typing, { chatId, userId: uid });
     });
 
@@ -65,7 +66,11 @@ export function attachSocket(server: HttpServer): Server {
       if (chatId && !getMember(chatId, uid)) socket.leave(chatRoom(chatId));
     });
 
+    // the tab is visible: this user reads messages live and needs no push notifications
+    socket.on('client:active', (data: { active?: boolean }) => setSocketActive(uid, socket.id, !!data?.active));
+
     socket.on('disconnect', () => {
+      setSocketActive(uid, socket.id, false);
       if (markOffline(uid)) {
         const t = now();
         db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(t, uid);

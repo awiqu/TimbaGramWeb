@@ -49,7 +49,7 @@ function pinnedFor(chatId: number, viewerId: number): MessageDTO[] {
        ORDER BY m.id DESC LIMIT 50`,
     )
     .all(chatId, viewerId) as MessageRow[];
-  return messagesDTO(rows);
+  return messagesDTO(rows, viewerId);
 }
 
 export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
@@ -104,14 +104,15 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     inviteToken: canSeeInvite ? chat.invite_token : null,
     ownerId: chat.owner_id,
     memberCount: members.length,
-    onlineCount: members.filter((m) => isOnline(m.user_id)).length,
+    onlineCount: me.canSeeMembers ? members.filter((m) => isOnline(m.user_id)).length : 0,
     peer,
-    lastMessage: last ? messageDTO(last) : null,
+    lastMessage: last ? messageDTO(last, viewer.id) : null,
     unreadCount: unread,
     lastReadId,
     othersReadId,
     pinned: pinnedFor(chat.id, viewer.id),
     defaultPermissions: parsePerms(chat),
+    signMessages: !!chat.sign_messages,
     me,
     createdAt: chat.created_at,
     lastActivityAt: chat.last_activity_at,
@@ -213,8 +214,11 @@ export function createGroup(
     isPublic: boolean;
     publicUsername?: string | null;
     memberIds: number[];
+    signMessages?: boolean;
   },
+  type: 'group' | 'channel' = 'group',
 ): ChatRow {
+  const channel = type === 'channel';
   if (input.isPublic) {
     if (!input.publicUsername) throw badRequest(txt.errors.publicLinkRequired);
     if (isUsernameTaken(input.publicUsername)) throw conflict(txt.errors.linkTaken, 'username_taken');
@@ -224,10 +228,11 @@ export function createGroup(
     const res = db
       .prepare(
         `INSERT INTO chats (type, title, description, avatar_file_id, is_public, public_username, invite_token,
-           owner_id, default_permissions, created_at, last_activity_at)
-         VALUES ('group', ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)`,
+           owner_id, default_permissions, sign_messages, created_at, last_activity_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?)`,
       )
       .run(
+        type,
         input.title,
         input.description,
         input.avatarFileId ?? null,
@@ -235,6 +240,7 @@ export function createGroup(
         input.isPublic ? input.publicUsername : null,
         newInviteToken(),
         owner.id,
+        channel && input.signMessages ? 1 : 0,
         t,
         t,
       );
@@ -242,13 +248,17 @@ export function createGroup(
     addMember(id, owner.id, 'owner');
     return id;
   })();
-  serviceMessage(chatId, owner.id, txt.service.created(displayName(owner), input.title));
+  serviceMessage(
+    chatId,
+    owner.id,
+    channel ? txt.service.channelCreated(input.title) : txt.service.created(displayName(owner), input.title),
+  );
   const others = usersByIds(input.memberIds.filter((id) => id !== owner.id));
   for (const u of others.values()) {
     if (u.is_banned) continue;
     addMember(chatId, u.id);
   }
-  if (others.size) {
+  if (others.size && !channel) {
     serviceMessage(
       chatId,
       owner.id,
