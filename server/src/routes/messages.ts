@@ -15,7 +15,9 @@ import {
   editMessage,
   forwardMessages,
   listMessages,
+  getMessage,
   messageReaders,
+  requirePost,
   searchMessages,
   sendMessage,
 } from '../services/messages.js';
@@ -41,6 +43,23 @@ export default async function messageRoutes(app: FastifyInstance) {
       limit: optInt(req.query.limit),
     });
   });
+
+  app.get<{
+    Params: { id: string; postId: string };
+    Querystring: { before?: string; after?: string; around?: string; limit?: string };
+  }>('/api/chats/:id/threads/:postId', async (req) => {
+    const chat = requireView(intParam(req.params.id), req.auth.user);
+    const post = requirePost(chat, intParam(req.params.postId));
+    return listMessages(chat.id, req.auth.user, {
+      threadId: post.id,
+      before: optInt(req.query.before),
+      after: optInt(req.query.after),
+      around: optInt(req.query.around),
+      limit: optInt(req.query.limit),
+    });
+  });
+
+  app.get<IdParams>('/api/messages/:id', async (req) => getMessage(intParam(req.params.id), req.auth.user));
 
   app.get<{ Params: { id: string }; Querystring: { q?: string; before?: string } }>(
     '/api/chats/:id/search',

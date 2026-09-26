@@ -24,12 +24,13 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { post } from '../lib/api';
+import { get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview } from '../lib/format';
 import { watchChat } from '../lib/socket';
 import {
   consumeMention,
+  feedKey,
   fetchChat,
   loadAround,
   loadMessages,
@@ -57,7 +58,7 @@ import ChatSearch from './ChatSearch';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
 
-export default function ChatView({ chatId }: { chatId: number }) {
+export default function ChatView({ chatId, threadId }: { chatId: number; threadId?: number }) {
   const chat = useStore((s) => s.chats[chatId]);
   const [missing, setMissing] = useState(false);
   const navigate = useNavigate();
@@ -86,13 +87,15 @@ export default function ChatView({ chatId }: { chatId: number }) {
       </div>
     );
   }
-  return <ChatInner chat={chat} />;
+  return <ChatInner key={threadId ?? 0} chat={chat} threadId={threadId} />;
 }
 
-function ChatInner({ chat }: { chat: ChatDTO }) {
+/** A chat's feed, or (with threadId) the comments under one of its channel posts. */
+function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const chatId = chat.id;
+  const inThread = !!threadId;
   const me = useStore((s) => s.me)!;
-  const msgs = useStore((s) => s.messages[chatId]);
+  const msgs = useStore((s) => s.messages[feedKey(chatId, threadId)]);
   const users = useStore((s) => s.users);
   const typing = useStore((s) => s.typing[chatId]);
   const navigate = useNavigate();
@@ -115,7 +118,9 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
-  const firstUnreadRef = useRef<number>(chat.unreadCount > 0 ? chat.lastReadId : Number.MAX_SAFE_INTEGER);
+  const firstUnreadRef = useRef<number>(
+    chat.unreadCount > 0 && !inThread ? chat.lastReadId : Number.MAX_SAFE_INTEGER,
+  );
   const dragDepth = useRef(0);
 
   const items = msgs?.items ?? [];
@@ -124,12 +129,28 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   const saved = chat.type === 'private' && peer?.id === me.id;
   const isGroup = chat.type === 'group';
   const isChannel = chat.type === 'channel';
+  // comments look like a group: authors with names and avatars
+  const groupView = isGroup || inThread;
+  const channelView = isChannel && !inThread;
+  const canWrite = inThread ? chat.commentsEnabled && (chat.me.isMember || me.isAdmin) : chat.me.canSend;
+  const readChat = () => !inThread && markRead(chatId);
+
+  // the post the comments belong to
+  const [fetchedPost, setFetchedPost] = useState<MessageDTO | null>(null);
+  const storedPost = useStore((s) =>
+    threadId ? s.messages[chatId]?.items.find((m) => m.id === threadId) ?? (s.chats[chatId]?.lastMessage?.id === threadId ? s.chats[chatId]!.lastMessage : null) : null,
+  );
+  useEffect(() => {
+    if (!threadId) return;
+    get<MessageDTO>(`/api/messages/${threadId}`).then(setFetchedPost).catch(toastError);
+  }, [threadId]);
+  const threadPost = storedPost ?? fetchedPost;
 
   // initial load
   useEffect(() => {
-    if (!useStore.getState().messages[chatId]?.loaded) loadMessages(chatId).catch(toastError);
-    else loadMessages(chatId).catch(() => {});
-  }, [chatId]);
+    if (!useStore.getState().messages[feedKey(chatId, threadId)]?.loaded) loadMessages(chatId, false, threadId).catch(toastError);
+    else loadMessages(chatId, false, threadId).catch(() => {});
+  }, [chatId, threadId]);
 
   // edit via ArrowUp from composer
   useEffect(() => {
@@ -144,10 +165,10 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   // mark as read when visible and near bottom
   const nearBottom = () => (scrollRef.current ? scrollRef.current.scrollTop > -150 : true);
   useEffect(() => {
-    if (document.visibilityState === 'visible' && nearBottom()) markRead(chatId);
-  }, [items.length, chatId]);
+    if (document.visibilityState === 'visible' && nearBottom()) readChat();
+  }, [items.length, chatId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const onVis = () => document.visibilityState === 'visible' && nearBottom() && markRead(chatId);
+    const onVis = () => document.visibilityState === 'visible' && nearBottom() && readChat();
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', onVis);
     return () => {
@@ -173,16 +194,16 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
     if (!el) return;
     if (Date.now() < jumpingUntil.current) return;
     const fromTop = el.scrollHeight - el.clientHeight + el.scrollTop;
-    if (fromTop < 400 && msgs?.hasMore && !msgs.loading) loadMessages(chatId, true).catch(() => {});
+    if (fromTop < 400 && msgs?.hasMore && !msgs.loading) loadMessages(chatId, true, threadId).catch(() => {});
     // the column is reversed: scrollTop 0 is the bottom
-    if (el.scrollTop > -400 && msgs?.hasNewer && !msgs.loading) loadNewer(chatId).catch(() => {});
+    if (el.scrollTop > -400 && msgs?.hasNewer && !msgs.loading) loadNewer(chatId, threadId).catch(() => {});
     setShowDown(el.scrollTop < -300 || !!msgs?.hasNewer);
-    if (el.scrollTop > -150) markRead(chatId);
+    if (el.scrollTop > -150) readChat();
   };
 
   const scrollToBottom = async () => {
-    if (useStore.getState().messages[chatId]?.hasNewer) {
-      await loadMessages(chatId).catch(toastError);
+    if (useStore.getState().messages[feedKey(chatId, threadId)]?.hasNewer) {
+      await loadMessages(chatId, false, threadId).catch(toastError);
       setShowDown(false);
     }
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -202,7 +223,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       if (el) return flash(el);
       jumpingUntil.current = Date.now() + 2000;
       try {
-        await loadAround(chatId, { id });
+        await loadAround(chatId, { id }, threadId);
       } catch (e) {
         return toastError(e);
       }
@@ -213,7 +234,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
         flash(loaded);
       } else toast(t.chat.messageNotFound);
     },
-    [chatId],
+    [chatId, threadId],
   );
 
   /** Calendar: first message of the day. */
@@ -230,7 +251,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   // opened from the global message search
   const pendingJump = useStore((s) => s.pendingJump);
   useEffect(() => {
-    if (!pendingJump || pendingJump.chatId !== chatId || !msgs?.loaded) return;
+    if (!pendingJump || pendingJump.chatId !== chatId || !msgs?.loaded || inThread) return;
     setPendingJump(null);
     void jumpTo(pendingJump.messageId);
   }, [pendingJump, chatId, msgs?.loaded, jumpTo]);
@@ -258,13 +279,14 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   const onOpenMedia = useCallback((files: FileDTO[], index: number) => setViewer({ files, index }), []);
   const onSwipeReply = useCallback(
     (m: MessageDTO) => {
-      if (m.id > 0 && chat.me.canSend) {
+      if (m.id > 0 && canWrite) {
         setEditing(null);
         setReply(m);
       }
     },
-    [chat.me.canSend],
+    [canWrite],
   );
+  const onOpenComments = useCallback((m: MessageDTO) => navigate(`/c/${chatId}/t/${m.id}`), [chatId, navigate]);
   const onUserClick = useCallback((userId: number) => ui.openInfo({ kind: 'user', userId }), []);
   const canReact = (chat.type === 'private' || chat.reactionsEnabled) && (chat.me.isMember || me.isAdmin);
   const onReact = useCallback((m: MessageDTO, emoji: string) => void react(m, emoji), []);
@@ -289,8 +311,12 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
     ) {
       out.push({ label: t.readers.menu, icon: <Eye size={18} />, onClick: () => setReadersMsg(m) });
     }
-    if (chat.me.canSend) out.push({ label: t.chat.reply, icon: <Reply size={18} />, onClick: () => { setEditing(null); setReply(m); } });
-    const canEdit = m.senderId === me.id ? chat.me.canSend : isChannel && chat.me.rights.editMessages;
+    if (canWrite) out.push({ label: t.chat.reply, icon: <Reply size={18} />, onClick: () => { setEditing(null); setReply(m); } });
+    const canEdit = inThread
+      ? m.senderId === me.id
+      : m.senderId === me.id
+        ? chat.me.canSend
+        : isChannel && chat.me.rights.editMessages;
     if (canEdit && !m.forwardedFrom && !m.poll)
       out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
     if (m.poll && !m.poll.closed) {
@@ -311,7 +337,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
         icon: <Copy size={18} />,
         onClick: async () => toast((await copyText(m.text)) ? t.chat.textCopied : t.common.copyFailed),
       });
-    if (chat.me.canPin) {
+    if (chat.me.canPin && !inThread) {
       const pinned = chat.pinned.some((p) => p.id === m.id);
       out.push({
         label: pinned ? t.chat.unpin : t.chat.pin,
@@ -336,7 +362,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   }
 
   // drag & drop
-  const dropHandlers = chat.me.canSendMedia
+  const dropHandlers = (inThread ? canWrite : chat.me.canSendMedia)
     ? {
         onDragEnter: (e: React.DragEvent) => {
           if (!e.dataTransfer.types.includes('Files')) return;
@@ -385,7 +411,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
     subtitle = <span className={peer.online ? 'accent' : ''}>{lastSeen(peer)}</span>;
   }
 
-  const pins = chat.pinned;
+  const pins = inThread ? [] : chat.pinned;
   const pin = pins[Math.min(pinIndex, pins.length - 1)];
 
   const rendered = useMemo(() => {
@@ -397,7 +423,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       const newDay = !prev || !isSameDay(prev.createdAt, m.createdAt);
       // channel posts are separate bubbles, never grouped
       const groupBreak = (a: MessageDTO | undefined, b: MessageDTO | undefined) =>
-        isChannel || !a || !b || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
+        channelView || !a || !b || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
       if (newDay) {
         out.push(
           <div key={`d${m.id}`} className="day-sep">
@@ -414,15 +440,16 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
         );
       }
       // channel posts are shown the same way to everybody, admins included
-      const mine = !isChannel && m.senderId === me.id;
+      const mine = !channelView && m.senderId === me.id;
       out.push(
         <MessageBubble
           key={m.clientId && m.id < 0 ? m.clientId : m.id}
           msg={m}
-          isGroup={isGroup}
-          isChannel={isChannel}
+          isGroup={groupView}
+          isChannel={channelView}
           mine={mine}
-          read={mine && chat.othersReadId >= m.id}
+          read={mine && (inThread || chat.othersReadId >= m.id)}
+          onOpenComments={channelView ? onOpenComments : undefined}
           first={groupBreak(prev, m) || newDay}
           last={groupBreak(m, next)}
           selected={selected.has(m.id)}
@@ -441,7 +468,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       );
     });
     return out;
-  }, [items, selected, selectionMode, chat.othersReadId, isGroup, isChannel, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
+  }, [items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
 
   return (
     <div className="chat-view" {...dropHandlers}>
@@ -469,6 +496,18 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
           onQuery={setHighlight}
           onDate={(ts) => void jumpToDate(ts)}
         />
+      ) : inThread ? (
+        <header className="chat-head">
+          <button className="icon-btn" onClick={() => navigate(`/c/${chatId}`)} aria-label={t.common.back}>
+            <ArrowLeft size={22} />
+          </button>
+          <div className="chat-head-main">
+            <div className="chat-head-text">
+              <div className="chat-head-title">{t.comments.title(threadPost?.commentCount ?? items.filter((m) => m.id > 0).length)}</div>
+              <div className="chat-head-sub">{chat.title}</div>
+            </div>
+          </div>
+        </header>
       ) : (
         <header className="chat-head">
           <button className="icon-btn back-btn" onClick={() => navigate('/')} aria-label={t.common.back}>
@@ -529,7 +568,32 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
               <Spinner size={24} />
             </div>
           )}
-          {msgs?.loaded && !items.length && (
+          {inThread && threadPost && msgs?.loaded && !msgs.hasMore && (
+            <>
+              <MessageBubble
+                msg={threadPost}
+                isGroup={false}
+                isChannel
+                mine={false}
+                read={false}
+                first
+                last
+                selected={false}
+                selectionMode={false}
+                onMenu={() => {}}
+                onToggleSelect={() => {}}
+                onReplyClick={() => {}}
+                onOpenMedia={onOpenMedia}
+                onSwipeReply={() => {}}
+                onUserClick={onUserClick}
+                canReact={canReact}
+                onReact={onReact}
+                onShowReactors={onShowReactors}
+              />
+              <div className="unread-sep thread-start">{t.comments.start}</div>
+            </>
+          )}
+          {msgs?.loaded && !items.length && !inThread && (
             <div className="empty-chat">
               <div className="empty-pill">{saved ? t.chat.savedEmpty : isChannel ? t.chat.channelEmpty : t.chat.empty}</div>
             </div>
@@ -539,7 +603,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       </div>
 
       <div className="float-btns">
-        {chat.unreadMentions.length > 0 && (
+        {chat.unreadMentions.length > 0 && !inThread && (
           <button
             className="down-btn"
             aria-label={t.chat.nextMention}
@@ -562,7 +626,35 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
       </div>
 
       <footer className="chat-foot">
-        {chat.peerBlocked && chat.peer ? (
+        {inThread ? (
+          canWrite ? (
+            <Composer
+              ref={composerRef}
+              chat={chat}
+              reply={reply}
+              editing={editing}
+              threadId={threadId}
+              onCancelReply={() => setReply(null)}
+              onCancelEdit={() => setEditing(null)}
+              onSent={scrollToBottom}
+            />
+          ) : !chat.me.isMember && chat.isPublic && !chat.me.isBanned ? (
+            <button
+              className="join-btn"
+              onClick={async () => {
+                try {
+                  upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/join`));
+                } catch (e) {
+                  toastError(e);
+                }
+              }}
+            >
+              {t.chat.joinChannel}
+            </button>
+          ) : (
+            <div className="foot-note">{chat.commentsEnabled ? t.comments.subscribe : t.comments.closed}</div>
+          )
+        ) : chat.peerBlocked && chat.peer ? (
           <button className="join-btn danger-text" onClick={() => void setBlocked(chat.peer!.id, false)}>
             {t.privacy.unblock}
           </button>

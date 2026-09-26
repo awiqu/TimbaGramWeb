@@ -103,6 +103,8 @@ export const txt = {
     tooManyFolders: (n: number) => `Можно создать не больше ${n} папок`,
     folderNotFound: 'Папка не найдена',
     readersUnavailable: 'Список прочитавших недоступен для этого сообщения',
+    commentsOff: 'Комментарии к этому посту закрыты',
+    subscribeToComment: 'Подпишитесь на канал, чтобы комментировать',
     // реакции
     reactionsOff: 'Реакции в этом чате выключены',
     reactionsAnonymous: 'Реакции на посты канала анонимные',

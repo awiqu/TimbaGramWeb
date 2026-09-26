@@ -2899,3 +2899,39 @@ button.info-row:hover,
 .shared-files .voice {
   padding: 6px 12px;
 }
+
+/* ================= comments ================= */
+.comments-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% + 20px);
+  margin: 6px -10px -6px;
+  padding: 8px 10px;
+  border-radius: 0 0 16px 16px;
+  color: var(--accent);
+  font-weight: 500;
+  font-size: 14px;
+  border-top: 1px solid var(--border);
+  clear: both;
+}
+.bubble.has-media .comments-btn {
+  width: calc(100% + 8px);
+  margin: 4px -4px -4px;
+}
+.bubble.media-only .comments-btn {
+  background: var(--bubble-in);
+  border-radius: 12px;
+  margin: 4px 0 0;
+  width: 100%;
+}
+.comments-btn:hover {
+  background: var(--hover);
+}
+.comments-btn > span:not(.reaction-avatars) {
+  flex: 1;
+  text-align: left;
+}
+.thread-start {
+  margin: 8px 0 12px;
+}

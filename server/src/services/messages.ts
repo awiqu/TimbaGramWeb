@@ -1,5 +1,6 @@
 import type { MessageSearchResult, ReaderDTO } from '@timba/shared';
 import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/shared';
+import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { type ChatRow, getChat, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
@@ -235,9 +236,10 @@ export function replyTarget(chat: ChatRow, replyToId: number | null | undefined)
 export function sendMessage(
   chatId: number,
   user: UserRow,
-  input: { text: string; replyToId?: number | null; fileIds: string[]; clientId?: string },
+  input: { text: string; replyToId?: number | null; fileIds: string[]; clientId?: string; threadId?: number | null },
 ) {
   const chat = requireView(chatId, user);
+  if (input.threadId) return sendComment(chat, user, input as typeof input & { threadId: number });
   const me = membership(chat, user);
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   if (input.fileIds.length && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
@@ -245,6 +247,49 @@ export function sendMessage(
   const files = loadOwnFiles(input.fileIds, user);
   const row = insertMessage(chat, user, { text: input.text.trim(), replyToId: replyTarget(chat, input.replyToId), files });
   return publishMessage(chat, user, row, input.clientId);
+}
+
+/** The channel post whose comments are requested; throws unless comments are open. */
+export function requirePost(chat: ChatRow, postId: number): MessageRow {
+  const post = getMessageRow(postId);
+  if (!post || post.chat_id !== chat.id || post.thread_id !== null || post.kind === 'service') {
+    throw notFound(txt.errors.messageNotFound);
+  }
+  if (!isChannel(chat) || !chat.comments_enabled) throw forbidden(txt.errors.commentsOff);
+  return post;
+}
+
+/** Channel subscribers may comment; the post shows the new counter to everybody. */
+function sendComment(
+  chat: ChatRow,
+  user: UserRow,
+  input: { text: string; replyToId?: number | null; fileIds: string[]; clientId?: string; threadId: number },
+) {
+  const post = requirePost(chat, input.threadId);
+  if (!getMember(chat.id, user.id) && !isAdmin(user)) throw forbidden(txt.errors.subscribeToComment);
+  const files = loadOwnFiles(input.fileIds, user);
+  let replyToId = input.replyToId ?? null;
+  if (replyToId) {
+    const r = getMessageRow(replyToId);
+    if (!r || (r.thread_id !== post.id && r.id !== post.id)) replyToId = null;
+  }
+  const row = insertMessage(chat, user, { text: input.text.trim(), replyToId, files, threadId: post.id });
+  const own = publishMessage(chat, user, row, input.clientId);
+  postChanged(post.id);
+  return own;
+}
+
+/** Re-send a post after its comments changed (counter, avatars). */
+function postChanged(postId: number) {
+  const post = getMessageRow(postId);
+  if (post) toChat(post.chat_id, EV.messageEdit, messageDTO(post));
+}
+
+export function getMessage(messageId: number, user: UserRow) {
+  const m = getMessageRow(messageId);
+  if (!m) throw notFound(txt.errors.messageNotFound);
+  requireView(m.chat_id, user);
+  return messageDTO(m, user.id);
 }
 
 export function editMessage(messageId: number, user: UserRow, text: string) {
@@ -255,7 +300,10 @@ export function editMessage(messageId: number, user: UserRow, text: string) {
   const chat = requireView(m.chat_id, user);
   const me = membership(chat, user);
   // in channels admins with the right may edit any post
-  const canEdit = m.sender_id === user.id ? me.canSend : isChannel(chat) && me.rights.editMessages;
+  const canEdit =
+    m.sender_id === user.id
+      ? m.thread_id !== null || me.canSend
+      : isChannel(chat) && m.thread_id === null && me.rights.editMessages;
   if (!canEdit) throw forbidden(txt.errors.cannotEditMessage);
   const trimmed = text.trim();
   if (!trimmed && m.kind !== 'media') throw badRequest(txt.errors.emptyMessage);
@@ -287,6 +335,7 @@ export function deleteMessages(ids: number[], user: UserRow, forAll: boolean) {
     if (forAll) {
       db.prepare(`DELETE FROM messages WHERE id IN (${mids.map(() => '?').join(',')})`).run(...mids);
       toChat(chatId, EV.messageDelete, { chatId, ids: mids });
+      for (const post of new Set(msgs.map((m) => m.thread_id).filter((x): x is number => x !== null))) postChanged(post);
     } else {
       const ins = db.prepare('INSERT OR IGNORE INTO message_hidden (message_id, user_id) VALUES (?, ?)');
       db.transaction(() => mids.forEach((id) => ins.run(id, user.id)))();
@@ -316,7 +365,7 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
     let fwdId = r.forwarded_from_id;
     let fwdName = r.forwarded_from_name;
     if (!fwdName) {
-      if (isChannel(source)) {
+      if (isChannel(source) && r.thread_id === null) {
         // posts are forwarded "from the channel", never from the admin who wrote them
         fwdId = null;
         fwdName = source.title;
@@ -391,7 +440,7 @@ export function setPinned(chatId: number, messageId: number, user: UserRow, pinn
   const chat = requireView(chatId, user);
   if (!membership(chat, user).canPin) throw forbidden(txt.errors.cannotPin);
   const m = getMessageRow(messageId);
-  if (!m || m.chat_id !== chatId) throw notFound(txt.errors.messageNotFound);
+  if (!m || m.chat_id !== chatId || m.thread_id !== null) throw notFound(txt.errors.messageNotFound);
   if (pinned) {
     db.prepare('INSERT OR IGNORE INTO pinned_messages (chat_id, message_id, pinned_at) VALUES (?, ?, ?)').run(chatId, messageId, now());
     if (chat.type !== 'private') {

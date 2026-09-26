@@ -389,9 +389,10 @@ export async function react(msg: MessageDTO, emoji: string) {
 export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
   rememberUsers([m.sender]);
   const isOwn = m.senderId === st().me?.id || (!!m.clientId && ownClientIds.has(m.clientId));
-  const known = !!st().messages[m.chatId]?.items.some((x) => x.id === m.id) || st().chats[m.chatId]?.lastMessage?.id === m.id;
+  const key = feedKey(m.chatId, m.threadId);
+  const known = !!st().messages[key]?.items.some((x) => x.id === m.id) || st().chats[m.chatId]?.lastMessage?.id === m.id;
   set((s) => {
-    const cm = s.messages[m.chatId];
+    const cm = s.messages[key];
     const messages = { ...s.messages };
     if (cm) {
       let items = cm.items;
@@ -402,7 +403,7 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
       } else if (!cm.hasNewer) {
         items = [...items, m];
       }
-      messages[m.chatId] = { ...cm, items };
+      messages[key] = { ...cm, items };
     }
     const chat = s.chats[m.chatId];
     const chats = { ...s.chats };
@@ -424,7 +425,11 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
     return { messages, chats };
   });
   if (!st().chats[m.chatId]) void fetchChat(m.chatId);
-  if (!isOwn && !known && !opts.fromSelf && m.kind !== 'service') notifyIncoming(m);
+  // comments only ring when they answer or mention you
+  const me = st().me;
+  if (!isOwn && !known && !opts.fromSelf && m.kind !== 'service' && (!m.threadId || (me && mentionsMe(m, me)))) {
+    notifyIncoming(m);
+  }
 }
 
 /** Does the message mention the user or reply to them? */
@@ -528,49 +533,40 @@ export function updatePoll(poll: PollDTO) {
 }
 
 export function addPending(m: MessageDTO) {
+  const key = feedKey(m.chatId, m.threadId);
   set((s) => {
-    const cm = s.messages[m.chatId] ?? { ...emptyMessages(), loaded: true, hasMore: false };
-    return { messages: { ...s.messages, [m.chatId]: { ...cm, items: [...cm.items, m] } } };
+    const cm = s.messages[key] ?? { ...emptyMessages(), loaded: true, hasMore: false };
+    return { messages: { ...s.messages, [key]: { ...cm, items: [...cm.items, m] } } };
   });
 }
 
-export function dropPending(chatId: number, clientId: string) {
+export function dropPending(_chatId: number, clientId: string) {
   set((s) => {
-    const cm = s.messages[chatId];
-    if (!cm) return {};
-    return { messages: { ...s.messages, [chatId]: { ...cm, items: cm.items.filter((x) => x.clientId !== clientId) } } };
+    const messages = { ...s.messages };
+    for (const [k, cm] of Object.entries(s.messages)) {
+      if (cm.items.some((x) => x.clientId === clientId)) {
+        messages[k as unknown as number] = { ...cm, items: cm.items.filter((x) => x.clientId !== clientId) };
+      }
+    }
+    return { messages };
   });
 }
 
 export function replaceMessage(m: MessageDTO) {
-  set((s) => {
-    const cm = s.messages[m.chatId];
-    const messages = cm
-      ? { ...s.messages, [m.chatId]: { ...cm, items: cm.items.map((x) => (x.id === m.id ? mergeMessage(x, m) : x)) } }
-      : s.messages;
-    const chat = s.chats[m.chatId];
-    const chats = chat
-      ? {
-          ...s.chats,
-          [m.chatId]: {
-            ...chat,
-            lastMessage: chat.lastMessage?.id === m.id ? mergeMessage(chat.lastMessage, m) : chat.lastMessage,
-            pinned: chat.pinned.map((p) => (p.id === m.id ? mergeMessage(p, m) : p)),
-          },
-        }
-      : s.chats;
-    return { messages, chats };
-  });
+  mapMessage(m.id, (x) => mergeMessage(x, m));
 }
 
 export function removeMessages(chatId: number, ids: number[]) {
   const idset = new Set(ids);
   const hadLast = !!st().chats[chatId]?.lastMessage && idset.has(st().chats[chatId]!.lastMessage!.id);
   set((s) => {
-    const cm = s.messages[chatId];
-    const messages = cm
-      ? { ...s.messages, [chatId]: { ...cm, items: cm.items.filter((x) => !idset.has(x.id)) } }
-      : s.messages;
+    // the ids may live in the chat feed or in comment threads of its posts
+    const messages = { ...s.messages };
+    for (const [k, cm] of Object.entries(s.messages)) {
+      if (cm.items.some((x) => idset.has(x.id))) {
+        messages[k as unknown as number] = { ...cm, items: cm.items.filter((x) => !idset.has(x.id)) };
+      }
+    }
     const chat = s.chats[chatId];
     const chats = chat
       ? { ...s.chats, [chatId]: { ...chat, pinned: chat.pinned.filter((p) => !idset.has(p.id)) } }

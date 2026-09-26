@@ -744,3 +744,46 @@ describe('voice messages', () => {
     expect(tab.map((x: { file: { id: string } }) => x.file.id)).toEqual([v.id]);
   });
 });
+
+describe('channel comments', () => {
+  it('lets subscribers discuss posts without touching the main feed', async () => {
+    const owner = await register('comowner');
+    const sub = await register('comsub');
+    const stranger = await register('comstranger');
+    const c = (await owner.req('POST', '/api/chats/channel', { title: 'Talk', memberIds: [sub.id] })).body;
+    expect(c.commentsEnabled).toBe(true);
+    const post = (await owner.req('POST', `/api/chats/${c.id}/messages`, { text: 'discuss me' })).body;
+    expect(post.commentCount).toBe(0);
+
+    const cm = (await sub.req('POST', `/api/chats/${c.id}/messages`, { text: 'first!', threadId: post.id })).body;
+    expect(cm.threadId).toBe(post.id);
+    expect(cm.senderId).toBe(sub.id);
+    // strangers must subscribe first
+    expect((await stranger.req('POST', `/api/chats/${c.id}/messages`, { text: 'x', threadId: post.id })).status).toBe(403);
+
+    // the owner sees the commenter; the feed and counters ignore comments
+    const thread = (await owner.req('GET', `/api/chats/${c.id}/threads/${post.id}`)).body;
+    expect(thread.map((m: { text: string; sender: { id: number } }) => [m.text, m.sender.id])).toEqual([['first!', sub.id]]);
+    const feed = (await sub.req('GET', `/api/chats/${c.id}/messages`)).body as { id: number; commentCount: number; commenters: { id: number }[] }[];
+    expect(feed.some((m) => m.id === cm.id)).toBe(false);
+    const p = feed.find((m) => m.id === post.id)!;
+    expect(p.commentCount).toBe(1);
+    expect(p.commenters.map((u) => u.id)).toEqual([sub.id]);
+    const ownerChat = (await owner.req('GET', `/api/chats/${c.id}`)).body;
+    expect(ownerChat.unreadCount).toBe(0);
+    expect(ownerChat.lastMessage.id).toBe(post.id);
+
+    // replies inside the thread count as mentions; subscribers can edit their comments
+    const reply = (await owner.req('POST', `/api/chats/${c.id}/messages`, { text: 'thanks', threadId: post.id, replyToId: cm.id })).body;
+    expect(reply.replyTo.senderId).toBe(sub.id);
+    expect((await sub.req('PATCH', `/api/messages/${cm.id}`, { text: 'first (edited)' })).status).toBe(200);
+    expect((await sub.req('GET', `/api/messages/${cm.id}`)).body.text).toBe('first (edited)');
+
+    // comments can be switched off; deleting the post removes its comments
+    await owner.req('PATCH', `/api/chats/${c.id}`, { commentsEnabled: false });
+    expect((await sub.req('POST', `/api/chats/${c.id}/messages`, { text: 'y', threadId: post.id })).status).toBe(403);
+    expect((await sub.req('GET', `/api/chats/${c.id}/messages`)).body.find((m: { id: number }) => m.id === post.id).commentCount).toBeNull();
+    await owner.req('POST', '/api/messages/delete', { ids: [post.id], forAll: true });
+    expect((await owner.req('GET', `/api/messages/${cm.id}`)).status).toBe(404);
+  });
+});

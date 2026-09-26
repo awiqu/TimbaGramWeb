@@ -79,6 +79,9 @@ export default function Composer({
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const canMention = chat.type === 'group' && chat.me.canSeeMembers;
+  // subscribers write comments with media, but no polls
+  const canMedia = threadId ? true : chat.me.canSendMedia;
+  const canPolls = !threadId && chat.me.canSendPolls;
   const taRef = useRef<HTMLTextAreaElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -145,7 +148,7 @@ export default function Composer({
   }
 
   function addFiles(files: File[], asFile = false) {
-    if (!chat.me.canSendMedia) {
+    if (!canMedia) {
       toast(t.composer.mediaForbidden, 'error');
       return;
     }
@@ -481,7 +484,7 @@ export default function Composer({
             aria-label={t.composer.attach}
             onClick={(e) => {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setAttachMenu({ x: r.left, y: r.top - (chat.me.canSendPolls ? 150 : 110) });
+              setAttachMenu({ x: r.left, y: r.top - (canPolls ? 150 : 110) });
             }}
           >
             <Paperclip size={22} />
@@ -500,7 +503,13 @@ export default function Composer({
           rows={1}
           value={text}
           placeholder={
-            editing ? t.composer.editPlaceholder : chat.type === 'channel' ? t.composer.broadcastPlaceholder : t.composer.placeholder
+            editing
+              ? t.composer.editPlaceholder
+              : threadId
+                ? t.comments.placeholder
+                : chat.type === 'channel'
+                  ? t.composer.broadcastPlaceholder
+                  : t.composer.placeholder
           }
           onChange={(e) => {
             setText(e.target.value);
@@ -511,7 +520,7 @@ export default function Composer({
           onPaste={onPaste}
           maxLength={MAX_MESSAGE_LENGTH}
         />
-        {!editing && !text.trim() && !atts.length && chat.me.canSendMedia ? (
+        {!editing && !text.trim() && !atts.length && canMedia ? (
           <RecordButton mode={recordMode} onModeChange={setRecordMode} recorder={recorder} />
         ) : (
         <button
@@ -555,7 +564,7 @@ export default function Composer({
           items={[
             { label: t.composer.photoOrVideo, icon: <Image size={18} />, onClick: () => mediaInput.current?.click() },
             { label: t.composer.file, icon: <FileText size={18} />, onClick: () => fileInput.current?.click() },
-            ...(chat.me.canSendPolls
+            ...(canPolls
               ? [{ label: t.composer.poll, icon: <BarChart3 size={18} />, onClick: () => setPollOpen(true) }]
               : []),
           ]}

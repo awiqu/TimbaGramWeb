@@ -1,5 +1,5 @@
 import type { FileDTO, MessageDTO } from '@timba/shared';
-import { Check, CheckCheck, Clock, Download, Eye, FileText, Play, Reply } from 'lucide-react';
+import { Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileText, Play, Reply } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
@@ -129,6 +129,8 @@ interface Props {
   onReact: (m: MessageDTO, emoji: string) => void;
   onShowReactors: (m: MessageDTO) => void;
   highlight?: string;
+  /** channel posts: open the comments */
+  onOpenComments?: (m: MessageDTO) => void;
 }
 
 function MessageBubble({
@@ -151,6 +153,7 @@ function MessageBubble({
   onReact,
   onShowReactors,
   highlight,
+  onOpenComments,
 }: Props) {
   const press = useLongPress((x, y) => onMenu(x, y, msg));
   const rowRef = useRef<HTMLDivElement>(null);
@@ -315,6 +318,25 @@ function MessageBubble({
             </div>
           ) : (
             !msg.text && time
+          )}
+          {onOpenComments && msg.commentCount !== null && msg.id > 0 && (
+            <button
+              className="comments-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!selectionMode) onOpenComments(msg);
+              }}
+            >
+              {msg.commenters.length > 0 && (
+                <span className="reaction-avatars">
+                  {msg.commenters.map((u) => (
+                    <Avatar key={u.id} id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={22} />
+                  ))}
+                </span>
+              )}
+              <span>{msg.commentCount ? t.comments.count(msg.commentCount) : t.comments.leave}</span>
+              <ChevronRight size={18} />
+            </button>
           )}
         </div>
         <span className="swipe-icon">
