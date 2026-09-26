@@ -1,13 +1,13 @@
-import type { ChatDTO, FileDTO, MessageDTO } from '@timba/shared';
+import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, UserDTO } from '@timba/shared';
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH } from '@timba/shared';
 import { BarChart3, FileText, Image, Paperclip, Pencil, Reply, Send, X, Check } from 'lucide-react';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { type Upload, patch, post, uploadFile, videoMeta } from '../lib/api';
+import { type Upload, get, patch, post, uploadFile, videoMeta } from '../lib/api';
 import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
 import { addMessage, addPending, dropPending, rememberOwnClientId, replaceMessage, toast, toastError, useStore } from '../store';
 import { PollCreateModal } from './Poll';
-import { ContextMenu, ProgressRing } from './ui';
+import { Avatar, ContextMenu, ProgressRing } from './ui';
 import { t } from '../strings';
 
 interface Attachment {
@@ -53,6 +53,11 @@ export default function Composer({
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  // @mention autocomplete
+  const [members, setMembers] = useState<UserDTO[] | null>(null);
+  const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const canMention = chat.type === 'group' && chat.me.canSeeMembers;
   const taRef = useRef<HTMLTextAreaElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -237,7 +242,71 @@ export default function Composer({
     }
   }
 
+  function detectMention(value: string, caret: number) {
+    if (!canMention) return;
+    const m = /(^|\s)@([a-zA-Z0-9_]{0,32})$/.exec(value.slice(0, caret));
+    if (!m) {
+      setMention(null);
+      return;
+    }
+    setMention({ query: m[2]!.toLowerCase(), start: caret - m[2]!.length - 1 });
+    setMentionIdx(0);
+    if (!members) {
+      setMembers([]);
+      get<MemberDTO[]>(`/api/chats/${chat.id}/members`)
+        .then((list) => setMembers(list.map((x) => x.user)))
+        .catch(() => setMembers(null));
+    }
+  }
+
+  const suggestions = mention
+    ? (members ?? [])
+        .filter((u) => u.id !== me.id)
+        .filter(
+          (u) =>
+            !mention.query ||
+            u.username.toLowerCase().startsWith(mention.query) ||
+            `${u.firstName} ${u.lastName}`
+              .toLowerCase()
+              .split(/\s+/)
+              .some((w) => w.startsWith(mention.query)),
+        )
+        .slice(0, 6)
+    : [];
+
+  function insertMention(u: UserDTO) {
+    const ta = taRef.current;
+    if (!mention || !ta) return;
+    const caret = ta.selectionStart;
+    const next = `${text.slice(0, mention.start)}@${u.username} ${text.slice(caret)}`;
+    const pos = mention.start + u.username.length + 2;
+    setText(next);
+    setMention(null);
+    setTimeout(() => {
+      ta.focus();
+      ta.setSelectionRange(pos, pos);
+    }, 0);
+  }
+
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (suggestions.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const d = e.key === 'ArrowDown' ? 1 : -1;
+        setMentionIdx((i) => (i + d + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        insertMention(suggestions[Math.min(mentionIdx, suggestions.length - 1)]!);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMention(null);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isTouch()) {
       e.preventDefault();
       void submit();
@@ -331,6 +400,25 @@ export default function Composer({
           ))}
         </div>
       )}
+      {suggestions.length > 0 && (
+        <div className="mention-popup">
+          {suggestions.map((u, i) => (
+            <button
+              key={u.id}
+              className={`chat-item compact${i === mentionIdx ? ' hover' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setMentionIdx(i)}
+              onClick={() => insertMention(u)}
+            >
+              <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={32} />
+              <div className="chat-item-body">
+                <span className="chat-item-title">{fullName(u)}</span>
+              </div>
+              <span className="muted-text small">@{u.username}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {bar}
       <div className="composer">
         {!editing && (
@@ -354,6 +442,7 @@ export default function Composer({
           }
           onChange={(e) => {
             setText(e.target.value);
+            detectMention(e.target.value, e.target.selectionStart);
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}
           onKeyDown={onKeyDown}

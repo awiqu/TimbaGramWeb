@@ -318,6 +318,7 @@ const ChatItem = memo(function ChatItem({
           </div>
           <div className="chat-item-bottom">
             <span className="chat-item-preview">{preview}</span>
+            {chat.unreadMentions.length > 0 && <span className="badge mention">@</span>}
             {chat.unreadCount > 0 && (
               <span className={`badge${chat.me.notificationsMuted ? ' muted' : ''}`}>
                 {chat.unreadCount > 999 ? '999+' : chat.unreadCount}

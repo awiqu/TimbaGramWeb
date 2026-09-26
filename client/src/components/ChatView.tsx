@@ -2,6 +2,7 @@ import type { ChatDTO, FileDTO, MessageDTO } from '@timba/shared';
 import {
   ArrowDown,
   ArrowLeft,
+  AtSign,
   Bell,
   BellOff,
   CheckSquare,
@@ -25,6 +26,7 @@ import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview } from '../lib/format';
 import { watchChat } from '../lib/socket';
 import {
+  consumeMention,
   fetchChat,
   loadMessages,
   markRead,
@@ -460,12 +462,28 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
         </div>
       </div>
 
-      {showDown && (
-        <button className="down-btn" onClick={scrollToBottom} aria-label={t.chat.scrollDown}>
-          <ArrowDown size={22} />
-          {chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
-        </button>
-      )}
+      <div className="float-btns">
+        {chat.unreadMentions.length > 0 && (
+          <button
+            className="down-btn"
+            aria-label={t.chat.nextMention}
+            onClick={() => {
+              const id = chat.unreadMentions[0]!;
+              consumeMention(chatId, id);
+              void jumpTo(id);
+            }}
+          >
+            <AtSign size={22} />
+            <span className="badge">{chat.unreadMentions.length}</span>
+          </button>
+        )}
+        {showDown && (
+          <button className="down-btn" onClick={scrollToBottom} aria-label={t.chat.scrollDown}>
+            <ArrowDown size={22} />
+            {chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
+          </button>
+        )}
+      </div>
 
       <footer className="chat-foot">
         {chat.me.canSend ? (

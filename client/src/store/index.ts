@@ -346,8 +346,9 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
     }
     const chat = s.chats[m.chatId];
     const chats = { ...s.chats };
-    if (chat && m.id > 0) {
+    if (chat && m.id > 0 && !m.threadId) {
       const mine = isOwn;
+      const mention = !mine && !known && chat.type === 'group' && !!s.me && mentionsMe(m, s.me);
       const isNew = !chat.lastMessage || m.id > chat.lastMessage.id;
       chats[m.chatId] = {
         ...chat,
@@ -355,12 +356,29 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
         lastActivityAt: isNew ? m.createdAt : chat.lastActivityAt,
         unreadCount: isNew && !mine && !opts.fromSelf ? chat.unreadCount + 1 : chat.unreadCount,
         lastReadId: mine && isNew ? m.id : chat.lastReadId,
+        unreadMentions: mine && isNew ? [] : mention ? [...chat.unreadMentions, m.id] : chat.unreadMentions,
       };
     }
     return { messages, chats };
   });
   if (!st().chats[m.chatId]) void fetchChat(m.chatId);
   if (!isOwn && !known && !opts.fromSelf && m.kind !== 'service') notifyIncoming(m);
+}
+
+/** Does the message mention the user or reply to them? */
+export function mentionsMe(m: MessageDTO, me: Pick<UserDTO, 'id' | 'username'>): boolean {
+  if (m.kind === 'service' || m.senderId === me.id) return false;
+  if (m.replyTo?.senderId === me.id) return true;
+  const re = new RegExp(`(^|[^a-zA-Z0-9_])@${me.username}(?![a-zA-Z0-9_])`, 'i');
+  return re.test(m.text);
+}
+
+/** The user jumped to a mention: don't offer it again. */
+export function consumeMention(chatId: number, messageId: number) {
+  set((s) => {
+    const c = s.chats[chatId];
+    return c ? { chats: { ...s.chats, [chatId]: { ...c, unreadMentions: c.unreadMentions.filter((x) => x !== messageId) } } } : {};
+  });
 }
 
 // ---------- in-app notifications ----------
@@ -372,7 +390,9 @@ export function setActiveChatGetter(fn: () => number | null) {
 function notifyIncoming(m: MessageDTO) {
   const s = st();
   const chat = s.chats[m.chatId];
-  if (!chat || !chat.me.isMember || chat.me.notificationsMuted) return;
+  if (!chat || !chat.me.isMember) return;
+  // a mention rings even in a muted chat
+  if (chat.me.notificationsMuted && !(s.me && mentionsMe(m, s.me))) return;
   if (s.prefs.notifySound === false) return;
   if (document.visibilityState === 'visible' && document.hasFocus() && activeChat() === m.chatId) return;
   void import('../lib/push').then((p) => p.playNotificationSound());
@@ -479,6 +499,7 @@ export function markReadLocal(chatId: number, userId: number, lastReadId: number
             ...chat,
             lastReadId: Math.max(chat.lastReadId, lastReadId),
             unreadCount: Math.min(chat.unreadCount, unread),
+            unreadMentions: chat.unreadMentions.filter((x) => x > lastReadId),
           },
         },
       };

@@ -1410,10 +1410,17 @@ a {
   color: var(--bubble-out-meta);
 }
 
-.down-btn {
+.float-btns {
   position: absolute;
   right: 18px;
   bottom: calc(84px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 3;
+}
+.down-btn {
+  position: relative;
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -2580,4 +2587,22 @@ button.info-row:hover,
 }
 .reaction-tabs {
   overflow-x: auto;
+}
+
+/* ================= mentions ================= */
+.mention-popup {
+  background: var(--bg);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+  margin-bottom: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.mention-popup .chat-item.hover {
+  background: var(--hover);
+}
+.badge.mention {
+  padding: 0;
+  font-size: 13px;
 }

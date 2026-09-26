@@ -72,15 +72,21 @@ function preview(m: MessageDTO): string {
 }
 
 /** Send a push about a new message to every member who is not looking at the app right now. */
-export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO) {
+/**
+ * Send a push about a new message to every member who is not looking at the app right now.
+ * Mentioned users (and people replied to) are notified even in muted chats; comments under
+ * channel posts notify only them.
+ */
+export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, mentioned: number[] = []) {
   if (m.kind === 'service') return;
-  const recipients = (
-    db
-      .prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ? AND notify_muted = 0')
-      .all(chat.id, sender.id) as { user_id: number }[]
-  )
-    .map((r) => r.user_id)
-    .filter((id) => !isUserActive(id));
+  const members = m.threadId
+    ? []
+    : (
+        db
+          .prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ? AND notify_muted = 0')
+          .all(chat.id, sender.id) as { user_id: number }[]
+      ).map((r) => r.user_id);
+  const recipients = [...new Set([...members, ...mentioned])].filter((id) => id !== sender.id && !isUserActive(id));
   if (!recipients.length) return;
 
   const subs = db
@@ -91,7 +97,7 @@ export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO) 
   const body = preview(m);
   const payload: PushNotificationPayload = {
     title: chat.type === 'private' ? displayName(sender) : chat.title,
-    body: chat.type === 'group' ? `${displayName(sender)}: ${body}` : body,
+    body: chat.type === 'group' || m.threadId ? `${displayName(sender)}: ${body}` : body,
     chatId: chat.id,
     url: `/c/${chat.id}`,
     tag: `chat-${chat.id}`,

@@ -525,3 +525,30 @@ describe('reactions', () => {
     expect((await a.req('GET', `/api/messages/${post.id}/reactions`)).status).toBe(403);
   });
 });
+
+describe('mentions', () => {
+  it('tracks @mentions and replies as unread mentions', async () => {
+    const a = await register('menta');
+    const b = await register('mentb');
+    const c = await register('mentc');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'M', memberIds: [b.id, c.id] })).body;
+    const m1 = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'hi @MentB and @nobodyhere' })).body;
+    const own = (await b.req('POST', `/api/chats/${g.id}/messages`, { text: 'my message' })).body;
+    const m2 = (await c.req('POST', `/api/chats/${g.id}/messages`, { text: 'reply', replyToId: own.id })).body;
+    // an email-like string is not a mention
+    await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'mail me: x@mentb' });
+
+    let chat = (await b.req('GET', `/api/chats/${g.id}`)).body;
+    // b's own message moved b's read pointer past m1, so only the reply is unread
+    expect(chat.unreadMentions).toEqual([m2.id]);
+    const cChat = (await c.req('GET', `/api/chats/${g.id}`)).body;
+    expect(cChat.unreadMentions).toEqual([]);
+
+    const x = (await c.req('POST', `/api/chats/${g.id}/messages`, { text: '@mentb look' })).body;
+    chat = (await b.req('GET', `/api/chats/${g.id}`)).body;
+    expect(chat.unreadMentions).toEqual([m2.id, x.id]);
+    await b.req('POST', `/api/chats/${g.id}/read`, { messageId: x.id });
+    expect((await b.req('GET', `/api/chats/${g.id}`)).body.unreadMentions).toEqual([]);
+    expect(m1.id).toBeLessThan(own.id);
+  });
+});

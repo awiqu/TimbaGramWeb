@@ -60,6 +60,7 @@ export function insertMessage(
     fwdId?: number | null;
     fwdName?: string | null;
     pollId?: number | null;
+    threadId?: number | null;
   },
 ): MessageRow {
   const t = now();
@@ -67,8 +68,8 @@ export function insertMessage(
     const res = db
       .prepare(
         `INSERT INTO messages (chat_id, sender_id, kind, text, reply_to_id, forwarded_from_id, forwarded_from_name,
-           signature, poll_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           signature, poll_id, thread_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         chat.id,
@@ -78,18 +79,53 @@ export function insertMessage(
         data.replyToId ?? null,
         data.fwdId ?? null,
         data.fwdName ?? null,
-        isChannel(chat) && chat.sign_messages ? displayName(sender) : null,
+        isChannel(chat) && chat.sign_messages && !data.threadId ? displayName(sender) : null,
         data.pollId ?? null,
+        data.threadId ?? null,
         t,
       );
     const mid = Number(res.lastInsertRowid);
     const ins = db.prepare('INSERT INTO message_files (message_id, file_id, position) VALUES (?, ?, ?)');
     data.files.forEach((f, i) => ins.run(mid, f.id, i));
-    db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(mid, chat.id, sender.id);
-    touchChat(chat.id, t);
+    if (!data.threadId) {
+      db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(mid, chat.id, sender.id);
+      touchChat(chat.id, t);
+    }
+    // mentions exist in groups and in comments; forwarded text mentions nobody
+    if ((chat.type === 'group' || data.threadId) && !data.fwdName) saveMentions(chat, sender, mid, data.text, data.replyToId);
     return mid;
   })();
   return getMessageRow(id)!;
+}
+
+const MENTION_RE = /(?:^|[^a-zA-Z0-9_])@([a-zA-Z][a-zA-Z0-9_]{2,31})/g;
+
+/** Members named with @username, plus the author of the replied message. */
+function saveMentions(chat: ChatRow, sender: UserRow, messageId: number, text: string, replyToId?: number | null) {
+  const ids = new Set<number>();
+  const names = [...new Set([...text.matchAll(MENTION_RE)].map((m) => m[1]!.toLowerCase()))].slice(0, 50);
+  if (names.length) {
+    const rows = db
+      .prepare(
+        `SELECT u.id FROM users u JOIN chat_members m ON m.user_id = u.id AND m.chat_id = ?
+         WHERE lower(u.username) IN (${names.map(() => '?').join(',')})`,
+      )
+      .all(chat.id, ...names) as { id: number }[];
+    for (const r of rows) ids.add(r.id);
+  }
+  if (replyToId) {
+    const r = getMessageRow(replyToId);
+    if (r?.sender_id && getMember(chat.id, r.sender_id)) ids.add(r.sender_id);
+  }
+  ids.delete(sender.id);
+  const ins = db.prepare('INSERT OR IGNORE INTO message_mentions (message_id, chat_id, user_id) VALUES (?, ?, ?)');
+  for (const id of ids) ins.run(messageId, chat.id, id);
+}
+
+export function mentionedIn(messageId: number): number[] {
+  return (db.prepare('SELECT user_id FROM message_mentions WHERE message_id = ?').all(messageId) as { user_id: number }[]).map(
+    (r) => r.user_id,
+  );
 }
 
 /**
@@ -102,7 +138,7 @@ export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, 
   const pub = { ...messageDTO(row), clientId };
   toChatExcept(chat.id, sender.id, EV.messageNew, pub);
   toUser(sender.id, EV.messageNew, own);
-  notifyNewMessage(chat, sender, pub);
+  notifyNewMessage(chat, sender, pub, mentionedIn(row.id));
   return own;
 }
 
