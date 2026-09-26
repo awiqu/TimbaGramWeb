@@ -1,6 +1,7 @@
 import type {
   AppStatus,
   ChatDTO,
+  FolderDTO,
   MeDTO,
   MessageDTO,
   PollDTO,
@@ -22,6 +23,8 @@ export type SidebarView =
   | 'profile'
   | 'appearance'
   | 'notifications'
+  | 'folders'
+  | 'privacy'
   | 'sessions'
   | 'about'
   | 'newGroup'
@@ -57,6 +60,7 @@ interface State {
   typing: Record<number, Record<number, number>>;
   membersVersion: Record<number, number>;
   pendingJump: { chatId: number; messageId: number } | null;
+  folders: FolderDTO[];
 
   sidebar: SidebarView;
   info: InfoTarget | null;
@@ -79,6 +83,7 @@ export const useStore = create<State>(() => ({
   typing: {},
   membersVersion: {},
   pendingJump: null,
+  folders: [],
   sidebar: 'chats',
   info: null,
   adminOpen: false,
@@ -118,6 +123,8 @@ export function resetSession() {
     messages: {},
     users: {},
     typing: {},
+    folders: [],
+    pendingJump: null,
     sidebar: 'chats',
     info: null,
     adminOpen: false,
@@ -408,6 +415,8 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
         unreadCount: isNew && !mine && !opts.fromSelf ? chat.unreadCount + 1 : chat.unreadCount,
         lastReadId: mine && isNew ? m.id : chat.lastReadId,
         unreadMentions: mine && isNew ? [] : mention ? [...chat.unreadMentions, m.id] : chat.unreadMentions,
+        // like the server: a new message brings the chat back from the archive unless it is muted
+        archived: chat.archived && (chat.me.notificationsMuted || !isNew),
       };
     }
     return { messages, chats };
@@ -454,6 +463,30 @@ export function unreadTotal(chats: Record<number, ChatDTO>) {
   let n = 0;
   for (const c of Object.values(chats)) if (c.me.isMember && !c.me.notificationsMuted) n += c.unreadCount;
   return n;
+}
+
+// ---------- chat list: pins, archive, folders ----------
+export async function pinChat(chatId: number, pinned: boolean) {
+  try {
+    upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/pin`, { pinned }));
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+export async function archiveChat(chatId: number, archived: boolean) {
+  try {
+    upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/archive`, { archived }));
+    toast(archived ? t.folders.archived : t.folders.unarchived);
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+export const setFolders = (folders: FolderDTO[]) => set({ folders });
+
+export async function loadFolders() {
+  setFolders(await get<FolderDTO[]>('/api/folders'));
 }
 
 export async function setNotifications(chatId: number, muted: boolean) {

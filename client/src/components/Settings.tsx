@@ -3,6 +3,7 @@ import { APP_NAME, APP_VERSION } from '@timba/shared';
 import {
   ArrowLeft,
   Bell,
+  FolderOpen,
   Camera,
   Info,
   LogOut,
@@ -31,6 +32,7 @@ import {
 } from '../lib/push';
 import { ACCENTS, WALLPAPERS, resolvedTheme } from '../lib/theme';
 import { logout, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
+import { FoldersSettings } from './Folders';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 
@@ -42,6 +44,7 @@ export default function Settings() {
     profile: t.settings.profile,
     appearance: t.settings.appearance,
     notifications: t.settings.notifications,
+    folders: t.folders.title,
     sessions: t.settings.sessions,
     about: t.settings.about,
   };
@@ -58,6 +61,7 @@ export default function Settings() {
         {view === 'profile' && <ProfileEdit />}
         {view === 'appearance' && <Appearance />}
         {view === 'notifications' && <Notifications />}
+        {view === 'folders' && <FoldersSettings />}
         {view === 'sessions' && <Sessions />}
         {view === 'about' && <About />}
       </div>
@@ -99,6 +103,9 @@ function SettingsHome() {
         </button>
         <button onClick={() => ui.setSidebar('notifications')}>
           <Bell size={22} /> {t.settings.notifications}
+        </button>
+        <button onClick={() => ui.setSidebar('folders')}>
+          <FolderOpen size={22} /> {t.folders.title}
         </button>
         <button onClick={() => ui.setSidebar('sessions')}>
           <Monitor size={22} /> {t.settings.sessions}

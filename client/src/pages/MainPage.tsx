@@ -12,7 +12,7 @@ import { get, post } from '../lib/api';
 import { connectSocket, disconnectSocket, setNavigation } from '../lib/socket';
 import { chatMembersLabel } from '../lib/format';
 import { onServiceWorkerNavigate, registerServiceWorker, syncPush } from '../lib/push';
-import { loadChats, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
+import { loadChats, loadFolders, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
 import { t } from '../strings';
 
 export default function MainPage() {
@@ -34,6 +34,7 @@ export default function MainPage() {
     setActiveChatGetter(() => chatIdRef.current);
     connectSocket();
     loadChats().catch(toastError);
+    loadFolders().catch(() => {});
     void registerServiceWorker().then(() => syncPush());
     const offNav = onServiceWorkerNavigate((url) => navigate(url));
     return () => {

@@ -1,5 +1,6 @@
 import {
   EV,
+  MAX_PINNED_CHATS,
   MUTE_FOREVER,
   createGroupSchema,
   notificationsSchema,
@@ -425,6 +426,44 @@ export default async function chatRoutes(app: FastifyInstance) {
     memberEvent(chat, user.id, txt.service.newOwner(displayName(tu)));
     membersChanged(chat.id);
     return { ok: true };
+  });
+
+  app.post<IdParams>('/api/chats/:id/pin', async (req) => {
+    const user = req.auth.user;
+    const chat = requireChat(intParam(req.params.id));
+    if (!getMember(chat.id, user.id)) throw badRequest(txt.errors.notMember);
+    const { pinned } = parse(z.object({ pinned: z.boolean() }), req.body);
+    if (pinned) {
+      const count = (
+        db.prepare('SELECT COUNT(*) c FROM chat_members WHERE user_id = ? AND pinned_at IS NOT NULL AND chat_id != ?').get(user.id, chat.id) as {
+          c: number;
+        }
+      ).c;
+      if (count >= MAX_PINNED_CHATS) throw badRequest(txt.errors.tooManyPinned(MAX_PINNED_CHATS), 'too_many_pinned');
+    }
+    db.prepare('UPDATE chat_members SET pinned_at = ?, archived = CASE WHEN ? THEN 0 ELSE archived END WHERE chat_id = ? AND user_id = ?').run(
+      pinned ? now() : null,
+      pinned ? 1 : 0,
+      chat.id,
+      user.id,
+    );
+    const dto = chatDTO(chat, user);
+    toUser(user.id, EV.chatUpdate, dto);
+    return dto;
+  });
+
+  app.post<IdParams>('/api/chats/:id/archive', async (req) => {
+    const user = req.auth.user;
+    const chat = requireChat(intParam(req.params.id));
+    if (!getMember(chat.id, user.id)) throw badRequest(txt.errors.notMember);
+    const { archived } = parse(z.object({ archived: z.boolean() }), req.body);
+    // archiving unpins, like in Telegram
+    db.prepare(
+      'UPDATE chat_members SET archived = ?, pinned_at = CASE WHEN ? THEN NULL ELSE pinned_at END WHERE chat_id = ? AND user_id = ?',
+    ).run(archived ? 1 : 0, archived ? 1 : 0, chat.id, user.id);
+    const dto = chatDTO(chat, user);
+    toUser(user.id, EV.chatUpdate, dto);
+    return dto;
   });
 
   app.post<IdParams>('/api/chats/:id/notifications', async (req) => {

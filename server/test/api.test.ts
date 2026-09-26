@@ -612,3 +612,50 @@ describe('message search', () => {
     expect(past[0].id).toBe(ids[0]);
   });
 });
+
+describe('pinned chats, archive, folders', () => {
+  it('pins up to 5 chats, archives and brings chats back on new messages', async () => {
+    const a = await register('pina');
+    const peers = [];
+    for (let i = 0; i < 6; i++) peers.push(await register(`pinpeer${i}`));
+    const chats = [];
+    for (const p of peers) chats.push((await a.req('POST', '/api/chats/private', { userId: p.id })).body);
+    for (let i = 0; i < 5; i++) {
+      const r = await a.req('POST', `/api/chats/${chats[i].id}/pin`, { pinned: true });
+      expect(r.body.pinnedAt).toBeGreaterThan(0);
+    }
+    expect((await a.req('POST', `/api/chats/${chats[5].id}/pin`, { pinned: true })).status).toBe(400);
+    await a.req('POST', `/api/chats/${chats[0].id}/pin`, { pinned: false });
+    expect((await a.req('POST', `/api/chats/${chats[5].id}/pin`, { pinned: true })).status).toBe(200);
+
+    // archive unpins; a new message unarchives unless muted
+    const arch = (await a.req('POST', `/api/chats/${chats[1].id}/archive`, { archived: true })).body;
+    expect(arch.archived).toBe(true);
+    expect(arch.pinnedAt).toBeNull();
+    await peers[1].req('POST', `/api/chats/${chats[1].id}/messages`, { text: 'hey' });
+    expect((await a.req('GET', `/api/chats/${chats[1].id}`)).body.archived).toBe(false);
+
+    await a.req('POST', `/api/chats/${chats[2].id}/archive`, { archived: true });
+    await a.req('POST', `/api/chats/${chats[2].id}/notifications`, { muted: true });
+    await peers[2].req('POST', `/api/chats/${chats[2].id}/messages`, { text: 'hey' });
+    expect((await a.req('GET', `/api/chats/${chats[2].id}`)).body.archived).toBe(true);
+  });
+
+  it('manages folders', async () => {
+    const a = await register('folda');
+    const b = await register('foldb');
+    expect((await a.req('GET', '/api/folders')).body).toEqual([]);
+    const created = (await a.req('POST', '/api/folders', { title: 'Личные', filters: { private: true } })).body;
+    expect(created[0]).toMatchObject({ title: 'Личные', filters: { private: true, groups: false, excludeArchived: true } });
+    const list = (await a.req('POST', '/api/folders', { title: 'Работа', includeIds: [1, 2] })).body;
+    expect(list.map((f: { title: string }) => f.title)).toEqual(['Личные', 'Работа']);
+    const reordered = (await a.req('PUT', '/api/folders/order', { ids: [list[1].id, list[0].id] })).body;
+    expect(reordered.map((f: { title: string }) => f.title)).toEqual(['Работа', 'Личные']);
+    const upd = (await a.req('PUT', `/api/folders/${list[1].id}`, { title: 'Дела', excludeIds: [3] })).body;
+    expect(upd.find((f: { id: number }) => f.id === list[1].id)).toMatchObject({ title: 'Дела', excludeIds: [3], includeIds: [] });
+    // someone else's folder is not found
+    expect((await b.req('DELETE', `/api/folders/${list[0].id}`)).status).toBe(404);
+    expect((await a.req('DELETE', `/api/folders/${list[0].id}`)).body).toHaveLength(1);
+    expect((await a.req('POST', '/api/folders', { title: '' })).status).toBe(400);
+  });
+});

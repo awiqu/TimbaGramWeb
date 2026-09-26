@@ -2642,3 +2642,71 @@ button.info-row:hover,
   overflow: hidden;
   white-space: normal;
 }
+
+/* ================= folders & archive ================= */
+.folder-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.folder-tabs::-webkit-scrollbar {
+  display: none;
+}
+.folder-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 9px;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-weight: 500;
+  border-bottom: 3px solid transparent;
+}
+.folder-tabs button.on {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.folder-tabs .badge {
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+  padding: 0 5px;
+}
+.folder-tabs button:not(.on) .badge {
+  background: #a0a6ad;
+}
+.archive-avatar {
+  width: 48px;
+  height: 48px;
+  background: #a0a6ad !important;
+  color: #fff;
+  flex: none;
+}
+.pin-mark {
+  transform: rotate(45deg);
+}
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+.folder-row-body {
+  flex: 1;
+  min-width: 0;
+}
+.folder-row-body small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.check-row .chat-item {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+}

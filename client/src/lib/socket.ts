@@ -1,4 +1,4 @@
-import type { AppStatus, ChatDTO, MessageDTO, PollDTO, ReactionsEvent, UserDTO } from '@timba/shared';
+import type { AppStatus, ChatDTO, FolderDTO, MessageDTO, PollDTO, ReactionsEvent, UserDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { type Socket, io } from 'socket.io-client';
 import {
@@ -16,6 +16,7 @@ import {
   removeMessages,
   replaceMessage,
   resetSession,
+  setFolders,
   setTyping,
   updatePoll,
   upsertChat,
@@ -90,6 +91,7 @@ export function connectSocket() {
   s.on(EV.membersChanged, (d: { chatId: number }) => bumpMembers(d.chatId));
   s.on(EV.pollUpdate, (p: PollDTO) => updatePoll(p));
   s.on(EV.reactions, (ev: ReactionsEvent) => applyReactionsEvent(ev));
+  s.on(EV.foldersUpdate, (list: FolderDTO[]) => setFolders(list));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
   s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
   s.on(EV.presence, (d: { userId: number; online: boolean; lastSeenAt: number }) =>

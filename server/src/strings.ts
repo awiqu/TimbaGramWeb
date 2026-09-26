@@ -94,6 +94,9 @@ export const txt = {
     membersHidden: 'Список подписчиков видят только администраторы канала',
     privateChannel: 'Канал секретный — нужна пригласительная ссылка',
     bannedInChannel: 'Вы заблокированы в этом канале',
+    tooManyPinned: (n: number) => `Закрепить можно не больше ${n} чатов`,
+    tooManyFolders: (n: number) => `Можно создать не больше ${n} папок`,
+    folderNotFound: 'Папка не найдена',
     readersUnavailable: 'Список прочитавших недоступен для этого сообщения',
     // реакции
     reactionsOff: 'Реакции в этом чате выключены',
