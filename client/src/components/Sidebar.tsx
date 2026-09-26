@@ -1,10 +1,11 @@
 import type { ChatDTO, SearchResult } from '@timba/shared';
-import { ArrowLeft, Check, CheckCheck, Menu, Pencil, Search, Trash2, Users, X, Eraser } from 'lucide-react';
+import { ArrowLeft, Bell, BellOff, Check, CheckCheck, Eraser, Megaphone, Menu, Pencil, Search, Trash2, Users, X } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { chatListTime, fullName, messagePreview } from '../lib/format';
-import { fetchChat, toastError, ui, upsertChat, useStore } from '../store';
+import { fetchChat, setNotifications, toastError, ui, upsertChat, useStore } from '../store';
+import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
@@ -16,7 +17,8 @@ export default function Sidebar({ activeChatId }: { activeChatId: number | null 
     <aside className="sidebar">
       {view === 'chats' && <ChatsView activeChatId={activeChatId} />}
       {view === 'newGroup' && <NewGroup />}
-      {view !== 'chats' && view !== 'newGroup' && <Settings />}
+      {view === 'newChannel' && <NewChannel />}
+      {view !== 'chats' && view !== 'newGroup' && view !== 'newChannel' && <Settings />}
     </aside>
   );
 }
@@ -146,10 +148,13 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                   </div>
                 </button>
               ))}
-            {result.groups.filter((g) => !localIds.has(g.id)).length > 0 && <div className="list-section">{t.sidebar.publicGroups}</div>}
-            {result.groups
-              .filter((g) => !localIds.has(g.id))
-              .map((g) => (
+            {(['group', 'channel'] as const).map((kind) => {
+              const list = result.groups.filter((g) => !localIds.has(g.id) && g.type === kind);
+              if (!list.length) return null;
+              return (
+                <div key={kind}>
+                  <div className="list-section">{kind === 'group' ? t.sidebar.publicGroups : t.sidebar.publicChannels}</div>
+                  {list.map((g) => (
                 <button
                   key={`g${g.id}`}
                   className="chat-item"
@@ -162,16 +167,23 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                   <Avatar id={g.id} name={g.title} fileId={g.avatarFileId} />
                   <div className="chat-item-body">
                     <div className="chat-item-top">
-                      <span className="chat-item-title">{g.title}</span>
+                      <span className="chat-item-title">
+                        {kind === 'channel' ? <Megaphone size={14} className="title-icon" /> : <Users size={14} className="title-icon" />}
+                        {g.title}
+                      </span>
                     </div>
                     <div className="chat-item-bottom">
                       <span className="chat-item-preview">
-                        @{g.publicUsername} · {t.sidebar.membersShort(g.memberCount)}
+                        @{g.publicUsername} ·{' '}
+                        {kind === 'channel' ? t.sidebar.subscribersShort(g.memberCount) : t.sidebar.membersShort(g.memberCount)}
                       </span>
                     </div>
                   </div>
                 </button>
-              ))}
+                  ))}
+                </div>
+              );
+            })}
             {!local.length && !result.users.length && !result.groups.length && (
               <div className="list-hint">{t.common.nothingFound}</div>
             )}
@@ -185,7 +197,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
           aria-label={t.sidebar.newChat}
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            setFabMenu({ x: r.left - 150, y: r.top - 110 });
+            setFabMenu({ x: r.left - 150, y: r.top - 150 });
           }}
         >
           <Pencil size={22} />
@@ -198,6 +210,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
           onClose={() => setFabMenu(null)}
           items={[
             { label: t.sidebar.newGroup, icon: <Users size={18} />, onClick: () => ui.setSidebar('newGroup') },
+            { label: t.sidebar.newChannel, icon: <Megaphone size={18} />, onClick: () => ui.setSidebar('newChannel') },
             {
               label: t.sidebar.newMessage,
               icon: <Search size={18} />,
@@ -246,6 +259,8 @@ const ChatItem = memo(function ChatItem({
         {chat.type === 'group' && typers[0] ? t.sidebar.userTyping(typers[0].firstName || typers[0].username) : t.sidebar.typing}
       </span>
     );
+  } else if (chat.type === 'channel') {
+    // channel posts have no visible author
   } else if (last && last.kind !== 'service' && chat.type === 'group') {
     const who = mine ? t.common.you : last.sender ? last.sender.firstName || last.sender.username : '';
     if (who) preview = (<><span className="sender">{who}: </span>{preview}</>);
@@ -261,8 +276,20 @@ const ChatItem = memo(function ChatItem({
       onClick: () => last && post(`/api/chats/${chat.id}/read`, { messageId: last.id }).then(() => fetchChat(chat.id)).catch(toastError),
     });
   }
+  items.push(
+    chat.me.notificationsMuted
+      ? { label: t.sidebar.unmuteNotifications, icon: <Bell size={18} />, onClick: () => void setNotifications(chat.id, false) }
+      : { label: t.sidebar.muteNotifications, icon: <BellOff size={18} />, onClick: () => void setNotifications(chat.id, true) },
+  );
   items.push({ label: t.sidebar.clearHistory, icon: <Eraser size={18} />, onClick: () => setConfirm('clear') });
-  if (chat.type === 'group') items.push({ label: t.sidebar.leaveGroup, icon: <Trash2 size={18} />, danger: true, onClick: () => setConfirm('leave') });
+  if (chat.type !== 'private') {
+    items.push({
+      label: chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leaveGroup,
+      icon: <Trash2 size={18} />,
+      danger: true,
+      onClick: () => setConfirm('leave'),
+    });
+  }
 
   return (
     <>
@@ -278,9 +305,11 @@ const ChatItem = memo(function ChatItem({
           <div className="chat-item-top">
             <span className="chat-item-title">
               {chat.type === 'group' && <Users size={14} className="title-icon" />}
+              {chat.type === 'channel' && <Megaphone size={14} className="title-icon" />}
               {chat.title}
+              {chat.me.notificationsMuted && <BellOff size={13} className="muted-icon" />}
             </span>
-            {mine && !saved && (
+            {mine && !saved && chat.type !== 'channel' && (
               <span className="read-mark">
                 {chat.othersReadId >= last!.id ? <CheckCheck size={16} /> : <Check size={16} />}
               </span>
@@ -289,7 +318,11 @@ const ChatItem = memo(function ChatItem({
           </div>
           <div className="chat-item-bottom">
             <span className="chat-item-preview">{preview}</span>
-            {chat.unreadCount > 0 && <span className="badge">{chat.unreadCount > 999 ? '999+' : chat.unreadCount}</span>}
+            {chat.unreadCount > 0 && (
+              <span className={`badge${chat.me.notificationsMuted ? ' muted' : ''}`}>
+                {chat.unreadCount > 999 ? '999+' : chat.unreadCount}
+              </span>
+            )}
           </div>
         </div>
       </button>
@@ -313,9 +346,9 @@ const ChatItem = memo(function ChatItem({
       )}
       {confirm === 'leave' && (
         <Confirm
-          title={t.sidebar.leaveGroup}
-          text={t.sidebar.leaveConfirm(chat.title)}
-          confirmLabel={t.sidebar.leave}
+          title={chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leaveGroup}
+          text={chat.type === 'channel' ? t.sidebar.leaveChannelConfirm(chat.title) : t.sidebar.leaveConfirm(chat.title)}
+          confirmLabel={chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leave}
           danger
           onClose={() => setConfirm(null)}
           onConfirm={async () => {

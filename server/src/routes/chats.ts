@@ -2,6 +2,7 @@ import {
   EV,
   MUTE_FOREVER,
   createGroupSchema,
+  notificationsSchema,
   updateGroupSchema,
   updateMemberSchema,
   untilSchema,
@@ -17,7 +18,9 @@ import {
   type ChatRow,
   canActOn,
   getMember,
+  isChannel,
   isChatBanned,
+  isGroupLike,
   membership,
   parseRights,
   requireChat,
@@ -25,7 +28,7 @@ import {
   requireView,
   rightsOf,
 } from '../permissions.js';
-import { toChat } from '../realtime.js';
+import { toChat, toUser } from '../realtime.js';
 import { type UserRow, displayName, fileDTO, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import {
   addMember,
@@ -50,10 +53,16 @@ import { txt } from '../strings.js';
 type IdParams = { Params: { id: string } };
 type MemberParams = { Params: { id: string; userId: string } };
 
+/** A group or a channel. */
 function requireGroup(id: number): ChatRow {
   const chat = requireChat(id);
-  if (chat.type !== 'group') throw badRequest(txt.errors.notAGroup);
+  if (!isGroupLike(chat)) throw badRequest(txt.errors.notAGroup);
   return chat;
+}
+
+/** Service messages about members ("X joined") exist only in groups — channels keep quiet about subscribers. */
+function memberEvent(chat: ChatRow, actorId: number, text: string) {
+  if (!isChannel(chat)) serviceMessage(chat.id, actorId, text);
 }
 
 function requireTargetUser(id: number): UserRow {
@@ -116,6 +125,13 @@ export default async function chatRoutes(app: FastifyInstance) {
     return chatDTO(chat, req.auth.user);
   });
 
+  app.post('/api/chats/channel', async (req) => {
+    const body = parse(createGroupSchema, req.body);
+    if (body.avatarFileId) requireOwnPhoto(body.avatarFileId, req.auth.user);
+    const chat = createGroup(req.auth.user, body, 'channel');
+    return chatDTO(chat, req.auth.user);
+  });
+
   app.patch<IdParams>('/api/chats/:id', async (req) => {
     const user = req.auth.user;
     const chat = requireGroup(intParam(req.params.id));
@@ -134,7 +150,7 @@ export default async function chatRoutes(app: FastifyInstance) {
 
     db.prepare(
       `UPDATE chats SET title = ?, description = ?, avatar_file_id = ?, is_public = ?, public_username = ?,
-       default_permissions = ? WHERE id = ?`,
+       default_permissions = ?, sign_messages = ? WHERE id = ?`,
     ).run(
       body.title ?? chat.title,
       body.description ?? chat.description,
@@ -142,13 +158,19 @@ export default async function chatRoutes(app: FastifyInstance) {
       isPublic ? 1 : 0,
       publicUsername,
       body.defaultPermissions ? JSON.stringify(body.defaultPermissions) : chat.default_permissions,
+      isChannel(chat) && body.signMessages !== undefined ? (body.signMessages ? 1 : 0) : chat.sign_messages,
       chat.id,
     );
+    const channel = isChannel(chat);
     if (body.title && body.title !== chat.title) {
-      serviceMessage(chat.id, user.id, txt.service.renamed(displayName(user), body.title));
+      serviceMessage(
+        chat.id,
+        user.id,
+        channel ? txt.service.channelRenamed(body.title) : txt.service.renamed(displayName(user), body.title),
+      );
     }
     if (body.avatarFileId !== undefined && body.avatarFileId !== chat.avatar_file_id) {
-      serviceMessage(chat.id, user.id, txt.service.photoChanged(displayName(user)));
+      serviceMessage(chat.id, user.id, channel ? txt.service.channelPhotoChanged : txt.service.photoChanged(displayName(user)));
     }
     broadcastChat(chat.id);
     return chatDTO(requireChat(chat.id), user);
@@ -174,7 +196,7 @@ export default async function chatRoutes(app: FastifyInstance) {
       return { ok: true };
     }
     removeMember(chat.id, user.id);
-    serviceMessage(chat.id, user.id, txt.service.left(displayName(user)));
+    memberEvent(chat, user.id, txt.service.left(displayName(user)));
     membersChanged(chat.id);
     return { ok: true };
   });
@@ -182,11 +204,12 @@ export default async function chatRoutes(app: FastifyInstance) {
   app.post<IdParams>('/api/chats/:id/join', async (req) => {
     const user = req.auth.user;
     const chat = requireGroup(intParam(req.params.id));
-    if (!chat.is_public) throw forbidden(txt.errors.privateGroup);
-    if (isChatBanned(chat.id, user.id)) throw forbidden(txt.errors.bannedInGroup);
+    const channel = isChannel(chat);
+    if (!chat.is_public) throw forbidden(channel ? txt.errors.privateChannel : txt.errors.privateGroup);
+    if (isChatBanned(chat.id, user.id)) throw forbidden(channel ? txt.errors.bannedInChannel : txt.errors.bannedInGroup);
     if (!getMember(chat.id, user.id)) {
       addMember(chat.id, user.id);
-      serviceMessage(chat.id, user.id, txt.service.joined(displayName(user)));
+      memberEvent(chat, user.id, txt.service.joined(displayName(user)));
       membersChanged(chat.id);
     }
     return chatDTO(chat, user);
@@ -197,6 +220,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (!chat) throw notFound(txt.errors.invalidInvite);
     return {
       id: chat.id,
+      type: chat.type,
       title: chat.title,
       description: chat.description,
       avatarFileId: chat.avatar_file_id,
@@ -209,10 +233,12 @@ export default async function chatRoutes(app: FastifyInstance) {
     const user = req.auth.user;
     const chat = db.prepare('SELECT * FROM chats WHERE invite_token = ?').get(req.params.token) as ChatRow | undefined;
     if (!chat) throw notFound(txt.errors.invalidInvite);
-    if (isChatBanned(chat.id, user.id)) throw forbidden(txt.errors.bannedInGroup);
+    if (isChatBanned(chat.id, user.id)) {
+      throw forbidden(isChannel(chat) ? txt.errors.bannedInChannel : txt.errors.bannedInGroup);
+    }
     if (!getMember(chat.id, user.id)) {
       addMember(chat.id, user.id);
-      serviceMessage(chat.id, user.id, txt.service.joinedByLink(displayName(user)));
+      memberEvent(chat, user.id, txt.service.joinedByLink(displayName(user)));
       membersChanged(chat.id);
     }
     return chatDTO(chat, user);
@@ -228,6 +254,8 @@ export default async function chatRoutes(app: FastifyInstance) {
 
   app.get<IdParams>('/api/chats/:id/members', async (req) => {
     const chat = requireView(intParam(req.params.id), req.auth.user);
+    // channel subscribers do not see each other
+    if (!membership(chat, req.auth.user).canSeeMembers) throw forbidden(txt.errors.membersHidden);
     return membersDTO(chat.id);
   });
 
@@ -248,7 +276,7 @@ export default async function chatRoutes(app: FastifyInstance) {
       added.push(u);
     }
     if (added.length) {
-      serviceMessage(chat.id, user.id, txt.service.added(displayName(user), added.map(displayName).join(', ')));
+      memberEvent(chat, user.id, txt.service.added(displayName(user), added.map(displayName).join(', ')));
       membersChanged(chat.id);
     }
     return { added: added.length };
@@ -296,7 +324,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (target.role === 'owner') handOverOwnership(chat.id, target.user_id);
     removeMember(chat.id, target.user_id);
     const tu = requireTargetUser(target.user_id);
-    serviceMessage(chat.id, user.id, txt.service.kicked(displayName(user), displayName(tu)));
+    memberEvent(chat, user.id, txt.service.kicked(displayName(user), displayName(tu)));
     membersChanged(chat.id);
     return { ok: true };
   });
@@ -315,7 +343,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     ).run(chat.id, tu.id, user.id, until, now());
     if (target?.role === 'owner') handOverOwnership(chat.id, tu.id);
     if (target) removeMember(chat.id, tu.id);
-    serviceMessage(chat.id, user.id, txt.service.banned(displayName(user), displayName(tu), formatUntil(until)));
+    memberEvent(chat, user.id, txt.service.banned(displayName(user), displayName(tu), formatUntil(until)));
     membersChanged(chat.id);
     return { ok: true };
   });
@@ -350,7 +378,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     const value = until ?? MUTE_FOREVER;
     db.prepare('UPDATE chat_members SET muted_until = ? WHERE chat_id = ? AND user_id = ?').run(value, chat.id, target.user_id);
     const tu = requireTargetUser(target.user_id);
-    serviceMessage(chat.id, user.id, txt.service.muted(displayName(user), displayName(tu), formatUntil(value)));
+    memberEvent(chat, user.id, txt.service.muted(displayName(user), displayName(tu), formatUntil(value)));
     membersChanged(chat.id);
     return { ok: true };
   });
@@ -364,7 +392,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (!canActOn(chat, user, target)) throw forbidden();
     db.prepare('UPDATE chat_members SET muted_until = NULL WHERE chat_id = ? AND user_id = ?').run(chat.id, target.user_id);
     const tu = requireTargetUser(target.user_id);
-    serviceMessage(chat.id, user.id, txt.service.unmuted(displayName(user), displayName(tu)));
+    memberEvent(chat, user.id, txt.service.unmuted(displayName(user), displayName(tu)));
     membersChanged(chat.id);
     return { ok: true };
   });
@@ -392,9 +420,20 @@ export default async function chatRoutes(app: FastifyInstance) {
       db.prepare('UPDATE chats SET owner_id = ? WHERE id = ?').run(userId, chat.id);
     })();
     const tu = requireTargetUser(userId);
-    serviceMessage(chat.id, user.id, txt.service.newOwner(displayName(tu)));
+    memberEvent(chat, user.id, txt.service.newOwner(displayName(tu)));
     membersChanged(chat.id);
     return { ok: true };
+  });
+
+  app.post<IdParams>('/api/chats/:id/notifications', async (req) => {
+    const user = req.auth.user;
+    const chat = requireChat(intParam(req.params.id));
+    if (!getMember(chat.id, user.id)) throw badRequest(txt.errors.notMember);
+    const { muted } = parse(notificationsSchema, req.body);
+    db.prepare('UPDATE chat_members SET notify_muted = ? WHERE chat_id = ? AND user_id = ?').run(muted ? 1 : 0, chat.id, user.id);
+    const dto = chatDTO(chat, user);
+    toUser(user.id, EV.chatUpdate, dto);
+    return dto;
   });
 
   app.post<IdParams>('/api/chats/:id/read', async (req) => {

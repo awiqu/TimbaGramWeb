@@ -1,4 +1,5 @@
-import type { ChatDTO, UserDTO } from '@timba/shared';
+import type { ChatDTO, InvitePreview, UserDTO } from '@timba/shared';
+import { APP_NAME } from '@timba/shared';
 import { MessageCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
@@ -9,18 +10,10 @@ import Sidebar from '../components/Sidebar';
 import { Avatar, Modal } from '../components/ui';
 import { get, post } from '../lib/api';
 import { connectSocket, disconnectSocket, setNavigation } from '../lib/socket';
-import { membersLabel } from '../lib/format';
-import { loadChats, toastError, ui, upsertChat, useStore } from '../store';
+import { chatMembersLabel } from '../lib/format';
+import { onServiceWorkerNavigate, registerServiceWorker, syncPush } from '../lib/push';
+import { loadChats, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
 import { t } from '../strings';
-
-interface InvitePreview {
-  id: number;
-  title: string;
-  description: string;
-  avatarFileId: string | null;
-  memberCount: number;
-  isMember: boolean;
-}
 
 export default function MainPage() {
   const navigate = useNavigate();
@@ -38,10 +31,23 @@ export default function MainPage() {
       () => navigate('/', { replace: true }),
       () => chatIdRef.current,
     );
+    setActiveChatGetter(() => chatIdRef.current);
     connectSocket();
     loadChats().catch(toastError);
-    return () => disconnectSocket();
+    void registerServiceWorker().then(() => syncPush());
+    const offNav = onServiceWorkerNavigate((url) => navigate(url));
+    return () => {
+      offNav();
+      disconnectSocket();
+    };
   }, [navigate]);
+
+  // unread counter in the tab title, like "(3) TimbaGram"
+  const unread = useStore((s) => unreadTotal(s.chats));
+  useEffect(() => {
+    document.title = unread ? `(${unread > 99 ? '99+' : unread}) ${APP_NAME}` : APP_NAME;
+  }, [unread]);
+  useEffect(() => () => void (document.title = APP_NAME), []);
 
   useEffect(() => {
     ui.closeInfo();
@@ -115,7 +121,7 @@ function JoinModal({ token }: { token: string }) {
       <div className="join-preview">
         <Avatar id={preview.id} name={preview.title} fileId={preview.avatarFileId} size={96} />
         <h2>{preview.title}</h2>
-        <div className="muted-text">{membersLabel(preview.memberCount)}</div>
+        <div className="muted-text">{chatMembersLabel({ type: preview.type, memberCount: preview.memberCount })}</div>
         {preview.description && <p className="join-desc">{preview.description}</p>}
         <div className="row gap">
           <button className="btn text" onClick={close}>
@@ -133,7 +139,7 @@ function JoinModal({ token }: { token: string }) {
               }
             }}
           >
-            {t.main.joinGroup}
+            {preview.type === 'channel' ? t.main.joinChannel : t.main.joinGroup}
           </button>
         </div>
       </div>

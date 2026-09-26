@@ -1,8 +1,9 @@
 import { EV, MESSAGES_PAGE } from '@timba/shared';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { type ChatRow, getMember, membership, requireView, rightsOf } from '../permissions.js';
-import { toChat, toUser } from '../realtime.js';
+import { type ChatRow, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
+import { notifyNewMessage } from '../push.js';
+import { toChat, toChatExcept, toUser } from '../realtime.js';
 import {
   type FileRow,
   type MessageRow,
@@ -33,7 +34,7 @@ export function listMessages(chatId: number, viewer: UserRow, opts: { before?: n
         .all({ chat: chatId, before: opts.before ?? Number.MAX_SAFE_INTEGER, viewer: viewer.id, limit }) as MessageRow[]
     ).reverse();
   }
-  return messagesDTO(rows);
+  return messagesDTO(rows, viewer.id);
 }
 
 function loadOwnFiles(fileIds: string[], user: UserRow): FileRow[] {
@@ -49,26 +50,36 @@ function loadOwnFiles(fileIds: string[], user: UserRow): FileRow[] {
   });
 }
 
-function insertMessage(
+export function insertMessage(
   chat: ChatRow,
   sender: UserRow,
-  data: { text: string; replyToId?: number | null; files: FileRow[]; fwdId?: number | null; fwdName?: string | null },
+  data: {
+    text: string;
+    replyToId?: number | null;
+    files: FileRow[];
+    fwdId?: number | null;
+    fwdName?: string | null;
+    pollId?: number | null;
+  },
 ): MessageRow {
   const t = now();
   const id = db.transaction(() => {
     const res = db
       .prepare(
-        `INSERT INTO messages (chat_id, sender_id, kind, text, reply_to_id, forwarded_from_id, forwarded_from_name, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO messages (chat_id, sender_id, kind, text, reply_to_id, forwarded_from_id, forwarded_from_name,
+           signature, poll_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         chat.id,
         sender.id,
-        data.files.length ? 'media' : 'text',
+        data.pollId ? 'poll' : data.files.length ? 'media' : 'text',
         data.text,
         data.replyToId ?? null,
         data.fwdId ?? null,
         data.fwdName ?? null,
+        isChannel(chat) && chat.sign_messages ? displayName(sender) : null,
+        data.pollId ?? null,
         t,
       );
     const mid = Number(res.lastInsertRowid);
@@ -81,6 +92,26 @@ function insertMessage(
   return getMessageRow(id)!;
 }
 
+/**
+ * Deliver a freshly inserted message: everybody in the chat gets the public version,
+ * the sender gets a personalized one (own poll votes, own authorship in channels).
+ * Returns the sender's version.
+ */
+export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, clientId?: string) {
+  const own = { ...messageDTO(row, sender.id), clientId };
+  const pub = { ...messageDTO(row), clientId };
+  toChatExcept(chat.id, sender.id, EV.messageNew, pub);
+  toUser(sender.id, EV.messageNew, own);
+  notifyNewMessage(chat, sender, pub);
+  return own;
+}
+
+export function replyTarget(chat: ChatRow, replyToId: number | null | undefined): number | null {
+  if (!replyToId) return null;
+  const r = getMessageRow(replyToId);
+  return r && r.chat_id === chat.id ? r.id : null;
+}
+
 export function sendMessage(
   chatId: number,
   user: UserRow,
@@ -91,29 +122,26 @@ export function sendMessage(
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   if (input.fileIds.length && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
   const files = loadOwnFiles(input.fileIds, user);
-  let replyToId = input.replyToId ?? null;
-  if (replyToId) {
-    const r = getMessageRow(replyToId);
-    if (!r || r.chat_id !== chat.id) replyToId = null;
-  }
-  const row = insertMessage(chat, user, { text: input.text.trim(), replyToId, files });
-  const dto = { ...messageDTO(row), clientId: input.clientId };
-  toChat(chat.id, EV.messageNew, dto);
-  return dto;
+  const row = insertMessage(chat, user, { text: input.text.trim(), replyToId: replyTarget(chat, input.replyToId), files });
+  return publishMessage(chat, user, row, input.clientId);
 }
 
 export function editMessage(messageId: number, user: UserRow, text: string) {
   const m = getMessageRow(messageId);
   if (!m) throw notFound(txt.errors.messageNotFound);
-  if (m.sender_id !== user.id || m.kind === 'service' || m.forwarded_from_name) throw forbidden(txt.errors.cannotEditMessage);
+  if (m.kind === 'poll') throw forbidden(txt.errors.cannotEditPoll);
+  if (m.kind === 'service' || m.forwarded_from_name) throw forbidden(txt.errors.cannotEditMessage);
   const chat = requireView(m.chat_id, user);
-  if (!membership(chat, user).canSend) throw forbidden();
+  const me = membership(chat, user);
+  // in channels admins with the right may edit any post
+  const canEdit = m.sender_id === user.id ? me.canSend : isChannel(chat) && me.rights.editMessages;
+  if (!canEdit) throw forbidden(txt.errors.cannotEditMessage);
   const trimmed = text.trim();
   if (!trimmed && m.kind !== 'media') throw badRequest(txt.errors.emptyMessage);
   db.prepare('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?').run(trimmed, now(), m.id);
-  const dto = messageDTO(getMessageRow(m.id)!);
-  toChat(m.chat_id, EV.messageEdit, dto);
-  return dto;
+  const row = getMessageRow(m.id)!;
+  toChat(m.chat_id, EV.messageEdit, messageDTO(row));
+  return messageDTO(row, user.id);
 }
 
 export function canDeleteForAll(chat: ChatRow, user: UserRow, m: MessageRow): boolean {
@@ -147,7 +175,7 @@ export function deleteMessages(ids: number[], user: UserRow, forAll: boolean) {
 }
 
 export function forwardMessages(ids: number[], fromChatId: number, toChatId: number, user: UserRow) {
-  requireView(fromChatId, user);
+  const source = requireView(fromChatId, user);
   const target = requireView(toChatId, user);
   const tm = membership(target, user);
   if (!tm.canSend) throw forbidden(txt.errors.cannotWrite);
@@ -162,17 +190,23 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
       .prepare('SELECT f.* FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE mf.message_id = ? ORDER BY position')
       .all(r.id) as FileRow[];
     if (files.length && !tm.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
+    if (r.poll_id && !tm.canSendPolls) throw forbidden(txt.errors.pollsForbidden);
     let fwdId = r.forwarded_from_id;
     let fwdName = r.forwarded_from_name;
     if (!fwdName) {
-      const s = r.sender_id ? getUserRow(r.sender_id) : undefined;
-      fwdId = s?.id ?? null;
-      fwdName = s ? displayName(s) : txt.labels.deletedAccount;
+      if (isChannel(source)) {
+        // posts are forwarded "from the channel", never from the admin who wrote them
+        fwdId = null;
+        fwdName = source.title;
+      } else {
+        const s = r.sender_id ? getUserRow(r.sender_id) : undefined;
+        fwdId = s?.id ?? null;
+        fwdName = s ? displayName(s) : txt.labels.deletedAccount;
+      }
     }
-    const row = insertMessage(target, user, { text: r.text, files, fwdId, fwdName });
-    const dto = messageDTO(row);
-    toChat(target.id, EV.messageNew, dto);
-    out.push(dto);
+    // a forwarded poll is the same poll: votes are shared, like in Telegram
+    const row = insertMessage(target, user, { text: r.text, files, fwdId, fwdName, pollId: r.poll_id });
+    out.push(publishMessage(target, user, row));
   }
   return out;
 }
@@ -193,9 +227,13 @@ export function setPinned(chatId: number, messageId: number, user: UserRow, pinn
   if (!m || m.chat_id !== chatId) throw notFound(txt.errors.messageNotFound);
   if (pinned) {
     db.prepare('INSERT OR IGNORE INTO pinned_messages (chat_id, message_id, pinned_at) VALUES (?, ?, ?)').run(chatId, messageId, now());
-    if (chat.type === 'group') {
+    if (chat.type !== 'private') {
       const snippet = m.text ? txt.service.pinnedQuote(`${m.text.slice(0, 40)}${m.text.length > 40 ? '…' : ''}`) : txt.service.pinnedFallback;
-      serviceMessage(chatId, user.id, txt.service.pinned(displayName(user), snippet));
+      serviceMessage(
+        chatId,
+        user.id,
+        isChannel(chat) ? txt.service.channelPinned(snippet) : txt.service.pinned(displayName(user), snippet),
+      );
     }
   } else {
     db.prepare('DELETE FROM pinned_messages WHERE chat_id = ? AND message_id = ?').run(chatId, messageId);

@@ -1,4 +1,4 @@
-import type { AppStatus, ChatDTO, MeDTO, MessageDTO, Prefs, UserDTO } from '@timba/shared';
+import type { AppStatus, ChatDTO, MeDTO, MessageDTO, PollDTO, Prefs, UserDTO } from '@timba/shared';
 import { MESSAGES_PAGE } from '@timba/shared';
 import { create } from 'zustand';
 import { ApiError, get, post, put, setApiErrorHook } from '../lib/api';
@@ -6,7 +6,16 @@ import { applyPrefs, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
 import { t } from '../strings';
 
 export type Phase = 'loading' | 'auth' | 'main' | 'banned' | 'maintenance';
-export type SidebarView = 'chats' | 'settings' | 'profile' | 'appearance' | 'sessions' | 'about' | 'newGroup';
+export type SidebarView =
+  | 'chats'
+  | 'settings'
+  | 'profile'
+  | 'appearance'
+  | 'notifications'
+  | 'sessions'
+  | 'about'
+  | 'newGroup'
+  | 'newChannel';
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
 
 interface ChatMessages {
@@ -134,6 +143,8 @@ export function updatePrefs(patch: Prefs) {
 }
 
 export async function logout() {
+  // a different account may log in on this browser next: don't leave it subscribed
+  await import('../lib/push').then((p) => p.disablePush()).catch(() => {});
   await post('/api/auth/logout').catch(() => {});
   resetSession();
 }
@@ -229,15 +240,37 @@ function chatMsgs(chatId: number) {
   return st().messages[chatId];
 }
 
+/** clientIds of messages sent from this tab (channel posts arrive without an author) */
+const ownClientIds = new Set<string>();
+export const rememberOwnClientId = (id: string) => ownClientIds.add(id);
+
+const mergePoll = (a: PollDTO | null, b: PollDTO | null) => (a && b ? { ...a, ...b } : b);
+
+/**
+ * Same message from two sources (HTTP response vs. socket broadcast): keep what only the
+ * personalized copy knows — own poll votes and authorship of own channel posts.
+ */
+function mergeMessage(old: MessageDTO, m: MessageDTO): MessageDTO {
+  return {
+    ...m,
+    senderId: m.senderId ?? old.senderId,
+    sender: m.sender ?? old.sender,
+    poll: mergePoll(old.poll, m.poll),
+    clientId: m.clientId ?? old.clientId,
+  };
+}
+
 export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
   rememberUsers([m.sender]);
+  const isOwn = m.senderId === st().me?.id || (!!m.clientId && ownClientIds.has(m.clientId));
+  const known = !!st().messages[m.chatId]?.items.some((x) => x.id === m.id) || st().chats[m.chatId]?.lastMessage?.id === m.id;
   set((s) => {
     const cm = s.messages[m.chatId];
     const messages = { ...s.messages };
     if (cm) {
       let items = cm.items;
       if (items.some((x) => x.id === m.id)) {
-        items = items.map((x) => (x.id === m.id ? m : x));
+        items = items.map((x) => (x.id === m.id ? mergeMessage(x, m) : x));
       } else if (m.clientId && items.some((x) => x.clientId === m.clientId)) {
         items = items.map((x) => (x.clientId === m.clientId ? m : x));
       } else {
@@ -248,7 +281,7 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
     const chat = s.chats[m.chatId];
     const chats = { ...s.chats };
     if (chat && m.id > 0) {
-      const mine = m.senderId === s.me?.id;
+      const mine = isOwn;
       const isNew = !chat.lastMessage || m.id > chat.lastMessage.id;
       chats[m.chatId] = {
         ...chat,
@@ -261,6 +294,54 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
     return { messages, chats };
   });
   if (!st().chats[m.chatId]) void fetchChat(m.chatId);
+  if (!isOwn && !known && !opts.fromSelf && m.kind !== 'service') notifyIncoming(m);
+}
+
+// ---------- in-app notifications ----------
+let activeChat: () => number | null = () => null;
+export function setActiveChatGetter(fn: () => number | null) {
+  activeChat = fn;
+}
+
+function notifyIncoming(m: MessageDTO) {
+  const s = st();
+  const chat = s.chats[m.chatId];
+  if (!chat || !chat.me.isMember || chat.me.notificationsMuted) return;
+  if (s.prefs.notifySound === false) return;
+  if (document.visibilityState === 'visible' && document.hasFocus() && activeChat() === m.chatId) return;
+  void import('../lib/push').then((p) => p.playNotificationSound());
+}
+
+/** Total unread in chats with notifications on — shown in the tab title. */
+export function unreadTotal(chats: Record<number, ChatDTO>) {
+  let n = 0;
+  for (const c of Object.values(chats)) if (c.me.isMember && !c.me.notificationsMuted) n += c.unreadCount;
+  return n;
+}
+
+export async function setNotifications(chatId: number, muted: boolean) {
+  try {
+    upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/notifications`, { muted }));
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+export function updatePoll(poll: PollDTO) {
+  set((s) => {
+    const touch = (m: MessageDTO) => (m.poll?.id === poll.id ? { ...m, poll: { ...m.poll, ...poll } } : m);
+    const messages = { ...s.messages };
+    for (const [id, cm] of Object.entries(s.messages)) {
+      if (cm.items.some((m) => m.poll?.id === poll.id)) messages[Number(id)] = { ...cm, items: cm.items.map(touch) };
+    }
+    const chats = { ...s.chats };
+    for (const c of Object.values(s.chats)) {
+      if (c.lastMessage?.poll?.id === poll.id || c.pinned.some((p) => p.poll?.id === poll.id)) {
+        chats[c.id] = { ...c, lastMessage: c.lastMessage && touch(c.lastMessage), pinned: c.pinned.map(touch) };
+      }
+    }
+    return { messages, chats };
+  });
 }
 
 export function addPending(m: MessageDTO) {
@@ -282,7 +363,7 @@ export function replaceMessage(m: MessageDTO) {
   set((s) => {
     const cm = s.messages[m.chatId];
     const messages = cm
-      ? { ...s.messages, [m.chatId]: { ...cm, items: cm.items.map((x) => (x.id === m.id ? m : x)) } }
+      ? { ...s.messages, [m.chatId]: { ...cm, items: cm.items.map((x) => (x.id === m.id ? mergeMessage(x, m) : x)) } }
       : s.messages;
     const chat = s.chats[m.chatId];
     const chats = chat
@@ -290,8 +371,8 @@ export function replaceMessage(m: MessageDTO) {
           ...s.chats,
           [m.chatId]: {
             ...chat,
-            lastMessage: chat.lastMessage?.id === m.id ? m : chat.lastMessage,
-            pinned: chat.pinned.map((p) => (p.id === m.id ? m : p)),
+            lastMessage: chat.lastMessage?.id === m.id ? mergeMessage(chat.lastMessage, m) : chat.lastMessage,
+            pinned: chat.pinned.map((p) => (p.id === m.id ? mergeMessage(p, m) : p)),
           },
         }
       : s.chats;

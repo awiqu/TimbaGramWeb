@@ -84,9 +84,24 @@ export function plural(n: number, one: string, few: string, many: string) {
 
 export const membersLabel = (n: number) => `${n} ${plural(n, ...t.format.member)}`;
 
+/** "12 тимов" for groups, "12 подписчиков" for channels */
+export const chatMembersLabel = (c: Pick<ChatDTO, 'type' | 'memberCount'>) =>
+  c.type === 'channel' ? t.chat.subscribers(c.memberCount) : membersLabel(c.memberCount);
+
+/** Remaining time like "2 ч 5 мин" */
+export function timeLeft(ms: number) {
+  const m = Math.max(0, Math.ceil(ms / 60_000));
+  if (m < 60) return `${m} мин`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} ч${m % 60 ? ` ${m % 60} мин` : ''}`;
+  const d = Math.floor(h / 24);
+  return `${d} д${h % 24 ? ` ${h % 24} ч` : ''}`;
+}
+
 export function messagePreview(m: MessageDTO | null): string {
   if (!m) return '';
   if (m.kind === 'service') return m.text;
+  if (m.poll) return t.poll.preview(m.poll.question);
   if (m.text) return m.text.replace(/\s+/g, ' ');
   const a = m.attachments;
   if (!a.length) return '';

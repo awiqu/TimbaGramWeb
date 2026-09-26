@@ -18,6 +18,11 @@ export function toChat(chatId: number, event: string, data: unknown) {
   io?.to(chatRoom(chatId)).emit(event, data);
 }
 
+/** Emit to a chat room, skipping the sockets of one user (they get a personalized copy separately). */
+export function toChatExcept(chatId: number, userId: number, event: string, data: unknown) {
+  io?.to(chatRoom(chatId)).except(userRoom(userId)).emit(event, data);
+}
+
 export function toAll(event: string, data: unknown) {
   io?.emit(event, data);
 }
@@ -60,6 +65,19 @@ export function markOffline(userId: number): boolean {
 }
 
 export const isOnline = (userId: number) => online.has(userId);
+
+/** Sockets whose tab is currently visible — such users get in-app notifications instead of push. */
+const activeSockets = new Map<number, Set<string>>();
+
+export function setSocketActive(userId: number, socketId: string, active: boolean) {
+  const set = activeSockets.get(userId) ?? new Set<string>();
+  if (active) set.add(socketId);
+  else set.delete(socketId);
+  if (set.size) activeSockets.set(userId, set);
+  else activeSockets.delete(userId);
+}
+
+export const isUserActive = (userId: number) => activeSockets.has(userId);
 export const onlineCount = () => online.size;
 
 export async function disconnectSessions(sessionIds: Set<string>, event: string) {

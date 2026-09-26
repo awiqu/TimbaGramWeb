@@ -13,7 +13,10 @@ import authRoutes from './routes/auth.js';
 import chatRoutes from './routes/chats.js';
 import fileRoutes from './routes/files.js';
 import messageRoutes from './routes/messages.js';
+import pushRoutes from './routes/push.js';
+import pwaRoutes from './routes/pwa.js';
 import userRoutes from './routes/users.js';
+import { resetPushCache } from './push.js';
 import { resetSettingsCache } from './settings.js';
 import { txt } from './strings.js';
 
@@ -22,6 +25,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   fs.mkdirSync(config.publicDir, { recursive: true });
   initDb(opts.dbFile ?? path.join(config.dataDir, 'timbagram.db'));
   resetSettingsCache();
+  resetPushCache();
   await seedAdmin();
 
   const app = Fastify({
@@ -52,6 +56,8 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(chatRoutes);
   await app.register(messageRoutes);
   await app.register(fileRoutes);
+  await app.register(pushRoutes);
+  await app.register(pwaRoutes);
   await app.register(adminRoutes);
 
   // SPA fallback: any non-API GET serves index.html

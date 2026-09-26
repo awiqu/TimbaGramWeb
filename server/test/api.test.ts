@@ -37,10 +37,13 @@ async function client(cookie: string, id: number): Promise<Client> {
   };
 }
 
+let ipSeq = 0;
 async function register(username: string): Promise<Client> {
   const r = await app.inject({
     method: 'POST',
     url: '/api/auth/register',
+    // one "IP" per registration so the sign-up rate limit does not kick in
+    remoteAddress: `10.0.${Math.floor(++ipSeq / 250)}.${ipSeq % 250}`,
     payload: { username, password: 'secret123', firstName: username },
   });
   expect(r.statusCode).toBe(200);
@@ -220,5 +223,266 @@ describe('messaging & groups', () => {
     expect(ok.statusCode).toBe(200);
     expect(JSON.parse(ok.body).kind).toBe('file');
     await admin.req('PUT', '/api/admin/settings', { maxUploadMb: 100 });
+  });
+});
+
+async function adminClient() {
+  const r = await login('admin', 'adminpass');
+  return client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+}
+
+describe('channels', () => {
+  let owner: Client;
+  let sub: Client;
+  let other: Client;
+
+  beforeAll(async () => {
+    owner = await register('chowner');
+    sub = await register('chsub');
+    other = await register('chother');
+  });
+
+  it('only admins post, authors are hidden, subscribers are hidden', async () => {
+    const c = await owner.req('POST', '/api/chats/channel', {
+      title: 'News',
+      isPublic: true,
+      publicUsername: 'newschan',
+    });
+    expect(c.status).toBe(200);
+    expect(c.body.type).toBe('channel');
+    const id = c.body.id;
+
+    // found in search and joinable
+    const found = await sub.req('GET', '/api/search?q=newsch');
+    expect(found.body.groups.map((x: { id: number }) => x.id)).toContain(id);
+    const joined = await sub.req('POST', `/api/chats/${id}/join`);
+    expect(joined.status).toBe(200);
+    expect(joined.body.me.canSend).toBe(false);
+    expect(joined.body.me.canSeeMembers).toBe(false);
+
+    // subscriber cannot post, see members or create polls
+    expect((await sub.req('POST', `/api/chats/${id}/messages`, { text: 'spam' })).status).toBe(403);
+    expect((await sub.req('GET', `/api/chats/${id}/members`)).status).toBe(403);
+    expect(
+      (await sub.req('POST', `/api/chats/${id}/polls`, { question: 'q', options: ['a', 'b'] })).status,
+    ).toBe(403);
+    expect((await owner.req('GET', `/api/chats/${id}/members`)).body).toHaveLength(2);
+
+    // post: author visible only to themself
+    const post = await owner.req('POST', `/api/chats/${id}/messages`, { text: 'hello' });
+    expect(post.body.senderId).toBe(owner.id);
+    expect(post.body.views).toBe(1);
+    const seen = (await sub.req('GET', `/api/chats/${id}/messages`)).body as { text: string; senderId: number | null }[];
+    const msg = seen.find((m) => m.text === 'hello')!;
+    expect(msg.senderId).toBeNull();
+
+    // no "joined" service messages in channels
+    expect(seen.filter((m) => m.text.includes('вбежал'))).toHaveLength(0);
+
+    // signatures
+    await owner.req('PATCH', `/api/chats/${id}`, { signMessages: true });
+    await owner.req('POST', `/api/chats/${id}/messages`, { text: 'signed' });
+    const list = (await sub.req('GET', `/api/chats/${id}/messages`)).body as { text: string; signature: string | null }[];
+    expect(list.find((m) => m.text === 'signed')!.signature).toBe('chowner');
+
+    // forwarding shows the channel, not the admin
+    const pm = await sub.req('POST', '/api/chats/private', { userId: other.id });
+    const fwd = await sub.req('POST', '/api/messages/forward', { ids: [post.body.id], fromChatId: id, toChatId: pm.body.id });
+    expect(fwd.body[0].forwardedFrom.name).toBe('News');
+
+    // an admin with post rights can write, without it cannot
+    await owner.req('POST', `/api/chats/${id}/members`, { userIds: [other.id] });
+    await owner.req('PATCH', `/api/chats/${id}/members/${other.id}`, {
+      role: 'admin',
+      rights: {
+        changeInfo: false, deleteMessages: false, banUsers: false, inviteUsers: false,
+        pinMessages: false, addAdmins: false, postMessages: false, editMessages: false,
+      },
+    });
+    expect((await other.req('POST', `/api/chats/${id}/messages`, { text: 'x' })).status).toBe(403);
+    expect((await other.req('GET', `/api/chats/${id}/members`)).status).toBe(200);
+    await owner.req('PATCH', `/api/chats/${id}/members/${other.id}`, {
+      role: 'admin',
+      rights: {
+        changeInfo: false, deleteMessages: false, banUsers: false, inviteUsers: false,
+        pinMessages: false, addAdmins: false, postMessages: true, editMessages: true,
+      },
+    });
+    expect((await other.req('POST', `/api/chats/${id}/messages`, { text: 'by other' })).status).toBe(200);
+    // editMessages lets an admin edit someone else's post
+    expect((await other.req('PATCH', `/api/messages/${post.body.id}`, { text: 'edited' })).status).toBe(200);
+  });
+
+  it('private channels are invite-only, the global admin sees everything', async () => {
+    const c = (await owner.req('POST', '/api/chats/channel', { title: 'Secret' })).body;
+    expect((await other.req('GET', `/api/chats/${c.id}`)).status).toBe(403);
+    expect((await other.req('POST', `/api/chats/${c.id}/join`)).status).toBe(403);
+    // subscribers do not get the invite link
+    const token = c.inviteToken;
+    expect(token).toBeTruthy();
+    const preview = await other.req('GET', `/api/invite/${token}`);
+    expect(preview.body.type).toBe('channel');
+    const joined = (await other.req('POST', `/api/invite/${token}`)).body;
+    expect(joined.inviteToken).toBeNull();
+
+    const admin = await adminClient();
+    const view = await admin.req('GET', `/api/chats/${c.id}`);
+    expect(view.status).toBe(200);
+    expect(view.body.me.canSend).toBe(true);
+    expect((await admin.req('GET', `/api/chats/${c.id}/members`)).status).toBe(200);
+    expect((await admin.req('POST', `/api/chats/${c.id}/messages`, { text: 'from god' })).status).toBe(200);
+    const groups = (await admin.req('GET', '/api/admin/groups?q=Secret')).body as { id: number; type: string }[];
+    expect(groups.find((g) => g.id === c.id)?.type).toBe('channel');
+    expect((await admin.req('POST', `/api/chats/${c.id}/members/${other.id}/kick`)).status).toBe(200);
+    expect((await admin.req('DELETE', `/api/chats/${c.id}`)).status).toBe(200);
+  });
+
+  it('notifications can be muted per chat', async () => {
+    const pm = (await owner.req('POST', '/api/chats/private', { userId: sub.id })).body;
+    const r = await sub.req('POST', `/api/chats/${pm.id}/notifications`, { muted: true });
+    expect(r.body.me.notificationsMuted).toBe(true);
+    const again = await sub.req('GET', `/api/chats/${pm.id}`);
+    expect(again.body.me.notificationsMuted).toBe(true);
+  });
+});
+
+describe('polls', () => {
+  let a: Client;
+  let b: Client;
+  let groupId: number;
+
+  beforeAll(async () => {
+    a = await register('polla');
+    b = await register('pollb');
+    groupId = (await a.req('POST', '/api/chats/group', { title: 'Poll group', memberIds: [b.id] })).body.id;
+  });
+
+  it('validates polls', async () => {
+    const one = await a.req('POST', `/api/chats/${groupId}/polls`, { question: 'q', options: ['a'] });
+    expect(one.status).toBe(400);
+    const dup = await a.req('POST', `/api/chats/${groupId}/polls`, { question: 'q', options: ['a', 'A'] });
+    expect(dup.status).toBe(400);
+    const quiz = await a.req('POST', `/api/chats/${groupId}/polls`, { question: 'q', options: ['a', 'b'], quiz: true });
+    expect(quiz.status).toBe(400);
+  });
+
+  it('votes, retracts, shows voters of public polls', async () => {
+    const p = await a.req('POST', `/api/chats/${groupId}/polls`, {
+      question: 'Lunch?',
+      options: ['Pizza', 'Sushi', 'Soup'],
+      anonymous: false,
+      multiple: true,
+    });
+    expect(p.status).toBe(200);
+    expect(p.body.kind).toBe('poll');
+    expect(p.body.poll.myVotes).toEqual([]);
+    const mid = p.body.id;
+
+    const v = await b.req('POST', `/api/messages/${mid}/vote`, { options: [0, 2] });
+    expect(v.body.myVotes).toEqual([0, 2]);
+    expect(v.body.totalVoters).toBe(1);
+    await a.req('POST', `/api/messages/${mid}/vote`, { options: [0] });
+
+    const list = (await a.req('GET', `/api/chats/${groupId}/messages`)).body as { id: number; poll: any }[];
+    const poll = list.find((m) => m.id === mid)!.poll;
+    expect(poll.options.map((o: { voters: number }) => o.voters)).toEqual([2, 0, 1]);
+    expect(poll.totalVoters).toBe(2);
+    expect(poll.myVotes).toEqual([0]);
+
+    const voters = (await a.req('GET', `/api/messages/${mid}/poll/voters`)).body;
+    expect(voters[0].users.map((u: { id: number }) => u.id).sort()).toEqual([a.id, b.id].sort());
+
+    // retract
+    const r = await b.req('POST', `/api/messages/${mid}/vote`, { options: [] });
+    expect(r.body.myVotes).toEqual([]);
+    expect(r.body.totalVoters).toBe(1);
+
+    // polls cannot be edited
+    expect((await a.req('PATCH', `/api/messages/${mid}`, { text: 'x' })).status).toBe(403);
+
+    // only author/admins stop polls
+    expect((await b.req('POST', `/api/messages/${mid}/poll/stop`)).status).toBe(403);
+    expect((await a.req('POST', `/api/messages/${mid}/poll/stop`)).body.closed).toBe(true);
+    expect((await b.req('POST', `/api/messages/${mid}/vote`, { options: [1] })).status).toBe(400);
+  });
+
+  it('anonymous single-choice polls and quizzes', async () => {
+    const p = (await a.req('POST', `/api/chats/${groupId}/polls`, { question: 'Anon', options: ['x', 'y'] })).body;
+    expect(p.poll.anonymous).toBe(true);
+    expect((await b.req('POST', `/api/messages/${p.id}/vote`, { options: [0, 1] })).status).toBe(400);
+    expect((await a.req('GET', `/api/messages/${p.id}/poll/voters`)).status).toBe(403);
+
+    const q = (
+      await a.req('POST', `/api/chats/${groupId}/polls`, {
+        question: '2+2?',
+        options: ['3', '4'],
+        quiz: true,
+        correctOption: 1,
+        explanation: 'math',
+      })
+    ).body;
+    // the answer is hidden before voting
+    const before = (await b.req('GET', `/api/chats/${groupId}/messages`)).body.find((m: { id: number }) => m.id === q.id);
+    expect(before.poll.correctOption).toBeUndefined();
+    const voted = (await b.req('POST', `/api/messages/${q.id}/vote`, { options: [0] })).body;
+    expect(voted.correctOption).toBe(1);
+    expect(voted.explanation).toBe('math');
+    // quiz answers are final
+    expect((await b.req('POST', `/api/messages/${q.id}/vote`, { options: [1] })).status).toBe(400);
+  });
+
+  it('forwarded polls share votes; polls close by time', async () => {
+    const p = (await a.req('POST', `/api/chats/${groupId}/polls`, { question: 'Shared', options: ['1', '2'] })).body;
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const fwd = (await a.req('POST', '/api/messages/forward', { ids: [p.id], fromChatId: groupId, toChatId: pm.id })).body;
+    expect(fwd[0].poll.id).toBe(p.poll.id);
+    await b.req('POST', `/api/messages/${fwd[0].id}/vote`, { options: [1] });
+    const orig = (await a.req('GET', `/api/chats/${groupId}/messages`)).body.find((m: { id: number }) => m.id === p.id);
+    expect(orig.poll.totalVoters).toBe(1);
+
+    const timed = (
+      await a.req('POST', `/api/chats/${groupId}/polls`, { question: 'Timed', options: ['1', '2'], closePeriod: 60 })
+    ).body;
+    expect(timed.poll.closeAt).toBeGreaterThan(Date.now());
+    const { db } = await import('../src/db.js');
+    db.prepare('UPDATE polls SET close_at = ? WHERE id = ?').run(Date.now() - 1, timed.poll.id);
+    expect((await b.req('POST', `/api/messages/${timed.id}/vote`, { options: [0] })).status).toBe(400);
+    const after = (await a.req('GET', `/api/chats/${groupId}/messages`)).body.find((m: { id: number }) => m.id === timed.id);
+    expect(after.poll.closed).toBe(true);
+  });
+
+  it('group permission can forbid polls', async () => {
+    await a.req('PATCH', `/api/chats/${groupId}`, {
+      defaultPermissions: { sendMessages: true, sendMedia: true, sendPolls: false, inviteUsers: true, pinMessages: false },
+    });
+    expect((await b.req('POST', `/api/chats/${groupId}/polls`, { question: 'q', options: ['a', 'b'] })).status).toBe(403);
+    expect((await a.req('POST', `/api/chats/${groupId}/polls`, { question: 'q', options: ['a', 'b'] })).status).toBe(200);
+  });
+});
+
+describe('push', () => {
+  it('exposes the VAPID key and stores subscriptions per session', async () => {
+    const u = await register('pushuser');
+    const key = await u.req('GET', '/api/push/key');
+    expect(key.body.publicKey).toMatch(/^[A-Za-z0-9_-]{80,}$/);
+    const sub = {
+      endpoint: 'https://push.example.com/abc',
+      keys: { p256dh: 'BKey', auth: 'auth' },
+    };
+    expect((await u.req('POST', '/api/push/subscribe', sub)).status).toBe(200);
+    const { db } = await import('../src/db.js');
+    const count = () => (db.prepare('SELECT COUNT(*) c FROM push_subscriptions WHERE user_id = ?').get(u.id) as { c: number }).c;
+    expect(count()).toBe(1);
+    await u.req('POST', '/api/auth/logout');
+    expect(count()).toBe(0);
+  });
+});
+
+describe('pwa', () => {
+  it('renders png icons', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/icon/192' });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toBe('image/png');
+    expect((await app.inject({ method: 'GET', url: '/api/icon/7' })).statusCode).toBe(404);
   });
 });

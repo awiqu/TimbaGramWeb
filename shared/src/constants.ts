@@ -9,6 +9,12 @@ export const MESSAGES_PAGE = 50;
 /** muted_until value meaning "forever" */
 export const MUTE_FOREVER = 253402300799000;
 
+export const POLL_MIN_OPTIONS = 2;
+export const POLL_MAX_OPTIONS = 10;
+export const POLL_QUESTION_MAX = 255;
+export const POLL_OPTION_MAX = 100;
+export const POLL_EXPLANATION_MAX = 200;
+
 
 
 /** Socket.IO event names (server -> client) */
@@ -21,6 +27,7 @@ export const EV = {
   chatRemoved: 'chat:removed',
   membersChanged: 'chat:members',
   pinsChanged: 'chat:pins',
+  pollUpdate: 'poll:update',
   typing: 'typing',
   presence: 'presence',
   userUpdate: 'user:update',

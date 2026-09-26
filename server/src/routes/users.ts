@@ -26,7 +26,7 @@ export default async function userRoutes(app: FastifyInstance) {
       .all({ prefix: `${like}%`, any: `%${like}%`, q }) as UserRow[];
     const groups = db
       .prepare(
-        `SELECT * FROM chats WHERE type = 'group' AND is_public = 1 AND (
+        `SELECT * FROM chats WHERE type IN ('group', 'channel') AND is_public = 1 AND (
            public_username LIKE @prefix ESCAPE '\\' OR title LIKE @any ESCAPE '\\') LIMIT 20`,
       )
       .all({ prefix: `${like}%`, any: `%${like}%` }) as ChatRow[];

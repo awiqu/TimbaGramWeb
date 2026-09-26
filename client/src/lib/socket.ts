@@ -1,4 +1,4 @@
-import type { AppStatus, ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
+import type { AppStatus, ChatDTO, MessageDTO, PollDTO, UserDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { type Socket, io } from 'socket.io-client';
 import {
@@ -16,6 +16,7 @@ import {
   replaceMessage,
   resetSession,
   setTyping,
+  updatePoll,
   upsertChat,
   useStore,
 } from '../store';
@@ -41,6 +42,7 @@ export function connectSocket() {
   let connectedOnce = false;
 
   s.on('connect', () => {
+    reportActive();
     if (connectedOnce) {
       // resync after reconnect
       void loadChats().catch(() => {});
@@ -85,6 +87,7 @@ export function connectSocket() {
     if (activeChatId() === d.chatId) navigateHome();
   });
   s.on(EV.membersChanged, (d: { chatId: number }) => bumpMembers(d.chatId));
+  s.on(EV.pollUpdate, (p: PollDTO) => updatePoll(p));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
   s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
   s.on(EV.presence, (d: { userId: number; online: boolean; lastSeenAt: number }) =>
@@ -110,6 +113,19 @@ export function connectSocket() {
 
   return s;
 }
+
+/** A visible tab reads messages live: the server then skips push notifications for this user. */
+const isActive = () => document.visibilityState === 'visible';
+let lastActive: boolean | null = null;
+function reportActive(force = true) {
+  const active = isActive();
+  if (!force && active === lastActive) return;
+  lastActive = active;
+  socket?.emit('client:active', { active });
+}
+const onVisibility = () => reportActive(false);
+document.addEventListener('visibilitychange', onVisibility);
+window.addEventListener('pagehide', () => socket?.emit('client:active', { active: false }));
 
 export function disconnectSocket() {
   socket?.removeAllListeners();

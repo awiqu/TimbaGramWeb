@@ -21,6 +21,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     users: count('SELECT COUNT(*) c FROM users'),
     bannedUsers: count('SELECT COUNT(*) c FROM users WHERE is_banned = 1'),
     groups: count(`SELECT COUNT(*) c FROM chats WHERE type = 'group'`),
+    channels: count(`SELECT COUNT(*) c FROM chats WHERE type = 'channel'`),
     privateChats: count(`SELECT COUNT(*) c FROM chats WHERE type = 'private'`),
     messages: count('SELECT COUNT(*) c FROM messages'),
     files: count('SELECT COUNT(*) c FROM files'),
@@ -74,13 +75,14 @@ export default async function adminRoutes(app: FastifyInstance) {
         `SELECT c.*,
            (SELECT COUNT(*) FROM chat_members m WHERE m.chat_id = c.id) AS member_count,
            (SELECT COUNT(*) FROM messages x WHERE x.chat_id = c.id) AS message_count
-         FROM chats c WHERE c.type = 'group' AND (c.title LIKE @q ESCAPE '\\' OR COALESCE(c.public_username, '') LIKE @q ESCAPE '\\')
+         FROM chats c WHERE c.type IN ('group', 'channel') AND (c.title LIKE @q ESCAPE '\\' OR COALESCE(c.public_username, '') LIKE @q ESCAPE '\\')
          ORDER BY c.last_activity_at DESC LIMIT 100`,
       )
       .all({ q: `%${q}%` }) as (ChatRow & { member_count: number; message_count: number })[];
     const owners = usersByIds(rows.map((r) => r.owner_id).filter((x): x is number => x != null));
     return rows.map((r) => ({
       id: r.id,
+      type: r.type,
       title: r.title,
       avatarFileId: r.avatar_file_id,
       isPublic: !!r.is_public,

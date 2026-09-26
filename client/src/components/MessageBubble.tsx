@@ -1,9 +1,10 @@
 import type { FileDTO, MessageDTO } from '@timba/shared';
-import { Check, CheckCheck, Clock, Download, FileText, Play, Reply } from 'lucide-react';
+import { Check, CheckCheck, Clock, Download, Eye, FileText, Play, Reply } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
+import { PollView } from './Poll';
 import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
 
@@ -89,6 +90,7 @@ export function FileRow({ f }: { f: FileDTO }) {
 interface Props {
   msg: MessageDTO;
   isGroup: boolean;
+  isChannel?: boolean;
   mine: boolean;
   read: boolean;
   first: boolean;
@@ -106,6 +108,7 @@ interface Props {
 function MessageBubble({
   msg,
   isGroup,
+  isChannel,
   mine,
   read,
   first,
@@ -178,6 +181,13 @@ function MessageBubble({
 
   const time = (
     <span className={`msg-time${mediaOnly ? ' over' : ''}`}>
+      {isChannel && msg.views != null && (
+        <span className="views">
+          <Eye size={13} />
+          {t.message.views(msg.views)}
+        </span>
+      )}
+      {msg.signature && <span className="signature">{msg.signature},</span>}
       {msg.editedAt && <span className="edited">{t.message.edited}</span>}
       {timeHM(msg.createdAt)}
       {mine &&
@@ -207,7 +217,7 @@ function MessageBubble({
       )}
       <div className="swipe-wrap" ref={rowRef}>
         <div
-          className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}`}
+          className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}`}
           onContextMenu={press.onContextMenu}
           {...touchHandlers}
           onTouchCancel={press.onTouchCancel}
@@ -238,6 +248,7 @@ function MessageBubble({
           {files.map((f) => (
             <FileRow key={f.id} f={f} />
           ))}
+          {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
           {msg.text ? (
             <div className="msg-text">
               <RichText text={msg.text} />

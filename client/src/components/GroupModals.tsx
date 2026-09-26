@@ -90,7 +90,7 @@ export function AddMembersModal({ chat, exclude, onClose }: { chat: ChatDTO; exc
     });
   return (
     <Modal
-      title={t.group.addMembersTitle}
+      title={chat.type === 'channel' ? t.group.addSubscribersTitle : t.group.addMembersTitle}
       onClose={onClose}
       className="picker-modal"
       footer={
@@ -129,7 +129,9 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
   const [isPublic, setIsPublic] = useState(chat.isPublic);
   const [publicUsername, setPublicUsername] = useState(chat.publicUsername ?? '');
   const [perms, setPerms] = useState<GroupPermissions>(chat.defaultPermissions);
+  const [signMessages, setSignMessages] = useState(chat.signMessages);
   const [busy, setBusy] = useState(false);
+  const isChannel = chat.type === 'channel';
 
   async function save() {
     setBusy(true);
@@ -140,7 +142,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
         avatarFileId: avatar,
         isPublic,
         publicUsername: isPublic ? publicUsername : null,
-        defaultPermissions: perms,
+        ...(isChannel ? { signMessages } : { defaultPermissions: perms }),
       });
       upsertChat(c);
       onClose();
@@ -153,7 +155,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
 
   return (
     <Modal
-      title={t.group.editTitle}
+      title={isChannel ? t.group.editChannelTitle : t.group.editTitle}
       onClose={onClose}
       footer={
         <>
@@ -201,9 +203,15 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
       <div className="settings-group">
         <div className="settings-row">
           <div>
-            <div>{t.group.public}</div>
+            <div>{isChannel ? t.group.publicChannel : t.group.public}</div>
             <small className="muted-text">
-              {isPublic ? t.group.publicHint : t.group.privateHint}
+              {isChannel
+                ? isPublic
+                  ? t.group.publicChannelHint
+                  : t.group.privateChannelHint
+                : isPublic
+                  ? t.group.publicHint
+                  : t.group.privateHint}
             </small>
           </div>
           <Toggle checked={isPublic} onChange={setIsPublic} />
@@ -219,15 +227,27 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
         )}
       </div>
 
-      <div className="settings-group">
-        <div className="settings-caption">{t.group.whatMembersCan}</div>
-        {(Object.keys(t.perms) as (keyof GroupPermissions)[]).map((k) => (
-          <div className="settings-row" key={k}>
-            <span>{t.perms[k]}</span>
-            <Toggle checked={perms[k]} onChange={(v) => setPerms({ ...perms, [k]: v })} />
+      {isChannel ? (
+        <div className="settings-group">
+          <div className="settings-row">
+            <div>
+              <div>{t.group.signMessages}</div>
+              <small className="muted-text">{t.group.signMessagesHint}</small>
+            </div>
+            <Toggle checked={signMessages} onChange={setSignMessages} />
           </div>
-        ))}
-      </div>
+        </div>
+      ) : (
+        <div className="settings-group">
+          <div className="settings-caption">{t.group.whatMembersCan}</div>
+          {(Object.keys(t.perms) as (keyof GroupPermissions)[]).map((k) => (
+            <div className="settings-row" key={k}>
+              <span>{t.perms[k]}</span>
+              <Toggle checked={perms[k]} onChange={(v) => setPerms({ ...perms, [k]: v })} />
+            </div>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }
@@ -246,8 +266,18 @@ export function AdminRightsModal({
   const [rights, setRights] = useState<AdminRights>(
     member.role === 'admin'
       ? member.rights
-      : { changeInfo: true, deleteMessages: true, banUsers: true, inviteUsers: true, pinMessages: true, addAdmins: false },
+      : {
+          changeInfo: true,
+          deleteMessages: true,
+          banUsers: true,
+          inviteUsers: true,
+          pinMessages: true,
+          addAdmins: false,
+          postMessages: true,
+          editMessages: true,
+        },
   );
+  const keys = chat.type === 'channel' ? t.rightsFor.channel : t.rightsFor.group;
   const [title, setTitle] = useState(member.customTitle);
   return (
     <Modal
@@ -283,7 +313,7 @@ export function AdminRightsModal({
       </div>
       <div className="settings-group">
         <div className="settings-caption">{t.group.whatAdminCan}</div>
-        {(Object.keys(t.rights) as (keyof AdminRights)[]).map((k) => (
+        {keys.map((k) => (
           <div className="settings-row" key={k}>
             <span>{t.rights[k]}</span>
             <Toggle
