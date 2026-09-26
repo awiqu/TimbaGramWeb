@@ -3,6 +3,7 @@ import {
   deleteMessagesSchema,
   editMessageSchema,
   forwardSchema,
+  reactionSchema,
   sendMessageSchema,
   votePollSchema,
 } from '@timba/shared';
@@ -11,6 +12,7 @@ import { requireAuth } from '../auth.js';
 import { requireView } from '../permissions.js';
 import { deleteMessages, editMessage, forwardMessages, listMessages, sendMessage } from '../services/messages.js';
 import { createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
+import { listReactors, setReaction } from '../services/reactions.js';
 import { intParam, optInt, parse } from '../util.js';
 
 type IdParams = { Params: { id: string } };
@@ -48,6 +50,15 @@ export default async function messageRoutes(app: FastifyInstance) {
   app.post<IdParams>('/api/messages/:id/poll/stop', async (req) => stopPoll(intParam(req.params.id), req.auth.user));
 
   app.get<IdParams>('/api/messages/:id/poll/voters', async (req) => pollVoters(intParam(req.params.id), req.auth.user));
+
+  app.post<IdParams>('/api/messages/:id/reaction', async (req) => {
+    const { emoji } = parse(reactionSchema, req.body);
+    return setReaction(intParam(req.params.id), req.auth.user, emoji);
+  });
+
+  app.delete<IdParams>('/api/messages/:id/reaction', async (req) => setReaction(intParam(req.params.id), req.auth.user, null));
+
+  app.get<IdParams>('/api/messages/:id/reactions', async (req) => listReactors(intParam(req.params.id), req.auth.user));
 
   app.patch<IdParams>('/api/messages/:id', async (req) => {
     const { text } = parse(editMessageSchema, req.body);

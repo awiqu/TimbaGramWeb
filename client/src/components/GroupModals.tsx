@@ -130,6 +130,8 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
   const [publicUsername, setPublicUsername] = useState(chat.publicUsername ?? '');
   const [perms, setPerms] = useState<GroupPermissions>(chat.defaultPermissions);
   const [signMessages, setSignMessages] = useState(chat.signMessages);
+  const [reactionsEnabled, setReactionsEnabled] = useState(chat.reactionsEnabled);
+  const [commentsEnabled, setCommentsEnabled] = useState(chat.commentsEnabled);
   const [busy, setBusy] = useState(false);
   const isChannel = chat.type === 'channel';
 
@@ -142,7 +144,8 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
         avatarFileId: avatar,
         isPublic,
         publicUsername: isPublic ? publicUsername : null,
-        ...(isChannel ? { signMessages } : { defaultPermissions: perms }),
+        reactionsEnabled,
+        ...(isChannel ? { signMessages, commentsEnabled } : { defaultPermissions: perms }),
       });
       upsertChat(c);
       onClose();
@@ -227,6 +230,16 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
         )}
       </div>
 
+      <div className="settings-group">
+        <div className="settings-row">
+          <div>
+            <div>{t.group.reactions}</div>
+            <small className="muted-text">{t.group.reactionsHint}</small>
+          </div>
+          <Toggle checked={reactionsEnabled} onChange={setReactionsEnabled} />
+        </div>
+      </div>
+
       {isChannel ? (
         <div className="settings-group">
           <div className="settings-row">
@@ -235,6 +248,13 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
               <small className="muted-text">{t.group.signMessagesHint}</small>
             </div>
             <Toggle checked={signMessages} onChange={setSignMessages} />
+          </div>
+          <div className="settings-row">
+            <div>
+              <div>{t.group.comments}</div>
+              <small className="muted-text">{t.group.commentsHint}</small>
+            </div>
+            <Toggle checked={commentsEnabled} onChange={setCommentsEnabled} />
           </div>
         </div>
       ) : (

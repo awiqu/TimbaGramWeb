@@ -486,3 +486,42 @@ describe('pwa', () => {
     expect((await app.inject({ method: 'GET', url: '/api/icon/7' })).statusCode).toBe(404);
   });
 });
+
+describe('reactions', () => {
+  it('one reaction per user, switchable, can be turned off; anonymous in channels', async () => {
+    const a = await register('reacta');
+    const b = await register('reactb');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'R', memberIds: [b.id] })).body;
+    const m = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'react me' })).body;
+
+    const r1 = await b.req('POST', `/api/messages/${m.id}/reaction`, { emoji: '👍' });
+    expect(r1.body).toEqual([expect.objectContaining({ emoji: '👍', count: 1, mine: true })]);
+    await a.req('POST', `/api/messages/${m.id}/reaction`, { emoji: '👍' });
+    // switching replaces the previous reaction
+    const r2 = await b.req('POST', `/api/messages/${m.id}/reaction`, { emoji: '🔥' });
+    expect(r2.body.map((x: { emoji: string; count: number }) => [x.emoji, x.count])).toEqual([
+      ['👍', 1],
+      ['🔥', 1],
+    ]);
+    expect((await b.req('POST', `/api/messages/${m.id}/reaction`, { emoji: 'not-an-emoji' })).status).toBe(400);
+
+    const list = (await a.req('GET', `/api/chats/${g.id}/messages`)).body.find((x: { id: number }) => x.id === m.id);
+    expect(list.reactions.find((x: { emoji: string }) => x.emoji === '👍').mine).toBe(true);
+    expect(list.reactions.find((x: { emoji: string }) => x.emoji === '🔥').recent[0].id).toBe(b.id);
+    const who = (await a.req('GET', `/api/messages/${m.id}/reactions`)).body;
+    expect(who).toHaveLength(2);
+
+    const del = await b.req('DELETE', `/api/messages/${m.id}/reaction`);
+    expect(del.body).toHaveLength(1);
+
+    await a.req('PATCH', `/api/chats/${g.id}`, { reactionsEnabled: false });
+    expect((await b.req('POST', `/api/messages/${m.id}/reaction`, { emoji: '👍' })).status).toBe(403);
+
+    const c = (await a.req('POST', '/api/chats/channel', { title: 'RC', memberIds: [b.id] })).body;
+    const post = (await a.req('POST', `/api/chats/${c.id}/messages`, { text: 'post' })).body;
+    await b.req('POST', `/api/messages/${post.id}/reaction`, { emoji: '❤️' });
+    const seen = (await a.req('GET', `/api/chats/${c.id}/messages`)).body.find((x: { id: number }) => x.id === post.id);
+    expect(seen.reactions[0]).toMatchObject({ emoji: '❤️', count: 1, recent: [] });
+    expect((await a.req('GET', `/api/messages/${post.id}/reactions`)).status).toBe(403);
+  });
+});

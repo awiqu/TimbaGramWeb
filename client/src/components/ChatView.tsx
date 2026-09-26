@@ -28,6 +28,7 @@ import {
   fetchChat,
   loadMessages,
   markRead,
+  react,
   removeMessages,
   setNotifications,
   toast,
@@ -41,6 +42,7 @@ import ForwardDialog from './ForwardDialog';
 import MediaViewer from './MediaViewer';
 import MessageBubble from './MessageBubble';
 import { pollVoted, retractVote, stopPoll } from './Poll';
+import { QuickReactions, ReactorsModal } from './Reactions';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
 
@@ -95,6 +97,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
   const [showDown, setShowDown] = useState(false);
   const [pinIndex, setPinIndex] = useState(0);
   const [stopPollMsg, setStopPollMsg] = useState<MessageDTO | null>(null);
+  const [reactorsMsg, setReactorsMsg] = useState<MessageDTO | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
@@ -210,6 +213,9 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
     [chat.me.canSend],
   );
   const onUserClick = useCallback((userId: number) => ui.openInfo({ kind: 'user', userId }), []);
+  const canReact = (chat.type === 'private' || chat.reactionsEnabled) && (chat.me.isMember || me.isAdmin);
+  const onReact = useCallback((m: MessageDTO, emoji: string) => void react(m, emoji), []);
+  const onShowReactors = useCallback((m: MessageDTO) => setReactorsMsg(m), []);
 
   const canDeleteForAll = (m: MessageDTO) =>
     m.senderId === me.id || chat.type === 'private' || chat.me.rights.deleteMessages;
@@ -364,11 +370,14 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
           onOpenMedia={onOpenMedia}
           onSwipeReply={onSwipeReply}
           onUserClick={onUserClick}
+          canReact={canReact}
+          onReact={onReact}
+          onShowReactors={onShowReactors}
         />,
       );
     });
     return out;
-  }, [items, selected, selectionMode, chat.othersReadId, isGroup, isChannel, me.id, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
+  }, [items, selected, selectionMode, chat.othersReadId, isGroup, isChannel, me.id, canReact, onReact, onShowReactors, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
 
   return (
     <div className="chat-view" {...dropHandlers}>
@@ -514,6 +523,17 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
           y={menu.y}
           items={menuItems(menu.msg)}
           onClose={() => setMenu(null)}
+          header={
+            canReact && menu.msg.kind !== 'service' ? (
+              <QuickReactions
+                current={menu.msg.reactions.find((r) => r.mine)?.emoji}
+                onPick={(emoji) => {
+                  setMenu(null);
+                  void react(menu.msg, emoji);
+                }}
+              />
+            ) : undefined
+          }
         />
       )}
       {forwardIds && (
@@ -535,6 +555,7 @@ function ChatInner({ chat }: { chat: ChatDTO }) {
         />
       )}
       {viewer && <MediaViewer files={viewer.files} index={viewer.index} onClose={() => setViewer(null)} />}
+      {reactorsMsg && <ReactorsModal msg={reactorsMsg} onClose={() => setReactorsMsg(null)} />}
       {stopPollMsg && (
         <Confirm
           title={t.chat.stopPollTitle}

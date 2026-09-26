@@ -1,8 +1,9 @@
-import type { AppStatus, ChatDTO, MessageDTO, PollDTO, UserDTO } from '@timba/shared';
+import type { AppStatus, ChatDTO, MessageDTO, PollDTO, ReactionsEvent, UserDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { type Socket, io } from 'socket.io-client';
 import {
   addMessage,
+  applyReactionsEvent,
   bootstrap,
   bumpMembers,
   clearTyping,
@@ -88,6 +89,7 @@ export function connectSocket() {
   });
   s.on(EV.membersChanged, (d: { chatId: number }) => bumpMembers(d.chatId));
   s.on(EV.pollUpdate, (p: PollDTO) => updatePoll(p));
+  s.on(EV.reactions, (ev: ReactionsEvent) => applyReactionsEvent(ev));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
   s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
   s.on(EV.presence, (d: { userId: number; online: boolean; lastSeenAt: number }) =>

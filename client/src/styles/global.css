@@ -2480,3 +2480,104 @@ button.info-row:hover,
   justify-content: space-between;
   gap: 8px;
 }
+
+/* ================= reactions ================= */
+.quick-reactions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  max-width: 300px;
+}
+.quick-reactions.all {
+  flex-wrap: wrap;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.quick-reactions button {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 21px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s;
+}
+.quick-reactions button:hover {
+  background: var(--hover);
+  transform: scale(1.18);
+}
+.quick-reactions button.on {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.quick-reactions button.more {
+  color: var(--text-2);
+}
+.msg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+.msg-foot .msg-time {
+  float: none;
+  margin: 0 0 1px auto;
+  top: 0;
+}
+.bubble.media-only .msg-foot {
+  padding: 4px 2px 0;
+}
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.reaction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px 0 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  user-select: none;
+}
+.msg-row.out .reaction-chip {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.reaction-chip.mine {
+  background: var(--accent);
+  color: #fff;
+}
+.reaction-chip:disabled {
+  cursor: default;
+}
+.reaction-emoji {
+  font-size: 16px;
+  line-height: 1;
+}
+.reaction-emoji.big {
+  font-size: 20px;
+}
+.reaction-avatars {
+  display: inline-flex;
+}
+.reaction-avatars .avatar {
+  border: 1.5px solid var(--bubble-in);
+  margin-left: -5px;
+}
+.reaction-avatars .avatar:first-child {
+  margin-left: 0;
+}
+.reaction-tabs {
+  overflow-x: auto;
+}

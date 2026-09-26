@@ -1,7 +1,17 @@
-import type { AppStatus, ChatDTO, MeDTO, MessageDTO, PollDTO, Prefs, UserDTO } from '@timba/shared';
+import type {
+  AppStatus,
+  ChatDTO,
+  MeDTO,
+  MessageDTO,
+  PollDTO,
+  Prefs,
+  ReactionDTO,
+  ReactionsEvent,
+  UserDTO,
+} from '@timba/shared';
 import { MESSAGES_PAGE } from '@timba/shared';
 import { create } from 'zustand';
-import { ApiError, get, post, put, setApiErrorHook } from '../lib/api';
+import { ApiError, del, get, post, put, setApiErrorHook } from '../lib/api';
 import { applyPrefs, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
 import { t } from '../strings';
 
@@ -250,14 +260,70 @@ const mergePoll = (a: PollDTO | null, b: PollDTO | null) => (a && b ? { ...a, ..
  * Same message from two sources (HTTP response vs. socket broadcast): keep what only the
  * personalized copy knows — own poll votes and authorship of own channel posts.
  */
+/** Public reaction lists carry no `mine`: keep ours from the copy we already have. */
+function keepMine(next: ReactionDTO[], prev: ReactionDTO[]): ReactionDTO[] {
+  return next.map((r) => (r.mine !== undefined ? r : { ...r, mine: !!prev.find((p) => p.emoji === r.emoji)?.mine }));
+}
+
 function mergeMessage(old: MessageDTO, m: MessageDTO): MessageDTO {
   return {
     ...m,
     senderId: m.senderId ?? old.senderId,
     sender: m.sender ?? old.sender,
     poll: mergePoll(old.poll, m.poll),
+    reactions: keepMine(m.reactions, old.reactions),
     clientId: m.clientId ?? old.clientId,
   };
+}
+
+/** Apply `fn` to a message wherever the store keeps a copy of it. */
+export function mapMessage(messageId: number, fn: (m: MessageDTO) => MessageDTO) {
+  set((s) => {
+    const messages = { ...s.messages };
+    for (const [key, cm] of Object.entries(s.messages)) {
+      if (cm.items.some((m) => m.id === messageId)) {
+        messages[key as unknown as number] = { ...cm, items: cm.items.map((m) => (m.id === messageId ? fn(m) : m)) };
+      }
+    }
+    const chats = { ...s.chats };
+    for (const c of Object.values(s.chats)) {
+      if (c.lastMessage?.id === messageId || c.pinned.some((p) => p.id === messageId)) {
+        chats[c.id] = {
+          ...c,
+          lastMessage: c.lastMessage?.id === messageId ? fn(c.lastMessage) : c.lastMessage,
+          pinned: c.pinned.map((p) => (p.id === messageId ? fn(p) : p)),
+        };
+      }
+    }
+    return { messages, chats };
+  });
+}
+
+// ---------- reactions ----------
+export function applyReactionsEvent(ev: ReactionsEvent) {
+  const meId = st().me?.id;
+  mapMessage(ev.messageId, (m) => ({
+    ...m,
+    reactions: ev.reactions.map((r) => ({
+      ...r,
+      mine: ev.userId === meId ? r.emoji === ev.emoji : !!m.reactions.find((x) => x.emoji === r.emoji)?.mine,
+    })),
+  }));
+}
+
+/** Toggle a reaction: the same emoji again removes it. */
+export async function react(msg: MessageDTO, emoji: string) {
+  if (msg.id < 0) return;
+  const current = msg.reactions.find((r) => r.mine)?.emoji;
+  try {
+    const reactions =
+      current === emoji
+        ? await del<ReactionDTO[]>(`/api/messages/${msg.id}/reaction`)
+        : await post<ReactionDTO[]>(`/api/messages/${msg.id}/reaction`, { emoji });
+    mapMessage(msg.id, (m) => ({ ...m, reactions }));
+  } catch (e) {
+    toastError(e);
+  }
 }
 
 export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {

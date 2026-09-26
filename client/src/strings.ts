@@ -220,6 +220,13 @@ export const t = {
     preview: (q: string) => `📊 ${q}`,
   },
 
+  reactions: {
+    title: 'Реакции',
+    all: (n: number) => `Все ${n}`,
+    more: 'Все реакции',
+    showList: 'Кто поставил',
+  },
+
   forward: {
     title: 'Переслать в…',
     search: 'Поиск чата',
@@ -361,6 +368,10 @@ export const t = {
     addSubscribersTitle: 'Добавить подписчиков',
     skip: 'Пропустить',
     subscribersCount: (n: number) => `Выбрано: ${n}`,
+    reactions: 'Реакции',
+    reactionsHint: 'Участники могут ставить реакции на сообщения',
+    comments: 'Комментарии',
+    commentsHint: 'Подписчики могут обсуждать посты',
   },
 
   /** Права администратора группы */

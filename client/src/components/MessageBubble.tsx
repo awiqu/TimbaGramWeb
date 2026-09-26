@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
 import { PollView } from './Poll';
+import { ReactionChips } from './Reactions';
 import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
 
@@ -103,6 +104,9 @@ interface Props {
   onOpenMedia: (files: FileDTO[], index: number) => void;
   onSwipeReply: (m: MessageDTO) => void;
   onUserClick: (userId: number) => void;
+  canReact: boolean;
+  onReact: (m: MessageDTO, emoji: string) => void;
+  onShowReactors: (m: MessageDTO) => void;
 }
 
 function MessageBubble({
@@ -121,10 +125,21 @@ function MessageBubble({
   onOpenMedia,
   onSwipeReply,
   onUserClick,
+  canReact,
+  onReact,
+  onShowReactors,
 }: Props) {
   const press = useLongPress((x, y) => onMenu(x, y, msg));
   const rowRef = useRef<HTMLDivElement>(null);
   const swipe = useRef<{ x: number; y: number; dx: number; active: boolean } | null>(null);
+  const lastTap = useRef(0);
+
+  // double click / double tap = quick reaction ❤️, like in Telegram
+  const quickReact = () => {
+    if (!canReact || selectionMode || msg.id < 0) return;
+    window.getSelection()?.removeAllRanges();
+    onReact(msg, '❤️');
+  };
 
   if (msg.kind === 'service') {
     return (
@@ -166,6 +181,13 @@ function MessageBubble({
     onTouchEnd: (e: React.TouchEvent) => {
       press.onTouchEnd(e);
       const s = swipe.current;
+      if (s && !s.active) {
+        const tapAt = Date.now();
+        if (tapAt - lastTap.current < 300) {
+          lastTap.current = 0;
+          quickReact();
+        } else lastTap.current = tapAt;
+      }
       if (s?.active) {
         if (s.dx <= -60) onSwipeReply(msg);
         if (rowRef.current) {
@@ -219,6 +241,10 @@ function MessageBubble({
         <div
           className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}`}
           onContextMenu={press.onContextMenu}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest('a,button,video,.poll')) return;
+            quickReact();
+          }}
           {...touchHandlers}
           onTouchCancel={press.onTouchCancel}
         >
@@ -249,13 +275,19 @@ function MessageBubble({
             <FileRow key={f.id} f={f} />
           ))}
           {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
-          {msg.text ? (
+          {msg.text && (
             <div className="msg-text">
               <RichText text={msg.text} />
+              {!msg.reactions.length && time}
+            </div>
+          )}
+          {msg.reactions.length > 0 ? (
+            <div className="msg-foot">
+              <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />
               {time}
             </div>
           ) : (
-            time
+            !msg.text && time
           )}
         </div>
         <span className="swipe-icon">

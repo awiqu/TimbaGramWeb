@@ -150,7 +150,7 @@ export default async function chatRoutes(app: FastifyInstance) {
 
     db.prepare(
       `UPDATE chats SET title = ?, description = ?, avatar_file_id = ?, is_public = ?, public_username = ?,
-       default_permissions = ?, sign_messages = ? WHERE id = ?`,
+       default_permissions = ?, sign_messages = ?, reactions_enabled = ?, comments_enabled = ? WHERE id = ?`,
     ).run(
       body.title ?? chat.title,
       body.description ?? chat.description,
@@ -159,6 +159,8 @@ export default async function chatRoutes(app: FastifyInstance) {
       publicUsername,
       body.defaultPermissions ? JSON.stringify(body.defaultPermissions) : chat.default_permissions,
       isChannel(chat) && body.signMessages !== undefined ? (body.signMessages ? 1 : 0) : chat.sign_messages,
+      body.reactionsEnabled !== undefined ? (body.reactionsEnabled ? 1 : 0) : chat.reactions_enabled,
+      isChannel(chat) && body.commentsEnabled !== undefined ? (body.commentsEnabled ? 1 : 0) : chat.comments_enabled,
       chat.id,
     );
     const channel = isChannel(chat);
