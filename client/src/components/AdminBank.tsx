@@ -1,4 +1,4 @@
-import type { AdminBankAccount, AdminBankOp, AdminBankOverview, BankSettings } from '@timba/shared';
+import type { AdminBankAccount, AdminBankOp, AdminBankOverview, BankSettings, TopupDTO } from '@timba/shared';
 import { Coins, Landmark, RefreshCw, Search, Snowflake, Ticket, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { get, patch, post, put } from '../lib/api';
@@ -80,6 +80,8 @@ export default function AdminBank() {
         </div>
       </div>
 
+      <TopupsCard onChanged={() => void load()} />
+
       <SettingsCard settings={data.settings} onSaved={() => void load()} />
 
       <div className="admin-card">
@@ -154,6 +156,45 @@ export default function AdminBank() {
           }
         />
       )}
+    </div>
+  );
+}
+
+function TopupsCard({ onChanged }: { onChanged: () => void }) {
+  const [list, setList] = useState<TopupDTO[] | null>(null);
+  const load = () => get<TopupDTO[]>('/api/admin/bank/topups').then(setList).catch(toastError);
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!list?.length) return null;
+  const decide = async (id: number, action: 'approve' | 'reject') => {
+    try {
+      await post(`/api/admin/bank/topups/${id}/${action}`);
+      void load();
+      onChanged();
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  return (
+    <div className="admin-card">
+      <div className="settings-caption">{t.admin.bankTopups}</div>
+      {list.map((x) => (
+        <div key={x.id} className="admin-row">
+          {x.user && <Avatar id={x.user.id} name={fullName(x.user)} fileId={x.user.avatarFileId} size={38} />}
+          <div className="admin-row-body">
+            <b>{x.user ? `@${x.user.username}` : '—'}</b>
+            <small>{when(x.createdAt)}</small>
+          </div>
+          <span className="bank-amount">{x.amount} ₽</span>
+          <button className="btn small primary" onClick={() => void decide(x.id, 'approve')}>
+            {t.bank.topupApprove}
+          </button>
+          <button className="btn small danger-outline" onClick={() => void decide(x.id, 'reject')}>
+            {t.bank.topupReject}
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

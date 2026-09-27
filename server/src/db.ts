@@ -291,6 +291,20 @@ const migrations: string[] = [
   ALTER TABLE bank_accounts ADD COLUMN ai_tokens_used INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE bank_accounts ADD COLUMN ai_tokens_paid INTEGER NOT NULL DEFAULT 0;
   `,
+  // v8: top-ups by a money transfer, confirmed by the admin
+  `
+  CREATE TABLE bank_topups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    decided_at INTEGER
+  );
+  CREATE INDEX idx_bank_topups_user ON bank_topups(user_id, status);
+  CREATE INDEX idx_bank_topups_message ON bank_topups(message_id);
+  `,
 ];
 
 export function initDb(file: string): DB {

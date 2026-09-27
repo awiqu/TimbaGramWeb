@@ -154,6 +154,8 @@ export interface MessageDTO {
   editedAt: number | null;
   createdAt: number;
   clientId?: string;
+  /** a top-up to check: the admin confirms or rejects it right in the message */
+  topup?: TopupDTO;
 }
 
 export interface AdminRights {
@@ -408,6 +410,7 @@ export interface BankInfo {
 
 export type BankOpKind =
   | 'start'
+  | 'topup'
   | 'transfer_in'
   | 'transfer_out'
   | 'joke'
@@ -452,6 +455,16 @@ export interface BankAiAnswer {
   aiTokensPaid: number;
   /** the answer stopped at the limit the balance allows */
   cut: boolean;
+}
+
+export type TopupStatus = 'pending' | 'approved' | 'rejected';
+
+export interface TopupDTO {
+  id: number;
+  amount: number;
+  status: TopupStatus;
+  user: UserDTO | null;
+  createdAt: number;
 }
 
 export interface BankSettings {

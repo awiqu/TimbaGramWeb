@@ -4,6 +4,7 @@ import {
   MAX_MESSAGE_LENGTH,
   AI_QUESTION_MAX,
   BANK_MESSAGE_MAX,
+  BANK_TOPUP_MAX,
   POLL_EXPLANATION_MAX,
   POLL_MAX_OPTIONS,
   POLL_MIN_OPTIONS,
@@ -300,4 +301,8 @@ export const adminBankSettingsSchema = z.object({
   startBalance: z.number().int().min(0).max(1_000_000).optional(),
   jokePrice: z.number().int().min(0).max(1_000_000).optional(),
   aiPrice: z.number().int().min(0).max(1_000_000).optional(),
+});
+
+export const bankTopupSchema = z.object({
+  amount: z.number().int('Только целое число').min(1, 'Сумма должна быть больше нуля').max(BANK_TOPUP_MAX),
 });

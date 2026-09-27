@@ -8,6 +8,7 @@ import type {
   PollDTO,
   Privacy,
   ReactionDTO,
+  TopupStatus,
   UserDTO,
 } from '@timba/shared';
 import { ADMIN_USERNAME } from '@timba/shared';
@@ -376,6 +377,24 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       .map(({ first: _f, ...rest }) => (viewerId === undefined ? rest : { ...rest, mine: !!rest.mine }));
   };
 
+  // top-up checks sent to the admin
+  const topupRows = db
+    .prepare(`SELECT * FROM bank_topups WHERE message_id IN (${ph(ids.length)})`)
+    .all(...ids) as { id: number; user_id: number; amount: number; status: TopupStatus; message_id: number; created_at: number }[];
+  const topupUsers = usersByIds(topupRows.map((t) => t.user_id));
+  const topups = new Map(
+    topupRows.map((t) => [
+      t.message_id,
+      {
+        id: t.id,
+        amount: t.amount,
+        status: t.status,
+        user: topupUsers.has(t.user_id) ? userDTO(topupUsers.get(t.user_id)!, { self: true }) : null,
+        createdAt: t.created_at,
+      },
+    ]),
+  );
+
   return rows.map((r) => {
     let replyTo: MessageDTO['replyTo'] = null;
     if (r.reply_to_id) {
@@ -431,6 +450,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       commenters: (commenterIds.get(r.id) ?? []).filter((id) => users.has(id)).map((id) => userDTO(users.get(id)!)),
       editedAt: r.edited_at,
       createdAt: r.created_at,
+      ...(topups.has(r.id) ? { topup: topups.get(r.id) } : {}),
     };
   });
 }
