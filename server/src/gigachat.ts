@@ -7,8 +7,9 @@ import { config } from './config.js';
 /**
  * GigaChat (Sber) — the same API the PupsoBank VK bot uses (gigachat_command.py).
  * Sber signs its endpoints with the "Russian Trusted Root CA" of the Ministry of Digital
- * Development, which is missing from the standard trust store. Certificates are always
- * verified: that root is added from GIGACHAT_CA_FILE (see README) on top of the usual ones.
+ * Development, which is missing from the standard trust store. By the owner's choice this works
+ * like the bot (verify=False): without GIGACHAT_CA_FILE the certificate of these two Sber hosts is
+ * not checked. With GIGACHAT_CA_FILE set, that root is trusted and certificates are verified.
  */
 const OAUTH_URL = 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth';
 const CHAT_URL = 'https://gigachat.devices.sberbank.ru/api/v1/chat/completions';
@@ -17,7 +18,9 @@ let agent: https.Agent | null = null;
 function getAgent(): https.Agent {
   if (agent) return agent;
   const extra = config.gigachatCaFile ? fs.readFileSync(config.gigachatCaFile, 'utf8') : null;
-  agent = new https.Agent({ keepAlive: true, ...(extra ? { ca: [...tls.rootCertificates, extra] } : {}) });
+  agent = extra
+    ? new https.Agent({ keepAlive: true, ca: [...tls.rootCertificates, extra] })
+    : new https.Agent({ keepAlive: true, rejectUnauthorized: false });
   return agent;
 }
 

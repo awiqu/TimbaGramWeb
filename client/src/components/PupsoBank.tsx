@@ -45,7 +45,8 @@ export function BankHome() {
   if (!bank) return <Spinner />;
   const actions: [string, React.ReactNode, string | null, () => void][] = [
     [t.bank.transfer, <Send size={22} key="s" />, null, () => openBankTransfer()],
-    [t.bank.joke, <Laugh size={22} key="j" />, t.bank.price(bank.jokePrice), () => setDialog('joke')],
+    // jokes look free: the price only shows up when the money runs out (like in the bot)
+    [t.bank.joke, <Laugh size={22} key="j" />, null, () => setDialog('joke')],
     [t.bank.smartTim, <Bot size={22} key="a" />, t.bank.price(bank.aiPrice), () => ui.setSidebar('bankAi')],
     [t.bank.promo, <Ticket size={22} key="p" />, null, () => setDialog('promo')],
     [t.bank.topUp, <Plus size={22} key="t" />, null, () => setDialog('topup')],
@@ -83,7 +84,6 @@ export function BankHome() {
 }
 
 function JokeModal({ onClose }: { onClose: () => void }) {
-  const price = useStore((s) => s.bank?.jokePrice ?? 5);
   const [joke, setJoke] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function buy() {
@@ -108,12 +108,12 @@ function JokeModal({ onClose }: { onClose: () => void }) {
             {t.common.close}
           </button>
           <button className="btn text" disabled={busy} onClick={() => void buy()}>
-            {joke ? t.bank.jokeMore(price) : t.bank.jokeBuy(price)}
+            {joke ? t.bank.jokeMore : t.bank.jokeBuy}
           </button>
         </>
       }
     >
-      {joke ? <p className="bank-joke">{joke}</p> : <p className="muted-text">{t.bank.jokeIntro(price)}</p>}
+      {joke ? <p className="bank-joke">{joke}</p> : <p className="muted-text">{t.bank.jokeIntro}</p>}
     </Modal>
   );
 }

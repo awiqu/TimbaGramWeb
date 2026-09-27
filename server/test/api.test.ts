@@ -968,6 +968,14 @@ describe('PupsoBank', () => {
     expect((await u.req('POST', '/api/bank/promo', { code: 'pups' })).status).toBe(400);
     expect((await admin.req('GET', '/api/admin/bank')).body.bankBalance).toBe(bankBefore - 3);
 
+    // a promo code is paid from the bank's cash: not more than it has
+    await admin.req('POST', '/api/admin/bank/promos', { code: 'HUGE', tcoins: 1_000_000 });
+    const huge = await u.req('POST', '/api/bank/promo', { code: 'huge' });
+    expect(huge.status).toBe(400);
+    expect(huge.body.message).toContain('недостаточно средств');
+    expect((await u.req('POST', '/api/bank/promo', { code: 'NOPE' })).status).toBe(400);
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(3);
+
     expect((await admin.req('POST', '/api/admin/bank/give', { accountId: -u.id, amount: 100, reason: 'бонус' })).body.balance).toBe(103);
     const ov = (await admin.req('GET', '/api/admin/bank')).body;
     expect(ov.accounts.find((x: { accountId: number }) => x.accountId === -u.id).user.username).toBe('bank_d');
