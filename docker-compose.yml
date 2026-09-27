@@ -23,6 +23,10 @@ services:
     volumes:
       - ./data:/app/data
     dns: *dns
+    networks:
+      default:
+        # постоянный адрес: Caddy и туннель обращаются к нему напрямую, без поиска по имени
+        ipv4_address: 10.87.0.10
 
   # HTTPS для своего домена (например, xxx.duckdns.org): сертификат Let's Encrypt
   # получается и продлевается автоматически. Включается строками в .env:
@@ -33,7 +37,7 @@ services:
     image: caddy:2
     profiles: ["https"]
     restart: unless-stopped
-    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to timbagram:3000
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to 10.87.0.10:3000
     ports:
       - "80:80"
       - "443:443"
@@ -53,10 +57,16 @@ services:
     image: cloudflare/cloudflared:latest
     profiles: ["tunnel"]
     restart: unless-stopped
-    command: tunnel --no-autoupdate --url http://timbagram:3000
+    command: tunnel --no-autoupdate --url http://10.87.0.10:3000
     dns: *dns
     depends_on:
       - timbagram
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.87.0.0/24
 
 volumes:
   caddy_data:

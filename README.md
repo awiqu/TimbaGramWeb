@@ -108,6 +108,7 @@ HTTPS нужен для пуш-уведомлений, голосовых и в�
 - `address already in use` при запуске — порт 80/443 занят другой программой: `sudo ss -ltnp | grep -E ':(80|443)\s'` покажет какой;
 - `lookup … on 127.0.0.53:53 … connection refused` — у контейнера не было DNS; в `docker-compose.yml` уже прописаны публичные DNS, выполните `git pull && docker compose up -d`;
 - `timeout`/`connection refused` при проверке домена — закрыт порт 80 или 443;
+- `502` в браузере и `lookup timbagram: i/o timeout` в логе — старая версия настроек, где Caddy искал приложение по имени; выполните `git pull && docker compose down && docker compose up -d`;
 - `NXDOMAIN`/не тот IP — в DuckDNS записан другой IP.
 
 ## Пуш-уведомления (бесплатно, без белого IP)
