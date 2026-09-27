@@ -21,7 +21,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { fileUrl, get, post, put } from '../lib/api';
+import { API_BASE, del, fileUrl, get, post, put } from '../lib/api';
+import { logoUrl } from '../lib/branding';
 import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, nameColor, timeHM } from '../lib/format';
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
 import AdminBank from './AdminBank';
@@ -662,6 +663,33 @@ function SystemTab() {
     }
   }
 
+  const logoInput = useRef<HTMLInputElement>(null);
+
+  async function uploadLogo(file: File) {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/logo`, { method: 'POST', credentials: 'include', body: fd });
+      const body = (await res.json()) as AppStatus & { message?: string };
+      if (!res.ok) throw new Error(body.message ?? t.common.error);
+      setS(body);
+      useStore.setState({ status: body });
+      toast(t.admin.logoDone);
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  async function resetLogo() {
+    try {
+      const st = await del<AppStatus>('/api/admin/logo');
+      setS(st);
+      useStore.setState({ status: st });
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   async function sendBroadcast() {
     try {
       const r = await post<{ sent: number }>('/api/admin/broadcast', { text: broadcast });
@@ -700,6 +728,35 @@ function SystemTab() {
             <RefreshCw size={14} /> {t.admin.forceReload}
           </button>
         </div>
+      </div>
+
+      <div className="settings-caption">{t.admin.sectionLogo}</div>
+      <div className="settings-group logo-group">
+        <div className="logo-row">
+          <img src={logoUrl(s)} alt="" className="logo-preview" />
+          <div className="logo-actions">
+            <button className="btn small" onClick={() => logoInput.current?.click()}>
+              {t.admin.logoUpload}
+            </button>
+            {s.logoVersion > 0 && (
+              <button className="btn small text danger" onClick={() => void resetLogo()}>
+                {t.admin.logoReset}
+              </button>
+            )}
+          </div>
+        </div>
+        <small className="muted-text">{t.admin.logoHint}</small>
+        <input
+          ref={logoInput}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void uploadLogo(f);
+          }}
+        />
       </div>
 
       <div className="settings-caption">{t.admin.sectionAnnouncement}</div>

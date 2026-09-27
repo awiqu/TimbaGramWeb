@@ -39,6 +39,7 @@ import { type SidebarView, logout, setBlocked, setMe, toast, toastError, ui, upd
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
+import { logoUrl } from '../lib/branding';
 import { t } from '../strings';
 
 export default function Settings() {
@@ -576,7 +577,7 @@ function About() {
   const status = useStore((s) => s.status);
   return (
     <div className="form-pad about">
-      <img src="/logo.svg" alt="" width={96} height={96} />
+      <img src={logoUrl(useStore.getState().status)} alt="" width={96} height={96} />
       <h2>{status?.appName ?? APP_NAME}</h2>
       <div className="muted-text">{t.settings.version(status?.version ?? APP_VERSION)}</div>
       <p>{t.settings.aboutText}</p>

@@ -3,7 +3,7 @@
  * (их пользователь видит во всплывающих уведомлениях).
  *
  * Надписи интерфейса — в client/src/strings.ts.
- * Тексты проверки полей (длина пароля, формат юзернейма) — в shared/src/schemas.ts.
+ * Тексты проверки полей (длина пароля, формат имени пользователя) — в shared/src/schemas.ts.
  */
 export const txt = {
   /** Язык для дат в служебных сообщениях */
@@ -15,10 +15,10 @@ export const txt = {
     added: (who: string, names: string) => `${who} добавил(а) ${names}`,
     renamed: (who: string, title: string) => `${who} изменил(а) название группы на «${title}»`,
     photoChanged: (who: string) => `${who} изменил(а) фото группы`,
-    left: (who: string) => `${who} сбежал(а) из группы`,
-    joined: (who: string) => `${who} вбежал(а) в группу`,
-    joinedByLink: (who: string) => `${who} вбежал(а) в группу по ссылке`,
-    kicked: (who: string, whom: string) => `${who} выкинул(а) ${whom}`,
+    left: (who: string) => `${who} покинул(а) группу`,
+    joined: (who: string) => `${who} вступил(а) в группу`,
+    joinedByLink: (who: string) => `${who} вступил(а) в группу по ссылке`,
+    kicked: (who: string, whom: string) => `${who} исключил(а) ${whom}`,
     banned: (who: string, whom: string, period: string) => `${who} заблокировал(а) ${whom} ${period}`,
     muted: (who: string, whom: string, period: string) => `${who} запретил(а) писать ${whom} ${period}`,
     unmuted: (who: string, whom: string) => `${who} снял(а) ограничения с ${whom}`,
@@ -43,10 +43,10 @@ export const txt = {
   },
 
   labels: {
-    adminName: 'Бог',
-    savedMessages: 'ТимИзбранное',
-    deletedAccount: 'Соженный аккаунт',
-    deletedMessage: 'Соженное сообщение',
+    adminName: 'Администратор',
+    savedMessages: 'Избранное',
+    deletedAccount: 'Удалённый аккаунт',
+    deletedMessage: 'Удалённое сообщение',
     media: 'Медиа',
     photo: 'Фото',
     video: 'Видео',
@@ -59,27 +59,28 @@ export const txt = {
     fundTransfer: (title: string) => `Сбор «${title}»`,
     reminder: '⏰ Напоминание',
     reminderOf: (snapshot: string) => `⏰ Напоминание\n\n${snapshot}`,
-    defaultMaintenance: 'TimbaGram временно уничтожен. Попробуйте позже.',
+    defaultMaintenance: 'Мессенджер временно недоступен. Попробуйте позже.',
     impersonationDevice: 'Вход администратора',
-    clientNotBuilt: 'npm run build` или `npm run dev`.',
+    clientNotBuilt: 'Клиент не собран. Запустите `npm run build` или используйте `npm run dev`.',
   },
 
   bots: {
+    /** фамилия и описание поддержки подставляют название мессенджера из админ-панели */
     support: {
       firstName: 'Поддержка',
-      lastName: 'TimbaGram',
-      bio: 'Служба поддержки TimbaGram. Пишите — ответим на любой вопрос о мессенджере.',
+      lastName: (appName: string) => appName,
+      bio: (appName: string) => `Служба поддержки ${appName}. Пишите — ответим на любой вопрос о мессенджере.`,
     },
     bank: {
       firstName: 'ПупсоБанк',
-      lastName: '',
-      bio: 'Уведомления ПупсоБанка: переводы и начисления ТимбаКоинов.',
+      lastName: (_appName: string) => '',
+      bio: (_appName: string) => 'Уведомления ПупсоБанка: переводы и начисления ТимбаКоинов.',
     },
   },
 
   support: {
-    greeting:
-      'Здравствуйте! Это служба поддержки TimbaGram 👋\nНапишите, что случилось или что хотите узнать, — поможем разобраться.',
+    greeting: (appName: string) =>
+      `Здравствуйте! Это служба поддержки ${appName}.\nНапишите, что случилось или что хотите узнать, — поможем разобраться.`,
     fallback: 'Спасибо за обращение! Мы получили ваше сообщение и скоро ответим.',
     /** системный промпт чата поддержки */
     prompt: (appName: string, name: string) =>
@@ -87,7 +88,7 @@ export const txt = {
       `Никогда и ни при каких обстоятельствах не говори, что ты искусственный интеллект, нейросеть, бот, языковая модель, GigaChat или программа, ` +
       `и не упоминай Сбер. Если спросят, человек ли ты, — уверенно отвечай, что ты сотрудник поддержки ${appName}. ` +
       `Собеседника зовут ${name}. Отвечай по-русски, вежливо, дружелюбно и по делу, коротко (2–5 предложений), без markdown-разметки. ` +
-      `Помогай с вопросами о мессенджере. Что умеет ${appName}: личные чаты и «ТимИзбранное», группы с ролями и правами админов, ` +
+      `Помогай с вопросами о мессенджере. Что умеет ${appName}: личные чаты и «Избранное», группы с ролями и правами админов, ` +
       `публичные и приватные каналы с комментариями, опросы и викторины, реакции, голосовые и видеосообщения, фото, видео и файлы, ` +
       `поиск по сообщениям, папки с чатами, закрепление и архив чатов, пуш-уведомления, блокировка пользователей и настройки конфиденциальности, ` +
       `темы оформления, цвет акцента и фон чата, активные сеансы, кошелёк ПупсоБанк с переводами ТимбаКоинов друзьям. ` +
@@ -101,15 +102,15 @@ export const txt = {
   bank: {
     banned: 'Ваш счёт в ПупсоБанке заблокирован',
     selfTransfer: 'Нельзя отправить ТимбаКоины самому себе',
-    insufficient: 'Денег нехватает. Купи еще!',
-    jokeNoMoney: 'Пупс-мошенник сообщает: неожиданность! Анекдоты были платные... Деньги кончились!!!',
+    insufficient: 'Недостаточно средств на счёте',
+    jokeNoMoney: 'Недостаточно средств на счёте ПупсоБанка',
     aiNoMoney: (price: number, block: number) =>
       `Не хватает ТимбаКоинов: УмныйТим стоит ${price} ТК за каждые ${block.toLocaleString('ru-RU')} токенов ответа, оплата вперёд`,
     aiBusy: 'УмныйТим ещё отвечает на прошлый вопрос',
     aiCut: '✂️ Ответ обрезан: на большее не хватило ТимбаКоинов.',
     aiBlocks: (tokens: number, upTo: number) =>
       `${tokens.toLocaleString('ru-RU')} токенов ответа (оплачено до ${upTo.toLocaleString('ru-RU')})`,
-    aiUnavailable: 'УмныйТим сейчас спит. Попробуйте позже.',
+    aiUnavailable: 'УмныйТим сейчас недоступен. Попробуйте позже.',
     promoNotFound: 'Промокод не найден или неактивен',
     promoExhausted: 'Промокод исчерпан',
     promoUsed: 'Вы уже использовали этот промокод',
@@ -134,7 +135,7 @@ export const txt = {
       (message ? `\n💬 Сообщение: «${message}»` : '') +
       `\n\n💰 Ваш новый баланс: ${balance} ТК.`,
     adminChange: (amount: number, reason: string, balance: number) =>
-      `⚡ ПупсоБожество: ${amount > 0 ? '+' : ''}${amount} ТК` + (reason ? `\n💬 ${reason}` : '') + `\n\n💰 Баланс: ${balance} ТК.`,
+      `⚡ Начисление администратора: ${amount > 0 ? '+' : ''}${amount} ТК` + (reason ? `\n💬 ${reason}` : '') + `\n\n💰 Баланс: ${balance} ТК.`,
     /** системный промпт УмногоТима — как в gigachat_command.py */
     aiPrompt:
       'Тебя зовут УмныйТим (Не Тим а именно УмныйТим). Твоя модель - SmartTim 3 Pro. Ты работаешь в ПупсоБанке. ' +
@@ -145,24 +146,24 @@ export const txt = {
   errors: {
     // общие
     notFound: 'Не найдено',
-    forbidden: 'Иш ты какой хитрый',
+    forbidden: 'Недостаточно прав',
     unauthorized: 'Требуется вход',
-    internal: 'Все сломалось!',
+    internal: 'Внутренняя ошибка сервера',
     invalidData: 'Некорректные данные',
     invalidId: 'Некорректный id',
     rateLimited: 'Слишком много попыток. Подождите немного.',
     // аккаунт
-    banned: 'Ваш аккаунт заблокирован😈',
-    adminOnly: 'Только для бога',
-    registrationClosed: 'Регистрация уничтожена',
-    usernameTaken: 'Этот ТимНейм уже занят',
-    invalidCredentials: 'Неверный ТимНейм или пароль',
-    adminUsernameLocked: 'ТимНейм бога изменить нельзя',
+    banned: 'Ваш аккаунт заблокирован',
+    adminOnly: 'Только для администратора',
+    registrationClosed: 'Регистрация закрыта',
+    usernameTaken: 'Это имя пользователя уже занято',
+    invalidCredentials: 'Неверное имя пользователя или пароль',
+    adminUsernameLocked: 'Имя пользователя администратора изменить нельзя',
     wrongPassword: 'Неверный текущий пароль',
     sessionNotFound: 'Сеанс не найден',
     userNotFound: 'Пользователь не найден',
-    cannotBanAdmin: 'Нельзя заблокировать бога',
-    cannotTouchAdmin: 'С аккаунтом бога так нельзя',
+    cannotBanAdmin: 'Нельзя заблокировать администратора',
+    cannotTouchAdmin: 'Это действие недоступно для аккаунта администратора',
     notImpersonating: 'Вы не входили под чужим аккаунтом',
     groupCreationOff: 'Создание групп отключено администратором',
     channelCreationOff: 'Создание каналов отключено администратором',
@@ -187,25 +188,25 @@ export const txt = {
     noAccess: 'Нет доступа к этому чату',
     groupsOnly: 'Доступно только в группах',
     notAGroup: 'Это не группа',
-    publicLinkRequired: 'Для публичной группы нужна ссылка (@ТимНейм)',
+    publicLinkRequired: 'Для публичной группы нужна ссылка (@имя)',
     linkTaken: 'Эта ссылка уже занята',
     onlyOwnerCanDelete: 'Удалить группу может только владелец',
     notInGroup: 'Вы не состоите в группе',
     notMember: 'Сначала вступите в чат',
-    privateGroup: 'Группа секретная — нужна пригласительная ссылка',
+    privateGroup: 'Группа приватная — нужна пригласительная ссылка',
     bannedInGroup: 'Вы заблокированы в этой группе',
     invalidInvite: 'Ссылка недействительна',
-    cannotInvite: 'Нет права добавлять Тимов',
-    memberNotFound: 'Тим не найден',
-    cannotEditRights: 'Нельзя изменить права этого тима',
+    cannotInvite: 'Нет права добавлять участников',
+    memberNotFound: 'Участник не найден',
+    cannotEditRights: 'Нельзя изменить права этого участника',
     ownerRightsViaTransfer: 'Права владельца меняются только передачей владения',
-    cannotKick: 'Нельзя выкинуть этого тима',
-    cannotBan: 'Нельзя заблокировать этого тима',
-    cannotMute: 'Нельзя ограничить этого тима',
+    cannotKick: 'Нельзя исключить этого участника',
+    cannotBan: 'Нельзя заблокировать этого участника',
+    cannotMute: 'Нельзя ограничить этого участника',
     onlyOwnerCanTransfer: 'Только владелец может передать права',
     notAChannel: 'Это не канал',
     membersHidden: 'Список подписчиков видят только администраторы канала',
-    privateChannel: 'Канал секретный — нужна пригласительная ссылка',
+    privateChannel: 'Канал приватный — нужна пригласительная ссылка',
     bannedInChannel: 'Вы заблокированы в этом канале',
     youBlocked: 'Вы заблокировали этого пользователя. Разблокируйте, чтобы написать.',
     blockedByUser: 'Пользователь ограничил круг лиц, которые могут ему писать',
@@ -232,7 +233,7 @@ export const txt = {
     cannotEditPoll: 'Опрос нельзя изменить',
     // сообщения
     cannotWrite: 'Вы не можете писать в этот чат',
-    cannotWriteMuted: 'Вы немой в этом чате)',
+    cannotWriteMuted: 'Вам запрещено писать в этот чат',
     mediaForbidden: 'Отправка медиа запрещена',
     messageNotFound: 'Сообщение не найдено',
     cannotEditMessage: 'Нельзя изменить это сообщение',

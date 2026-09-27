@@ -335,6 +335,8 @@ export interface AppStatus {
   version: string;
   /** bumped by the admin to make every open client reload */
   buildId: number;
+  /** 0 = the built-in logo, otherwise a cache key for the uploaded one (/api/logo?v=…) */
+  logoVersion: number;
   /** banner shown to everybody, empty = none */
   announcement: string;
   groupCreation: boolean;

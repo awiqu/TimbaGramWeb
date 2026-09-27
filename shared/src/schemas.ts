@@ -25,10 +25,10 @@ export const usernameSchema = z
   .pipe(
     z
       .string()
-      .regex(USERNAME_RE, 'ТимНейм: 3–32 символа, латиница, цифры и _, начинается с буквы'),
+      .regex(USERNAME_RE, 'Имя пользователя: 3–32 символа, латиница, цифры и _, начинается с буквы'),
   );
 
-export const passwordSchema = z.string().min(6, 'Так не пойдет, нужно 6').max(128);
+export const passwordSchema = z.string().min(6, 'Пароль минимум 6 символов').max(128);
 const nameSchema = z.string().trim().max(64);
 
 export const registerSchema = z.object({

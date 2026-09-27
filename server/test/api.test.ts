@@ -959,7 +959,7 @@ describe('PupsoBank', () => {
     await u.req('POST', '/api/bank/joke');
     const broke = await u.req('POST', '/api/bank/joke');
     expect(broke.status).toBe(400);
-    expect(broke.body.message).toContain('Анекдоты были платные');
+    expect(broke.body.message).toContain('Недостаточно средств');
 
     const bankBefore = (await admin.req('GET', '/api/admin/bank')).body.cashBalance;
     // joke fees went to the cash (@admin)
@@ -1330,5 +1330,46 @@ describe('cards, reminders, transcripts', () => {
       vi.unstubAllGlobals();
       config.transcribeKey = saved;
     }
+  });
+});
+
+describe('branding', () => {
+  it('renames the messenger everywhere and takes an uploaded logo', async () => {
+    const sharp = (await import('sharp')).default;
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    const u = await register('brand_a');
+
+    await admin.req('PUT', '/api/admin/settings', { appName: 'Семейный чат' });
+    const manifest = (await app.inject({ method: 'GET', url: '/manifest.webmanifest' })).json();
+    expect(manifest.name).toBe('Семейный чат');
+    const support = (await u.req('POST', '/api/support')).body;
+    expect(support.peer.lastName).toBe('Семейный чат');
+    const greet = (await u.req('GET', `/api/chats/${support.id}/messages`)).body[0].text;
+    expect(greet).toContain('Семейный чат');
+
+    // the built-in logo is an svg; an uploaded picture becomes a png
+    expect((await app.inject({ method: 'GET', url: '/api/logo' })).headers['content-type']).toContain('svg');
+    const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#ff0000' } }).png().toBuffer();
+    const boundary = '----logo';
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="logo.png"\r\nContent-Type: image/png\r\n\r\n`),
+      png,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const headers = (cookie: string) => ({ cookie, 'content-type': `multipart/form-data; boundary=${boundary}` });
+    expect((await app.inject({ method: 'POST', url: '/api/admin/logo', payload, headers: headers(u.cookie) })).statusCode).toBe(403);
+    const up = await app.inject({ method: 'POST', url: '/api/admin/logo', payload, headers: headers(admin.cookie) });
+    expect(up.statusCode).toBe(200);
+    expect(up.json().logoVersion).toBeGreaterThan(0);
+    const logo = await app.inject({ method: 'GET', url: '/api/logo' });
+    expect(logo.headers['content-type']).toContain('png');
+    expect((await sharp(logo.rawPayload).metadata()).width).toBe(512);
+    const icon = await app.inject({ method: 'GET', url: '/api/icon/192' });
+    expect((await sharp(icon.rawPayload).metadata()).width).toBe(192);
+
+    expect((await admin.req('DELETE', '/api/admin/logo')).body.logoVersion).toBe(0);
+    expect((await app.inject({ method: 'GET', url: '/api/logo' })).headers['content-type']).toContain('svg');
+    await admin.req('PUT', '/api/admin/settings', { appName: 'TimbaGram' });
   });
 });

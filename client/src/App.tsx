@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import IosInstallHint from './components/IosInstallHint';
+import { logoUrl } from './lib/branding';
 import { Toasts } from './components/ui';
 import AuthPage from './pages/AuthPage';
 import MainPage from './pages/MainPage';
@@ -17,7 +18,7 @@ export default function App() {
     <>
       {phase === 'loading' && (
         <div className="splash">
-          <img src="/logo.svg" alt="" width={96} height={96} />
+          <img src={logoUrl(useStore.getState().status)} alt="" width={96} height={96} />
         </div>
       )}
       {phase === 'auth' && <AuthPage />}

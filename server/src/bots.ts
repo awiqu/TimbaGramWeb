@@ -1,25 +1,28 @@
 import type { BotKind } from '@timba/shared';
 import { db, now } from './db.js';
 import type { UserRow } from './serialize.js';
+import { getSettings } from './settings.js';
 import { txt } from './strings.js';
 
 /**
  * Built-in accounts. They live in the users table like everybody else (so chats, messages and
  * notifications just work) but nobody can sign in to them: the password hash is not a valid hash.
  */
-const BOTS: Record<BotKind, { username: string; firstName: string; lastName: string; bio: string }> = {
+const BOTS: Record<BotKind, { username: string; firstName: string; lastName: (app: string) => string; bio: (app: string) => string }> = {
   support: { username: 'support', ...txt.bots.support },
   bank: { username: 'pupsobank', ...txt.bots.bank },
 };
 
 const cache = new Map<BotKind, number>();
 
+/** Names follow the messenger name from the admin panel ("Поддержка <name>"). */
 export function seedBots() {
   cache.clear();
+  const app = getSettings().appName;
   for (const [kind, b] of Object.entries(BOTS) as [BotKind, (typeof BOTS)[BotKind]][]) {
     const existing = db.prepare('SELECT id FROM users WHERE bot = ?').get(kind) as { id: number } | undefined;
     if (existing) {
-      db.prepare('UPDATE users SET first_name = ?, last_name = ?, bio = ? WHERE id = ?').run(b.firstName, b.lastName, b.bio, existing.id);
+      db.prepare('UPDATE users SET first_name = ?, last_name = ?, bio = ? WHERE id = ?').run(b.firstName, b.lastName(app), b.bio(app), existing.id);
       continue;
     }
     // a person may already use the name: then the bot takes name_bot, name_bot2…
@@ -29,7 +32,7 @@ export function seedBots() {
     }
     db.prepare(
       `INSERT INTO users (username, first_name, last_name, bio, password_hash, created_at, bot) VALUES (?, ?, ?, ?, '!', ?, ?)`,
-    ).run(username, b.firstName, b.lastName, b.bio, now(), kind);
+    ).run(username, b.firstName, b.lastName(app), b.bio(app), now(), kind);
   }
 }
 
