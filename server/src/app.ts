@@ -5,10 +5,13 @@ import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { seedAdmin } from './auth.js';
+import { initBank } from './bank/bank.js';
+import { seedBots } from './bots.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
 import { HttpError } from './errors.js';
 import adminRoutes from './routes/admin.js';
+import bankRoutes from './routes/bank.js';
 import authRoutes from './routes/auth.js';
 import chatRoutes from './routes/chats.js';
 import fileRoutes from './routes/files.js';
@@ -28,6 +31,8 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   resetSettingsCache();
   resetPushCache();
   await seedAdmin();
+  seedBots();
+  initBank();
 
   const app = Fastify({
     logger: opts.logger ? { level: 'info' } : false,
@@ -61,6 +66,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(pushRoutes);
   await app.register(pwaRoutes);
   await app.register(adminRoutes);
+  await app.register(bankRoutes);
 
   // SPA fallback: any non-API GET serves index.html
   app.setNotFoundHandler((req, reply) => {

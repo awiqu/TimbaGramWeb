@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   AtSign,
   Ban,
+  Banknote,
   Bell,
   Crown,
   Info,
@@ -28,7 +29,7 @@ import { useNavigate } from 'react-router-dom';
 import { del, fileUrl, get, patch, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, duration, fullName, lastSeen } from '../lib/format';
-import { setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
+import { openBankTransfer, setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
 import {
   AddMembersModal,
   AdminRightsModal,
@@ -131,7 +132,11 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
         <div className="profile-hero">
           <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={120} saved={saved && isPeerOfChat} />
           <h2>{saved && isPeerOfChat ? t.common.savedMessages : fullName(u)}</h2>
-          {!saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>}
+          {u.bot ? (
+            <span className="bot-badge">{lastSeen(u)}</span>
+          ) : (
+            !saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>
+          )}
         </div>
         <div className="info-rows">
           <button className="info-row" onClick={async () => toast((await copyText(`@${u.username}`)) ? t.info.usernameCopied : t.common.copyFailed)}>
@@ -151,6 +156,22 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             </div>
           )}
           {isPeerOfChat && !saved && <NotificationsRow chat={chat} />}
+          {!saved && !u.bot && (
+            <button
+              className="info-row"
+              onClick={() => {
+                openBankTransfer(u);
+                // on a phone the settings live where the chat is shown
+                if (matchMedia('(max-width: 767px)').matches) navigate('/');
+              }}
+            >
+              <Banknote size={22} />
+              <div>
+                <div>{t.bank.sendTo}</div>
+                <small>{t.bank.title}</small>
+              </div>
+            </button>
+          )}
           {!isPeerOfChat && (
             <button
               className="info-row"
@@ -172,7 +193,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           )}
         </div>
         {isPeerOfChat && <SharedMedia chatId={chat.id} />}
-        {!saved && iAmAdmin && (
+        {!saved && iAmAdmin && !u.bot && (
           <div className="info-rows">
             <button className="info-row accent-text" onClick={() => setManage(true)}>
               <ShieldCheck size={22} />
@@ -180,7 +201,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             </button>
           </div>
         )}
-        {!saved && user && (
+        {!saved && user && !user.bot && (
           <div className="info-rows danger-rows">
             <button
               className={`info-row${user.blockedByMe ? '' : ' danger'}`}

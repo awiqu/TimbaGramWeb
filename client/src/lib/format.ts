@@ -52,6 +52,7 @@ export function dayLabel(ts: number) {
 export const isSameDay = (a: number, b: number) => sameDay(new Date(a), new Date(b));
 
 export function lastSeen(u: UserDTO) {
+  if (u.bot) return u.bot === 'support' ? t.support.badge : t.support.bankBadge;
   if (u.online) return t.format.online;
   if (u.lastSeenApprox) return t.format.approx[u.lastSeenApprox];
   if (!u.lastSeenAt) return t.format.seenLongAgo;

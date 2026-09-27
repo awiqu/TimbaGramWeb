@@ -2,7 +2,9 @@ import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/s
 import { APP_NAME, APP_VERSION } from '@timba/shared';
 import {
   ArrowLeft,
+  Banknote,
   Bell,
+  LifeBuoy,
   FolderOpen,
   Lock,
   Camera,
@@ -33,14 +35,21 @@ import {
   secureUrl,
 } from '../lib/push';
 import { ACCENTS, WALLPAPERS, resolvedTheme } from '../lib/theme';
-import { logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
+import { type SidebarView, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
 import { FoldersSettings } from './Folders';
+import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 
 export default function Settings() {
   const view = useStore((s) => s.sidebar);
-  const back = () => ui.setSidebar(view === 'settings' ? 'chats' : 'settings');
+  const parent: Partial<Record<string, SidebarView>> = {
+    settings: 'chats',
+    bankTransfer: 'pupsobank',
+    bankAi: 'pupsobank',
+    bankHistory: 'pupsobank',
+  };
+  const back = () => ui.setSidebar(parent[view] ?? 'settings');
   const titles: Record<string, string> = {
     settings: t.settings.title,
     profile: t.settings.profile,
@@ -50,6 +59,10 @@ export default function Settings() {
     privacy: t.privacy.title,
     sessions: t.settings.sessions,
     about: t.settings.about,
+    pupsobank: t.bank.title,
+    bankTransfer: t.bank.transferTitle,
+    bankAi: t.bank.aiTitle,
+    bankHistory: t.bank.history,
   };
   return (
     <>
@@ -59,7 +72,7 @@ export default function Settings() {
         </button>
         <div className="side-title">{titles[view]}</div>
       </div>
-      <div className="side-body scroll">
+      <div className={`side-body${view === 'bankAi' ? ' flush' : ' scroll'}`}>
         {view === 'settings' && <SettingsHome />}
         {view === 'profile' && <ProfileEdit />}
         {view === 'appearance' && <Appearance />}
@@ -68,6 +81,10 @@ export default function Settings() {
         {view === 'privacy' && <PrivacySettings />}
         {view === 'sessions' && <Sessions />}
         {view === 'about' && <About />}
+        {view === 'pupsobank' && <BankHome />}
+        {view === 'bankTransfer' && <BankTransfer />}
+        {view === 'bankAi' && <BankAi />}
+        {view === 'bankHistory' && <BankHistoryView />}
       </div>
     </>
   );
@@ -102,6 +119,9 @@ function SettingsHome() {
         >
           <Bookmark size={22} /> {t.common.savedMessages}
         </button>
+        <button className="bank-row" onClick={() => ui.setSidebar('pupsobank')}>
+          <Banknote size={22} /> {t.bank.title}
+        </button>
         <button onClick={() => ui.setSidebar('appearance')}>
           <Palette size={22} /> {t.settings.appearance}
         </button>
@@ -116,6 +136,20 @@ function SettingsHome() {
         </button>
         <button onClick={() => ui.setSidebar('sessions')}>
           <Monitor size={22} /> {t.settings.sessions}
+        </button>
+        <button
+          onClick={async () => {
+            try {
+              const c = await post<ChatDTO>('/api/support');
+              upsertChat(c);
+              ui.setSidebar('chats');
+              navigate(`/c/${c.id}`);
+            } catch (e) {
+              toastError(e);
+            }
+          }}
+        >
+          <LifeBuoy size={22} /> {t.support.button}
         </button>
         <button onClick={() => ui.setSidebar('about')}>
           <Info size={22} /> {t.settings.about}

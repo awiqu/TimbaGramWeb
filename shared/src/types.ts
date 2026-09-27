@@ -14,7 +14,11 @@ export interface UserDTO {
   online: boolean;
   /** set when the user hides their last seen time */
   lastSeenApprox: LastSeenApprox | null;
+  /** built-in accounts: the support chat and the PupsoBank notifications */
+  bot: BotKind | null;
 }
+
+export type BotKind = 'support' | 'bank';
 
 export interface UserProfileDTO extends UserDTO {
   /** the viewer blocked this user */
@@ -380,4 +384,74 @@ export interface ApiErrorBody {
   error: string;
   message: string;
   [k: string]: unknown;
+}
+
+// ---------- PupsoBank ----------
+
+export interface BankInfo {
+  balance: number;
+  /** account id in the PupsoBank database */
+  accountId: number;
+  banned: boolean;
+  jokePrice: number;
+  aiPrice: number;
+  /** УмныйТим can answer (the server has a GigaChat key) */
+  aiAvailable: boolean;
+}
+
+export type BankOpKind = 'transfer_in' | 'transfer_out' | 'joke' | 'ai' | 'game' | 'promo' | 'admin' | 'payment';
+
+export interface BankOperation {
+  kind: BankOpKind;
+  amount: number;
+  /** transfers: the other side's username; promo: the code */
+  peer: string | null;
+  message: string;
+  createdAt: number;
+}
+
+export interface BankHistory {
+  items: BankOperation[];
+  hasMore: boolean;
+}
+
+export interface BankTransferResult {
+  balance: number;
+}
+
+export interface BankJoke {
+  joke: string;
+  balance: number;
+}
+
+export interface BankAiAnswer {
+  answer: string;
+  balance: number;
+}
+
+export interface AdminBankAccount {
+  accountId: number;
+  /** the TimbaGram user, null for accounts from the VK bot */
+  user: UserDTO | null;
+  name: string;
+  username: string;
+  balance: number;
+  banned: boolean;
+}
+
+export interface AdminBankPromo {
+  code: string;
+  tcoins: number;
+  maxUses: number | null;
+  used: number;
+  active: boolean;
+}
+
+export interface AdminBankOverview {
+  /** the bank's own account (fees and promo payouts) */
+  bankBalance: number;
+  totalBalance: number;
+  accounts: AdminBankAccount[];
+  promos: AdminBankPromo[];
+  shared: boolean;
 }

@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
+import { supportIdle } from '../src/services/support.js';
 
 let app: FastifyInstance;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-test-'));
@@ -909,5 +910,90 @@ describe('admin: user management', () => {
     expect(b.body.sent).toBeGreaterThan(0);
     const chats = (await kate.req('GET', '/api/chats')).body;
     expect(chats.some((c: { lastMessage: { text: string } | null }) => c.lastMessage?.text === 'news')).toBe(true);
+  });
+});
+
+describe('PupsoBank', () => {
+  async function adminClient() {
+    const r = await login('admin', 'adminpass');
+    return client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+  }
+
+  it('opens an account with 10 ТК on sign-up and greets from the bank chat', async () => {
+    const u = await register('bank_a');
+    const info = (await u.req('GET', '/api/bank')).body;
+    expect(info.balance).toBe(10);
+    expect(info.accountId).toBe(-u.id);
+    const chats = (await u.req('GET', '/api/chats')).body as { peer: { bot: string } | null; lastMessage: { text: string }; me: { canSend: boolean } }[];
+    const bankChat = chats.find((c) => c.peer?.bot === 'bank')!;
+    expect(bankChat.lastMessage.text).toContain('10');
+    // the bank only sends notifications
+    expect(bankChat.me.canSend).toBe(false);
+    // bots are not in the user search
+    expect((await u.req('GET', '/api/search?q=pupsobank')).body.users).toHaveLength(0);
+  });
+
+  it('transfers between users with a notification and a history', async () => {
+    const a = await register('bank_b');
+    const b = await register('bank_c');
+    expect((await a.req('POST', '/api/bank/transfer', { userId: b.id, amount: 11 })).status).toBe(400);
+    expect((await a.req('POST', '/api/bank/transfer', { userId: a.id, amount: 1 })).status).toBe(400);
+    const r = await a.req('POST', '/api/bank/transfer', { userId: b.id, amount: 4, message: 'на пиццу' });
+    expect(r.status).toBe(200);
+    expect(r.body.balance).toBe(6);
+    expect((await b.req('GET', '/api/bank')).body.balance).toBe(14);
+    const hist = (await b.req('GET', '/api/bank/history')).body;
+    expect(hist.items[0]).toMatchObject({ kind: 'transfer_in', amount: 4, peer: 'bank_b', message: 'на пиццу' });
+    expect((await a.req('GET', '/api/bank/history')).body.items[0]).toMatchObject({ kind: 'transfer_out', amount: -4 });
+    const chats = (await b.req('GET', '/api/chats')).body as { peer: { bot: string } | null; lastMessage: { text: string } }[];
+    expect(chats.find((c) => c.peer?.bot === 'bank')!.lastMessage.text).toContain('4 ТК от @bank_b');
+  });
+
+  it('sells jokes, pays promo codes from the bank and lets the admin give coins', async () => {
+    const admin = await adminClient();
+    const u = await register('bank_d');
+    const joke = await u.req('POST', '/api/bank/joke');
+    expect(joke.status).toBe(200);
+    expect(joke.body.balance).toBe(5);
+    expect(joke.body.joke.length).toBeGreaterThan(5);
+    await u.req('POST', '/api/bank/joke');
+    const broke = await u.req('POST', '/api/bank/joke');
+    expect(broke.status).toBe(400);
+    expect(broke.body.message).toContain('Анекдоты были платные');
+
+    const bankBefore = (await admin.req('GET', '/api/admin/bank')).body.bankBalance;
+    expect((await admin.req('POST', '/api/admin/bank/promos', { code: 'pups', tcoins: 3, maxUses: 1 })).status).toBe(200);
+    const p = await u.req('POST', '/api/bank/promo', { code: 'PUPS' });
+    expect(p.body).toEqual({ tcoins: 3, balance: 3 });
+    expect((await u.req('POST', '/api/bank/promo', { code: 'pups' })).status).toBe(400);
+    expect((await admin.req('GET', '/api/admin/bank')).body.bankBalance).toBe(bankBefore - 3);
+
+    expect((await admin.req('POST', '/api/admin/bank/give', { accountId: -u.id, amount: 100, reason: 'бонус' })).body.balance).toBe(103);
+    const ov = (await admin.req('GET', '/api/admin/bank')).body;
+    expect(ov.accounts.find((x: { accountId: number }) => x.accountId === -u.id).user.username).toBe('bank_d');
+    // УмныйТим needs a GigaChat key; without it nothing is charged
+    expect((await u.req('POST', '/api/bank/ai', { question: 'привет' })).status).toBe(503);
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(103);
+    expect((await u.req('GET', '/api/admin/bank')).status).toBe(403);
+  });
+
+  it('support chat takes text only and always answers', async () => {
+    const u = await register('bank_e');
+    const chat = (await u.req('POST', '/api/support')).body;
+    expect(chat.peer.bot).toBe('support');
+    expect(chat.me.canSend).toBe(true);
+    expect(chat.me.canSendMedia).toBe(false);
+    expect(chat.me.canSendPolls).toBe(false);
+    const poll = await u.req('POST', `/api/chats/${chat.id}/polls`, { question: 'q', options: ['a', 'b'] });
+    expect(poll.status).toBe(403);
+    await u.req('POST', `/api/chats/${chat.id}/messages`, { text: 'Как включить уведомления?' });
+    await supportIdle();
+    const msgs = (await u.req('GET', `/api/chats/${chat.id}/messages`)).body as { text: string; senderId: number }[];
+    expect(msgs[0].senderId).toBe(chat.peer.id);
+    expect(msgs.at(-1)!.senderId).toBe(chat.peer.id);
+    expect(msgs).toHaveLength(3);
+    // the second chat open does not greet again
+    expect((await u.req('POST', '/api/support')).body.id).toBe(chat.id);
+    expect((await u.req('GET', `/api/chats/${chat.id}/messages`)).body).toHaveLength(3);
   });
 });

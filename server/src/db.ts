@@ -243,6 +243,11 @@ const migrations: string[] = [
   ALTER TABLE sessions ADD COLUMN impersonator_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
   CREATE INDEX idx_messages_sender ON messages(sender_id, created_at);
   `,
+  // v5: built-in accounts (support chat, PupsoBank notifications)
+  `
+  ALTER TABLE users ADD COLUMN bot TEXT;
+  CREATE UNIQUE INDEX idx_users_bot ON users(bot) WHERE bot IS NOT NULL;
+  `,
 ];
 
 export function initDb(file: string): DB {

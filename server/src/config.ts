@@ -19,6 +19,18 @@ export const config = {
   pushContact: process.env.PUSH_CONTACT ?? 'mailto:timbagram@example.com',
   /** https address of the site; pages opened over plain http offer to switch to it */
   publicUrl: process.env.PUBLIC_URL?.trim().replace(/\/+$/, '') || null,
+  /**
+   * PupsoBank database. Point it at the VK bot's pbank.db to share one bank between the bot and
+   * the messenger; by default the messenger keeps its own bank next to its database.
+   */
+  pupsobankDb: process.env.PUPSOBANK_DB?.trim() || '',
+  /** the bank's own account (ADMIN_ID of the VK bot): fees go there, promo codes are paid from it */
+  pupsobankAdminId: Number(process.env.PUPSOBANK_ADMIN_ID) || null,
+  /** GigaChat authorization key (GC_API of the VK bot): support chat and УмныйТим */
+  gigachatKey: (process.env.GC_API ?? process.env.GIGACHAT_KEY ?? '').trim(),
+  gigachatScope: process.env.GIGACHAT_SCOPE?.trim() || 'GIGACHAT_API_PERS',
+  /** PEM file with the Russian Trusted Root CA that signs Sber's GigaChat endpoints */
+  gigachatCaFile: process.env.GIGACHAT_CA_FILE?.trim() || '',
 };
 
 export const uploadsDir = () => path.join(config.dataDir, 'uploads');

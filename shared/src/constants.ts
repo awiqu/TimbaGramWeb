@@ -31,6 +31,13 @@ export const VOICE_MAX_SECONDS = 15 * 60;
 export const ROUND_MAX_SECONDS = 60;
 export const WAVEFORM_BARS = 48;
 
+/** PupsoBank: ТимбаКоины (ТК) */
+export const BANK_START_BALANCE = 10;
+export const BANK_JOKE_PRICE = 5;
+export const BANK_AI_PRICE = 2;
+export const BANK_MESSAGE_MAX = 200;
+export const AI_QUESTION_MAX = 1000;
+
 
 
 /** Socket.IO event names (server -> client) */

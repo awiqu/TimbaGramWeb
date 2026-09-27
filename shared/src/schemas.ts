@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
+  AI_QUESTION_MAX,
+  BANK_MESSAGE_MAX,
   POLL_EXPLANATION_MAX,
   POLL_MAX_OPTIONS,
   POLL_MIN_OPTIONS,
@@ -245,4 +247,41 @@ export const adminDeleteUserSchema = z.object({
 
 export const banUserSchema = z.object({
   reason: z.string().trim().max(200).optional().default(''),
+});
+
+export const bankTransferSchema = z.object({
+  userId: z.number().int().positive(),
+  amount: z.number().int('Только целое число').positive('Сумма должна быть больше нуля').max(1_000_000_000),
+  message: z.string().trim().max(BANK_MESSAGE_MAX).optional().default(''),
+});
+
+export const bankPromoSchema = z.object({
+  code: z.string().trim().min(1, 'Введите промокод').max(64),
+});
+
+export const bankAiSchema = z.object({
+  question: z.string().trim().min(1, 'Введите вопрос').max(AI_QUESTION_MAX),
+  /** previous turns of the conversation, oldest first */
+  history: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) }))
+    .max(10)
+    .optional()
+    .default([]),
+});
+
+export const adminBankGiveSchema = z.object({
+  accountId: z.number().int(),
+  amount: z.number().int().refine((n) => n !== 0, 'Сумма не может быть нулём'),
+  reason: z.string().trim().max(200).optional().default(''),
+});
+
+export const adminBankPromoSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-zА-Яа-яЁё0-9_-]+$/, 'Только буквы, цифры, - и _'),
+  tcoins: z.number().int().positive(),
+  maxUses: z.number().int().positive().nullable().optional().default(null),
 });
