@@ -22,6 +22,9 @@ import {
   sendMessage,
 } from '../services/messages.js';
 import { createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
+import { deleteScheduled, listScheduled, scheduleMessage, sendScheduledNow } from '../services/scheduled.js';
+import { badRequest } from '../errors.js';
+import { txt } from '../strings.js';
 import { listReactors, setReaction } from '../services/reactions.js';
 import { intParam, optInt, parse } from '../util.js';
 
@@ -77,6 +80,21 @@ export default async function messageRoutes(app: FastifyInstance) {
   app.post<IdParams>('/api/chats/:id/messages', async (req) => {
     const body = parse(sendMessageSchema, req.body);
     return sendMessage(intParam(req.params.id), req.auth.user, body);
+  });
+
+  app.get<IdParams>('/api/chats/:id/scheduled', async (req) => listScheduled(intParam(req.params.id), req.auth.user));
+
+  app.post<IdParams>('/api/chats/:id/scheduled', async (req) => {
+    const body = parse(sendMessageSchema, req.body);
+    if (!body.sendAt) throw badRequest(txt.errors.scheduleTime);
+    return scheduleMessage(intParam(req.params.id), req.auth.user, { ...body, sendAt: body.sendAt });
+  });
+
+  app.post<IdParams>('/api/scheduled/:id/send', async (req) => sendScheduledNow(intParam(req.params.id), req.auth.user));
+
+  app.delete<IdParams>('/api/scheduled/:id', async (req) => {
+    deleteScheduled(intParam(req.params.id), req.auth.user);
+    return { ok: true };
   });
 
   app.post<IdParams>('/api/chats/:id/polls', async (req) => {

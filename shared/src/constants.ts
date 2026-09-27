@@ -31,6 +31,14 @@ export const VOICE_MAX_SECONDS = 15 * 60;
 export const ROUND_MAX_SECONDS = 60;
 export const WAVEFORM_BARS = 48;
 
+/** auto-delete timer of a chat, seconds */
+export const AUTO_DELETE_OPTIONS = [86400, 7 * 86400, 30 * 86400];
+/** slow mode in groups, seconds (0 = off) */
+export const SLOW_MODE_OPTIONS = [0, 10, 30, 60, 300, 900, 3600];
+/** a message may be scheduled up to a year ahead, at least this far */
+export const SCHEDULE_MIN_MS = 10_000;
+export const SCHEDULE_MAX_MS = 365 * 86400_000;
+
 /** PupsoBank: ТимбаКоины (ТК); defaults, the admin can change them */
 export const BANK_START_BALANCE = 10;
 export const BANK_JOKE_PRICE = 5;

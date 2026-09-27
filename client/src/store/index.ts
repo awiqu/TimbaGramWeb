@@ -79,11 +79,22 @@ interface State {
   adminOpen: boolean;
   adminTarget: AdminTarget;
   bank: BankInfo | null;
+  /** unsent text per chat ("draft:<chatId>" or "draft:<chatId>:<threadId>"), kept in localStorage */
+  drafts: Record<string, string>;
   /** recipient picked before opening the transfer screen (from a profile) */
   bankTransferTo: UserDTO | null;
   /** the admin changed the version after this tab loaded */
   updateAvailable: string | null;
   toasts: Toast[];
+}
+
+const DRAFTS_KEY = 'tg_drafts';
+function loadDrafts(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
 }
 
 const emptyMessages = (): ChatMessages => ({ items: [], hasMore: true, hasNewer: false, loading: false, loaded: false });
@@ -107,6 +118,7 @@ export const useStore = create<State>(() => ({
   adminOpen: false,
   adminTarget: { tab: 'stats' },
   bank: null,
+  drafts: loadDrafts(),
   bankTransferTo: null,
   updateAvailable: null,
   toasts: [],
@@ -212,6 +224,23 @@ export async function returnToAdmin() {
     /* the admin session is gone: the reload shows the login page */
   }
   location.assign('/');
+}
+
+// ---------- drafts ----------
+export const draftKey = (chatId: number, threadId?: number | null) => (threadId ? `draft:${chatId}:${threadId}` : `draft:${chatId}`);
+
+export function setDraft(key: string, text: string) {
+  const cur = st().drafts;
+  if ((cur[key] ?? '') === text) return;
+  const drafts = { ...cur };
+  if (text.trim()) drafts[key] = text;
+  else delete drafts[key];
+  set({ drafts });
+  try {
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+  } catch {
+    /* private mode */
+  }
 }
 
 // ---------- PupsoBank ----------
@@ -517,7 +546,7 @@ export function setActiveChatGetter(fn: () => number | null) {
 function notifyIncoming(m: MessageDTO) {
   const s = st();
   const chat = s.chats[m.chatId];
-  if (!chat || !chat.me.isMember) return;
+  if (!chat || !chat.me.isMember || m.silent) return;
   // a mention rings even in a muted chat
   if (chat.me.notificationsMuted && !(s.me && mentionsMe(m, s.me))) return;
   if (s.prefs.notifySound === false) return;

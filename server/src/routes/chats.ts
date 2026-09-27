@@ -2,6 +2,7 @@ import {
   EV,
   MAX_PINNED_CHATS,
   MUTE_FOREVER,
+  autoDeleteSchema,
   createGroupSchema,
   notificationsSchema,
   updateGroupSchema,
@@ -136,6 +137,28 @@ export default async function chatRoutes(app: FastifyInstance) {
     return chatDTO(chat, req.auth.user);
   });
 
+  /** Auto-delete timer: in a private chat either side sets it, in groups and channels admins with "change info". */
+  app.put<IdParams>('/api/chats/:id/auto-delete', async (req) => {
+    const user = req.auth.user;
+    const chat = requireView(intParam(req.params.id), user);
+    if (chat.type === 'private') {
+      if (!getMember(chat.id, user.id)) throw forbidden();
+    } else {
+      requireRight(chat, user, 'changeInfo');
+    }
+    const { seconds } = parse(autoDeleteSchema, req.body);
+    if ((chat.auto_delete ?? null) !== seconds) {
+      db.prepare('UPDATE chats SET auto_delete = ? WHERE id = ?').run(seconds, chat.id);
+      serviceMessage(
+        chat.id,
+        user.id,
+        seconds ? txt.service.autoDeleteOn(displayName(user), txt.service.period(seconds)) : txt.service.autoDeleteOff(displayName(user)),
+      );
+      broadcastChat(chat.id);
+    }
+    return chatDTO(requireChat(chat.id), user);
+  });
+
   app.patch<IdParams>('/api/chats/:id', async (req) => {
     const user = req.auth.user;
     const chat = requireGroup(intParam(req.params.id));
@@ -154,7 +177,7 @@ export default async function chatRoutes(app: FastifyInstance) {
 
     db.prepare(
       `UPDATE chats SET title = ?, description = ?, avatar_file_id = ?, is_public = ?, public_username = ?,
-       default_permissions = ?, sign_messages = ?, reactions_enabled = ?, comments_enabled = ? WHERE id = ?`,
+       default_permissions = ?, sign_messages = ?, reactions_enabled = ?, comments_enabled = ?, slow_mode = ? WHERE id = ?`,
     ).run(
       body.title ?? chat.title,
       body.description ?? chat.description,
@@ -165,6 +188,7 @@ export default async function chatRoutes(app: FastifyInstance) {
       isChannel(chat) && body.signMessages !== undefined ? (body.signMessages ? 1 : 0) : chat.sign_messages,
       body.reactionsEnabled !== undefined ? (body.reactionsEnabled ? 1 : 0) : chat.reactions_enabled,
       isChannel(chat) && body.commentsEnabled !== undefined ? (body.commentsEnabled ? 1 : 0) : chat.comments_enabled,
+      chat.type === 'group' && body.slowMode !== undefined ? body.slowMode : chat.slow_mode,
       chat.id,
     );
     const channel = isChannel(chat);
@@ -174,6 +198,9 @@ export default async function chatRoutes(app: FastifyInstance) {
         user.id,
         channel ? txt.service.channelRenamed(body.title) : txt.service.renamed(displayName(user), body.title),
       );
+    }
+    if (chat.type === 'group' && body.slowMode !== undefined && body.slowMode !== chat.slow_mode) {
+      serviceMessage(chat.id, user.id, body.slowMode ? txt.service.slowModeOn(txt.service.period(body.slowMode)) : txt.service.slowModeOff);
     }
     if (body.avatarFileId !== undefined && body.avatarFileId !== chat.avatar_file_id) {
       serviceMessage(chat.id, user.id, channel ? txt.service.channelPhotoChanged : txt.service.photoChanged(displayName(user)));

@@ -2,7 +2,7 @@ import type { AdminRights, GroupPermissions, MyMembership, Role } from '@timba/s
 import { isAdmin } from './auth.js';
 import { privatePeerBot } from './bots.js';
 import { db, now } from './db.js';
-import { forbidden, notFound } from './errors.js';
+import { HttpError, forbidden, notFound } from './errors.js';
 import type { UserRow } from './serialize.js';
 import { txt } from './strings.js';
 
@@ -21,6 +21,8 @@ export interface ChatRow {
   sign_messages: number;
   reactions_enabled: number;
   comments_enabled: number;
+  auto_delete: number | null;
+  slow_mode: number;
   created_at: number;
   last_activity_at: number;
 }
@@ -140,6 +142,7 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
       canSeeMembers: isMember,
       isBanned: false,
       notificationsMuted: !!member?.notify_muted,
+      slowModeUntil: null,
     };
   }
   const superUser = isAdmin(user);
@@ -160,6 +163,7 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
       canSeeMembers: elevated,
       isBanned: isChatBanned(chat.id, user.id),
       notificationsMuted: !!member?.notify_muted,
+      slowModeUntil: null,
     };
   }
   const perms = parsePerms(chat);
@@ -178,7 +182,27 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
     canSeeMembers: true,
     isBanned: isChatBanned(chat.id, user.id),
     notificationsMuted: !!member?.notify_muted,
+    slowModeUntil: elevated ? null : slowModeUntil(chat, user.id),
   };
+}
+
+/** Slow mode: when the member may write again (ms), or null if right now. */
+export function slowModeUntil(chat: ChatRow, userId: number): number | null {
+  if (chat.type !== 'group' || !chat.slow_mode) return null;
+  const last = db
+    .prepare(`SELECT MAX(created_at) t FROM messages WHERE chat_id = ? AND sender_id = ? AND thread_id IS NULL AND kind != 'service'`)
+    .get(chat.id, userId) as { t: number | null };
+  const until = (last.t ?? 0) + chat.slow_mode * 1000;
+  return until > now() ? until : null;
+}
+
+/** Throws while slow mode keeps the member from writing (admins are not limited). */
+export function assertSlowMode(chat: ChatRow, user: UserRow) {
+  const until = membership(chat, user).slowModeUntil;
+  if (until) {
+    const sec = Math.ceil((until - now()) / 1000);
+    throw new HttpError(429, 'slow_mode', txt.errors.slowMode(sec), { until });
+  }
 }
 
 export function canView(chat: ChatRow, user: UserRow): boolean {

@@ -305,6 +305,28 @@ const migrations: string[] = [
   CREATE INDEX idx_bank_topups_user ON bank_topups(user_id, status);
   CREATE INDEX idx_bank_topups_message ON bank_topups(message_id);
   `,
+  // v9: silent and scheduled messages, auto-delete timer, slow mode
+  `
+  ALTER TABLE messages ADD COLUMN silent INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE messages ADD COLUMN expires_at INTEGER;
+  CREATE INDEX idx_messages_expires ON messages(expires_at) WHERE expires_at IS NOT NULL;
+  ALTER TABLE chats ADD COLUMN auto_delete INTEGER;
+  ALTER TABLE chats ADD COLUMN slow_mode INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE scheduled_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text TEXT NOT NULL DEFAULT '',
+    reply_to_id INTEGER,
+    file_ids TEXT NOT NULL DEFAULT '[]',
+    silent INTEGER NOT NULL DEFAULT 0,
+    send_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_scheduled_due ON scheduled_messages(send_at);
+  CREATE INDEX idx_scheduled_chat ON scheduled_messages(chat_id, user_id);
+  `,
 ];
 
 export function initDb(file: string): DB {

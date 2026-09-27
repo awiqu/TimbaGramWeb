@@ -1,4 +1,5 @@
 import type { ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
+import { stripFormatting } from '@timba/shared';
 import { t } from '../strings';
 
 export const fullName = (u: Pick<UserDTO, 'firstName' | 'lastName' | 'username'>) =>
@@ -104,7 +105,7 @@ export function messagePreview(m: MessageDTO | null): string {
   if (!m) return '';
   if (m.kind === 'service') return m.text;
   if (m.poll) return t.poll.preview(m.poll.question);
-  if (m.text) return m.text.replace(/\s+/g, ' ');
+  if (m.text) return stripFormatting(m.text).replace(/\s+/g, ' ');
   const a = m.attachments;
   if (!a.length) return '';
   if (a[0]!.kind === 'voice') return `🎤 ${t.voice.voiceMsg}`;

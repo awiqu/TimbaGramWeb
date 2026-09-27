@@ -1,6 +1,7 @@
 import type { FileDTO, MessageDTO } from '@timba/shared';
-import { Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileText, Play, Reply } from 'lucide-react';
-import { Fragment, memo, type ReactNode, useRef } from 'react';
+import { FORMAT_RE } from '@timba/shared';
+import { BellOff, Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileText, Play, Reply, Timer } from 'lucide-react';
+import { Fragment, memo, type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
@@ -33,29 +34,72 @@ function marked(text: string, highlight: string | undefined, key: string): React
   return <Fragment key={key}>{parts}</Fragment>;
 }
 
-export function RichText({ text, highlight }: { text: string; highlight?: string }) {
+/** Links and @mentions inside plain text. */
+function linkify(text: string, highlight: string | undefined, key: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(URL_RE)) {
     const i = m.index!;
-    if (i > last) out.push(marked(text.slice(last, i), highlight, `h${i}`));
+    if (i > last) out.push(marked(text.slice(last, i), highlight, `${key}h${i}`));
     if (m[1]) {
       out.push(
-        <a key={i} href={m[1]} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
+        <a key={`${key}a${i}`} href={m[1]} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
           {m[1]}
         </a>,
       );
     } else if (m[2]) {
       out.push(
-        <Link key={i} to={`/u/${m[2].slice(1)}`} onClick={(e) => e.stopPropagation()}>
+        <Link key={`${key}u${i}`} to={`/u/${m[2].slice(1)}`} onClick={(e) => e.stopPropagation()}>
           {m[2]}
         </Link>,
       );
     }
     last = i + m[0].length;
   }
-  if (last < text.length) out.push(marked(text.slice(last), highlight, `h${last}`));
-  return <>{out.map((x, i) => (typeof x === 'string' ? <Fragment key={`t${i}`}>{x}</Fragment> : x))}</>;
+  if (last < text.length) out.push(marked(text.slice(last), highlight, `${key}h${last}`));
+  return out;
+}
+
+/** Hidden until tapped, like Telegram spoilers. */
+function Spoiler({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      className={`spoiler${open ? ' open' : ''}`}
+      onClick={(e) => {
+        if (open) return;
+        e.stopPropagation();
+        setOpen(true);
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** **bold** __italic__ ~~strike~~ `code` ```pre``` ||spoiler||, then links and mentions. */
+function formatted(text: string, highlight: string | undefined, key: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(FORMAT_RE)) {
+    const i = m.index!;
+    if (i > last) out.push(...linkify(text.slice(last, i), highlight, `${key}p${i}`));
+    const k = `${key}f${i}`;
+    const [, pre, code, bold, italic, strike, spoiler] = m;
+    if (pre !== undefined) out.push(<pre key={k}>{pre.replace(/^\n/, '')}</pre>);
+    else if (code !== undefined) out.push(<code key={k}>{code}</code>);
+    else if (bold !== undefined) out.push(<b key={k}>{formatted(bold, highlight, k)}</b>);
+    else if (italic !== undefined) out.push(<i key={k}>{formatted(italic, highlight, k)}</i>);
+    else if (strike !== undefined) out.push(<s key={k}>{formatted(strike, highlight, k)}</s>);
+    else out.push(<Spoiler key={k}>{formatted(spoiler!, highlight, k)}</Spoiler>);
+    last = i + m[0].length;
+  }
+  if (last < text.length) out.push(...linkify(text.slice(last), highlight, `${key}p${last}`));
+  return out;
+}
+
+export function RichText({ text, highlight }: { text: string; highlight?: string }) {
+  return <>{formatted(text, highlight, 'r').map((x, i) => (typeof x === 'string' ? <Fragment key={`t${i}`}>{x}</Fragment> : x))}</>;
 }
 
 export function MediaGrid({ files, onOpen }: { files: FileDTO[]; onOpen: (index: number) => void }) {
@@ -240,6 +284,8 @@ function MessageBubble({
       )}
       {msg.signature && <span className="signature">{msg.signature},</span>}
       {msg.editedAt && <span className="edited">{t.message.edited}</span>}
+      {msg.silent && <BellOff size={11} className="msg-flag" />}
+      {msg.expiresAt && <Timer size={11} className="msg-flag" />}
       {timeHM(msg.createdAt)}
       {mine &&
         (pending ? <Clock size={13} /> : read ? <CheckCheck size={16} className="ticks read" /> : <Check size={16} className="ticks" />)}

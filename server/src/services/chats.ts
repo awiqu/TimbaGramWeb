@@ -136,6 +136,11 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     archived: !!member?.archived,
     unreadMentions,
     peerBlocked,
+    autoDelete: chat.auto_delete ?? null,
+    slowMode: chat.slow_mode ?? 0,
+    scheduledCount: (
+      db.prepare('SELECT COUNT(*) c FROM scheduled_messages WHERE chat_id = ? AND user_id = ?').get(chat.id, viewer.id) as { c: number }
+    ).c,
     me,
     createdAt: chat.created_at,
     lastActivityAt: chat.last_activity_at,

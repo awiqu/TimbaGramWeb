@@ -1,4 +1,5 @@
 import type { ChatDTO, MessageDTO, MessageSearchResult, SearchResult } from '@timba/shared';
+import { stripFormatting } from '@timba/shared';
 import {
   Archive,
   ArchiveRestore,
@@ -34,6 +35,7 @@ import {
   ui,
   upsertChat,
   useStore,
+  draftKey,
 } from '../store';
 import { ChatFoldersModal } from './Folders';
 import NewChannel from './NewChannel';
@@ -361,6 +363,7 @@ const ChatItem = memo(function ChatItem({
 }) {
   const typing = useStore((s) => s.typing[chat.id]);
   const users = useStore((s) => s.users);
+  const draft = useStore((s) => s.drafts[draftKey(chat.id)]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [confirm, setConfirm] = useState<'clear' | 'leave' | null>(null);
   const [foldersOpen, setFoldersOpen] = useState(false);
@@ -382,6 +385,13 @@ const ChatItem = memo(function ChatItem({
       <span className="accent">
         {chat.type === 'group' && typers[0] ? t.sidebar.userTyping(typers[0].firstName || typers[0].username) : t.sidebar.typing}
       </span>
+    );
+  } else if (draft && !active) {
+    preview = (
+      <>
+        <span className="draft">{t.extras.draft} </span>
+        {stripFormatting(draft).replace(/\s+/g, ' ')}
+      </>
     );
   } else if (chat.type === 'channel') {
     // channel posts have no visible author

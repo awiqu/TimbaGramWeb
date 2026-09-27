@@ -156,6 +156,21 @@ export interface MessageDTO {
   clientId?: string;
   /** a top-up to check: the admin confirms or rejects it right in the message */
   topup?: TopupDTO;
+  /** sent without sound */
+  silent?: boolean;
+  /** auto-delete: disappears at this time (ms) */
+  expiresAt?: number | null;
+}
+
+export interface ScheduledMessageDTO {
+  id: number;
+  chatId: number;
+  text: string;
+  replyToId: number | null;
+  attachments: FileDTO[];
+  silent: boolean;
+  sendAt: number;
+  createdAt: number;
 }
 
 export interface AdminRights {
@@ -194,6 +209,8 @@ export interface MyMembership {
   isBanned: boolean;
   /** notifications for this chat are switched off */
   notificationsMuted: boolean;
+  /** slow mode: the viewer may write again at this time (ms) */
+  slowModeUntil: number | null;
 }
 
 export interface ChatDTO {
@@ -227,6 +244,12 @@ export interface ChatDTO {
   unreadMentions: number[];
   /** private chats: the viewer blocked the peer */
   peerBlocked: boolean;
+  /** new messages disappear after this many seconds; null = off */
+  autoDelete: number | null;
+  /** groups: members may send one message per this many seconds; 0 = off */
+  slowMode: number;
+  /** the viewer's scheduled messages waiting in this chat */
+  scheduledCount: number;
   me: MyMembership;
   createdAt: number;
   lastActivityAt: number;
@@ -380,6 +403,8 @@ export interface PushNotificationPayload {
   chatId: number;
   url: string;
   tag: string;
+  /** sent without sound */
+  silent?: boolean;
 }
 
 export interface ApiErrorBody {

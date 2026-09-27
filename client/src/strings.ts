@@ -170,6 +170,11 @@ export const t = {
     tooManyAttachments: (n: number) => `Не больше ${n} вложений`,
     fileTooLarge: (name: string, mb: number) => `«${name}» больше ${mb} МБ`,
     messageTooLong: (n: number) => `Сообщение длиннее ${n} символов`,
+    slowMode: (sec: number) => `Медленный режим: следующее сообщение через ${sec} с`,
+    slowModeHint: 'Медленный режим',
+    sendSilent: 'Отправить без звука',
+    sendLater: 'Отправить позже',
+    sendLaterSilent: 'Отправить позже без звука',
   },
 
   poll: {
@@ -860,6 +865,29 @@ export const t = {
     later: 'Позже',
   },
 
+  schedule: {
+    title: 'Отправить позже',
+    when: 'Дата и время',
+    inHour: 'Через час',
+    tonight: 'Сегодня в 21:00',
+    tomorrow: 'Завтра в 9:00',
+    confirm: 'Запланировать',
+    done: 'Сообщение будет отправлено в назначенное время',
+    listTitle: 'Отложенные сообщения',
+    sendNow: 'Отправить сейчас',
+  },
+
+  extras: {
+    draft: 'Черновик:',
+    autoDelete: 'Автоудаление сообщений',
+    autoDeleteOff: 'Выключено',
+    autoDeleteHint: 'Новые сообщения в этом чате будут исчезать у всех участников.',
+    period: (sec: number) => (sec >= 30 * 86400 ? '1 месяц' : sec >= 7 * 86400 ? '1 неделя' : sec >= 86400 ? '1 день' : sec >= 3600 ? '1 час' : sec >= 60 ? `${sec / 60} мин.` : `${sec} сек.`),
+    slowMode: 'Медленный режим',
+    slowModeHint: 'Участники смогут отправлять одно сообщение за выбранный промежуток времени. На админов не действует.',
+    slowModeOff: 'Выкл.',
+  },
+
   banner: {
     impersonating: (u: string) => `Вы вошли как @${u}`,
     returnToAdmin: 'Вернуться в админку',
@@ -869,6 +897,11 @@ export const t = {
   },
 
   format: {
+    bold: 'Жирный (Ctrl+B)',
+    italic: 'Курсив (Ctrl+I)',
+    strike: 'Зачёркнутый (Ctrl+Shift+X)',
+    code: 'Моноширинный (Ctrl+Shift+M)',
+    spoiler: 'Спойлер (Ctrl+Shift+P)',
     today: 'Сегодня',
     yesterday: 'Вчера',
     online: 'в сети',

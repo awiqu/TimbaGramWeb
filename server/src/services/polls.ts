@@ -3,7 +3,7 @@ import { EV } from '@timba/shared';
 import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { getMember, isChannel, membership, requireView } from '../permissions.js';
+import { assertSlowMode, getMember, isChannel, membership, requireView } from '../permissions.js';
 import { toChat, toUser } from '../realtime.js';
 import { type PollRow, type UserRow, getMessageRow, pollsDTO, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
@@ -47,6 +47,7 @@ export function createPoll(chatId: number, user: UserRow, input: CreatePollInput
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   if (!me.canSendPolls) throw forbidden(txt.errors.pollsForbidden);
   assertNotBlocked(chat, user);
+  assertSlowMode(chat, user);
   const quiz = input.quiz;
   const t = now();
   const res = db

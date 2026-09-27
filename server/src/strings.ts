@@ -34,6 +34,12 @@ export const txt = {
     channelPhotoChanged: 'Фото канала обновлено',
     channelPinned: (what: string) => `Закреплено ${what}`,
     pollStopped: (question: string) => `Опрос «${question}» завершён`,
+    autoDeleteOn: (who: string, period: string) => `${who} установил(а) автоудаление сообщений через ${period}`,
+    autoDeleteOff: (who: string) => `${who} выключил(а) автоудаление сообщений`,
+    slowModeOn: (period: string) => `Включён медленный режим: одно сообщение в ${period}`,
+    slowModeOff: 'Медленный режим выключен',
+    period: (sec: number) =>
+      sec >= 30 * 86400 ? '1 месяц' : sec >= 7 * 86400 ? '1 неделю' : sec >= 86400 ? '1 день' : sec >= 3600 ? '1 час' : sec >= 60 ? `${sec / 60} мин.` : `${sec} сек.`,
   },
 
   labels: {
@@ -157,6 +163,10 @@ export const txt = {
     uploadsOff: 'Загрузка файлов отключена администратором',
     botAccount: 'Это служебный аккаунт',
     supportTextOnly: 'В поддержку можно отправлять только текст',
+    slowMode: (sec: number) => `Включён медленный режим. Следующее сообщение можно отправить через ${sec >= 60 ? `${Math.ceil(sec / 60)} мин.` : `${sec} с`}`,
+    scheduleTime: 'Выберите время в будущем (до года вперёд)',
+    scheduledNotFound: 'Отложенное сообщение не найдено',
+    scheduledThread: 'Комментарии нельзя отложить',
     // чаты и группы
     chatNotFound: 'Чат не найден',
     noAccess: 'Нет доступа к этому чату',

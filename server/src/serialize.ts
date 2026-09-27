@@ -63,6 +63,8 @@ export interface MessageRow {
   thread_id: number | null;
   edited_at: number | null;
   created_at: number;
+  silent: number;
+  expires_at: number | null;
 }
 
 export interface PollRow {
@@ -451,6 +453,8 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       editedAt: r.edited_at,
       createdAt: r.created_at,
       ...(topups.has(r.id) ? { topup: topups.get(r.id) } : {}),
+      ...(r.silent ? { silent: true } : {}),
+      ...(r.expires_at ? { expiresAt: r.expires_at } : {}),
     };
   });
 }

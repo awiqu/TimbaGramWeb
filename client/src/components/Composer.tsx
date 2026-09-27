@@ -1,14 +1,45 @@
 import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, UserDTO } from '@timba/shared';
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH } from '@timba/shared';
-import { BarChart3, FileText, Image, Paperclip, Pencil, Reply, Send, X, Check } from 'lucide-react';
+import {
+  BarChart3,
+  Bell,
+  BellOff,
+  Bold,
+  CalendarClock,
+  Check,
+  Code,
+  EyeOff,
+  FileText,
+  Image,
+  Italic,
+  Paperclip,
+  Pencil,
+  Reply,
+  Send,
+  Strikethrough,
+  X,
+} from 'lucide-react';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { type Upload, get, patch, post, uploadFile, videoMeta } from '../lib/api';
 import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
-import { addMessage, addPending, dropPending, rememberOwnClientId, replaceMessage, toast, toastError, useStore } from '../store';
+import {
+  addMessage,
+  addPending,
+  draftKey,
+  dropPending,
+  patchChat,
+  rememberOwnClientId,
+  replaceMessage,
+  setDraft,
+  toast,
+  toastError,
+  useStore,
+} from '../store';
+import { ScheduleModal, ScheduledListModal } from './Scheduled';
 import { PollCreateModal } from './Poll';
 import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPreview, useRecorder } from './Voice';
-import { Avatar, ContextMenu, ProgressRing } from './ui';
+import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
 import { t } from '../strings';
 
 interface Attachment {
@@ -85,25 +116,45 @@ export default function Composer({
   const taRef = useRef<HTMLTextAreaElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const draftKey = threadId ? `draft:${chat.id}:${threadId}` : `draft:${chat.id}`;
+  const dKey = draftKey(chat.id, threadId);
+  const [sendMenu, setSendMenu] = useState<{ x: number; y: number } | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState<{ silent: boolean } | null>(null);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
+  const [hasSelection, setHasSelection] = useState(false);
+  const sendPress = useLongPress((x, y) => canSubmit && !editing && setSendMenu({ x: x - 200, y: y - 110 }));
 
-  // drafts per chat
+  // slow mode: a countdown instead of the send button
+  const slowUntil = threadId ? null : chat.me.slowModeUntil;
+  const [clock, setClock] = useState(Date.now());
   useEffect(() => {
-    try {
-      setText(sessionStorage.getItem(draftKey) ?? '');
-    } catch {
-      /* ignore */
-    }
-  }, [draftKey]);
+    if (!slowUntil || slowUntil <= Date.now()) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [slowUntil]);
+  const slowLeft = slowUntil && slowUntil > clock ? Math.ceil((slowUntil - clock) / 1000) : 0;
+
+  /** Wrap the selection in a formatting marker (**, __, ~~, `, ||). */
+  function wrap(marker: string) {
+    const ta = taRef.current;
+    if (!ta) return;
+    const a = ta.selectionStart;
+    const b = ta.selectionEnd;
+    setText(text.slice(0, a) + marker + text.slice(a, b) + marker + text.slice(b));
+    requestAnimationFrame(() => {
+      ta.focus();
+      ta.setSelectionRange(a + marker.length, b + marker.length);
+    });
+  }
+
+  // drafts per chat, shown in the chat list like in Telegram
+  useEffect(() => {
+    setText(useStore.getState().drafts[dKey] ?? '');
+  }, [dKey]);
   useEffect(() => {
     if (editing) return;
-    try {
-      if (text) sessionStorage.setItem(draftKey, text);
-      else sessionStorage.removeItem(draftKey);
-    } catch {
-      /* ignore */
-    }
-  }, [text, draftKey, editing]);
+    const timer = setTimeout(() => setDraft(dKey, text), 300);
+    return () => clearTimeout(timer);
+  }, [text, dKey, editing]);
 
   useEffect(() => {
     if (editing) {
@@ -194,7 +245,7 @@ export default function Composer({
     ? text.trim().length > 0 || editing.attachments.length > 0
     : (text.trim().length > 0 || readyAtts.length > 0) && !uploading;
 
-  async function submit() {
+  async function submit(opts: { silent?: boolean; sendAt?: number } = {}) {
     if (!canSubmit) return;
     const body = text.trim();
     if (body.length > MAX_MESSAGE_LENGTH) {
@@ -217,10 +268,32 @@ export default function Composer({
       return;
     }
 
-    const clientId = `c${Date.now()}-${++pendingSeq}`;
-    rememberOwnClientId(clientId);
     const fileIds = readyAtts.map((a) => a.result!.id);
     const replyTo = reply;
+    if (opts.sendAt) {
+      try {
+        await post(`/api/chats/${chat.id}/scheduled`, {
+          text: body,
+          replyToId: replyTo?.id ?? null,
+          fileIds,
+          silent: !!opts.silent,
+          sendAt: opts.sendAt,
+        });
+        setText('');
+        setAtts([]);
+        onCancelReply();
+        toast(t.schedule.done);
+      } catch (e) {
+        toastError(e);
+      }
+      return;
+    }
+    if (slowLeft) {
+      toast(t.composer.slowMode(slowLeft), 'error');
+      return;
+    }
+    const clientId = `c${Date.now()}-${++pendingSeq}`;
+    rememberOwnClientId(clientId);
     // optimistic text-only messages
     if (!fileIds.length) {
       addPending({
@@ -258,8 +331,14 @@ export default function Composer({
         fileIds,
         clientId,
         threadId: threadId ?? null,
+        silent: !!opts.silent,
       });
       addMessage(m, { fromSelf: true });
+      // slow mode starts counting for members
+      const elevated = chat.me.role === 'owner' || chat.me.role === 'admin' || me.isAdmin;
+      if (!threadId && chat.type === 'group' && chat.slowMode && !elevated) {
+        patchChat(chat.id, { me: { ...chat.me, slowModeUntil: Date.now() + chat.slowMode * 1000 } });
+      }
     } catch (e) {
       dropPending(chat.id, clientId);
       setText(body);
@@ -346,6 +425,16 @@ export default function Composer({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    // Telegram Desktop shortcuts, by key position so they work in any layout
+    if (e.ctrlKey || e.metaKey) {
+      const marker =
+        e.code === 'KeyB' ? '**' : e.code === 'KeyI' ? '__' : e.shiftKey && e.code === 'KeyX' ? '~~' : e.shiftKey && e.code === 'KeyM' ? '`' : e.shiftKey && e.code === 'KeyP' ? '||' : null;
+      if (marker) {
+        e.preventDefault();
+        wrap(marker);
+        return;
+      }
+    }
     if (suggestions.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -477,6 +566,25 @@ export default function Composer({
         </div>
       )}
       {bar}
+      {hasSelection && !recorder.state && (
+        <div className="format-bar" onMouseDown={(e) => e.preventDefault()}>
+          <button className="icon-btn" title={t.format.bold} onClick={() => wrap('**')}>
+            <Bold size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.italic} onClick={() => wrap('__')}>
+            <Italic size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.strike} onClick={() => wrap('~~')}>
+            <Strikethrough size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.code} onClick={() => wrap('`')}>
+            <Code size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.spoiler} onClick={() => wrap('||')}>
+            <EyeOff size={18} />
+          </button>
+        </div>
+      )}
       <div className={`composer${!canMedia && !canPolls ? ' text-only' : ''}`}>
         {!editing && (canMedia || canPolls) && (
           <button
@@ -517,16 +625,28 @@ export default function Composer({
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}
           onKeyDown={onKeyDown}
+          onSelect={(e) => setHasSelection(e.currentTarget.selectionStart !== e.currentTarget.selectionEnd)}
+          onBlur={() => setHasSelection(false)}
           onPaste={onPaste}
           maxLength={MAX_MESSAGE_LENGTH}
         />
-        {!editing && !text.trim() && !atts.length && canMedia ? (
+        {!threadId && chat.scheduledCount > 0 && !editing && (
+          <button className="icon-btn accent" title={t.schedule.listTitle} onClick={() => setScheduledOpen(true)}>
+            <CalendarClock size={20} />
+          </button>
+        )}
+        {slowLeft > 0 && !editing ? (
+          <span className="slow-left" title={t.composer.slowModeHint}>
+            {slowLeft >= 60 ? `${Math.floor(slowLeft / 60)}:${String(slowLeft % 60).padStart(2, '0')}` : `0:${String(slowLeft).padStart(2, '0')}`}
+          </span>
+        ) : !editing && !text.trim() && !atts.length && canMedia ? (
           <RecordButton mode={recordMode} onModeChange={setRecordMode} recorder={recorder} />
         ) : (
         <button
           className={`send-btn${canSubmit ? ' ready' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => void submit()}
+          {...(threadId ? {} : sendPress)}
           disabled={!canSubmit}
           aria-label={t.composer.send}
         >
@@ -570,6 +690,22 @@ export default function Composer({
           ]}
         />
       )}
+      {sendMenu && (
+        <ContextMenu
+          x={sendMenu.x}
+          y={sendMenu.y}
+          onClose={() => setSendMenu(null)}
+          items={[
+            { label: t.composer.sendSilent, icon: <BellOff size={18} />, onClick: () => void submit({ silent: true }) },
+            { label: t.composer.sendLater, icon: <CalendarClock size={18} />, onClick: () => setScheduleOpen({ silent: false }) },
+            { label: t.composer.sendLaterSilent, icon: <Bell size={18} />, onClick: () => setScheduleOpen({ silent: true }) },
+          ]}
+        />
+      )}
+      {scheduleOpen && (
+        <ScheduleModal onClose={() => setScheduleOpen(null)} onPick={(sendAt) => void submit({ sendAt, silent: scheduleOpen.silent })} />
+      )}
+      {scheduledOpen && <ScheduledListModal chatId={chat.id} onClose={() => setScheduledOpen(false)} />}
       <RoundPreview recorder={recorder} />
       {pollOpen && (
         <PollCreateModal

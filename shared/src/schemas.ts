@@ -5,6 +5,8 @@ import {
   AI_QUESTION_MAX,
   BANK_MESSAGE_MAX,
   BANK_TOPUP_MAX,
+  AUTO_DELETE_OPTIONS,
+  SLOW_MODE_OPTIONS,
   POLL_EXPLANATION_MAX,
   POLL_MAX_OPTIONS,
   POLL_MIN_OPTIONS,
@@ -69,6 +71,10 @@ export const sendMessageSchema = z
     clientId: z.string().max(64).optional(),
     /** comments under a channel post */
     threadId: z.number().int().positive().nullable().optional(),
+    /** no sound and no push for the recipients */
+    silent: z.boolean().optional().default(false),
+    /** schedule: send at this time (ms) instead of now */
+    sendAt: z.number().int().positive().nullable().optional().default(null),
   })
   .refine((v) => v.text.trim().length > 0 || v.fileIds.length > 0, 'Пустое сообщение');
 
@@ -199,6 +205,17 @@ export const updateGroupSchema = z.object({
   signMessages: z.boolean().optional(),
   reactionsEnabled: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
+  /** seconds between messages of a member; 0 = off */
+  slowMode: z.number().int().refine((v) => SLOW_MODE_OPTIONS.includes(v), 'Недопустимое значение').optional(),
+});
+
+export const autoDeleteSchema = z.object({
+  /** seconds; null = off */
+  seconds: z
+    .number()
+    .int()
+    .nullable()
+    .refine((v) => v === null || AUTO_DELETE_OPTIONS.includes(v), 'Недопустимое значение'),
 });
 
 export const updateMemberSchema = z.object({

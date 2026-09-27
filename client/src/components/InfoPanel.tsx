@@ -1,4 +1,5 @@
 import type { ChatDTO, FileDTO, MemberDTO, UserProfileDTO } from '@timba/shared';
+import { AUTO_DELETE_OPTIONS } from '@timba/shared';
 import {
   ArrowLeft,
   AtSign,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Shield,
   ShieldCheck,
+  Timer,
   ShieldOff,
   Trash2,
   User,
@@ -26,7 +28,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { del, fileUrl, get, patch, post } from '../lib/api';
+import { del, fileUrl, get, patch, post, put } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, duration, fullName, lastSeen } from '../lib/format';
 import { openBankTransfer, setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
@@ -94,6 +96,48 @@ function NotificationsRow({ chat }: { chat: ChatDTO }) {
   );
 }
 
+/** Auto-delete timer: either side of a private chat, admins with "change info" elsewhere. */
+function AutoDeleteRow({ chat }: { chat: ChatDTO }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const allowed = chat.type === 'private' ? chat.me.isMember : chat.me.rights.changeInfo;
+  if (!allowed) return null;
+  const set = async (seconds: number | null) => {
+    try {
+      upsertChat(await put<ChatDTO>(`/api/chats/${chat.id}/auto-delete`, { seconds }));
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  return (
+    <>
+      <button
+        className="info-row"
+        onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setMenu({ x: r.right - 200, y: r.bottom });
+        }}
+      >
+        <Timer size={22} />
+        <div className="info-row-main">
+          <div>{t.extras.autoDelete}</div>
+          <small>{chat.autoDelete ? t.extras.period(chat.autoDelete) : t.extras.autoDeleteOff}</small>
+        </div>
+      </button>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            { label: t.extras.autoDeleteOff, onClick: () => void set(null) },
+            ...AUTO_DELETE_OPTIONS.map((v) => ({ label: t.extras.period(v), onClick: () => void set(v) })),
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
 function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?: () => void }) {
   const cached = useStore((s) => s.users[userId]);
   const meId = useStore((s) => s.me?.id);
@@ -156,6 +200,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             </div>
           )}
           {isPeerOfChat && !saved && <NotificationsRow chat={chat} />}
+          {isPeerOfChat && <AutoDeleteRow chat={chat} />}
           {!saved && !u.bot && (
             <button
               className="info-row"
@@ -498,6 +543,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
             </div>
           )}
           <NotificationsRow chat={chat} />
+          <AutoDeleteRow chat={chat} />
           {me.isAdmin && chat.me.role !== 'owner' && (
             <button className="info-row accent-row" onClick={() => setModal({ kind: 'takeOwner' })}>
               <Crown size={22} />

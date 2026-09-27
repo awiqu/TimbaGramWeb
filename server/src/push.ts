@@ -1,4 +1,5 @@
 import type { MessageDTO, PushNotificationPayload } from '@timba/shared';
+import { stripFormatting } from '@timba/shared';
 import webpush from 'web-push';
 import { config } from './config.js';
 import { db, now } from './db.js';
@@ -62,7 +63,10 @@ export function deleteSubscription(userId: number, endpoint: string) {
 /** Short text for the notification body. */
 function preview(m: MessageDTO): string {
   if (m.poll) return txt.labels.pollPreview(m.poll.question);
-  if (m.text) return m.text.length > 200 ? `${m.text.slice(0, 200)}…` : m.text;
+  if (m.text) {
+    const text = stripFormatting(m.text);
+    return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+  }
   const a = m.attachments;
   if (!a.length) return '';
   if (a[0]!.kind === 'voice') return txt.labels.voice;
@@ -103,6 +107,7 @@ export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, 
     chatId: chat.id,
     url: `/c/${chat.id}`,
     tag: `chat-${chat.id}`,
+    ...(m.silent ? { silent: true } : {}),
   };
   void sendToSubscriptions(subs, payload);
 }

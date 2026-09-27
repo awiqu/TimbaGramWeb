@@ -1156,3 +1156,61 @@ describe('PupsoBank top-ups', () => {
     expect((await u.req('GET', '/api/bank')).body.aiPrice).toBe(3);
   });
 });
+
+describe('Telegram-like extras', () => {
+  it('schedules messages, sends them on time or right away', async () => {
+    const { db } = await import('../src/db.js');
+    const { sendDueScheduled } = await import('../src/services/scheduled.js');
+    const a = await register('sched_a');
+    const b = await register('sched_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    expect((await a.req('POST', `/api/chats/${chat.id}/scheduled`, { text: 'soon', sendAt: Date.now() + 1000 })).status).toBe(400);
+    const s1 = (await a.req('POST', `/api/chats/${chat.id}/scheduled`, { text: 'later', sendAt: Date.now() + 3600_000, silent: true })).body;
+    const s2 = (await a.req('POST', `/api/chats/${chat.id}/scheduled`, { text: 'now please', sendAt: Date.now() + 7200_000 })).body;
+    expect((await a.req('GET', `/api/chats/${chat.id}`)).body.scheduledCount).toBe(2);
+    expect((await b.req('GET', `/api/chats/${chat.id}/scheduled`)).body).toHaveLength(0);
+    expect((await b.req('DELETE', `/api/scheduled/${s1.id}`)).status).toBe(404);
+
+    const sent = (await a.req('POST', `/api/scheduled/${s2.id}/send`)).body;
+    expect(sent.text).toBe('now please');
+    // the first one comes due
+    db.prepare('UPDATE scheduled_messages SET send_at = ? WHERE id = ?').run(Date.now() - 1, s1.id);
+    sendDueScheduled();
+    const msgs = (await b.req('GET', `/api/chats/${chat.id}/messages`)).body as { text: string; silent?: boolean }[];
+    expect(msgs.at(-1)).toMatchObject({ text: 'later', silent: true });
+    expect((await a.req('GET', `/api/chats/${chat.id}`)).body.scheduledCount).toBe(0);
+  });
+
+  it('auto-deletes messages after the chat timer', async () => {
+    const { db } = await import('../src/db.js');
+    const { deleteExpiredMessages } = await import('../src/services/messages.js');
+    const a = await register('auto_a');
+    const b = await register('auto_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    expect((await a.req('PUT', `/api/chats/${chat.id}/auto-delete`, { seconds: 123 })).status).toBe(400);
+    expect((await b.req('PUT', `/api/chats/${chat.id}/auto-delete`, { seconds: 86400 })).body.autoDelete).toBe(86400);
+    const m = (await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'bye' })).body;
+    expect(m.expiresAt).toBeGreaterThan(Date.now() + 86000_000);
+    db.prepare('UPDATE messages SET expires_at = ? WHERE id = ?').run(Date.now() - 1, m.id);
+    deleteExpiredMessages();
+    expect((await a.req('GET', `/api/messages/${m.id}`)).status).toBe(404);
+    await a.req('PUT', `/api/chats/${chat.id}/auto-delete`, { seconds: null });
+    const m2 = (await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'stay' })).body;
+    expect(m2.expiresAt).toBeUndefined();
+  });
+
+  it('slow mode limits members but not admins', async () => {
+    const owner = await register('slow_a');
+    const member = await register('slow_b');
+    const g = (await owner.req('POST', '/api/chats/group', { title: 'Slow', memberIds: [member.id] })).body;
+    expect((await owner.req('PATCH', `/api/chats/${g.id}`, { slowMode: 7 })).status).toBe(400);
+    expect((await owner.req('PATCH', `/api/chats/${g.id}`, { slowMode: 60 })).body.slowMode).toBe(60);
+    expect((await member.req('POST', `/api/chats/${g.id}/messages`, { text: 'one' })).status).toBe(200);
+    const second = await member.req('POST', `/api/chats/${g.id}/messages`, { text: 'two' });
+    expect(second.status).toBe(429);
+    expect(second.body.error).toBe('slow_mode');
+    expect((await member.req('GET', `/api/chats/${g.id}`)).body.me.slowModeUntil).toBeGreaterThan(Date.now());
+    expect((await owner.req('POST', `/api/chats/${g.id}/messages`, { text: 'a' })).status).toBe(200);
+    expect((await owner.req('POST', `/api/chats/${g.id}/messages`, { text: 'b' })).status).toBe(200);
+  });
+});

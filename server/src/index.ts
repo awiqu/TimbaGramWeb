@@ -1,7 +1,8 @@
 import os from 'node:os';
 import { buildApp } from './app.js';
 import { config } from './config.js';
-import { startCleanupTimer } from './services/messages.js';
+import { startCleanupTimer, startExpiryTimer } from './services/messages.js';
+import { startScheduledTimer } from './services/scheduled.js';
 import { startPollTimer } from './services/polls.js';
 import { attachSocket } from './socket.js';
 
@@ -9,6 +10,8 @@ const app = await buildApp({ logger: true });
 attachSocket(app.server);
 startPollTimer();
 startCleanupTimer();
+startExpiryTimer();
+startScheduledTimer();
 await app.listen({ port: config.port, host: config.host });
 
 const lan = Object.values(os.networkInterfaces())

@@ -1,4 +1,5 @@
 import type { AdminRights, BanDTO, ChatDTO, GroupPermissions, MemberDTO, SearchResult, UserDTO } from '@timba/shared';
+import { SLOW_MODE_OPTIONS } from '@timba/shared';
 import { Camera, Check, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { del, get, patch, post } from '../lib/api';
@@ -135,6 +136,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
   const [signMessages, setSignMessages] = useState(chat.signMessages);
   const [reactionsEnabled, setReactionsEnabled] = useState(chat.reactionsEnabled);
   const [commentsEnabled, setCommentsEnabled] = useState(chat.commentsEnabled);
+  const [slowMode, setSlowMode] = useState(chat.slowMode);
   const [busy, setBusy] = useState(false);
   const isChannel = chat.type === 'channel';
 
@@ -148,7 +150,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
         isPublic,
         publicUsername: isPublic ? publicUsername : null,
         reactionsEnabled,
-        ...(isChannel ? { signMessages, commentsEnabled } : { defaultPermissions: perms }),
+        ...(isChannel ? { signMessages, commentsEnabled } : { defaultPermissions: perms, slowMode }),
       });
       upsertChat(c);
       onClose();
@@ -269,6 +271,15 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
               <Toggle checked={perms[k]} onChange={(v) => setPerms({ ...perms, [k]: v })} />
             </div>
           ))}
+          <div className="settings-caption">{t.extras.slowMode}</div>
+          <div className="pill-row">
+            {SLOW_MODE_OPTIONS.map((v) => (
+              <button key={v} type="button" className={`pill${slowMode === v ? ' on' : ''}`} onClick={() => setSlowMode(v)}>
+                {v ? t.extras.period(v) : t.extras.slowModeOff}
+              </button>
+            ))}
+          </div>
+          <small className="muted-text">{t.extras.slowModeHint}</small>
         </div>
       )}
     </Modal>

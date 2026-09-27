@@ -22,7 +22,8 @@ self.addEventListener('push', (event) => {
       await self.registration.showNotification(data.title || 'TimbaGram', {
         body: data.body || '',
         tag: data.tag,
-        renotify: true,
+        renotify: !data.silent,
+        silent: !!data.silent,
         icon: '/api/icon/192',
         badge: '/api/icon/72',
         data: { url: data.url || '/' },

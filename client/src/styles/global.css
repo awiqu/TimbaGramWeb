@@ -3818,3 +3818,121 @@ button.info-row:hover,
 .topup-status.rejected {
   color: var(--danger);
 }
+
+/* ================= formatting, drafts, scheduled, slow mode ================= */
+.msg-text b,
+.scheduled-text b {
+  font-weight: 700;
+}
+.msg-text code,
+.scheduled-text code {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.msg-text pre,
+.scheduled-text pre {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  margin: 4px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.spoiler {
+  cursor: pointer;
+  border-radius: 4px;
+  color: transparent;
+  background: color-mix(in srgb, var(--text) 45%, transparent);
+  background-image: radial-gradient(color-mix(in srgb, var(--bg) 70%, transparent) 1px, transparent 1px);
+  background-size: 4px 4px;
+  animation: spoiler-shimmer 1.2s linear infinite;
+  transition: color 0.2s, background 0.2s;
+  user-select: none;
+}
+.spoiler * {
+  color: transparent !important;
+}
+.spoiler.open {
+  cursor: text;
+  color: inherit;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  animation: none;
+  user-select: text;
+}
+.spoiler.open * {
+  color: inherit !important;
+}
+@keyframes spoiler-shimmer {
+  to {
+    background-position: 4px 4px;
+  }
+}
+.msg-flag {
+  opacity: 0.7;
+  margin-right: 2px;
+  vertical-align: -1px;
+}
+.chat-item-preview .draft {
+  color: var(--danger);
+}
+.chat-item.active .chat-item-preview .draft {
+  color: inherit;
+}
+.format-bar {
+  display: flex;
+  gap: 2px;
+  align-self: flex-start;
+  margin: 0 0 6px 8px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.format-bar .icon-btn {
+  width: 34px;
+  height: 34px;
+}
+.slow-left {
+  flex: none;
+  min-width: 44px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.scheduled-list {
+  display: flex;
+  flex-direction: column;
+}
+.scheduled-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.scheduled-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.scheduled-body small svg {
+  vertical-align: -1px;
+}
+.scheduled-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 6.5em;
+  overflow: hidden;
+}

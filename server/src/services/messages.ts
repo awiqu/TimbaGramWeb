@@ -3,7 +3,16 @@ import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/sha
 import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { type ChatRow, getChat, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
+import {
+  type ChatRow,
+  assertSlowMode,
+  getChat,
+  getMember,
+  isChannel,
+  membership,
+  requireView,
+  rightsOf,
+} from '../permissions.js';
 import { notifyNewMessage } from '../push.js';
 import { toChat, toChatExcept, toUser } from '../realtime.js';
 import {
@@ -108,7 +117,7 @@ export function searchMessages(viewer: UserRow, q: string, opts: { chatId?: numb
   return { messages: messagesDTO(rows.slice(0, SEARCH_PAGE), viewer.id), hasMore: rows.length > SEARCH_PAGE };
 }
 
-function loadOwnFiles(fileIds: string[], user: UserRow): FileRow[] {
+export function loadOwnFiles(fileIds: string[], user: UserRow): FileRow[] {
   if (!fileIds.length) return [];
   const rows = db
     .prepare(`SELECT * FROM files WHERE id IN (${fileIds.map(() => '?').join(',')})`)
@@ -132,6 +141,7 @@ export function insertMessage(
     fwdName?: string | null;
     pollId?: number | null;
     threadId?: number | null;
+    silent?: boolean;
   },
 ): MessageRow {
   const t = now();
@@ -139,8 +149,8 @@ export function insertMessage(
     const res = db
       .prepare(
         `INSERT INTO messages (chat_id, sender_id, kind, text, reply_to_id, forwarded_from_id, forwarded_from_name,
-           signature, poll_id, thread_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           signature, poll_id, thread_id, created_at, silent, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         chat.id,
@@ -154,6 +164,9 @@ export function insertMessage(
         data.pollId ?? null,
         data.threadId ?? null,
         t,
+        data.silent ? 1 : 0,
+        // the chat's auto-delete timer starts when the message is sent
+        chat.auto_delete ? t + chat.auto_delete * 1000 : null,
       );
     const mid = Number(res.lastInsertRowid);
     const ins = db.prepare('INSERT INTO message_files (message_id, file_id, position) VALUES (?, ?, ?)');
@@ -237,7 +250,14 @@ export function replyTarget(chat: ChatRow, replyToId: number | null | undefined)
 export function sendMessage(
   chatId: number,
   user: UserRow,
-  input: { text: string; replyToId?: number | null; fileIds: string[]; clientId?: string; threadId?: number | null },
+  input: {
+    text: string;
+    replyToId?: number | null;
+    fileIds: string[];
+    clientId?: string;
+    threadId?: number | null;
+    silent?: boolean;
+  },
 ) {
   const chat = requireView(chatId, user);
   if (input.threadId) return sendComment(chat, user, input as typeof input & { threadId: number });
@@ -245,8 +265,14 @@ export function sendMessage(
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   if (input.fileIds.length && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
   assertNotBlocked(chat, user);
+  assertSlowMode(chat, user);
   const files = loadOwnFiles(input.fileIds, user);
-  const row = insertMessage(chat, user, { text: input.text.trim(), replyToId: replyTarget(chat, input.replyToId), files });
+  const row = insertMessage(chat, user, {
+    text: input.text.trim(),
+    replyToId: replyTarget(chat, input.replyToId),
+    files,
+    silent: input.silent,
+  });
   const own = publishMessage(chat, user, row, input.clientId);
   onPrivateMessage(chat, user);
   return own;
@@ -353,6 +379,7 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
   const tm = membership(target, user);
   if (!tm.canSend) throw forbidden(txt.errors.cannotWrite);
   assertNotBlocked(target, user);
+  assertSlowMode(target, user);
   const rows = db
     .prepare(
       `SELECT * FROM messages WHERE chat_id = ? AND kind != 'service' AND id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,
@@ -481,4 +508,32 @@ export function sharedMedia(chatId: number, viewer: UserRow, kind: 'media' | 'fi
     )
     .all(chatId, before ?? Number.MAX_SAFE_INTEGER, viewer.id) as (FileRow & { message_id: number })[];
   return rows;
+}
+
+/** Auto-delete: messages whose time is up disappear for everybody. */
+export function deleteExpiredMessages() {
+  const rows = db
+    .prepare('SELECT id, chat_id, thread_id FROM messages WHERE expires_at IS NOT NULL AND expires_at <= ? LIMIT 500')
+    .all(now()) as { id: number; chat_id: number; thread_id: number | null }[];
+  if (!rows.length) return;
+  const byChat = new Map<number, number[]>();
+  for (const r of rows) byChat.set(r.chat_id, [...(byChat.get(r.chat_id) ?? []), r.id]);
+  for (const [chatId, ids] of byChat) {
+    db.prepare(`DELETE FROM messages WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
+    toChat(chatId, EV.messageDelete, { chatId, ids });
+  }
+  for (const post of new Set(rows.map((r) => r.thread_id).filter((x): x is number => x !== null))) postChanged(post);
+}
+
+let expiry: ReturnType<typeof setInterval> | null = null;
+export function startExpiryTimer() {
+  if (expiry) return;
+  expiry = setInterval(() => {
+    try {
+      deleteExpiredMessages();
+    } catch {
+      /* db closed during shutdown */
+    }
+  }, 15_000);
+  expiry.unref();
 }
