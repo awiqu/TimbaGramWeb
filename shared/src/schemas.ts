@@ -7,7 +7,9 @@ import {
   POLL_MIN_OPTIONS,
   POLL_OPTION_MAX,
   POLL_QUESTION_MAX,
+  REACTIONS,
   USERNAME_RE,
+  WAVEFORM_BARS,
 } from './constants.js';
 
 export const usernameSchema = z
@@ -62,6 +64,8 @@ export const sendMessageSchema = z
     replyToId: z.number().int().positive().nullable().optional(),
     fileIds: z.array(z.string().max(64)).max(MAX_ATTACHMENTS).optional().default([]),
     clientId: z.string().max(64).optional(),
+    /** comments under a channel post */
+    threadId: z.number().int().positive().nullable().optional(),
   })
   .refine((v) => v.text.trim().length > 0 || v.fileIds.length > 0, 'Пустое сообщение');
 
@@ -96,6 +100,7 @@ export const createPollSchema = z
     closePeriod: z.number().int().min(60).max(30 * 86400).nullable().optional().default(null),
     replyToId: z.number().int().positive().nullable().optional(),
     clientId: z.string().max(64).optional(),
+    threadId: z.number().int().positive().nullable().optional(),
   })
   .refine((v) => new Set(v.options.map((o) => o.toLowerCase())).size === v.options.length, 'Варианты не должны повторяться')
   .refine((v) => !v.quiz || (v.correctOption !== null && v.correctOption < v.options.length), 'Выберите правильный ответ')
@@ -105,6 +110,39 @@ export const votePollSchema = z.object({
   /** empty = retract the vote */
   options: z.array(z.number().int().min(0).max(POLL_MAX_OPTIONS - 1)).max(POLL_MAX_OPTIONS),
 });
+
+export const reactionSchema = z.object({
+  emoji: z.enum(REACTIONS as unknown as [string, ...string[]]),
+});
+
+const privacyValue = z.enum(['everybody', 'nobody']);
+export const privacySchema = z.object({
+  lastSeen: privacyValue.optional(),
+  avatar: privacyValue.optional(),
+  groupInvites: privacyValue.optional(),
+});
+
+export const folderSchema = z.object({
+  title: z.string().trim().min(1, 'Введите название папки').max(24),
+  filters: z
+    .object({
+      private: z.boolean().default(false),
+      groups: z.boolean().default(false),
+      channels: z.boolean().default(false),
+      excludeMuted: z.boolean().default(false),
+      excludeRead: z.boolean().default(false),
+      excludeArchived: z.boolean().default(true),
+    })
+    .default({}),
+  includeIds: z.array(z.number().int().positive()).max(200).default([]),
+  excludeIds: z.array(z.number().int().positive()).max(200).default([]),
+});
+
+export const folderOrderSchema = z.object({
+  ids: z.array(z.number().int().positive()).max(50),
+});
+
+export const waveformSchema = z.array(z.number().int().min(0).max(31)).length(WAVEFORM_BARS);
 
 export const pushSubscriptionSchema = z.object({
   endpoint: z.string().url().max(1000),
@@ -156,6 +194,8 @@ export const updateGroupSchema = z.object({
   publicUsername: usernameSchema.nullable().optional(),
   defaultPermissions: groupPermissionsSchema.optional(),
   signMessages: z.boolean().optional(),
+  reactionsEnabled: z.boolean().optional(),
+  commentsEnabled: z.boolean().optional(),
 });
 
 export const updateMemberSchema = z.object({

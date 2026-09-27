@@ -5,6 +5,7 @@ import {
   changePasswordSchema,
   loginSchema,
   prefsSchema,
+  privacySchema,
   registerSchema,
   updateProfileSchema,
 } from '@timba/shared';
@@ -25,7 +26,7 @@ import {
 import { db, now } from '../db.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
 import { disconnectSessions, toAll } from '../realtime.js';
-import { type UserRow, getUserByUsername, getUserRow, userDTO } from '../serialize.js';
+import { type UserRow, getUserByUsername, getUserRow, parsePrivacy, userDTO } from '../serialize.js';
 import { isUsernameTaken } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { appStatus, getSettings } from '../settings.js';
@@ -33,7 +34,7 @@ import { parse } from '../util.js';
 import { txt } from '../strings.js';
 
 export function meDTO(u: UserRow): MeDTO {
-  return { ...userDTO(u), isAdmin: isAdmin(u), prefs: JSON.parse(u.prefs || '{}') };
+  return { ...userDTO(u, { self: true }), isAdmin: isAdmin(u), prefs: JSON.parse(u.prefs || '{}'), privacy: parsePrivacy(u) };
 }
 
 async function revokeOthers(userId: number, keepSessionId: string) {
@@ -122,6 +123,16 @@ export default async function authRoutes(app: FastifyInstance) {
     const prefs = parse(prefsSchema, req.body);
     db.prepare('UPDATE users SET prefs = ? WHERE id = ?').run(JSON.stringify(prefs), req.auth.user.id);
     return { ok: true };
+  });
+
+  app.put('/api/me/privacy', { preHandler: requireAuth }, async (req) => {
+    const user = req.auth.user;
+    const privacy = { ...parsePrivacy(user), ...parse(privacySchema, req.body) };
+    db.prepare('UPDATE users SET privacy = ? WHERE id = ?').run(JSON.stringify(privacy), user.id);
+    const updated = getUserRow(user.id)!;
+    // everybody else sees the user through the new settings
+    toAll(EV.userUpdate, userDTO(updated));
+    return meDTO(updated);
   });
 
   app.post('/api/me/password', { preHandler: requireAuth }, async (req) => {

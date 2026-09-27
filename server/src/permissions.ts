@@ -18,6 +18,8 @@ export interface ChatRow {
   owner_id: number | null;
   default_permissions: string;
   sign_messages: number;
+  reactions_enabled: number;
+  comments_enabled: number;
   created_at: number;
   last_activity_at: number;
 }
@@ -32,6 +34,8 @@ export interface MemberRow {
   last_read_id: number;
   joined_at: number;
   notify_muted: number;
+  pinned_at: number | null;
+  archived: number;
 }
 
 export const ALL_RIGHTS: AdminRights = {

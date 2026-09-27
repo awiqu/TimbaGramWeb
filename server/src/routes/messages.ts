@@ -3,14 +3,26 @@ import {
   deleteMessagesSchema,
   editMessageSchema,
   forwardSchema,
+  reactionSchema,
   sendMessageSchema,
   votePollSchema,
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { requireView } from '../permissions.js';
-import { deleteMessages, editMessage, forwardMessages, listMessages, sendMessage } from '../services/messages.js';
+import {
+  deleteMessages,
+  editMessage,
+  forwardMessages,
+  listMessages,
+  getMessage,
+  messageReaders,
+  requirePost,
+  searchMessages,
+  sendMessage,
+} from '../services/messages.js';
 import { createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
+import { listReactors, setReaction } from '../services/reactions.js';
 import { intParam, optInt, parse } from '../util.js';
 
 type IdParams = { Params: { id: string } };
@@ -18,16 +30,48 @@ type IdParams = { Params: { id: string } };
 export default async function messageRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAuth);
 
-  app.get<{ Params: { id: string }; Querystring: { before?: string; after?: string; limit?: string } }>(
-    '/api/chats/:id/messages',
-    async (req) => {
-      const chat = requireView(intParam(req.params.id), req.auth.user);
-      return listMessages(chat.id, req.auth.user, {
+  app.get<{
+    Params: { id: string };
+    Querystring: { before?: string; after?: string; around?: string; date?: string; limit?: string };
+  }>('/api/chats/:id/messages', async (req) => {
+    const chat = requireView(intParam(req.params.id), req.auth.user);
+    return listMessages(chat.id, req.auth.user, {
+      before: optInt(req.query.before),
+      after: optInt(req.query.after),
+      around: optInt(req.query.around),
+      date: optInt(req.query.date),
+      limit: optInt(req.query.limit),
+    });
+  });
+
+  app.get<{
+    Params: { id: string; postId: string };
+    Querystring: { before?: string; after?: string; around?: string; limit?: string };
+  }>('/api/chats/:id/threads/:postId', async (req) => {
+    const chat = requireView(intParam(req.params.id), req.auth.user);
+    const post = requirePost(chat, intParam(req.params.postId));
+    return listMessages(chat.id, req.auth.user, {
+      threadId: post.id,
+      before: optInt(req.query.before),
+      after: optInt(req.query.after),
+      around: optInt(req.query.around),
+      limit: optInt(req.query.limit),
+    });
+  });
+
+  app.get<IdParams>('/api/messages/:id', async (req) => getMessage(intParam(req.params.id), req.auth.user));
+
+  app.get<{ Params: { id: string }; Querystring: { q?: string; before?: string } }>(
+    '/api/chats/:id/search',
+    async (req) =>
+      searchMessages(req.auth.user, String(req.query.q ?? ''), {
+        chatId: intParam(req.params.id),
         before: optInt(req.query.before),
-        after: optInt(req.query.after),
-        limit: optInt(req.query.limit),
-      });
-    },
+      }),
+  );
+
+  app.get<{ Querystring: { q?: string; before?: string } }>('/api/search/messages', async (req) =>
+    searchMessages(req.auth.user, String(req.query.q ?? ''), { before: optInt(req.query.before) }),
   );
 
   app.post<IdParams>('/api/chats/:id/messages', async (req) => {
@@ -48,6 +92,17 @@ export default async function messageRoutes(app: FastifyInstance) {
   app.post<IdParams>('/api/messages/:id/poll/stop', async (req) => stopPoll(intParam(req.params.id), req.auth.user));
 
   app.get<IdParams>('/api/messages/:id/poll/voters', async (req) => pollVoters(intParam(req.params.id), req.auth.user));
+
+  app.post<IdParams>('/api/messages/:id/reaction', async (req) => {
+    const { emoji } = parse(reactionSchema, req.body);
+    return setReaction(intParam(req.params.id), req.auth.user, emoji);
+  });
+
+  app.delete<IdParams>('/api/messages/:id/reaction', async (req) => setReaction(intParam(req.params.id), req.auth.user, null));
+
+  app.get<IdParams>('/api/messages/:id/readers', async (req) => messageReaders(intParam(req.params.id), req.auth.user));
+
+  app.get<IdParams>('/api/messages/:id/reactions', async (req) => listReactors(intParam(req.params.id), req.auth.user));
 
   app.patch<IdParams>('/api/messages/:id', async (req) => {
     const { text } = parse(editMessageSchema, req.body);

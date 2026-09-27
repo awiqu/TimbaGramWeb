@@ -1,7 +1,18 @@
-import type { AppStatus, ChatDTO, MeDTO, MessageDTO, PollDTO, Prefs, UserDTO } from '@timba/shared';
+import type {
+  AppStatus,
+  ChatDTO,
+  FolderDTO,
+  MeDTO,
+  MessageDTO,
+  PollDTO,
+  Prefs,
+  ReactionDTO,
+  ReactionsEvent,
+  UserDTO,
+} from '@timba/shared';
 import { MESSAGES_PAGE } from '@timba/shared';
 import { create } from 'zustand';
-import { ApiError, get, post, put, setApiErrorHook } from '../lib/api';
+import { ApiError, del, get, post, put, setApiErrorHook } from '../lib/api';
 import { applyPrefs, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
 import { t } from '../strings';
 
@@ -12,6 +23,8 @@ export type SidebarView =
   | 'profile'
   | 'appearance'
   | 'notifications'
+  | 'folders'
+  | 'privacy'
   | 'sessions'
   | 'about'
   | 'newGroup'
@@ -21,6 +34,8 @@ export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
 interface ChatMessages {
   items: MessageDTO[];
   hasMore: boolean;
+  /** the window does not reach the latest message (after a jump to an old message) */
+  hasNewer: boolean;
   loading: boolean;
   loaded: boolean;
 }
@@ -44,6 +59,8 @@ interface State {
   users: Record<number, UserDTO>;
   typing: Record<number, Record<number, number>>;
   membersVersion: Record<number, number>;
+  pendingJump: { chatId: number; messageId: number } | null;
+  folders: FolderDTO[];
 
   sidebar: SidebarView;
   info: InfoTarget | null;
@@ -51,7 +68,7 @@ interface State {
   toasts: Toast[];
 }
 
-const emptyMessages = (): ChatMessages => ({ items: [], hasMore: true, loading: false, loaded: false });
+const emptyMessages = (): ChatMessages => ({ items: [], hasMore: true, hasNewer: false, loading: false, loaded: false });
 
 export const useStore = create<State>(() => ({
   phase: 'loading',
@@ -65,6 +82,8 @@ export const useStore = create<State>(() => ({
   users: {},
   typing: {},
   membersVersion: {},
+  pendingJump: null,
+  folders: [],
   sidebar: 'chats',
   info: null,
   adminOpen: false,
@@ -104,6 +123,8 @@ export function resetSession() {
     messages: {},
     users: {},
     typing: {},
+    folders: [],
+    pendingJump: null,
     sidebar: 'chats',
     info: null,
     adminOpen: false,
@@ -152,7 +173,9 @@ export async function logout() {
 // ---------- users ----------
 export function rememberUsers(list: (UserDTO | null | undefined)[]) {
   const add: Record<number, UserDTO> = {};
-  for (const u of list) if (u) add[u.id] = u;
+  const meId = st().me?.id;
+  // our own profile comes from /me; public copies may have privacy applied
+  for (const u of list) if (u && u.id !== meId) add[u.id] = u;
   if (Object.keys(add).length) set((s) => ({ users: { ...s.users, ...add } }));
 }
 
@@ -209,31 +232,78 @@ export function patchChat(id: number, patch: Partial<ChatDTO>) {
 }
 
 // ---------- messages ----------
-export async function loadMessages(chatId: number, older = false) {
-  const cur = st().messages[chatId] ?? emptyMessages();
-  if (cur.loading || (older && !cur.hasMore)) return;
-  set((s) => ({ messages: { ...s.messages, [chatId]: { ...cur, loading: true } } }));
-  const before = older ? cur.items.find((m) => m.id > 0)?.id : undefined;
+/**
+ * Messages are stored per feed: a chat's main feed under its id, the comments under a
+ * channel post under the negative post id.
+ */
+export const feedKey = (chatId: number, threadId?: number | null) => (threadId ? -threadId : chatId);
+const feedUrl = (chatId: number, threadId?: number | null) =>
+  threadId ? `/api/chats/${chatId}/threads/${threadId}` : `/api/chats/${chatId}/messages`;
+
+async function loadFeed(
+  chatId: number,
+  threadId: number | null | undefined,
+  query: string,
+  apply: (list: MessageDTO[], prev: ChatMessages) => Partial<ChatMessages>,
+  guard: (cur: ChatMessages) => boolean = () => true,
+) {
+  const key = feedKey(chatId, threadId);
+  const cur = st().messages[key] ?? emptyMessages();
+  if (cur.loading || !guard(cur)) return;
+  set((s) => ({ messages: { ...s.messages, [key]: { ...cur, loading: true } } }));
   try {
-    const list = await get<MessageDTO[]>(
-      `/api/chats/${chatId}/messages?limit=${MESSAGES_PAGE}${before ? `&before=${before}` : ''}`,
-    );
+    const list = await get<MessageDTO[]>(`${feedUrl(chatId, threadId)}?limit=${MESSAGES_PAGE}${query}`);
     rememberUsers(list.map((m) => m.sender));
     set((s) => {
-      const prev = s.messages[chatId] ?? emptyMessages();
-      const pending = prev.items.filter((m) => m.id < 0);
-      const items = older ? [...list, ...prev.items] : [...list, ...pending];
-      return {
-        messages: {
-          ...s.messages,
-          [chatId]: { items, hasMore: list.length >= MESSAGES_PAGE, loading: false, loaded: true },
-        },
-      };
+      const prev = s.messages[key] ?? emptyMessages();
+      return { messages: { ...s.messages, [key]: { ...prev, ...apply(list, prev), loading: false, loaded: true } } };
     });
   } catch (e) {
-    set((s) => ({ messages: { ...s.messages, [chatId]: { ...cur, loading: false } } }));
+    set((s) => ({ messages: { ...s.messages, [key]: { ...(s.messages[key] ?? cur), loading: false } } }));
     throw e;
   }
+}
+
+/** Latest messages (or, with `older`, the page before the loaded ones). */
+export async function loadMessages(chatId: number, older = false, threadId?: number | null) {
+  const cur = st().messages[feedKey(chatId, threadId)] ?? emptyMessages();
+  const before = older ? cur.items.find((m) => m.id > 0)?.id : undefined;
+  await loadFeed(
+    chatId,
+    threadId,
+    before ? `&before=${before}` : '',
+    (list, prev) =>
+      older
+        ? { items: [...list, ...prev.items], hasMore: list.length >= MESSAGES_PAGE }
+        : { items: [...list, ...prev.items.filter((m) => m.id < 0)], hasMore: list.length >= MESSAGES_PAGE, hasNewer: false },
+    (c) => !older || c.hasMore,
+  );
+}
+
+/** Next page after the loaded window (it was detached from the latest messages). */
+export async function loadNewer(chatId: number, threadId?: number | null) {
+  const cur = st().messages[feedKey(chatId, threadId)];
+  const after = cur && [...cur.items].reverse().find((m) => m.id > 0)?.id;
+  if (!cur?.hasNewer || !after) return;
+  await loadFeed(chatId, threadId, `&after=${after}`, (list, prev) => ({
+    items: [...prev.items, ...list.filter((m) => !prev.items.some((x) => x.id === m.id))],
+    hasNewer: list.length >= MESSAGES_PAGE,
+  }));
+}
+
+/** Replace the loaded window with one around a message or a date (search results, calendar). */
+export async function loadAround(chatId: number, where: { id?: number; date?: number }, threadId?: number | null) {
+  const query = where.id ? `&around=${where.id}` : `&date=${where.date}`;
+  await loadFeed(chatId, threadId, query, (list) => {
+    const latest = threadId ? undefined : st().chats[chatId]?.lastMessage?.id;
+    const last = list[list.length - 1]?.id ?? 0;
+    return { items: list, hasMore: true, hasNewer: latest !== undefined ? last < latest : list.length >= MESSAGES_PAGE / 2 };
+  });
+}
+
+/** Chat + message to scroll to once the chat opens (global search). */
+export function setPendingJump(jump: { chatId: number; messageId: number } | null) {
+  set({ pendingJump: jump });
 }
 
 function chatMsgs(chatId: number) {
@@ -250,22 +320,79 @@ const mergePoll = (a: PollDTO | null, b: PollDTO | null) => (a && b ? { ...a, ..
  * Same message from two sources (HTTP response vs. socket broadcast): keep what only the
  * personalized copy knows — own poll votes and authorship of own channel posts.
  */
+/** Public reaction lists carry no `mine`: keep ours from the copy we already have. */
+function keepMine(next: ReactionDTO[], prev: ReactionDTO[]): ReactionDTO[] {
+  return next.map((r) => (r.mine !== undefined ? r : { ...r, mine: !!prev.find((p) => p.emoji === r.emoji)?.mine }));
+}
+
 function mergeMessage(old: MessageDTO, m: MessageDTO): MessageDTO {
   return {
     ...m,
     senderId: m.senderId ?? old.senderId,
     sender: m.sender ?? old.sender,
     poll: mergePoll(old.poll, m.poll),
+    reactions: keepMine(m.reactions, old.reactions),
     clientId: m.clientId ?? old.clientId,
   };
+}
+
+/** Apply `fn` to a message wherever the store keeps a copy of it. */
+export function mapMessage(messageId: number, fn: (m: MessageDTO) => MessageDTO) {
+  set((s) => {
+    const messages = { ...s.messages };
+    for (const [key, cm] of Object.entries(s.messages)) {
+      if (cm.items.some((m) => m.id === messageId)) {
+        messages[key as unknown as number] = { ...cm, items: cm.items.map((m) => (m.id === messageId ? fn(m) : m)) };
+      }
+    }
+    const chats = { ...s.chats };
+    for (const c of Object.values(s.chats)) {
+      if (c.lastMessage?.id === messageId || c.pinned.some((p) => p.id === messageId)) {
+        chats[c.id] = {
+          ...c,
+          lastMessage: c.lastMessage?.id === messageId ? fn(c.lastMessage) : c.lastMessage,
+          pinned: c.pinned.map((p) => (p.id === messageId ? fn(p) : p)),
+        };
+      }
+    }
+    return { messages, chats };
+  });
+}
+
+// ---------- reactions ----------
+export function applyReactionsEvent(ev: ReactionsEvent) {
+  const meId = st().me?.id;
+  mapMessage(ev.messageId, (m) => ({
+    ...m,
+    reactions: ev.reactions.map((r) => ({
+      ...r,
+      mine: ev.userId === meId ? r.emoji === ev.emoji : !!m.reactions.find((x) => x.emoji === r.emoji)?.mine,
+    })),
+  }));
+}
+
+/** Toggle a reaction: the same emoji again removes it. */
+export async function react(msg: MessageDTO, emoji: string) {
+  if (msg.id < 0) return;
+  const current = msg.reactions.find((r) => r.mine)?.emoji;
+  try {
+    const reactions =
+      current === emoji
+        ? await del<ReactionDTO[]>(`/api/messages/${msg.id}/reaction`)
+        : await post<ReactionDTO[]>(`/api/messages/${msg.id}/reaction`, { emoji });
+    mapMessage(msg.id, (m) => ({ ...m, reactions }));
+  } catch (e) {
+    toastError(e);
+  }
 }
 
 export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
   rememberUsers([m.sender]);
   const isOwn = m.senderId === st().me?.id || (!!m.clientId && ownClientIds.has(m.clientId));
-  const known = !!st().messages[m.chatId]?.items.some((x) => x.id === m.id) || st().chats[m.chatId]?.lastMessage?.id === m.id;
+  const key = feedKey(m.chatId, m.threadId);
+  const known = !!st().messages[key]?.items.some((x) => x.id === m.id) || st().chats[m.chatId]?.lastMessage?.id === m.id;
   set((s) => {
-    const cm = s.messages[m.chatId];
+    const cm = s.messages[key];
     const messages = { ...s.messages };
     if (cm) {
       let items = cm.items;
@@ -273,15 +400,16 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
         items = items.map((x) => (x.id === m.id ? mergeMessage(x, m) : x));
       } else if (m.clientId && items.some((x) => x.clientId === m.clientId)) {
         items = items.map((x) => (x.clientId === m.clientId ? m : x));
-      } else {
+      } else if (!cm.hasNewer) {
         items = [...items, m];
       }
-      messages[m.chatId] = { ...cm, items };
+      messages[key] = { ...cm, items };
     }
     const chat = s.chats[m.chatId];
     const chats = { ...s.chats };
-    if (chat && m.id > 0) {
+    if (chat && m.id > 0 && !m.threadId) {
       const mine = isOwn;
+      const mention = !mine && !known && chat.type === 'group' && !!s.me && mentionsMe(m, s.me);
       const isNew = !chat.lastMessage || m.id > chat.lastMessage.id;
       chats[m.chatId] = {
         ...chat,
@@ -289,12 +417,35 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
         lastActivityAt: isNew ? m.createdAt : chat.lastActivityAt,
         unreadCount: isNew && !mine && !opts.fromSelf ? chat.unreadCount + 1 : chat.unreadCount,
         lastReadId: mine && isNew ? m.id : chat.lastReadId,
+        unreadMentions: mine && isNew ? [] : mention ? [...chat.unreadMentions, m.id] : chat.unreadMentions,
+        // like the server: a new message brings the chat back from the archive unless it is muted
+        archived: chat.archived && (chat.me.notificationsMuted || !isNew),
       };
     }
     return { messages, chats };
   });
   if (!st().chats[m.chatId]) void fetchChat(m.chatId);
-  if (!isOwn && !known && !opts.fromSelf && m.kind !== 'service') notifyIncoming(m);
+  // comments only ring when they answer or mention you
+  const me = st().me;
+  if (!isOwn && !known && !opts.fromSelf && m.kind !== 'service' && (!m.threadId || (me && mentionsMe(m, me)))) {
+    notifyIncoming(m);
+  }
+}
+
+/** Does the message mention the user or reply to them? */
+export function mentionsMe(m: MessageDTO, me: Pick<UserDTO, 'id' | 'username'>): boolean {
+  if (m.kind === 'service' || m.senderId === me.id) return false;
+  if (m.replyTo?.senderId === me.id) return true;
+  const re = new RegExp(`(^|[^a-zA-Z0-9_])@${me.username}(?![a-zA-Z0-9_])`, 'i');
+  return re.test(m.text);
+}
+
+/** The user jumped to a mention: don't offer it again. */
+export function consumeMention(chatId: number, messageId: number) {
+  set((s) => {
+    const c = s.chats[chatId];
+    return c ? { chats: { ...s.chats, [chatId]: { ...c, unreadMentions: c.unreadMentions.filter((x) => x !== messageId) } } } : {};
+  });
 }
 
 // ---------- in-app notifications ----------
@@ -306,7 +457,9 @@ export function setActiveChatGetter(fn: () => number | null) {
 function notifyIncoming(m: MessageDTO) {
   const s = st();
   const chat = s.chats[m.chatId];
-  if (!chat || !chat.me.isMember || chat.me.notificationsMuted) return;
+  if (!chat || !chat.me.isMember) return;
+  // a mention rings even in a muted chat
+  if (chat.me.notificationsMuted && !(s.me && mentionsMe(m, s.me))) return;
   if (s.prefs.notifySound === false) return;
   if (document.visibilityState === 'visible' && document.hasFocus() && activeChat() === m.chatId) return;
   void import('../lib/push').then((p) => p.playNotificationSound());
@@ -317,6 +470,41 @@ export function unreadTotal(chats: Record<number, ChatDTO>) {
   let n = 0;
   for (const c of Object.values(chats)) if (c.me.isMember && !c.me.notificationsMuted) n += c.unreadCount;
   return n;
+}
+
+// ---------- chat list: pins, archive, folders ----------
+export async function setBlocked(userId: number, blocked: boolean) {
+  try {
+    await (blocked ? post(`/api/users/${userId}/block`) : del(`/api/users/${userId}/block`));
+    toast(blocked ? t.privacy.blockedDone : t.privacy.unblockedDone);
+    return true;
+  } catch (e) {
+    toastError(e);
+    return false;
+  }
+}
+
+export async function pinChat(chatId: number, pinned: boolean) {
+  try {
+    upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/pin`, { pinned }));
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+export async function archiveChat(chatId: number, archived: boolean) {
+  try {
+    upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/archive`, { archived }));
+    toast(archived ? t.folders.archived : t.folders.unarchived);
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+export const setFolders = (folders: FolderDTO[]) => set({ folders });
+
+export async function loadFolders() {
+  setFolders(await get<FolderDTO[]>('/api/folders'));
 }
 
 export async function setNotifications(chatId: number, muted: boolean) {
@@ -345,49 +533,40 @@ export function updatePoll(poll: PollDTO) {
 }
 
 export function addPending(m: MessageDTO) {
+  const key = feedKey(m.chatId, m.threadId);
   set((s) => {
-    const cm = s.messages[m.chatId] ?? { ...emptyMessages(), loaded: true, hasMore: false };
-    return { messages: { ...s.messages, [m.chatId]: { ...cm, items: [...cm.items, m] } } };
+    const cm = s.messages[key] ?? { ...emptyMessages(), loaded: true, hasMore: false };
+    return { messages: { ...s.messages, [key]: { ...cm, items: [...cm.items, m] } } };
   });
 }
 
-export function dropPending(chatId: number, clientId: string) {
+export function dropPending(_chatId: number, clientId: string) {
   set((s) => {
-    const cm = s.messages[chatId];
-    if (!cm) return {};
-    return { messages: { ...s.messages, [chatId]: { ...cm, items: cm.items.filter((x) => x.clientId !== clientId) } } };
+    const messages = { ...s.messages };
+    for (const [k, cm] of Object.entries(s.messages)) {
+      if (cm.items.some((x) => x.clientId === clientId)) {
+        messages[k as unknown as number] = { ...cm, items: cm.items.filter((x) => x.clientId !== clientId) };
+      }
+    }
+    return { messages };
   });
 }
 
 export function replaceMessage(m: MessageDTO) {
-  set((s) => {
-    const cm = s.messages[m.chatId];
-    const messages = cm
-      ? { ...s.messages, [m.chatId]: { ...cm, items: cm.items.map((x) => (x.id === m.id ? mergeMessage(x, m) : x)) } }
-      : s.messages;
-    const chat = s.chats[m.chatId];
-    const chats = chat
-      ? {
-          ...s.chats,
-          [m.chatId]: {
-            ...chat,
-            lastMessage: chat.lastMessage?.id === m.id ? mergeMessage(chat.lastMessage, m) : chat.lastMessage,
-            pinned: chat.pinned.map((p) => (p.id === m.id ? mergeMessage(p, m) : p)),
-          },
-        }
-      : s.chats;
-    return { messages, chats };
-  });
+  mapMessage(m.id, (x) => mergeMessage(x, m));
 }
 
 export function removeMessages(chatId: number, ids: number[]) {
   const idset = new Set(ids);
   const hadLast = !!st().chats[chatId]?.lastMessage && idset.has(st().chats[chatId]!.lastMessage!.id);
   set((s) => {
-    const cm = s.messages[chatId];
-    const messages = cm
-      ? { ...s.messages, [chatId]: { ...cm, items: cm.items.filter((x) => !idset.has(x.id)) } }
-      : s.messages;
+    // the ids may live in the chat feed or in comment threads of its posts
+    const messages = { ...s.messages };
+    for (const [k, cm] of Object.entries(s.messages)) {
+      if (cm.items.some((x) => idset.has(x.id))) {
+        messages[k as unknown as number] = { ...cm, items: cm.items.filter((x) => !idset.has(x.id)) };
+      }
+    }
     const chat = s.chats[chatId];
     const chats = chat
       ? { ...s.chats, [chatId]: { ...chat, pinned: chat.pinned.filter((p) => !idset.has(p.id)) } }
@@ -413,6 +592,7 @@ export function markReadLocal(chatId: number, userId: number, lastReadId: number
             ...chat,
             lastReadId: Math.max(chat.lastReadId, lastReadId),
             unreadCount: Math.min(chat.unreadCount, unread),
+            unreadMentions: chat.unreadMentions.filter((x) => x > lastReadId),
           },
         },
       };

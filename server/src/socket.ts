@@ -5,8 +5,8 @@ import { SESSION_COOKIE, assertAccess, resolveToken } from './auth.js';
 import { db, now } from './db.js';
 import { HttpError } from './errors.js';
 import { canView, getChat, getMember, membership } from './permissions.js';
-import { chatRoom, markOffline, markOnline, setIo, setSocketActive, toAll, userRoom } from './realtime.js';
-import { getUserRow } from './serialize.js';
+import { chatRoom, markOffline, markOnline, setIo, setSocketActive, toAllExcept, toUser, userRoom } from './realtime.js';
+import { blockedIdsOf, getUserRow, lastSeenApprox, parsePrivacy } from './serialize.js';
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -16,6 +16,20 @@ function parseCookies(header: string | undefined): Record<string, string> {
     out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
   }
   return out;
+}
+
+/** Online/offline, respecting "last seen" privacy and blocks. */
+function broadcastPresence(uid: number, online: boolean, lastSeenAt: number) {
+  const u = getUserRow(uid);
+  if (!u) return;
+  const hidden = { userId: uid, online: false, lastSeenAt: null, lastSeenApprox: lastSeenApprox(online, lastSeenAt) };
+  const blocked = blockedIdsOf(uid);
+  if (parsePrivacy(u).lastSeen === 'nobody') {
+    toAllExcept([...blocked, uid], EV.presence, hidden);
+  } else {
+    toAllExcept([...blocked, uid], EV.presence, { userId: uid, online, lastSeenAt, lastSeenApprox: null });
+  }
+  for (const id of blocked) toUser(id, EV.presence, { ...hidden, lastSeenApprox: 'long' });
 }
 
 export function attachSocket(server: HttpServer): Server {
@@ -41,7 +55,7 @@ export function attachSocket(server: HttpServer): Server {
     const chats = db.prepare('SELECT chat_id FROM chat_members WHERE user_id = ?').all(uid) as { chat_id: number }[];
     for (const c of chats) socket.join(chatRoom(c.chat_id));
 
-    if (markOnline(uid)) toAll(EV.presence, { userId: uid, online: true, lastSeenAt: now() });
+    if (markOnline(uid)) broadcastPresence(uid, true, now());
 
     socket.on('typing', (data: { chatId?: number }) => {
       const chatId = Number(data?.chatId);
@@ -74,7 +88,7 @@ export function attachSocket(server: HttpServer): Server {
       if (markOffline(uid)) {
         const t = now();
         db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(t, uid);
-        toAll(EV.presence, { userId: uid, online: false, lastSeenAt: t });
+        broadcastPresence(uid, false, t);
       }
     });
   });

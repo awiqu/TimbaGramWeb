@@ -59,13 +59,14 @@ export interface Upload {
 
 export function uploadFile(
   file: File,
-  opts: { asFile?: boolean; meta?: { width?: number; height?: number; duration?: number } } = {},
+  opts: { asFile?: boolean; as?: 'voice' | 'round'; meta?: Record<string, string | number | undefined> } = {},
   onProgress?: (p: number) => void,
 ): Upload {
   const xhr = new XMLHttpRequest();
   const promise = new Promise<FileDTO>((resolve, reject) => {
     const fd = new FormData();
     if (opts.asFile) fd.append('asFile', '1');
+    if (opts.as) fd.append('as', opts.as);
     for (const [k, v] of Object.entries(opts.meta ?? {})) if (v) fd.append(k, String(v));
     fd.append('file', file, file.name);
     xhr.open('POST', `${API_BASE}/api/files`);

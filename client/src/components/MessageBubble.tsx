@@ -1,21 +1,43 @@
 import type { FileDTO, MessageDTO } from '@timba/shared';
-import { Check, CheckCheck, Clock, Download, Eye, FileText, Play, Reply } from 'lucide-react';
+import { Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileText, Play, Reply } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
 import { PollView } from './Poll';
+import { ReactionChips } from './Reactions';
+import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[a-zA-Z][a-zA-Z0-9_]{2,31})/g;
 
-export function RichText({ text }: { text: string }) {
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Wrap words that start with a search term in <mark>. */
+function marked(text: string, highlight: string | undefined, key: string): ReactNode {
+  const words = highlight?.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words?.length) return text;
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_])(${words.map(escapeRe).join('|')})`, 'giu');
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const i = m.index!;
+    if (i > last) parts.push(text.slice(last, i));
+    parts.push(<mark key={`${key}-${i}`}>{m[0]}</mark>);
+    last = i + m[0].length;
+  }
+  if (!parts.length) return text;
+  if (last < text.length) parts.push(text.slice(last));
+  return <Fragment key={key}>{parts}</Fragment>;
+}
+
+export function RichText({ text, highlight }: { text: string; highlight?: string }) {
   const out: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(URL_RE)) {
     const i = m.index!;
-    if (i > last) out.push(text.slice(last, i));
+    if (i > last) out.push(marked(text.slice(last, i), highlight, `h${i}`));
     if (m[1]) {
       out.push(
         <a key={i} href={m[1]} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
@@ -31,7 +53,7 @@ export function RichText({ text }: { text: string }) {
     }
     last = i + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(marked(text.slice(last), highlight, `h${last}`));
   return <>{out.map((x, i) => (typeof x === 'string' ? <Fragment key={`t${i}`}>{x}</Fragment> : x))}</>;
 }
 
@@ -103,6 +125,12 @@ interface Props {
   onOpenMedia: (files: FileDTO[], index: number) => void;
   onSwipeReply: (m: MessageDTO) => void;
   onUserClick: (userId: number) => void;
+  canReact: boolean;
+  onReact: (m: MessageDTO, emoji: string) => void;
+  onShowReactors: (m: MessageDTO) => void;
+  highlight?: string;
+  /** channel posts: open the comments */
+  onOpenComments?: (m: MessageDTO) => void;
 }
 
 function MessageBubble({
@@ -121,10 +149,23 @@ function MessageBubble({
   onOpenMedia,
   onSwipeReply,
   onUserClick,
+  canReact,
+  onReact,
+  onShowReactors,
+  highlight,
+  onOpenComments,
 }: Props) {
   const press = useLongPress((x, y) => onMenu(x, y, msg));
   const rowRef = useRef<HTMLDivElement>(null);
   const swipe = useRef<{ x: number; y: number; dx: number; active: boolean } | null>(null);
+  const lastTap = useRef(0);
+
+  // double click / double tap = quick reaction ❤️, like in Telegram
+  const quickReact = () => {
+    if (!canReact || selectionMode || msg.id < 0) return;
+    window.getSelection()?.removeAllRanges();
+    onReact(msg, '❤️');
+  };
 
   if (msg.kind === 'service') {
     return (
@@ -134,9 +175,11 @@ function MessageBubble({
     );
   }
 
-  const media = msg.attachments.filter((a) => a.kind !== 'file');
+  const media = msg.attachments.filter((a) => a.kind === 'photo' || a.kind === 'video');
   const files = msg.attachments.filter((a) => a.kind === 'file');
-  const mediaOnly = media.length > 0 && !msg.text && !files.length;
+  const voice = msg.attachments.find((a) => a.kind === 'voice');
+  const round = msg.attachments.find((a) => a.kind === 'round');
+  const mediaOnly = (media.length > 0 || !!round) && !msg.text && !files.length;
   const pending = msg.id < 0;
   const showName = isGroup && !mine && first;
   const sender = msg.sender;
@@ -166,6 +209,13 @@ function MessageBubble({
     onTouchEnd: (e: React.TouchEvent) => {
       press.onTouchEnd(e);
       const s = swipe.current;
+      if (s && !s.active) {
+        const tapAt = Date.now();
+        if (tapAt - lastTap.current < 300) {
+          lastTap.current = 0;
+          quickReact();
+        } else lastTap.current = tapAt;
+      }
       if (s?.active) {
         if (s.dx <= -60) onSwipeReply(msg);
         if (rowRef.current) {
@@ -219,6 +269,10 @@ function MessageBubble({
         <div
           className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}`}
           onContextMenu={press.onContextMenu}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest('a,button,video,.poll')) return;
+            quickReact();
+          }}
           {...touchHandlers}
           onTouchCancel={press.onTouchCancel}
         >
@@ -248,14 +302,41 @@ function MessageBubble({
           {files.map((f) => (
             <FileRow key={f.id} f={f} />
           ))}
+          {voice && <VoicePlayer f={voice} mine={mine} />}
+          {round && <RoundPlayer f={round} />}
           {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
-          {msg.text ? (
+          {msg.text && (
             <div className="msg-text">
-              <RichText text={msg.text} />
+              <RichText text={msg.text} highlight={highlight} />
+              {!msg.reactions.length && time}
+            </div>
+          )}
+          {msg.reactions.length > 0 ? (
+            <div className="msg-foot">
+              <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />
               {time}
             </div>
           ) : (
-            time
+            !msg.text && time
+          )}
+          {onOpenComments && msg.commentCount !== null && msg.id > 0 && (
+            <button
+              className="comments-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!selectionMode) onOpenComments(msg);
+              }}
+            >
+              {msg.commenters.length > 0 && (
+                <span className="reaction-avatars">
+                  {msg.commenters.map((u) => (
+                    <Avatar key={u.id} id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={22} />
+                  ))}
+                </span>
+              )}
+              <span>{msg.commentCount ? t.comments.count(msg.commentCount) : t.comments.leave}</span>
+              <ChevronRight size={18} />
+            </button>
           )}
         </div>
         <span className="swipe-icon">

@@ -27,6 +27,12 @@ export function toAll(event: string, data: unknown) {
   io?.emit(event, data);
 }
 
+/** Emit to everybody except the given users. */
+export function toAllExcept(userIds: number[], event: string, data: unknown) {
+  if (!userIds.length) return toAll(event, data);
+  io?.except(userIds.map(userRoom)).emit(event, data);
+}
+
 export function joinChat(userId: number, chatId: number) {
   io?.in(userRoom(userId)).socketsJoin(chatRoom(chatId));
 }

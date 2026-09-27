@@ -1,0 +1,131 @@
+import type { MessageSearchResult } from '@timba/shared';
+import { ArrowLeft, CalendarDays, ChevronDown, ChevronUp, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { get } from '../lib/api';
+import { toastError } from '../store';
+import { Spinner } from './ui';
+import { t } from '../strings';
+
+/**
+ * Search bar in the chat header, like Telegram: results go from newest to oldest,
+ * ↑ moves to an older match, ↓ to a newer one; the calendar jumps to a date.
+ */
+export default function ChatSearch({
+  chatId,
+  onClose,
+  onJump,
+  onQuery,
+  onDate,
+}: {
+  chatId: number;
+  onClose: () => void;
+  onJump: (messageId: number) => void;
+  onQuery: (q: string) => void;
+  onDate: (ts: number) => void;
+}) {
+  const [q, setQ] = useState('');
+  const [ids, setIds] = useState<number[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [index, setIndex] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const dateRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const query = q.trim();
+    onQuery(query);
+    if (!query) {
+      setIds(null);
+      return;
+    }
+    setLoading(true);
+    const timer = setTimeout(() => {
+      get<MessageSearchResult>(`/api/chats/${chatId}/search?q=${encodeURIComponent(query)}`)
+        .then((r) => {
+          setIds(r.messages.map((m) => m.id));
+          setHasMore(r.hasMore);
+          setIndex(0);
+          if (r.messages[0]) onJump(r.messages[0].id);
+        })
+        .catch(toastError)
+        .finally(() => setLoading(false));
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, chatId]);
+
+  async function go(delta: number) {
+    if (!ids?.length) return;
+    let list = ids;
+    const next = index + delta;
+    if (next >= list.length && hasMore) {
+      const r = await get<MessageSearchResult>(
+        `/api/chats/${chatId}/search?q=${encodeURIComponent(q.trim())}&before=${list[list.length - 1]}`,
+      ).catch(() => null);
+      if (r) {
+        list = [...list, ...r.messages.map((m) => m.id)];
+        setIds(list);
+        setHasMore(r.hasMore);
+      }
+    }
+    if (next < 0 || next >= list.length) return;
+    setIndex(next);
+    onJump(list[next]!);
+  }
+
+  return (
+    <header className="chat-head search-head">
+      <button className="icon-btn" onClick={onClose} aria-label={t.common.back}>
+        <ArrowLeft size={22} />
+      </button>
+      <div className="search-box">
+        <Search size={18} />
+        <input
+          autoFocus
+          value={q}
+          placeholder={t.search.inChat}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void go(e.shiftKey ? -1 : 1);
+            else if (e.key === 'Escape') onClose();
+          }}
+        />
+      </div>
+      <span className="search-count">
+        {loading ? <Spinner size={16} /> : ids ? (ids.length ? t.search.counter(index + 1, ids.length, hasMore) : t.search.none) : ''}
+      </span>
+      <button className="icon-btn" disabled={!ids?.length || (index >= ids.length - 1 && !hasMore)} onClick={() => void go(1)} aria-label={t.search.older}>
+        <ChevronUp size={22} />
+      </button>
+      <button className="icon-btn" disabled={!ids || index <= 0} onClick={() => void go(-1)} aria-label={t.search.newer}>
+        <ChevronDown size={22} />
+      </button>
+      <button
+        className="icon-btn"
+        aria-label={t.search.toDate}
+        onClick={() => {
+          const el = dateRef.current;
+          if (!el) return;
+          try {
+            el.showPicker();
+          } catch {
+            el.click();
+          }
+        }}
+      >
+        <CalendarDays size={21} />
+      </button>
+      <input
+        ref={dateRef}
+        type="date"
+        className="hidden-date"
+        max={new Date().toISOString().slice(0, 10)}
+        onChange={(e) => {
+          if (!e.target.value) return;
+          const [y, m, d] = e.target.value.split('-').map(Number);
+          onDate(new Date(y!, m! - 1, d!).getTime());
+          e.target.value = '';
+        }}
+      />
+    </header>
+  );
+}

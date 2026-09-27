@@ -1,5 +1,6 @@
 import {
   EV,
+  MAX_PINNED_CHATS,
   MUTE_FOREVER,
   createGroupSchema,
   notificationsSchema,
@@ -29,7 +30,7 @@ import {
   rightsOf,
 } from '../permissions.js';
 import { toChat, toUser } from '../realtime.js';
-import { type UserRow, displayName, fileDTO, getUserRow, userDTO, usersByIds } from '../serialize.js';
+import { type UserRow, canInviteUser, displayName, fileDTO, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import {
   addMember,
   broadcastChat,
@@ -150,7 +151,7 @@ export default async function chatRoutes(app: FastifyInstance) {
 
     db.prepare(
       `UPDATE chats SET title = ?, description = ?, avatar_file_id = ?, is_public = ?, public_username = ?,
-       default_permissions = ?, sign_messages = ? WHERE id = ?`,
+       default_permissions = ?, sign_messages = ?, reactions_enabled = ?, comments_enabled = ? WHERE id = ?`,
     ).run(
       body.title ?? chat.title,
       body.description ?? chat.description,
@@ -159,6 +160,8 @@ export default async function chatRoutes(app: FastifyInstance) {
       publicUsername,
       body.defaultPermissions ? JSON.stringify(body.defaultPermissions) : chat.default_permissions,
       isChannel(chat) && body.signMessages !== undefined ? (body.signMessages ? 1 : 0) : chat.sign_messages,
+      body.reactionsEnabled !== undefined ? (body.reactionsEnabled ? 1 : 0) : chat.reactions_enabled,
+      isChannel(chat) && body.commentsEnabled !== undefined ? (body.commentsEnabled ? 1 : 0) : chat.comments_enabled,
       chat.id,
     );
     const channel = isChannel(chat);
@@ -266,8 +269,13 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (!me.canInvite) throw forbidden(txt.errors.cannotInvite);
     const { userIds } = parse(z.object({ userIds: z.array(z.number().int().positive()).min(1).max(100) }), req.body);
     const added: UserRow[] = [];
+    let restricted = 0;
     for (const u of usersByIds(userIds).values()) {
       if (u.is_banned || getMember(chat.id, u.id)) continue;
+      if (!canInviteUser(user, u)) {
+        restricted++;
+        continue;
+      }
       if (isChatBanned(chat.id, u.id)) {
         if (!me.rights.banUsers) continue;
         db.prepare('DELETE FROM chat_bans WHERE chat_id = ? AND user_id = ?').run(chat.id, u.id);
@@ -279,7 +287,7 @@ export default async function chatRoutes(app: FastifyInstance) {
       memberEvent(chat, user.id, txt.service.added(displayName(user), added.map(displayName).join(', ')));
       membersChanged(chat.id);
     }
-    return { added: added.length };
+    return { added: added.length, restricted };
   });
 
   app.patch<MemberParams>('/api/chats/:id/members/:userId', async (req) => {
@@ -425,6 +433,44 @@ export default async function chatRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.post<IdParams>('/api/chats/:id/pin', async (req) => {
+    const user = req.auth.user;
+    const chat = requireChat(intParam(req.params.id));
+    if (!getMember(chat.id, user.id)) throw badRequest(txt.errors.notMember);
+    const { pinned } = parse(z.object({ pinned: z.boolean() }), req.body);
+    if (pinned) {
+      const count = (
+        db.prepare('SELECT COUNT(*) c FROM chat_members WHERE user_id = ? AND pinned_at IS NOT NULL AND chat_id != ?').get(user.id, chat.id) as {
+          c: number;
+        }
+      ).c;
+      if (count >= MAX_PINNED_CHATS) throw badRequest(txt.errors.tooManyPinned(MAX_PINNED_CHATS), 'too_many_pinned');
+    }
+    db.prepare('UPDATE chat_members SET pinned_at = ?, archived = CASE WHEN ? THEN 0 ELSE archived END WHERE chat_id = ? AND user_id = ?').run(
+      pinned ? now() : null,
+      pinned ? 1 : 0,
+      chat.id,
+      user.id,
+    );
+    const dto = chatDTO(chat, user);
+    toUser(user.id, EV.chatUpdate, dto);
+    return dto;
+  });
+
+  app.post<IdParams>('/api/chats/:id/archive', async (req) => {
+    const user = req.auth.user;
+    const chat = requireChat(intParam(req.params.id));
+    if (!getMember(chat.id, user.id)) throw badRequest(txt.errors.notMember);
+    const { archived } = parse(z.object({ archived: z.boolean() }), req.body);
+    // archiving unpins, like in Telegram
+    db.prepare(
+      'UPDATE chat_members SET archived = ?, pinned_at = CASE WHEN ? THEN NULL ELSE pinned_at END WHERE chat_id = ? AND user_id = ?',
+    ).run(archived ? 1 : 0, archived ? 1 : 0, chat.id, user.id);
+    const dto = chatDTO(chat, user);
+    toUser(user.id, EV.chatUpdate, dto);
+    return dto;
+  });
+
   app.post<IdParams>('/api/chats/:id/notifications', async (req) => {
     const user = req.auth.user;
     const chat = requireChat(intParam(req.params.id));
@@ -460,7 +506,7 @@ export default async function chatRoutes(app: FastifyInstance) {
   });
 
   app.get<IdParams & { Querystring: { kind?: string; before?: string } }>('/api/chats/:id/media', async (req) => {
-    const kind = req.query.kind === 'file' ? 'file' : 'media';
+    const kind = req.query.kind === 'file' ? 'file' : req.query.kind === 'voice' ? 'voice' : 'media';
     const rows = sharedMedia(intParam(req.params.id), req.auth.user, kind, optInt(req.query.before));
     return rows.map((r) => ({ messageId: r.message_id, file: fileDTO(r) }));
   });

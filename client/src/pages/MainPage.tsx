@@ -12,7 +12,7 @@ import { get, post } from '../lib/api';
 import { connectSocket, disconnectSocket, setNavigation } from '../lib/socket';
 import { chatMembersLabel } from '../lib/format';
 import { onServiceWorkerNavigate, registerServiceWorker, syncPush } from '../lib/push';
-import { loadChats, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
+import { loadChats, loadFolders, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
 import { t } from '../strings';
 
 export default function MainPage() {
@@ -21,8 +21,10 @@ export default function MainPage() {
   const info = useStore((s) => s.info);
   const adminOpen = useStore((s) => s.adminOpen);
 
-  const chatMatch = matchPath('/c/:chatId', location.pathname);
+  const threadMatch = matchPath('/c/:chatId/t/:postId', location.pathname);
+  const chatMatch = matchPath('/c/:chatId', location.pathname) ?? threadMatch;
   const chatId = chatMatch ? Number(chatMatch.params.chatId) || null : null;
+  const threadId = threadMatch ? Number(threadMatch.params.postId) || undefined : undefined;
   const chatIdRef = useRef(chatId);
   chatIdRef.current = chatId;
 
@@ -34,6 +36,7 @@ export default function MainPage() {
     setActiveChatGetter(() => chatIdRef.current);
     connectSocket();
     loadChats().catch(toastError);
+    loadFolders().catch(() => {});
     void registerServiceWorker().then(() => syncPush());
     const offNav = onServiceWorkerNavigate((url) => navigate(url));
     return () => {
@@ -81,7 +84,7 @@ export default function MainPage() {
       <Sidebar activeChatId={chatId} />
       <main className="main">
         {chatId ? (
-          <ChatView key={chatId} chatId={chatId} />
+          <ChatView key={chatId} chatId={chatId} threadId={threadId} />
         ) : (
           <div className="empty-main">
             <div className="empty-pill">

@@ -53,6 +53,7 @@ export const isSameDay = (a: number, b: number) => sameDay(new Date(a), new Date
 
 export function lastSeen(u: UserDTO) {
   if (u.online) return t.format.online;
+  if (u.lastSeenApprox) return t.format.approx[u.lastSeenApprox];
   if (!u.lastSeenAt) return t.format.seenLongAgo;
   const diff = Date.now() - u.lastSeenAt;
   if (diff < 60_000) return t.format.seenJustNow;
@@ -105,6 +106,8 @@ export function messagePreview(m: MessageDTO | null): string {
   if (m.text) return m.text.replace(/\s+/g, ' ');
   const a = m.attachments;
   if (!a.length) return '';
+  if (a[0]!.kind === 'voice') return `🎤 ${t.voice.voiceMsg}`;
+  if (a[0]!.kind === 'round') return `📹 ${t.voice.roundMsg}`;
   if (a.every((x) => x.kind === 'photo')) return a.length > 1 ? t.format.photos(a.length) : t.format.photo;
   if (a.every((x) => x.kind === 'video')) return a.length > 1 ? t.format.videos(a.length) : t.format.video;
   if (a.every((x) => x.kind === 'file')) return a.length > 1 ? t.format.files(a.length) : a[0]!.name;

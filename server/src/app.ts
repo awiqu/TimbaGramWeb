@@ -12,6 +12,7 @@ import adminRoutes from './routes/admin.js';
 import authRoutes from './routes/auth.js';
 import chatRoutes from './routes/chats.js';
 import fileRoutes from './routes/files.js';
+import folderRoutes from './routes/folders.js';
 import messageRoutes from './routes/messages.js';
 import pushRoutes from './routes/push.js';
 import pwaRoutes from './routes/pwa.js';
@@ -56,6 +57,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(chatRoutes);
   await app.register(messageRoutes);
   await app.register(fileRoutes);
+  await app.register(folderRoutes);
   await app.register(pushRoutes);
   await app.register(pwaRoutes);
   await app.register(adminRoutes);

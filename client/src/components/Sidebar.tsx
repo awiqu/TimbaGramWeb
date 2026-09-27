@@ -1,10 +1,41 @@
-import type { ChatDTO, SearchResult } from '@timba/shared';
-import { ArrowLeft, Bell, BellOff, Check, CheckCheck, Eraser, Megaphone, Menu, Pencil, Search, Trash2, Users, X } from 'lucide-react';
+import type { ChatDTO, MessageDTO, MessageSearchResult, SearchResult } from '@timba/shared';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  Bell,
+  BellOff,
+  Check,
+  CheckCheck,
+  Eraser,
+  FolderPlus,
+  Megaphone,
+  Menu,
+  Pencil,
+  Pin,
+  PinOff,
+  Search,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { chatListTime, fullName, messagePreview } from '../lib/format';
-import { fetchChat, setNotifications, toastError, ui, upsertChat, useStore } from '../store';
+import { inFolder, sortChats } from '../lib/folders';
+import {
+  archiveChat,
+  fetchChat,
+  pinChat,
+  setNotifications,
+  setPendingJump,
+  toastError,
+  ui,
+  upsertChat,
+  useStore,
+} from '../store';
+import { ChatFoldersModal } from './Folders';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
@@ -30,40 +61,61 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
+  const [found, setFound] = useState<MessageDTO[]>([]);
   const [fabMenu, setFabMenu] = useState<{ x: number; y: number } | null>(null);
+  const folders = useStore((s) => s.folders);
+  const [tab, setTabState] = useState<number | 'all'>(() => {
+    try {
+      const v = localStorage.getItem('folderTab');
+      return v && v !== 'all' ? Number(v) : 'all';
+    } catch {
+      return 'all';
+    }
+  });
+  const setTab = (v: number | 'all') => {
+    setTabState(v);
+    try {
+      localStorage.setItem('folderTab', String(v));
+    } catch {
+      /* ignore */
+    }
+  };
+  const [showArchive, setShowArchive] = useState(false);
   const navigate = useNavigate();
 
-  const chats = useMemo(
-    () =>
-      Object.values(chatsMap)
-        .filter((c) => c.me.isMember)
-        .sort((a, b) => b.lastActivityAt - a.lastActivityAt),
-    [chatsMap],
-  );
+  const chats = useMemo(() => sortChats(Object.values(chatsMap).filter((c) => c.me.isMember)), [chatsMap]);
+  const folder = tab === 'all' ? null : (folders.find((f) => f.id === tab) ?? null);
+  const archived = chats.filter((c) => c.archived);
+  const visible = showArchive ? archived : folder ? chats.filter((c) => inFolder(c, folder)) : chats.filter((c) => !c.archived);
+  const unreadIn = (list: ChatDTO[]) => list.filter((c) => c.unreadCount > 0 && !c.me.notificationsMuted).length;
 
   useEffect(() => {
     const q = query.trim();
     if (!q) {
       setResult(null);
+      setFound([]);
       return;
     }
     const timer = setTimeout(() => {
       get<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`)
         .then(setResult)
         .catch(() => {});
+      get<MessageSearchResult>(`/api/search/messages?q=${encodeURIComponent(q)}`)
+        .then((r) => setFound(r.messages))
+        .catch(() => {});
     }, 250);
     return () => clearTimeout(timer);
   }, [query]);
 
   const q = query.trim().toLowerCase().replace(/^@/, '');
-  const local = q
+  const local: ChatDTO[] = q
     ? chats.filter(
         (c) =>
           c.title.toLowerCase().includes(q) ||
           c.peer?.username.toLowerCase().includes(q) ||
           c.publicUsername?.toLowerCase().includes(q),
       )
-    : chats;
+    : visible;
 
   const localIds = new Set(local.map((c) => c.id));
   const peerIds = new Set(local.map((c) => c.peer?.id).filter(Boolean));
@@ -84,7 +136,11 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   return (
     <>
       <div className="side-head">
-        {searching ? (
+        {showArchive && !searching ? (
+          <button className="icon-btn" onClick={() => setShowArchive(false)} aria-label={t.common.back}>
+            <ArrowLeft size={22} />
+          </button>
+        ) : searching ? (
           <button
             className="icon-btn"
             onClick={() => {
@@ -117,8 +173,39 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         </div>
       </div>
 
+      {folders.length > 0 && !searching && !showArchive && (
+        <div className="folder-tabs">
+          {[{ id: 'all' as const, title: t.folders.all, list: chats.filter((c) => !c.archived) }, ...folders.map((f) => ({ id: f.id, title: f.title, list: chats.filter((c) => inFolder(c, f)) }))].map((f) => {
+            const n = unreadIn(f.list);
+            return (
+              <button key={f.id} className={tab === f.id || (f.id === 'all' && !folder) ? 'on' : ''} onClick={() => setTab(f.id)}>
+                {f.title}
+                {n > 0 && <span className="badge">{n}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="chat-list scroll">
+        {showArchive && !searching && <div className="list-section">{t.folders.archive}</div>}
+        {!showArchive && !q && !folder && archived.length > 0 && (
+          <button className="chat-item archive-row" onClick={() => setShowArchive(true)}>
+            <span className="avatar archive-avatar">
+              <Archive size={24} />
+            </span>
+            <div className="chat-item-body">
+              <div className="chat-item-top">
+                <span className="chat-item-title">{t.folders.archive}</span>
+              </div>
+              <div className="chat-item-bottom">
+                <span className="chat-item-preview">{archived.map((c) => c.title).join(', ')}</span>
+                {unreadIn(archived) > 0 && <span className="badge muted">{unreadIn(archived)}</span>}
+              </div>
+            </div>
+          </button>
+        )}
         {!loaded && <div className="list-hint">{t.common.loading}</div>}
+        {loaded && !q && chats.length > 0 && folder && !visible.length && <div className="list-hint">{t.folders.empty}</div>}
         {loaded && !q && chats.length === 0 && (
           <div className="list-hint">
             {t.sidebar.emptyTitle}
@@ -184,7 +271,42 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                 </div>
               );
             })}
-            {!local.length && !result.users.length && !result.groups.length && (
+            {found.length > 0 && <div className="list-section">{t.search.messages}</div>}
+            {found.map((m) => {
+              const c = chatsMap[m.chatId];
+              const peer = c?.peer;
+              return (
+                <button
+                  key={`m${m.id}`}
+                  className="chat-item"
+                  onClick={() => {
+                    setPendingJump({ chatId: m.chatId, messageId: m.id });
+                    setQuery('');
+                    navigate(`/c/${m.chatId}`);
+                  }}
+                >
+                  <Avatar
+                    id={c?.type === 'private' && peer ? peer.id : m.chatId}
+                    name={c?.title ?? '?'}
+                    fileId={c?.type === 'private' ? peer?.avatarFileId : c?.avatarFileId}
+                    saved={c?.type === 'private' && peer?.id === meId}
+                  />
+                  <div className="chat-item-body">
+                    <div className="chat-item-top">
+                      <span className="chat-item-title">{c?.title ?? ''}</span>
+                      <span className="chat-item-time">{chatListTime(m.createdAt)}</span>
+                    </div>
+                    <div className="chat-item-bottom">
+                      <span className="chat-item-preview">
+                        {m.sender && c?.type === 'group' && <span className="sender">{m.sender.firstName || m.sender.username}: </span>}
+                        {messagePreview(m)}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+            {!local.length && !result.users.length && !result.groups.length && !found.length && (
               <div className="list-hint">{t.common.nothingFound}</div>
             )}
           </>
@@ -241,6 +363,8 @@ const ChatItem = memo(function ChatItem({
   const users = useStore((s) => s.users);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [confirm, setConfirm] = useState<'clear' | 'leave' | null>(null);
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const hasFolders = useStore((s) => s.folders.length > 0);
   const navigate = useNavigate();
   const press = useLongPress((x, y) => setMenu({ x, y }));
 
@@ -276,6 +400,19 @@ const ChatItem = memo(function ChatItem({
       onClick: () => last && post(`/api/chats/${chat.id}/read`, { messageId: last.id }).then(() => fetchChat(chat.id)).catch(toastError),
     });
   }
+  if (!chat.archived) {
+    items.push(
+      chat.pinnedAt
+        ? { label: t.folders.unpin, icon: <PinOff size={18} />, onClick: () => void pinChat(chat.id, false) }
+        : { label: t.folders.pin, icon: <Pin size={18} />, onClick: () => void pinChat(chat.id, true) },
+    );
+  }
+  items.push(
+    chat.archived
+      ? { label: t.folders.unarchive, icon: <ArchiveRestore size={18} />, onClick: () => void archiveChat(chat.id, false) }
+      : { label: t.folders.toArchive, icon: <Archive size={18} />, onClick: () => void archiveChat(chat.id, true) },
+  );
+  if (hasFolders) items.push({ label: t.folders.addToFolder, icon: <FolderPlus size={18} />, onClick: () => setFoldersOpen(true) });
   items.push(
     chat.me.notificationsMuted
       ? { label: t.sidebar.unmuteNotifications, icon: <Bell size={18} />, onClick: () => void setNotifications(chat.id, false) }
@@ -318,6 +455,8 @@ const ChatItem = memo(function ChatItem({
           </div>
           <div className="chat-item-bottom">
             <span className="chat-item-preview">{preview}</span>
+            {chat.unreadMentions.length > 0 && <span className="badge mention">@</span>}
+            {chat.pinnedAt && !chat.unreadCount && !chat.unreadMentions.length && <Pin size={15} className="muted-icon pin-mark" />}
             {chat.unreadCount > 0 && (
               <span className={`badge${chat.me.notificationsMuted ? ' muted' : ''}`}>
                 {chat.unreadCount > 999 ? '999+' : chat.unreadCount}
@@ -327,6 +466,7 @@ const ChatItem = memo(function ChatItem({
         </div>
       </button>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
+      {foldersOpen && <ChatFoldersModal chat={chat} onClose={() => setFoldersOpen(false)} />}
       {confirm === 'clear' && (
         <Confirm
           title={t.sidebar.clearHistory}
@@ -337,7 +477,7 @@ const ChatItem = memo(function ChatItem({
           onConfirm={async () => {
             try {
               upsertChat(await post<ChatDTO>(`/api/chats/${chat.id}/clear`));
-              useStore.setState((s) => ({ messages: { ...s.messages, [chat.id]: { items: [], hasMore: false, loading: false, loaded: true } } }));
+              useStore.setState((s) => ({ messages: { ...s.messages, [chat.id]: { items: [], hasMore: false, hasNewer: false, loading: false, loaded: true } } }));
             } catch (e) {
               toastError(e);
             }

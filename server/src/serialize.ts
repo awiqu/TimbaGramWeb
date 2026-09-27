@@ -1,4 +1,15 @@
-import type { FileDTO, FileKind, MessageDTO, MessageKind, PollDTO, UserDTO } from '@timba/shared';
+import type {
+  FileDTO,
+  FileKind,
+  LastSeenApprox,
+  MessageDTO,
+  MessageKind,
+  PollDTO,
+  Privacy,
+  ReactionDTO,
+  UserDTO,
+} from '@timba/shared';
+import { ADMIN_USERNAME } from '@timba/shared';
 import { db } from './db.js';
 import { isOnline } from './realtime.js';
 import { txt } from './strings.js';
@@ -14,6 +25,7 @@ export interface UserRow {
   is_banned: number;
   ban_reason: string;
   prefs: string;
+  privacy: string;
   created_at: number;
   last_seen_at: number | null;
 }
@@ -30,6 +42,7 @@ export interface FileRow {
   width: number | null;
   height: number | null;
   duration: number | null;
+  waveform: string | null;
   created_at: number;
 }
 
@@ -44,6 +57,7 @@ export interface MessageRow {
   forwarded_from_name: string | null;
   signature: string | null;
   poll_id: number | null;
+  thread_id: number | null;
   edited_at: number | null;
   created_at: number;
 }
@@ -64,17 +78,67 @@ export interface PollRow {
   created_at: number;
 }
 
-export function userDTO(r: UserRow): UserDTO {
+export const DEFAULT_PRIVACY: Privacy = { lastSeen: 'everybody', avatar: 'everybody', groupInvites: 'everybody' };
+
+export function parsePrivacy(r: Pick<UserRow, 'privacy'>): Privacy {
+  return { ...DEFAULT_PRIVACY, ...JSON.parse(r.privacy || '{}') };
+}
+
+/** "last seen recently" & co. for users who hide the exact time (like Telegram) */
+export function lastSeenApprox(online: boolean, lastSeenAt: number | null): LastSeenApprox {
+  if (online) return 'recently';
+  if (!lastSeenAt) return 'long';
+  const days = (Date.now() - lastSeenAt) / 86400_000;
+  if (days < 3) return 'recently';
+  if (days < 7) return 'week';
+  if (days < 30) return 'month';
+  return 'long';
+}
+
+/**
+ * Public view of a user. Applies the owner's privacy settings unless `self` is set;
+ * `blocked` (the owner blocked the viewer) hides the avatar and last seen, too.
+ */
+export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean } = {}): UserDTO {
+  const privacy = parsePrivacy(r);
+  const online = isOnline(r.id);
+  const hideSeen = !opts.self && (privacy.lastSeen === 'nobody' || !!opts.blocked);
+  const hideAvatar = !opts.self && (privacy.avatar === 'nobody' || !!opts.blocked);
   return {
     id: r.id,
     username: r.username,
     firstName: r.first_name,
     lastName: r.last_name,
     bio: r.bio,
-    avatarFileId: r.avatar_file_id,
-    lastSeenAt: r.last_seen_at,
-    online: isOnline(r.id),
+    avatarFileId: hideAvatar ? null : r.avatar_file_id,
+    lastSeenAt: hideSeen ? null : r.last_seen_at,
+    online: hideSeen ? false : online,
+    lastSeenApprox: hideSeen ? (opts.blocked ? 'long' : lastSeenApprox(online, r.last_seen_at ?? r.created_at)) : null,
   };
+}
+
+/** Did `ownerId` block `viewerId`? */
+export function isBlockedBy(ownerId: number, viewerId: number): boolean {
+  return !!db.prepare('SELECT 1 FROM user_blocks WHERE user_id = ? AND blocked_id = ?').get(ownerId, viewerId);
+}
+
+/** May `actor` add `target` to a group? (privacy "groupInvites" and blocks; the global admin always may) */
+export function canInviteUser(actor: UserRow, target: UserRow): boolean {
+  if (actor.username.toLowerCase() === ADMIN_USERNAME) return true;
+  if (isBlockedBy(target.id, actor.id)) return false;
+  return parsePrivacy(target).groupInvites !== 'nobody';
+}
+
+export function blockedIdsOf(userId: number): number[] {
+  return (db.prepare('SELECT blocked_id FROM user_blocks WHERE user_id = ?').all(userId) as { blocked_id: number }[]).map(
+    (r) => r.blocked_id,
+  );
+}
+
+/** userDTO as seen by a specific viewer (blocks + privacy). */
+export function userDTOFor(r: UserRow, viewerId: number): UserDTO {
+  if (r.id === viewerId) return userDTO(r, { self: true });
+  return userDTO(r, { blocked: isBlockedBy(r.id, viewerId) });
 }
 
 export function displayName(r: Pick<UserRow, 'first_name' | 'last_name' | 'username'>): string {
@@ -112,6 +176,7 @@ export function fileDTO(r: FileRow): FileDTO {
     height: r.height,
     duration: r.duration,
     hasThumb: !!r.thumb_path,
+    waveform: r.waveform ? (JSON.parse(r.waveform) as number[]) : null,
   };
 }
 
@@ -220,18 +285,23 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
   const chatIds = [...new Set([...rows.map((r) => r.chat_id), ...[...replies.values()].map((r) => r.chat_id)])];
   const chats = new Map(
     (
-      db.prepare(`SELECT id, type, title FROM chats WHERE id IN (${ph(chatIds.length)})`).all(...chatIds) as {
+      db
+        .prepare(`SELECT id, type, title, comments_enabled FROM chats WHERE id IN (${ph(chatIds.length)})`)
+        .all(...chatIds) as {
         id: number;
         type: string;
         title: string;
+        comments_enabled: number;
       }[]
     ).map((c) => [c.id, c]),
   );
   const isChannelMsg = (r: MessageRow) => chats.get(r.chat_id)?.type === 'channel';
+  /** a channel post (not a comment under it) */
+  const isPost = (r: MessageRow) => isChannelMsg(r) && r.thread_id === null;
 
   // channel views: members that have read up to the post (always at least 1 — the author)
   const views = new Map<number, number>();
-  for (const chatId of new Set(rows.filter(isChannelMsg).map((r) => r.chat_id))) {
+  for (const chatId of new Set(rows.filter(isPost).map((r) => r.chat_id))) {
     const reads = (
       db.prepare('SELECT last_read_id FROM chat_members WHERE chat_id = ?').all(chatId) as { last_read_id: number }[]
     ).map((m) => m.last_read_id);
@@ -245,11 +315,62 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
   );
   const polls = pollsDTO(pollIds, viewerId);
 
+  // reactions, grouped by emoji, most popular first
+  const reactRows = db
+    .prepare(
+      `SELECT message_id, user_id, emoji, created_at FROM message_reactions WHERE message_id IN (${ph(ids.length)})
+       ORDER BY created_at DESC`,
+    )
+    .all(...ids) as { message_id: number; user_id: number; emoji: string; created_at: number }[];
+
+  // comments under channel posts
+  const postIds = rows.filter((r) => isPost(r) && r.kind !== 'service' && chats.get(r.chat_id)?.comments_enabled).map((r) => r.id);
+  const commentCounts = new Map<number, number>();
+  const commenterIds = new Map<number, number[]>();
+  if (postIds.length) {
+    const cc = db
+      .prepare(`SELECT thread_id, COUNT(*) c FROM messages WHERE thread_id IN (${ph(postIds.length)}) GROUP BY thread_id`)
+      .all(...postIds) as { thread_id: number; c: number }[];
+    for (const c of cc) commentCounts.set(c.thread_id, c.c);
+    const recent = db
+      .prepare(
+        `SELECT thread_id, sender_id FROM messages WHERE thread_id IN (${ph(postIds.length)}) AND sender_id IS NOT NULL
+         GROUP BY thread_id, sender_id ORDER BY MAX(id) DESC`,
+      )
+      .all(...postIds) as { thread_id: number; sender_id: number }[];
+    for (const r of recent) {
+      const list = commenterIds.get(r.thread_id) ?? [];
+      if (list.length < 3) list.push(r.sender_id);
+      commenterIds.set(r.thread_id, list);
+    }
+  }
+
   const users = usersByIds(
-    [...rows.map((r) => r.sender_id), ...[...replies.values()].map((r) => r.sender_id)].filter(
-      (x): x is number => x != null,
-    ),
+    [
+      ...rows.map((r) => r.sender_id),
+      ...[...replies.values()].map((r) => r.sender_id),
+      ...reactRows.map((r) => r.user_id),
+      ...[...commenterIds.values()].flat(),
+    ].filter((x): x is number => x != null),
   );
+
+  const reactionsOf = (r: MessageRow): ReactionDTO[] => {
+    const list = reactRows.filter((x) => x.message_id === r.id);
+    if (!list.length) return [];
+    const anonymous = isPost(r);
+    const by = new Map<string, ReactionDTO & { first: number }>();
+    for (const x of list) {
+      const cur = by.get(x.emoji) ?? { emoji: x.emoji, count: 0, recent: [], first: x.created_at };
+      cur.count++;
+      cur.first = Math.min(cur.first, x.created_at);
+      if (!anonymous && cur.recent.length < 3 && users.has(x.user_id)) cur.recent.push(userDTO(users.get(x.user_id)!));
+      if (viewerId !== undefined) cur.mine = cur.mine || x.user_id === viewerId;
+      by.set(x.emoji, cur);
+    }
+    return [...by.values()]
+      .sort((a, b) => b.count - a.count || a.first - b.first)
+      .map(({ first: _f, ...rest }) => (viewerId === undefined ? rest : { ...rest, mine: !!rest.mine }));
+  };
 
   return rows.map((r) => {
     let replyTo: MessageDTO['replyTo'] = null;
@@ -258,9 +379,11 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       if (rep) {
         const su = rep.sender_id ? users.get(rep.sender_id) : undefined;
         const pollQ = rep.poll_id ? polls.get(rep.poll_id)?.question : undefined;
+        const repIsPost = isChannelMsg(rep) && rep.thread_id === null;
         replyTo = {
           id: rep.id,
-          senderName: isChannelMsg(rep)
+          senderId: repIsPost ? null : rep.sender_id,
+          senderName: repIsPost
             ? (chats.get(rep.chat_id)?.title ?? '')
             : su
               ? displayName(su)
@@ -270,12 +393,20 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
           deleted: false,
         };
       } else {
-        replyTo = { id: r.reply_to_id, senderName: '', text: txt.labels.deletedMessage, kind: 'text', deleted: true };
+        replyTo = {
+          id: r.reply_to_id,
+          senderId: null,
+          senderName: '',
+          text: txt.labels.deletedMessage,
+          kind: 'text',
+          deleted: true,
+        };
       }
     }
-    const channel = isChannelMsg(r);
-    const post = channel && r.kind !== 'service';
-    const showSender = !channel || (viewerId !== undefined && r.sender_id === viewerId);
+    // channel posts hide the admin who wrote them; comments show their authors
+    const hidden = isChannelMsg(r) && r.thread_id === null;
+    const post = hidden && r.kind !== 'service';
+    const showSender = !hidden || (viewerId !== undefined && r.sender_id === viewerId);
     const sender = showSender && r.sender_id ? users.get(r.sender_id) : undefined;
     return {
       id: r.id,
@@ -290,6 +421,10 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       poll: r.poll_id ? (polls.get(r.poll_id) ?? null) : null,
       signature: post ? r.signature : null,
       views: post ? (views.get(r.id) ?? 1) : null,
+      reactions: reactionsOf(r),
+      threadId: r.thread_id,
+      commentCount: postIds.includes(r.id) ? (commentCounts.get(r.id) ?? 0) : null,
+      commenters: (commenterIds.get(r.id) ?? []).filter((id) => users.has(id)).map((id) => userDTO(users.get(id)!)),
       editedAt: r.edited_at,
       createdAt: r.created_at,
     };

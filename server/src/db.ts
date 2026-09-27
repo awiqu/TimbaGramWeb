@@ -167,6 +167,77 @@ const migrations: string[] = [
   );
   CREATE INDEX idx_push_user ON push_subscriptions(user_id);
   `,
+  // v3: reactions, mentions, read receipts, folders, blocks, privacy, voice, comments, full-text search
+  `
+  CREATE TABLE message_reactions (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, user_id)
+  );
+
+  CREATE TABLE message_mentions (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (message_id, user_id)
+  );
+  CREATE INDEX idx_mentions_user ON message_mentions(user_id, chat_id, message_id);
+
+  CREATE TABLE read_log (
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    up_to_id INTEGER NOT NULL,
+    read_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_read_log ON read_log(chat_id, up_to_id);
+
+  CREATE TABLE chat_folders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    filters TEXT NOT NULL DEFAULT '{}',
+    include_ids TEXT NOT NULL DEFAULT '[]',
+    exclude_ids TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_folders_user ON chat_folders(user_id, position);
+
+  CREATE TABLE user_blocks (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, blocked_id)
+  );
+  CREATE INDEX idx_blocks_blocked ON user_blocks(blocked_id);
+
+  ALTER TABLE chat_members ADD COLUMN pinned_at INTEGER;
+  ALTER TABLE chat_members ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chats ADD COLUMN reactions_enabled INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE chats ADD COLUMN comments_enabled INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE messages ADD COLUMN thread_id INTEGER REFERENCES messages(id) ON DELETE CASCADE;
+  CREATE INDEX idx_messages_thread ON messages(thread_id, id) WHERE thread_id IS NOT NULL;
+  ALTER TABLE users ADD COLUMN privacy TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE files ADD COLUMN waveform TEXT;
+
+  CREATE VIRTUAL TABLE messages_fts USING fts5(
+    text, content='messages', content_rowid='id', tokenize='unicode61 remove_diacritics 0'
+  );
+  INSERT INTO messages_fts(rowid, text) SELECT id, text FROM messages WHERE kind != 'service' AND text != '';
+  CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages WHEN new.kind != 'service' AND new.text != '' BEGIN
+    INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text);
+  END;
+  CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages WHEN old.kind != 'service' AND old.text != '' BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.id, old.text);
+  END;
+  CREATE TRIGGER messages_fts_au AFTER UPDATE OF text ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, text)
+      SELECT 'delete', old.id, old.text WHERE old.kind != 'service' AND old.text != '';
+    INSERT INTO messages_fts(rowid, text) SELECT new.id, new.text WHERE new.kind != 'service' AND new.text != '';
+  END;
+  `,
 ];
 
 export function initDb(file: string): DB {

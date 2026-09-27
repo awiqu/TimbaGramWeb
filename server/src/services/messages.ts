@@ -1,7 +1,9 @@
-import { EV, MESSAGES_PAGE } from '@timba/shared';
+import type { MessageSearchResult, ReaderDTO } from '@timba/shared';
+import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/shared';
+import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { type ChatRow, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
+import { type ChatRow, getChat, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
 import { notifyNewMessage } from '../push.js';
 import { toChat, toChatExcept, toUser } from '../realtime.js';
 import {
@@ -11,30 +13,98 @@ import {
   displayName,
   getMessageRow,
   getUserRow,
+  isBlockedBy,
   messageDTO,
   messagesDTO,
+  userDTO,
+  usersByIds,
 } from '../serialize.js';
 import { serviceMessage, touchChat } from './chats.js';
 import { txt } from '../strings.js';
 
-export function listMessages(chatId: number, viewer: UserRow, opts: { before?: number; after?: number; limit?: number }) {
+export interface ListOptions {
+  before?: number;
+  after?: number;
+  /** load a window centered on this message */
+  around?: number;
+  /** load a window around the first message sent at or after this time */
+  date?: number;
+  limit?: number;
+  /** comments under a channel post instead of the main feed */
+  threadId?: number;
+}
+
+export function listMessages(chatId: number, viewer: UserRow, opts: ListOptions) {
   const limit = Math.min(Math.max(opts.limit ?? MESSAGES_PAGE, 1), 100);
-  const hidden = 'id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)';
-  let rows: MessageRow[];
-  if (opts.after) {
-    rows = db
-      .prepare(`SELECT * FROM messages WHERE chat_id = @chat AND id > @after AND ${hidden} ORDER BY id ASC LIMIT @limit`)
-      .all({ chat: chatId, after: opts.after, viewer: viewer.id, limit }) as MessageRow[];
-  } else {
-    rows = (
+  const where = `chat_id = @chat AND ${opts.threadId ? 'thread_id = @thread' : 'thread_id IS NULL'}
+    AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)`;
+  const params = { chat: chatId, thread: opts.threadId ?? null, viewer: viewer.id, limit };
+  const older = (before: number, n: number) =>
+    (
       db
-        .prepare(
-          `SELECT * FROM messages WHERE chat_id = @chat AND id < @before AND ${hidden} ORDER BY id DESC LIMIT @limit`,
-        )
-        .all({ chat: chatId, before: opts.before ?? Number.MAX_SAFE_INTEGER, viewer: viewer.id, limit }) as MessageRow[]
+        .prepare(`SELECT * FROM messages WHERE ${where} AND id < @before ORDER BY id DESC LIMIT @n`)
+        .all({ ...params, before, n }) as MessageRow[]
     ).reverse();
+  const newer = (after: number, n: number) =>
+    db
+      .prepare(`SELECT * FROM messages WHERE ${where} AND id > @after ORDER BY id ASC LIMIT @n`)
+      .all({ ...params, after, n }) as MessageRow[];
+
+  let around = opts.around;
+  if (!around && opts.date) {
+    const first = db
+      .prepare(`SELECT id FROM messages WHERE ${where} AND created_at >= @date ORDER BY id ASC LIMIT 1`)
+      .get({ ...params, date: opts.date }) as { id: number } | undefined;
+    around = first?.id;
+    if (!around) return messagesDTO(older(Number.MAX_SAFE_INTEGER, limit), viewer.id);
+  }
+
+  let rows: MessageRow[];
+  if (around) {
+    const half = Math.floor(limit / 2);
+    rows = [...older(around + 1, half + 1), ...newer(around, half)];
+  } else if (opts.after) {
+    rows = newer(opts.after, limit);
+  } else {
+    rows = older(opts.before ?? Number.MAX_SAFE_INTEGER, limit);
   }
   return messagesDTO(rows, viewer.id);
+}
+
+/** Words of the query as FTS5 prefix terms: `привет мир` -> `"привет"* "мир"*` (all must match). */
+function ftsQuery(q: string): string | null {
+  const words = q
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}_]+/gu, ''))
+    .filter(Boolean)
+    .slice(0, 8);
+  return words.length ? words.map((w) => `"${w}"*`).join(' ') : null;
+}
+
+const SEARCH_PAGE = 40;
+
+/** Full-text search in one chat (chatId) or in every chat the viewer is a member of. */
+export function searchMessages(viewer: UserRow, q: string, opts: { chatId?: number; before?: number }): MessageSearchResult {
+  const match = ftsQuery(q);
+  if (!match) return { messages: [], hasMore: false };
+  if (opts.chatId) requireView(opts.chatId, viewer);
+  const rows = db
+    .prepare(
+      `SELECT m.* FROM messages_fts f JOIN messages m ON m.id = f.rowid
+       WHERE messages_fts MATCH @match AND m.id < @before AND m.thread_id IS NULL
+       AND ${opts.chatId ? 'm.chat_id = @chat' : 'm.chat_id IN (SELECT chat_id FROM chat_members WHERE user_id = @viewer)'}
+       AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)
+       ORDER BY m.id DESC LIMIT @limit`,
+    )
+    .all({
+      match,
+      before: opts.before ?? Number.MAX_SAFE_INTEGER,
+      chat: opts.chatId ?? null,
+      viewer: viewer.id,
+      limit: SEARCH_PAGE + 1,
+    }) as MessageRow[];
+  return { messages: messagesDTO(rows.slice(0, SEARCH_PAGE), viewer.id), hasMore: rows.length > SEARCH_PAGE };
 }
 
 function loadOwnFiles(fileIds: string[], user: UserRow): FileRow[] {
@@ -60,6 +130,7 @@ export function insertMessage(
     fwdId?: number | null;
     fwdName?: string | null;
     pollId?: number | null;
+    threadId?: number | null;
   },
 ): MessageRow {
   const t = now();
@@ -67,8 +138,8 @@ export function insertMessage(
     const res = db
       .prepare(
         `INSERT INTO messages (chat_id, sender_id, kind, text, reply_to_id, forwarded_from_id, forwarded_from_name,
-           signature, poll_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           signature, poll_id, thread_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         chat.id,
@@ -78,18 +149,55 @@ export function insertMessage(
         data.replyToId ?? null,
         data.fwdId ?? null,
         data.fwdName ?? null,
-        isChannel(chat) && chat.sign_messages ? displayName(sender) : null,
+        isChannel(chat) && chat.sign_messages && !data.threadId ? displayName(sender) : null,
         data.pollId ?? null,
+        data.threadId ?? null,
         t,
       );
     const mid = Number(res.lastInsertRowid);
     const ins = db.prepare('INSERT INTO message_files (message_id, file_id, position) VALUES (?, ?, ?)');
     data.files.forEach((f, i) => ins.run(mid, f.id, i));
-    db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(mid, chat.id, sender.id);
-    touchChat(chat.id, t);
+    if (!data.threadId) {
+      db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(mid, chat.id, sender.id);
+      touchChat(chat.id, t);
+      // a new message brings an archived chat back unless its notifications are off (Telegram)
+      db.prepare('UPDATE chat_members SET archived = 0 WHERE chat_id = ? AND archived = 1 AND notify_muted = 0').run(chat.id);
+    }
+    // mentions exist in groups and in comments; forwarded text mentions nobody
+    if ((chat.type === 'group' || data.threadId) && !data.fwdName) saveMentions(chat, sender, mid, data.text, data.replyToId);
     return mid;
   })();
   return getMessageRow(id)!;
+}
+
+const MENTION_RE = /(?:^|[^a-zA-Z0-9_])@([a-zA-Z][a-zA-Z0-9_]{2,31})/g;
+
+/** Members named with @username, plus the author of the replied message. */
+function saveMentions(chat: ChatRow, sender: UserRow, messageId: number, text: string, replyToId?: number | null) {
+  const ids = new Set<number>();
+  const names = [...new Set([...text.matchAll(MENTION_RE)].map((m) => m[1]!.toLowerCase()))].slice(0, 50);
+  if (names.length) {
+    const rows = db
+      .prepare(
+        `SELECT u.id FROM users u JOIN chat_members m ON m.user_id = u.id AND m.chat_id = ?
+         WHERE lower(u.username) IN (${names.map(() => '?').join(',')})`,
+      )
+      .all(chat.id, ...names) as { id: number }[];
+    for (const r of rows) ids.add(r.id);
+  }
+  if (replyToId) {
+    const r = getMessageRow(replyToId);
+    if (r?.sender_id && getMember(chat.id, r.sender_id)) ids.add(r.sender_id);
+  }
+  ids.delete(sender.id);
+  const ins = db.prepare('INSERT OR IGNORE INTO message_mentions (message_id, chat_id, user_id) VALUES (?, ?, ?)');
+  for (const id of ids) ins.run(messageId, chat.id, id);
+}
+
+export function mentionedIn(messageId: number): number[] {
+  return (db.prepare('SELECT user_id FROM message_mentions WHERE message_id = ?').all(messageId) as { user_id: number }[]).map(
+    (r) => r.user_id,
+  );
 }
 
 /**
@@ -102,8 +210,21 @@ export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, 
   const pub = { ...messageDTO(row), clientId };
   toChatExcept(chat.id, sender.id, EV.messageNew, pub);
   toUser(sender.id, EV.messageNew, own);
-  notifyNewMessage(chat, sender, pub);
+  notifyNewMessage(chat, sender, pub, mentionedIn(row.id));
   return own;
+}
+
+/** In a private chat nobody writes past a block, in either direction. */
+export function assertNotBlocked(chat: ChatRow, user: UserRow) {
+  if (chat.type !== 'private') return;
+  const peer = (
+    db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ?').get(chat.id, user.id) as
+      | { user_id: number }
+      | undefined
+  )?.user_id;
+  if (!peer) return;
+  if (isBlockedBy(user.id, peer)) throw forbidden(txt.errors.youBlocked, 'you_blocked');
+  if (isBlockedBy(peer, user.id)) throw forbidden(txt.errors.blockedByUser, 'blocked_by_user');
 }
 
 export function replyTarget(chat: ChatRow, replyToId: number | null | undefined): number | null {
@@ -115,15 +236,60 @@ export function replyTarget(chat: ChatRow, replyToId: number | null | undefined)
 export function sendMessage(
   chatId: number,
   user: UserRow,
-  input: { text: string; replyToId?: number | null; fileIds: string[]; clientId?: string },
+  input: { text: string; replyToId?: number | null; fileIds: string[]; clientId?: string; threadId?: number | null },
 ) {
   const chat = requireView(chatId, user);
+  if (input.threadId) return sendComment(chat, user, input as typeof input & { threadId: number });
   const me = membership(chat, user);
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   if (input.fileIds.length && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
+  assertNotBlocked(chat, user);
   const files = loadOwnFiles(input.fileIds, user);
   const row = insertMessage(chat, user, { text: input.text.trim(), replyToId: replyTarget(chat, input.replyToId), files });
   return publishMessage(chat, user, row, input.clientId);
+}
+
+/** The channel post whose comments are requested; throws unless comments are open. */
+export function requirePost(chat: ChatRow, postId: number): MessageRow {
+  const post = getMessageRow(postId);
+  if (!post || post.chat_id !== chat.id || post.thread_id !== null || post.kind === 'service') {
+    throw notFound(txt.errors.messageNotFound);
+  }
+  if (!isChannel(chat) || !chat.comments_enabled) throw forbidden(txt.errors.commentsOff);
+  return post;
+}
+
+/** Channel subscribers may comment; the post shows the new counter to everybody. */
+function sendComment(
+  chat: ChatRow,
+  user: UserRow,
+  input: { text: string; replyToId?: number | null; fileIds: string[]; clientId?: string; threadId: number },
+) {
+  const post = requirePost(chat, input.threadId);
+  if (!getMember(chat.id, user.id) && !isAdmin(user)) throw forbidden(txt.errors.subscribeToComment);
+  const files = loadOwnFiles(input.fileIds, user);
+  let replyToId = input.replyToId ?? null;
+  if (replyToId) {
+    const r = getMessageRow(replyToId);
+    if (!r || (r.thread_id !== post.id && r.id !== post.id)) replyToId = null;
+  }
+  const row = insertMessage(chat, user, { text: input.text.trim(), replyToId, files, threadId: post.id });
+  const own = publishMessage(chat, user, row, input.clientId);
+  postChanged(post.id);
+  return own;
+}
+
+/** Re-send a post after its comments changed (counter, avatars). */
+function postChanged(postId: number) {
+  const post = getMessageRow(postId);
+  if (post) toChat(post.chat_id, EV.messageEdit, messageDTO(post));
+}
+
+export function getMessage(messageId: number, user: UserRow) {
+  const m = getMessageRow(messageId);
+  if (!m) throw notFound(txt.errors.messageNotFound);
+  requireView(m.chat_id, user);
+  return messageDTO(m, user.id);
 }
 
 export function editMessage(messageId: number, user: UserRow, text: string) {
@@ -134,7 +300,10 @@ export function editMessage(messageId: number, user: UserRow, text: string) {
   const chat = requireView(m.chat_id, user);
   const me = membership(chat, user);
   // in channels admins with the right may edit any post
-  const canEdit = m.sender_id === user.id ? me.canSend : isChannel(chat) && me.rights.editMessages;
+  const canEdit =
+    m.sender_id === user.id
+      ? m.thread_id !== null || me.canSend
+      : isChannel(chat) && m.thread_id === null && me.rights.editMessages;
   if (!canEdit) throw forbidden(txt.errors.cannotEditMessage);
   const trimmed = text.trim();
   if (!trimmed && m.kind !== 'media') throw badRequest(txt.errors.emptyMessage);
@@ -166,6 +335,7 @@ export function deleteMessages(ids: number[], user: UserRow, forAll: boolean) {
     if (forAll) {
       db.prepare(`DELETE FROM messages WHERE id IN (${mids.map(() => '?').join(',')})`).run(...mids);
       toChat(chatId, EV.messageDelete, { chatId, ids: mids });
+      for (const post of new Set(msgs.map((m) => m.thread_id).filter((x): x is number => x !== null))) postChanged(post);
     } else {
       const ins = db.prepare('INSERT OR IGNORE INTO message_hidden (message_id, user_id) VALUES (?, ?)');
       db.transaction(() => mids.forEach((id) => ins.run(id, user.id)))();
@@ -179,6 +349,7 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
   const target = requireView(toChatId, user);
   const tm = membership(target, user);
   if (!tm.canSend) throw forbidden(txt.errors.cannotWrite);
+  assertNotBlocked(target, user);
   const rows = db
     .prepare(
       `SELECT * FROM messages WHERE chat_id = ? AND kind != 'service' AND id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,
@@ -194,7 +365,7 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
     let fwdId = r.forwarded_from_id;
     let fwdName = r.forwarded_from_name;
     if (!fwdName) {
-      if (isChannel(source)) {
+      if (isChannel(source) && r.thread_id === null) {
         // posts are forwarded "from the channel", never from the admin who wrote them
         fwdId = null;
         fwdName = source.title;
@@ -217,14 +388,59 @@ export function markRead(chatId: number, user: UserRow, messageId: number) {
   const maxId = (db.prepare('SELECT COALESCE(MAX(id), 0) id FROM messages WHERE chat_id = ?').get(chatId) as { id: number }).id;
   const id = Math.min(messageId, maxId);
   db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(id, chatId, user.id);
+  // remember when, for "who read" in small groups
+  const chat = getChat(chatId);
+  if (chat?.type === 'group' && memberCount(chatId) <= READERS_MAX_MEMBERS) {
+    db.prepare('INSERT INTO read_log (chat_id, user_id, up_to_id, read_at) VALUES (?, ?, ?, ?)').run(chatId, user.id, id, now());
+  }
   toChat(chatId, EV.messageRead, { chatId, userId: user.id, lastReadId: id });
+}
+
+const memberCount = (chatId: number) =>
+  (db.prepare('SELECT COUNT(*) c FROM chat_members WHERE chat_id = ?').get(chatId) as { c: number }).c;
+
+/** Who has read the user's own message (small groups, recent messages only — like Telegram). */
+export function messageReaders(messageId: number, user: UserRow): ReaderDTO[] {
+  const m = getMessageRow(messageId);
+  if (!m) throw notFound(txt.errors.messageNotFound);
+  const chat = requireView(m.chat_id, user);
+  if (m.sender_id !== user.id || chat.type !== 'group') throw forbidden(txt.errors.readersUnavailable);
+  if (memberCount(chat.id) > READERS_MAX_MEMBERS || m.created_at < now() - READERS_DAYS * 86400_000) {
+    throw forbidden(txt.errors.readersUnavailable);
+  }
+  const rows = db
+    .prepare(
+      `SELECT l.user_id, MIN(l.read_at) read_at FROM read_log l
+       JOIN chat_members cm ON cm.chat_id = l.chat_id AND cm.user_id = l.user_id
+       WHERE l.chat_id = ? AND l.up_to_id >= ? AND l.user_id != ?
+       GROUP BY l.user_id ORDER BY read_at DESC`,
+    )
+    .all(chat.id, m.id, user.id) as { user_id: number; read_at: number }[];
+  const users = usersByIds(rows.map((r) => r.user_id));
+  return rows.filter((r) => users.has(r.user_id)).map((r) => ({ user: userDTO(users.get(r.user_id)!), readAt: r.read_at }));
+}
+
+let cleanup: ReturnType<typeof setInterval> | null = null;
+/** Hourly housekeeping: read receipts are only kept for READERS_DAYS. */
+export function startCleanupTimer() {
+  if (cleanup) return;
+  const run = () => {
+    try {
+      db.prepare('DELETE FROM read_log WHERE read_at < ?').run(now() - READERS_DAYS * 86400_000);
+    } catch {
+      /* db closed during shutdown */
+    }
+  };
+  run();
+  cleanup = setInterval(run, 3600_000);
+  cleanup.unref();
 }
 
 export function setPinned(chatId: number, messageId: number, user: UserRow, pinned: boolean) {
   const chat = requireView(chatId, user);
   if (!membership(chat, user).canPin) throw forbidden(txt.errors.cannotPin);
   const m = getMessageRow(messageId);
-  if (!m || m.chat_id !== chatId) throw notFound(txt.errors.messageNotFound);
+  if (!m || m.chat_id !== chatId || m.thread_id !== null) throw notFound(txt.errors.messageNotFound);
   if (pinned) {
     db.prepare('INSERT OR IGNORE INTO pinned_messages (chat_id, message_id, pinned_at) VALUES (?, ?, ?)').run(chatId, messageId, now());
     if (chat.type !== 'private') {
@@ -248,14 +464,14 @@ export function setPinned(chatId: number, messageId: number, user: UserRow, pinn
   toChat(chatId, EV.pinsChanged, { chatId, pinned: pins });
 }
 
-export function sharedMedia(chatId: number, viewer: UserRow, kind: 'media' | 'file', before?: number) {
+export function sharedMedia(chatId: number, viewer: UserRow, kind: 'media' | 'file' | 'voice', before?: number) {
   requireView(chatId, viewer);
-  const kinds = kind === 'media' ? "('photo','video')" : "('file')";
+  const kinds = kind === 'media' ? "('photo','video')" : kind === 'voice' ? "('voice','round')" : "('file')";
   const rows = db
     .prepare(
       `SELECT f.*, m.id AS message_id FROM message_files mf
        JOIN messages m ON m.id = mf.message_id JOIN files f ON f.id = mf.file_id
-       WHERE m.chat_id = ? AND f.kind IN ${kinds} AND m.id < ?
+       WHERE m.chat_id = ? AND m.thread_id IS NULL AND f.kind IN ${kinds} AND m.id < ?
        AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
        ORDER BY m.id DESC, mf.position LIMIT 60`,
     )

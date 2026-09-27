@@ -15,6 +15,22 @@ export const POLL_QUESTION_MAX = 255;
 export const POLL_OPTION_MAX = 100;
 export const POLL_EXPLANATION_MAX = 200;
 
+/** Reactions; the first QUICK_REACTIONS are offered in the message menu */
+export const REACTIONS = [
+  '👍', '❤️', '🔥', '😂', '😮', '😢', '👎',
+  '🎉', '🤩', '👏', '🙏', '🤔', '🤯', '😱', '🤬', '💩', '🤡', '🥰', '😍', '😁',
+  '🤝', '💯', '⚡', '🏆', '🍓', '🍾', '💔', '🥴', '😴', '🙈', '🗿', '👀',
+] as const;
+export const QUICK_REACTIONS = 7;
+export const MAX_PINNED_CHATS = 5;
+export const MAX_FOLDERS = 10;
+/** "who read" is shown in groups up to this size, for messages up to READERS_DAYS old */
+export const READERS_MAX_MEMBERS = 100;
+export const READERS_DAYS = 7;
+export const VOICE_MAX_SECONDS = 15 * 60;
+export const ROUND_MAX_SECONDS = 60;
+export const WAVEFORM_BARS = 48;
+
 
 
 /** Socket.IO event names (server -> client) */
@@ -28,6 +44,8 @@ export const EV = {
   membersChanged: 'chat:members',
   pinsChanged: 'chat:pins',
   pollUpdate: 'poll:update',
+  reactions: 'message:reactions',
+  foldersUpdate: 'folders:update',
   typing: 'typing',
   presence: 'presence',
   userUpdate: 'user:update',

@@ -486,3 +486,304 @@ describe('pwa', () => {
     expect((await app.inject({ method: 'GET', url: '/api/icon/7' })).statusCode).toBe(404);
   });
 });
+
+describe('reactions', () => {
+  it('one reaction per user, switchable, can be turned off; anonymous in channels', async () => {
+    const a = await register('reacta');
+    const b = await register('reactb');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'R', memberIds: [b.id] })).body;
+    const m = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'react me' })).body;
+
+    const r1 = await b.req('POST', `/api/messages/${m.id}/reaction`, { emoji: '👍' });
+    expect(r1.body).toEqual([expect.objectContaining({ emoji: '👍', count: 1, mine: true })]);
+    await a.req('POST', `/api/messages/${m.id}/reaction`, { emoji: '👍' });
+    // switching replaces the previous reaction
+    const r2 = await b.req('POST', `/api/messages/${m.id}/reaction`, { emoji: '🔥' });
+    expect(r2.body.map((x: { emoji: string; count: number }) => [x.emoji, x.count])).toEqual([
+      ['👍', 1],
+      ['🔥', 1],
+    ]);
+    expect((await b.req('POST', `/api/messages/${m.id}/reaction`, { emoji: 'not-an-emoji' })).status).toBe(400);
+
+    const list = (await a.req('GET', `/api/chats/${g.id}/messages`)).body.find((x: { id: number }) => x.id === m.id);
+    expect(list.reactions.find((x: { emoji: string }) => x.emoji === '👍').mine).toBe(true);
+    expect(list.reactions.find((x: { emoji: string }) => x.emoji === '🔥').recent[0].id).toBe(b.id);
+    const who = (await a.req('GET', `/api/messages/${m.id}/reactions`)).body;
+    expect(who).toHaveLength(2);
+
+    const del = await b.req('DELETE', `/api/messages/${m.id}/reaction`);
+    expect(del.body).toHaveLength(1);
+
+    await a.req('PATCH', `/api/chats/${g.id}`, { reactionsEnabled: false });
+    expect((await b.req('POST', `/api/messages/${m.id}/reaction`, { emoji: '👍' })).status).toBe(403);
+
+    const c = (await a.req('POST', '/api/chats/channel', { title: 'RC', memberIds: [b.id] })).body;
+    const post = (await a.req('POST', `/api/chats/${c.id}/messages`, { text: 'post' })).body;
+    await b.req('POST', `/api/messages/${post.id}/reaction`, { emoji: '❤️' });
+    const seen = (await a.req('GET', `/api/chats/${c.id}/messages`)).body.find((x: { id: number }) => x.id === post.id);
+    expect(seen.reactions[0]).toMatchObject({ emoji: '❤️', count: 1, recent: [] });
+    expect((await a.req('GET', `/api/messages/${post.id}/reactions`)).status).toBe(403);
+  });
+});
+
+describe('mentions', () => {
+  it('tracks @mentions and replies as unread mentions', async () => {
+    const a = await register('menta');
+    const b = await register('mentb');
+    const c = await register('mentc');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'M', memberIds: [b.id, c.id] })).body;
+    const m1 = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'hi @MentB and @nobodyhere' })).body;
+    const own = (await b.req('POST', `/api/chats/${g.id}/messages`, { text: 'my message' })).body;
+    const m2 = (await c.req('POST', `/api/chats/${g.id}/messages`, { text: 'reply', replyToId: own.id })).body;
+    // an email-like string is not a mention
+    await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'mail me: x@mentb' });
+
+    let chat = (await b.req('GET', `/api/chats/${g.id}`)).body;
+    // b's own message moved b's read pointer past m1, so only the reply is unread
+    expect(chat.unreadMentions).toEqual([m2.id]);
+    const cChat = (await c.req('GET', `/api/chats/${g.id}`)).body;
+    expect(cChat.unreadMentions).toEqual([]);
+
+    const x = (await c.req('POST', `/api/chats/${g.id}/messages`, { text: '@mentb look' })).body;
+    chat = (await b.req('GET', `/api/chats/${g.id}`)).body;
+    expect(chat.unreadMentions).toEqual([m2.id, x.id]);
+    await b.req('POST', `/api/chats/${g.id}/read`, { messageId: x.id });
+    expect((await b.req('GET', `/api/chats/${g.id}`)).body.unreadMentions).toEqual([]);
+    expect(m1.id).toBeLessThan(own.id);
+  });
+});
+
+describe('read receipts', () => {
+  it('lists who read your message in a small group', async () => {
+    const a = await register('reada');
+    const b = await register('readb');
+    const c = await register('readc');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'Read', memberIds: [b.id, c.id] })).body;
+    const m = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'read me' })).body;
+    expect((await a.req('GET', `/api/messages/${m.id}/readers`)).body).toEqual([]);
+    await b.req('POST', `/api/chats/${g.id}/read`, { messageId: m.id });
+    const readers = (await a.req('GET', `/api/messages/${m.id}/readers`)).body;
+    expect(readers.map((r: { user: { id: number } }) => r.user.id)).toEqual([b.id]);
+    expect(readers[0].readAt).toBeGreaterThan(0);
+    // only the author may ask, and only in groups
+    expect((await b.req('GET', `/api/messages/${m.id}/readers`)).status).toBe(403);
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const pmsg = (await a.req('POST', `/api/chats/${pm.id}/messages`, { text: 'x' })).body;
+    expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).status).toBe(403);
+  });
+});
+
+describe('message search', () => {
+  it('finds messages by word prefix, case-insensitively, in one chat or everywhere', async () => {
+    const a = await register('searcha');
+    const b = await register('searchb');
+    const outsider = await register('searchc');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'S', memberIds: [b.id] })).body;
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const m1 = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'Привет, МИР! Как дела?' })).body;
+    await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'совсем другое' });
+    const m3 = (await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'мирный договор' })).body;
+
+    const inChat = (await b.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('мир')}`)).body;
+    expect(inChat.messages.map((m: { id: number }) => m.id)).toEqual([m1.id]);
+    const both = (await b.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('привет мир')}`)).body;
+    expect(both.messages).toHaveLength(1);
+
+    const all = (await a.req('GET', `/api/search/messages?q=${encodeURIComponent('МИР')}`)).body;
+    expect(all.messages.map((m: { id: number }) => m.id)).toEqual([m3.id, m1.id]);
+    // strangers see nothing, edited text is re-indexed, junk queries are harmless
+    expect((await outsider.req('GET', `/api/search/messages?q=${encodeURIComponent('мир')}`)).body.messages).toEqual([]);
+    expect((await outsider.req('GET', `/api/chats/${g.id}/search?q=x`)).status).toBe(403);
+    await a.req('PATCH', `/api/messages/${m1.id}`, { text: 'Пока' });
+    expect((await a.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('привет')}`)).body.messages).toEqual([]);
+    expect((await a.req('GET', `/api/search/messages?q=${encodeURIComponent('" OR * (')}`)).status).toBe(200);
+  });
+
+  it('loads a window around a message or a date', async () => {
+    const a = await register('arounda');
+    const pm = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
+    const ids: number[] = [];
+    for (let i = 0; i < 30; i++) ids.push((await a.req('POST', `/api/chats/${pm.id}/messages`, { text: `n${i}` })).body.id);
+    const win = (await a.req('GET', `/api/chats/${pm.id}/messages?around=${ids[10]}&limit=10`)).body as { id: number }[];
+    expect(win.map((m) => m.id)).toEqual(ids.slice(5, 16));
+    const future = (await a.req('GET', `/api/chats/${pm.id}/messages?date=${Date.now() + 86400_000}&limit=5`)).body;
+    expect(future.map((m: { id: number }) => m.id)).toEqual(ids.slice(25));
+    const past = (await a.req('GET', `/api/chats/${pm.id}/messages?date=1&limit=4`)).body;
+    expect(past[0].id).toBe(ids[0]);
+  });
+});
+
+describe('pinned chats, archive, folders', () => {
+  it('pins up to 5 chats, archives and brings chats back on new messages', async () => {
+    const a = await register('pina');
+    const peers = [];
+    for (let i = 0; i < 6; i++) peers.push(await register(`pinpeer${i}`));
+    const chats = [];
+    for (const p of peers) chats.push((await a.req('POST', '/api/chats/private', { userId: p.id })).body);
+    for (let i = 0; i < 5; i++) {
+      const r = await a.req('POST', `/api/chats/${chats[i].id}/pin`, { pinned: true });
+      expect(r.body.pinnedAt).toBeGreaterThan(0);
+    }
+    expect((await a.req('POST', `/api/chats/${chats[5].id}/pin`, { pinned: true })).status).toBe(400);
+    await a.req('POST', `/api/chats/${chats[0].id}/pin`, { pinned: false });
+    expect((await a.req('POST', `/api/chats/${chats[5].id}/pin`, { pinned: true })).status).toBe(200);
+
+    // archive unpins; a new message unarchives unless muted
+    const arch = (await a.req('POST', `/api/chats/${chats[1].id}/archive`, { archived: true })).body;
+    expect(arch.archived).toBe(true);
+    expect(arch.pinnedAt).toBeNull();
+    await peers[1].req('POST', `/api/chats/${chats[1].id}/messages`, { text: 'hey' });
+    expect((await a.req('GET', `/api/chats/${chats[1].id}`)).body.archived).toBe(false);
+
+    await a.req('POST', `/api/chats/${chats[2].id}/archive`, { archived: true });
+    await a.req('POST', `/api/chats/${chats[2].id}/notifications`, { muted: true });
+    await peers[2].req('POST', `/api/chats/${chats[2].id}/messages`, { text: 'hey' });
+    expect((await a.req('GET', `/api/chats/${chats[2].id}`)).body.archived).toBe(true);
+  });
+
+  it('manages folders', async () => {
+    const a = await register('folda');
+    const b = await register('foldb');
+    expect((await a.req('GET', '/api/folders')).body).toEqual([]);
+    const created = (await a.req('POST', '/api/folders', { title: 'Личные', filters: { private: true } })).body;
+    expect(created[0]).toMatchObject({ title: 'Личные', filters: { private: true, groups: false, excludeArchived: true } });
+    const list = (await a.req('POST', '/api/folders', { title: 'Работа', includeIds: [1, 2] })).body;
+    expect(list.map((f: { title: string }) => f.title)).toEqual(['Личные', 'Работа']);
+    const reordered = (await a.req('PUT', '/api/folders/order', { ids: [list[1].id, list[0].id] })).body;
+    expect(reordered.map((f: { title: string }) => f.title)).toEqual(['Работа', 'Личные']);
+    const upd = (await a.req('PUT', `/api/folders/${list[1].id}`, { title: 'Дела', excludeIds: [3] })).body;
+    expect(upd.find((f: { id: number }) => f.id === list[1].id)).toMatchObject({ title: 'Дела', excludeIds: [3], includeIds: [] });
+    // someone else's folder is not found
+    expect((await b.req('DELETE', `/api/folders/${list[0].id}`)).status).toBe(404);
+    expect((await a.req('DELETE', `/api/folders/${list[0].id}`)).body).toHaveLength(1);
+    expect((await a.req('POST', '/api/folders', { title: '' })).status).toBe(400);
+  });
+});
+
+describe('blocking and privacy', () => {
+  it('blocks private messages both ways and hides the blocker', async () => {
+    const a = await register('blocka');
+    const b = await register('blockb');
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    expect((await a.req('POST', `/api/users/${b.id}/block`)).status).toBe(200);
+    expect((await a.req('GET', `/api/users/${b.id}`)).body.blockedByMe).toBe(true);
+    expect((await a.req('GET', `/api/chats/${pm.id}`)).body.peerBlocked).toBe(true);
+
+    const fromB = await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'hi' });
+    expect(fromB.status).toBe(403);
+    expect(fromB.body.error).toBe('blocked_by_user');
+    expect((await a.req('POST', `/api/chats/${pm.id}/messages`, { text: 'hi' })).body.error).toBe('you_blocked');
+    // the blocked user sees no avatar / last seen
+    const seen = (await b.req('GET', `/api/users/${a.id}`)).body;
+    expect(seen.lastSeenApprox).toBe('long');
+    expect(seen.online).toBe(false);
+    // and cannot add the blocker to groups
+    const g = (await b.req('POST', '/api/chats/group', { title: 'x', memberIds: [a.id] })).body;
+    expect(g.memberCount).toBe(1);
+    expect((await b.req('POST', `/api/chats/${g.id}/members`, { userIds: [a.id] })).body).toEqual({ added: 0, restricted: 1 });
+
+    expect((await a.req('GET', '/api/me/blocks')).body.map((u: { id: number }) => u.id)).toEqual([b.id]);
+    await a.req('DELETE', `/api/users/${b.id}/block`);
+    expect((await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'hi' })).status).toBe(200);
+  });
+
+  it('applies privacy settings', async () => {
+    const a = await register('priva');
+    const b = await register('privb');
+    const me = (await a.req('PUT', '/api/me/privacy', { lastSeen: 'nobody', groupInvites: 'nobody', avatar: 'nobody' })).body;
+    expect(me.privacy).toEqual({ lastSeen: 'nobody', avatar: 'nobody', groupInvites: 'nobody' });
+    // the user still sees their own data
+    expect((await a.req('GET', '/api/auth/me')).body.lastSeenApprox).toBeNull();
+    const seen = (await b.req('GET', `/api/users/${a.id}`)).body;
+    expect(seen.lastSeenAt).toBeNull();
+    expect(seen.lastSeenApprox).toBe('recently');
+    const found = (await b.req('GET', '/api/search?q=priva')).body.users.find((u: { id: number }) => u.id === a.id);
+    expect(found.lastSeenAt).toBeNull();
+    const g = (await b.req('POST', '/api/chats/group', { title: 'y' })).body;
+    expect((await b.req('POST', `/api/chats/${g.id}/members`, { userIds: [a.id] })).body.restricted).toBe(1);
+    // joining by link is still possible
+    expect((await a.req('POST', `/api/invite/${g.inviteToken}`)).status).toBe(200);
+    expect((await a.req('PUT', '/api/me/privacy', { lastSeen: 'maybe' })).status).toBe(400);
+  });
+});
+
+describe('voice messages', () => {
+  it('stores voice notes with duration and waveform, round videos as their own kind', async () => {
+    const a = await register('voicea');
+    const boundary = '----v';
+    const wave = JSON.stringify(Array.from({ length: 48 }, (_, i) => i % 32));
+    const field = (name: string, value: string) =>
+      `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+    const upload = (as: string, mime: string, extra: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/files',
+        payload: Buffer.concat([
+          Buffer.from(field('as', as) + extra),
+          Buffer.from(
+            `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="rec"\r\nContent-Type: ${mime}\r\n\r\n`,
+          ),
+          Buffer.from('fake-media'),
+          Buffer.from(`\r\n--${boundary}--\r\n`),
+        ]),
+        headers: { cookie: a.cookie, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      });
+
+    const v = JSON.parse((await upload('voice', 'audio/webm;codecs=opus', field('duration', '3.4') + field('waveform', wave))).body);
+    expect(v).toMatchObject({ kind: 'voice', mime: 'audio/webm', duration: 3.4 });
+    expect(v.waveform).toHaveLength(48);
+    const r = JSON.parse((await upload('round', 'video/mp4', field('duration', '999'))).body);
+    expect(r).toMatchObject({ kind: 'round', duration: 60 });
+    // audio without "as" is an ordinary file
+    expect(JSON.parse((await upload('', 'audio/mpeg', '')).body).kind).toBe('file');
+
+    const pm = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
+    const m = (await a.req('POST', `/api/chats/${pm.id}/messages`, { fileIds: [v.id] })).body;
+    expect(m.attachments[0].kind).toBe('voice');
+    const tab = (await a.req('GET', `/api/chats/${pm.id}/media?kind=voice`)).body;
+    expect(tab.map((x: { file: { id: string } }) => x.file.id)).toEqual([v.id]);
+  });
+});
+
+describe('channel comments', () => {
+  it('lets subscribers discuss posts without touching the main feed', async () => {
+    const owner = await register('comowner');
+    const sub = await register('comsub');
+    const stranger = await register('comstranger');
+    const c = (await owner.req('POST', '/api/chats/channel', { title: 'Talk', memberIds: [sub.id] })).body;
+    expect(c.commentsEnabled).toBe(true);
+    const post = (await owner.req('POST', `/api/chats/${c.id}/messages`, { text: 'discuss me' })).body;
+    expect(post.commentCount).toBe(0);
+
+    const cm = (await sub.req('POST', `/api/chats/${c.id}/messages`, { text: 'first!', threadId: post.id })).body;
+    expect(cm.threadId).toBe(post.id);
+    expect(cm.senderId).toBe(sub.id);
+    // strangers must subscribe first
+    expect((await stranger.req('POST', `/api/chats/${c.id}/messages`, { text: 'x', threadId: post.id })).status).toBe(403);
+
+    // the owner sees the commenter; the feed and counters ignore comments
+    const thread = (await owner.req('GET', `/api/chats/${c.id}/threads/${post.id}`)).body;
+    expect(thread.map((m: { text: string; sender: { id: number } }) => [m.text, m.sender.id])).toEqual([['first!', sub.id]]);
+    const feed = (await sub.req('GET', `/api/chats/${c.id}/messages`)).body as { id: number; commentCount: number; commenters: { id: number }[] }[];
+    expect(feed.some((m) => m.id === cm.id)).toBe(false);
+    const p = feed.find((m) => m.id === post.id)!;
+    expect(p.commentCount).toBe(1);
+    expect(p.commenters.map((u) => u.id)).toEqual([sub.id]);
+    const ownerChat = (await owner.req('GET', `/api/chats/${c.id}`)).body;
+    expect(ownerChat.unreadCount).toBe(0);
+    expect(ownerChat.lastMessage.id).toBe(post.id);
+
+    // replies inside the thread count as mentions; subscribers can edit their comments
+    const reply = (await owner.req('POST', `/api/chats/${c.id}/messages`, { text: 'thanks', threadId: post.id, replyToId: cm.id })).body;
+    expect(reply.replyTo.senderId).toBe(sub.id);
+    expect((await sub.req('PATCH', `/api/messages/${cm.id}`, { text: 'first (edited)' })).status).toBe(200);
+    expect((await sub.req('GET', `/api/messages/${cm.id}`)).body.text).toBe('first (edited)');
+
+    // comments can be switched off; deleting the post removes its comments
+    await owner.req('PATCH', `/api/chats/${c.id}`, { commentsEnabled: false });
+    expect((await sub.req('POST', `/api/chats/${c.id}/messages`, { text: 'y', threadId: post.id })).status).toBe(403);
+    expect((await sub.req('GET', `/api/chats/${c.id}/messages`)).body.find((m: { id: number }) => m.id === post.id).commentCount).toBeNull();
+    await owner.req('POST', '/api/messages/delete', { ids: [post.id], forAll: true });
+    expect((await owner.req('GET', `/api/messages/${cm.id}`)).status).toBe(404);
+  });
+});

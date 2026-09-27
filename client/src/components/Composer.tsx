@@ -1,13 +1,14 @@
-import type { ChatDTO, FileDTO, MessageDTO } from '@timba/shared';
+import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, UserDTO } from '@timba/shared';
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH } from '@timba/shared';
 import { BarChart3, FileText, Image, Paperclip, Pencil, Reply, Send, X, Check } from 'lucide-react';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { type Upload, patch, post, uploadFile, videoMeta } from '../lib/api';
+import { type Upload, get, patch, post, uploadFile, videoMeta } from '../lib/api';
 import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
 import { addMessage, addPending, dropPending, rememberOwnClientId, replaceMessage, toast, toastError, useStore } from '../store';
 import { PollCreateModal } from './Poll';
-import { ContextMenu, ProgressRing } from './ui';
+import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPreview, useRecorder } from './Voice';
+import { Avatar, ContextMenu, ProgressRing } from './ui';
 import { t } from '../strings';
 
 interface Attachment {
@@ -38,6 +39,7 @@ export default function Composer({
   onCancelReply,
   onCancelEdit,
   onSent,
+  threadId,
   ref,
 }: {
   chat: ChatDTO;
@@ -46,6 +48,8 @@ export default function Composer({
   onCancelReply: () => void;
   onCancelEdit: () => void;
   onSent: () => void;
+  /** comments under a channel post */
+  threadId?: number | null;
   ref?: Ref<ComposerHandle>;
 }) {
   const me = useStore((s) => s.me)!;
@@ -53,10 +57,35 @@ export default function Composer({
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  const [recordMode, setRecordModeState] = useState<RecordKind>(() => {
+    try {
+      return localStorage.getItem('recordMode') === 'round' ? 'round' : 'voice';
+    } catch {
+      return 'voice';
+    }
+  });
+  const setRecordMode = (m: RecordKind) => {
+    setRecordModeState(m);
+    try {
+      localStorage.setItem('recordMode', m);
+    } catch {
+      /* ignore */
+    }
+  };
+  const [sendingRec, setSendingRec] = useState(false);
+  const recorder = useRecorder((r) => void sendRecording(r));
+  // @mention autocomplete
+  const [members, setMembers] = useState<UserDTO[] | null>(null);
+  const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const canMention = chat.type === 'group' && chat.me.canSeeMembers;
+  // subscribers write comments with media, but no polls
+  const canMedia = threadId ? true : chat.me.canSendMedia;
+  const canPolls = !threadId && chat.me.canSendPolls;
   const taRef = useRef<HTMLTextAreaElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const draftKey = `draft:${chat.id}`;
+  const draftKey = threadId ? `draft:${chat.id}:${threadId}` : `draft:${chat.id}`;
 
   // drafts per chat
   useEffect(() => {
@@ -119,7 +148,7 @@ export default function Composer({
   }
 
   function addFiles(files: File[], asFile = false) {
-    if (!chat.me.canSendMedia) {
+    if (!canMedia) {
       toast(t.composer.mediaForbidden, 'error');
       return;
     }
@@ -202,13 +231,17 @@ export default function Composer({
         kind: 'text',
         text: body,
         replyTo: replyTo
-          ? { id: replyTo.id, senderName: replyTo.sender ? fullName(replyTo.sender) : '', text: messagePreview(replyTo), kind: replyTo.kind, deleted: false }
+          ? { id: replyTo.id, senderId: replyTo.senderId, senderName: replyTo.sender ? fullName(replyTo.sender) : '', text: messagePreview(replyTo), kind: replyTo.kind, deleted: false }
           : null,
         forwardedFrom: null,
         attachments: [],
         poll: null,
         signature: null,
         views: null,
+        reactions: [],
+        threadId: threadId ?? null,
+        commentCount: null,
+        commenters: [],
         editedAt: null,
         createdAt: Date.now(),
         clientId,
@@ -224,6 +257,7 @@ export default function Composer({
         replyToId: replyTo?.id ?? null,
         fileIds,
         clientId,
+        threadId: threadId ?? null,
       });
       addMessage(m, { fromSelf: true });
     } catch (e) {
@@ -233,7 +267,103 @@ export default function Composer({
     }
   }
 
+  function detectMention(value: string, caret: number) {
+    if (!canMention) return;
+    const m = /(^|\s)@([a-zA-Z0-9_]{0,32})$/.exec(value.slice(0, caret));
+    if (!m) {
+      setMention(null);
+      return;
+    }
+    setMention({ query: m[2]!.toLowerCase(), start: caret - m[2]!.length - 1 });
+    setMentionIdx(0);
+    if (!members) {
+      setMembers([]);
+      get<MemberDTO[]>(`/api/chats/${chat.id}/members`)
+        .then((list) => setMembers(list.map((x) => x.user)))
+        .catch(() => setMembers(null));
+    }
+  }
+
+  const suggestions = mention
+    ? (members ?? [])
+        .filter((u) => u.id !== me.id)
+        .filter(
+          (u) =>
+            !mention.query ||
+            u.username.toLowerCase().startsWith(mention.query) ||
+            `${u.firstName} ${u.lastName}`
+              .toLowerCase()
+              .split(/\s+/)
+              .some((w) => w.startsWith(mention.query)),
+        )
+        .slice(0, 6)
+    : [];
+
+  function insertMention(u: UserDTO) {
+    const ta = taRef.current;
+    if (!mention || !ta) return;
+    const caret = ta.selectionStart;
+    const next = `${text.slice(0, mention.start)}@${u.username} ${text.slice(caret)}`;
+    const pos = mention.start + u.username.length + 2;
+    setText(next);
+    setMention(null);
+    setTimeout(() => {
+      ta.focus();
+      ta.setSelectionRange(pos, pos);
+    }, 0);
+  }
+
+  async function sendRecording(r: Recording) {
+    setSendingRec(true);
+    const replyTo = reply;
+    try {
+      const file = await uploadFile(r.file, {
+        as: r.kind,
+        meta: {
+          duration: r.duration,
+          waveform: r.waveform ? JSON.stringify(r.waveform) : undefined,
+          width: r.size,
+          height: r.size,
+        },
+      }).promise;
+      const clientId = `r${Date.now()}`;
+      rememberOwnClientId(clientId);
+      const m = await post<MessageDTO>(`/api/chats/${chat.id}/messages`, {
+        text: '',
+        fileIds: [file.id],
+        replyToId: replyTo?.id ?? null,
+        clientId,
+        threadId: threadId ?? null,
+      });
+      addMessage(m, { fromSelf: true });
+      onCancelReply();
+      onSent();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setSendingRec(false);
+    }
+  }
+
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (suggestions.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const d = e.key === 'ArrowDown' ? 1 : -1;
+        setMentionIdx((i) => (i + d + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        insertMention(suggestions[Math.min(mentionIdx, suggestions.length - 1)]!);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMention(null);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isTouch()) {
       e.preventDefault();
       void submit();
@@ -327,6 +457,25 @@ export default function Composer({
           ))}
         </div>
       )}
+      {suggestions.length > 0 && (
+        <div className="mention-popup">
+          {suggestions.map((u, i) => (
+            <button
+              key={u.id}
+              className={`chat-item compact${i === mentionIdx ? ' hover' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setMentionIdx(i)}
+              onClick={() => insertMention(u)}
+            >
+              <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={32} />
+              <div className="chat-item-body">
+                <span className="chat-item-title">{fullName(u)}</span>
+              </div>
+              <span className="muted-text small">@{u.username}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {bar}
       <div className="composer">
         {!editing && (
@@ -335,27 +484,45 @@ export default function Composer({
             aria-label={t.composer.attach}
             onClick={(e) => {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setAttachMenu({ x: r.left, y: r.top - (chat.me.canSendPolls ? 150 : 110) });
+              setAttachMenu({ x: r.left, y: r.top - (canPolls ? 150 : 110) });
             }}
           >
             <Paperclip size={22} />
           </button>
         )}
+        {recorder.state ? (
+          <RecordingBar recorder={recorder} />
+        ) : sendingRec ? (
+          <div className="recording-bar">
+            <span className="rec-hint">{t.voice.sending}</span>
+          </div>
+        ) : null}
         <textarea
+          hidden={!!recorder.state || sendingRec}
           ref={taRef}
           rows={1}
           value={text}
           placeholder={
-            editing ? t.composer.editPlaceholder : chat.type === 'channel' ? t.composer.broadcastPlaceholder : t.composer.placeholder
+            editing
+              ? t.composer.editPlaceholder
+              : threadId
+                ? t.comments.placeholder
+                : chat.type === 'channel'
+                  ? t.composer.broadcastPlaceholder
+                  : t.composer.placeholder
           }
           onChange={(e) => {
             setText(e.target.value);
+            detectMention(e.target.value, e.target.selectionStart);
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           maxLength={MAX_MESSAGE_LENGTH}
         />
+        {!editing && !text.trim() && !atts.length && canMedia ? (
+          <RecordButton mode={recordMode} onModeChange={setRecordMode} recorder={recorder} />
+        ) : (
         <button
           className={`send-btn${canSubmit ? ' ready' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
@@ -365,6 +532,7 @@ export default function Composer({
         >
           {editing ? <Check size={22} /> : <Send size={20} />}
         </button>
+        )}
       </div>
 
       <input
@@ -396,12 +564,13 @@ export default function Composer({
           items={[
             { label: t.composer.photoOrVideo, icon: <Image size={18} />, onClick: () => mediaInput.current?.click() },
             { label: t.composer.file, icon: <FileText size={18} />, onClick: () => fileInput.current?.click() },
-            ...(chat.me.canSendPolls
+            ...(canPolls
               ? [{ label: t.composer.poll, icon: <BarChart3 size={18} />, onClick: () => setPollOpen(true) }]
               : []),
           ]}
         />
       )}
+      <RoundPreview recorder={recorder} />
       {pollOpen && (
         <PollCreateModal
           chat={chat}

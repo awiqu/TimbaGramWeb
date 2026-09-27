@@ -1,8 +1,9 @@
-import type { AppStatus, ChatDTO, MessageDTO, PollDTO, UserDTO } from '@timba/shared';
+import type { AppStatus, ChatDTO, FolderDTO, MessageDTO, PollDTO, ReactionsEvent, UserDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { type Socket, io } from 'socket.io-client';
 import {
   addMessage,
+  applyReactionsEvent,
   bootstrap,
   bumpMembers,
   clearTyping,
@@ -15,6 +16,7 @@ import {
   removeMessages,
   replaceMessage,
   resetSession,
+  setFolders,
   setTyping,
   updatePoll,
   upsertChat,
@@ -88,12 +90,15 @@ export function connectSocket() {
   });
   s.on(EV.membersChanged, (d: { chatId: number }) => bumpMembers(d.chatId));
   s.on(EV.pollUpdate, (p: PollDTO) => updatePoll(p));
+  s.on(EV.reactions, (ev: ReactionsEvent) => applyReactionsEvent(ev));
+  s.on(EV.foldersUpdate, (list: FolderDTO[]) => setFolders(list));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
   s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
-  s.on(EV.presence, (d: { userId: number; online: boolean; lastSeenAt: number }) =>
-    patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt }),
-  );
-  s.on(EV.userUpdate, (u: UserDTO) => patchUser(u.id, u));
+  s.on(EV.presence, (d: Pick<UserDTO, 'online' | 'lastSeenAt' | 'lastSeenApprox'> & { userId: number }) => {
+    if (d.userId === useStore.getState().me?.id) return;
+    patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt, lastSeenApprox: d.lastSeenApprox ?? null });
+  });
+  s.on(EV.userUpdate, (u: UserDTO) => u.id !== useStore.getState().me?.id && patchUser(u.id, u));
   s.on(EV.accountBanned, (d: { reason: string }) => {
     disconnectSocket();
     useStore.setState({ phase: 'banned', banReason: d.reason });
