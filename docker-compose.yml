@@ -69,12 +69,12 @@ services:
   #   COMPOSE_PROFILES=https,turn
   # Нужны открытые порты 3478/tcp+udp и 49160-49200/udp.
   turn:
-    image: coturn/coturn:latest
+    image: coturn/coturn:4.18
     profiles: ["turn"]
     restart: unless-stopped
     network_mode: host
     command: >-
-      -n --log-file=stdout --no-cli --no-tls --no-dtls
+      -n --log-file=stdout --no-tls
       --listening-port=3478 --min-port=49160 --max-port=49200
       --fingerprint --use-auth-secret --static-auth-secret=${TURN_SECRET:-}
       --realm=${DOMAIN:-timbagram} --external-ip=$$(detect-external-ip)
