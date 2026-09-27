@@ -13,6 +13,7 @@ import {
   MessageCircle,
   MicOff,
   Pencil,
+  Phone,
   RefreshCw,
   Shield,
   ShieldCheck,
@@ -23,12 +24,14 @@ import {
   UserMinus,
   UserPlus,
   UserX,
+  Video,
   Volume2,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { del, fileUrl, get, patch, post, put } from '../lib/api';
+import { startCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, duration, fullName, lastSeen } from '../lib/format';
 import { openBankTransfer, setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
@@ -142,6 +145,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   const cached = useStore((s) => s.users[userId]);
   const meId = useStore((s) => s.me?.id);
   const iAmAdmin = useStore((s) => !!s.me?.isAdmin);
+  const impersonating = useStore((s) => !!s.me?.impersonator);
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [manage, setManage] = useState(false);
@@ -180,6 +184,18 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             <span className="bot-badge">{lastSeen(u)}</span>
           ) : (
             !saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>
+          )}
+          {!saved && !u.bot && !impersonating && !user?.blockedByMe && (
+            <div className="profile-actions">
+              <button onClick={() => void startCall(u, false)}>
+                <Phone size={22} />
+                <span>{t.call.call}</span>
+              </button>
+              <button onClick={() => void startCall(u, true)}>
+                <Video size={22} />
+                <span>{t.call.video}</span>
+              </button>
+            </div>
           )}
         </div>
         <div className="info-rows">

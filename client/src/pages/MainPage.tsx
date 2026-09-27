@@ -4,6 +4,7 @@ import { LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, X } from 'luc
 import { useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import AdminPanel from '../components/AdminPanel';
+import CallScreen from '../components/CallScreen';
 import ChatView from '../components/ChatView';
 import InfoPanel from '../components/InfoPanel';
 import Sidebar from '../components/Sidebar';
@@ -101,6 +102,7 @@ export default function MainPage() {
       {adminOpen && <AdminPanel />}
       {joinMatch && <JoinModal token={joinMatch.params.token!} />}
     </div>
+      <CallScreen />
     </div>
   );
 }

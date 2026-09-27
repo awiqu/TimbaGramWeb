@@ -75,4 +75,11 @@ export const EV = {
   accountBanned: 'account:banned',
   sessionRevoked: 'session:revoked',
   appStatus: 'app:status',
+  callIncoming: 'call:incoming',
+  callAccepted: 'call:accepted',
+  callSignal: 'call:signal',
+  callEnd: 'call:end',
 } as const;
+
+/** an unanswered call stops ringing after this long */
+export const CALL_RING_MS = 45_000;

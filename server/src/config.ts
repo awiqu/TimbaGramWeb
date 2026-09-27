@@ -40,6 +40,28 @@ export const config = {
   transcribeModel: process.env.TRANSCRIBE_MODEL?.trim() || 'whisper-large-v3-turbo',
   /** upper limit of max_tokens for one answer, whatever the balance allows */
   aiMaxTokens: Number(process.env.AI_MAX_TOKENS) || 8192,
+  /**
+   * Calls: public STUN servers are enough when at least one side is not behind a strict NAT.
+   * A TURN server (coturn, `docker compose --profile turn`) relays the rest. TURN_SECRET is
+   * coturn's static-auth-secret (short-lived passwords); or a fixed TURN_USERNAME/TURN_PASSWORD.
+   */
+  stunUrls: (process.env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  // coturn from docker-compose (`--profile turn`) on the same domain: TURN_SECRET alone is enough
+  turnUrls: (
+    process.env.TURN_URLS?.trim() ||
+    (process.env.TURN_SECRET?.trim() && process.env.DOMAIN?.trim()
+      ? `turn:${process.env.DOMAIN.trim()}:3478?transport=udp,turn:${process.env.DOMAIN.trim()}:3478?transport=tcp`
+      : '')
+  )
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  turnSecret: (process.env.TURN_SECRET ?? '').trim(),
+  turnUsername: (process.env.TURN_USERNAME ?? '').trim(),
+  turnPassword: (process.env.TURN_PASSWORD ?? '').trim(),
   gigachatScope: process.env.GIGACHAT_SCOPE?.trim() || 'GIGACHAT_API_PERS',
   /** optional PEM with the Russian Trusted Root CA; set = GigaChat certificates are verified */
   gigachatCaFile: process.env.GIGACHAT_CA_FILE?.trim() || '',

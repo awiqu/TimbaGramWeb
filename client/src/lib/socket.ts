@@ -23,6 +23,7 @@ import {
   useStore,
 } from '../store';
 import { API_BASE, get } from './api';
+import { bindCallEvents } from './call';
 
 let socket: Socket | null = null;
 let navigateHome: () => void = () => {};
@@ -107,6 +108,7 @@ export function connectSocket() {
     disconnectSocket();
     resetSession();
   });
+  bindCallEvents(s);
   s.on(EV.appStatus, (status: AppStatus) => {
     const st = useStore.getState();
     const prev = st.status;

@@ -451,6 +451,35 @@ export interface PushNotificationPayload {
   silent?: boolean;
 }
 
+/** Audio/video calls: the media goes browser to browser (WebRTC), the server only relays signals. */
+export interface CallIceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface CallIncomingEvent {
+  callId: string;
+  from: UserDTO;
+  video: boolean;
+  iceServers: CallIceServer[];
+}
+
+export type CallStartResult = { ok: true; callId: string; iceServers: CallIceServer[] } | { ok: false; error: string };
+
+export type CallEndReason = 'ended' | 'declined' | 'missed' | 'busy' | 'answered_elsewhere' | 'failed';
+
+export interface CallEndEvent {
+  callId: string;
+  reason: CallEndReason;
+}
+
+/** relayed as is between the two sides: SDP, ICE candidates, camera/mic state */
+export type CallSignal =
+  | { type: 'offer' | 'answer'; sdp: string }
+  | { type: 'ice'; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } }
+  | { type: 'media'; audio: boolean; video: boolean };
+
 export interface ApiErrorBody {
   error: string;
   message: string;

@@ -1,0 +1,431 @@
+import type {
+  CallEndEvent,
+  CallEndReason,
+  CallIceServer,
+  CallIncomingEvent,
+  CallSignal,
+  CallStartResult,
+  UserDTO,
+} from '@timba/shared';
+import { EV } from '@timba/shared';
+import type { Socket } from 'socket.io-client';
+import { create } from 'zustand';
+import { toast, useStore } from '../store';
+import { t } from '../strings';
+import { getSocket } from './socket';
+
+/**
+ * One-to-one audio/video calls over WebRTC: the media goes straight between the two browsers
+ * (or through a TURN relay), the server only forwards SDP and ICE candidates via Socket.IO.
+ * Renegotiation (turning the camera on during an audio call) follows the "perfect negotiation"
+ * pattern: the callee is the polite side.
+ */
+
+export type CallStatus = 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'active';
+
+interface CallState {
+  status: CallStatus;
+  callId: string | null;
+  peer: UserDTO | null;
+  /** a video call: the callee's camera starts on */
+  video: boolean;
+  micOn: boolean;
+  camOn: boolean;
+  peerMicOn: boolean;
+  peerCamOn: boolean;
+  /** more than one camera: offer the switch button */
+  canFlip: boolean;
+  /** the front camera is shown mirrored, like in a mirror */
+  facing: 'user' | 'environment';
+  startedAt: number | null;
+  local: MediaStream | null;
+  remote: MediaStream | null;
+}
+
+const idle: CallState = {
+  status: 'idle',
+  callId: null,
+  peer: null,
+  video: false,
+  micOn: true,
+  camOn: false,
+  peerMicOn: true,
+  peerCamOn: false,
+  canFlip: false,
+  facing: 'user',
+  startedAt: null,
+  local: null,
+  remote: null,
+};
+
+export const useCall = create<CallState>(() => idle);
+const set = useCall.setState;
+const get = useCall.getState;
+
+export const callsSupported = () =>
+  typeof RTCPeerConnection !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
+
+// ---------- per-call internals ----------
+let pc: RTCPeerConnection | null = null;
+let iceServers: CallIceServer[] = [];
+let polite = false;
+let makingOffer = false;
+let ignoreOffer = false;
+let tracksAdded = false;
+let videoSender: RTCRtpSender | null = null;
+let pendingIce: RTCIceCandidateInit[] = [];
+let failTimer: ReturnType<typeof setTimeout> | null = null;
+
+function emit(event: string, data: unknown) {
+  getSocket()?.emit(event, data);
+}
+
+function signal(s: CallSignal) {
+  const callId = get().callId;
+  if (callId) emit('call:signal', { callId, signal: s });
+}
+
+function sendMediaState() {
+  const { micOn, camOn } = get();
+  signal({ type: 'media', audio: micOn, video: camOn });
+}
+
+async function getMedia(video: boolean): Promise<MediaStream | null> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: video ? { facingMode: get().facing, width: { ideal: 1280 }, height: { ideal: 720 } } : false,
+    });
+  } catch {
+    if (video) {
+      // no camera (or refused): still talk with the microphone only
+      try {
+        const audio = await navigator.mediaDevices.getUserMedia({ audio: true });
+        toast(t.voice.noCamera, 'error');
+        return audio;
+      } catch {
+        /* fall through */
+      }
+    }
+    toast(t.call.noMic, 'error');
+    return null;
+  }
+}
+
+async function detectCameras() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    set({ canFlip: devices.filter((d) => d.kind === 'videoinput').length > 1 });
+  } catch {
+    /* labels hidden: keep the button off */
+  }
+}
+
+function createPeer() {
+  const conn = new RTCPeerConnection({ iceServers: iceServers as RTCIceServer[] });
+  pc = conn;
+  const remote = new MediaStream();
+  set({ remote });
+
+  conn.ontrack = (e) => {
+    remote.addTrack(e.track);
+    // a new object so React re-attaches the stream to the elements
+    set({ remote: new MediaStream(remote.getTracks()) });
+    e.track.onended = () => {
+      remote.removeTrack(e.track);
+      set({ remote: new MediaStream(remote.getTracks()) });
+    };
+  };
+  conn.onicecandidate = (e) => {
+    if (!e.candidate) return;
+    const c = e.candidate.toJSON();
+    signal({ type: 'ice', candidate: { candidate: c.candidate ?? '', sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex } });
+  };
+  conn.onnegotiationneeded = async () => {
+    try {
+      makingOffer = true;
+      await conn.setLocalDescription();
+      if (conn.localDescription) signal({ type: conn.localDescription.type as 'offer' | 'answer', sdp: conn.localDescription.sdp });
+    } catch {
+      /* the next negotiationneeded retries */
+    } finally {
+      makingOffer = false;
+    }
+  };
+  conn.onconnectionstatechange = () => {
+    const state = conn.connectionState;
+    if (state === 'connected') {
+      if (failTimer) clearTimeout(failTimer);
+      failTimer = null;
+      if (get().status !== 'active') set({ status: 'active', startedAt: Date.now() });
+      sendMediaState();
+    } else if (state === 'disconnected') {
+      // a network hiccup: give ICE a few seconds to recover
+      if (!failTimer) failTimer = setTimeout(() => void hangup('failed'), 12_000);
+    } else if (state === 'failed') {
+      void hangup('failed');
+    }
+  };
+  return conn;
+}
+
+function addLocalTracks() {
+  const { local } = get();
+  if (!pc || !local || tracksAdded) return;
+  tracksAdded = true;
+  for (const track of local.getTracks()) {
+    const sender = pc.addTrack(track, local);
+    if (track.kind === 'video') videoSender = sender;
+  }
+}
+
+async function onSignal(s: CallSignal) {
+  if (!pc) return;
+  if (s.type === 'media') {
+    set({ peerMicOn: s.audio, peerCamOn: s.video });
+    return;
+  }
+  if (s.type === 'ice') {
+    if (!pc.remoteDescription) {
+      pendingIce.push(s.candidate);
+      return;
+    }
+    try {
+      await pc.addIceCandidate(s.candidate);
+    } catch {
+      /* a candidate of an ignored offer */
+    }
+    return;
+  }
+  const collision = s.type === 'offer' && (makingOffer || pc.signalingState !== 'stable');
+  ignoreOffer = !polite && collision;
+  if (ignoreOffer) return;
+  await pc.setRemoteDescription({ type: s.type, sdp: s.sdp });
+  if (s.type === 'offer') {
+    // the callee attaches its tracks to the transceivers the first offer created: no second offer
+    addLocalTracks();
+    await pc.setLocalDescription();
+    if (pc.localDescription) signal({ type: 'answer', sdp: pc.localDescription.sdp });
+  }
+  for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+}
+
+// ---------- ring tones (generated, no audio files) ----------
+let audioCtx: AudioContext | null = null;
+let toneTimer: ReturnType<typeof setInterval> | null = null;
+
+function beep(freqs: number[], ms: number) {
+  try {
+    audioCtx ??= new AudioContext();
+    void audioCtx.resume();
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0.08;
+    gain.connect(audioCtx.destination);
+    const end = audioCtx.currentTime + ms / 1000;
+    for (const f of freqs) {
+      const osc = audioCtx.createOscillator();
+      osc.frequency.value = f;
+      osc.connect(gain);
+      osc.start();
+      osc.stop(end);
+    }
+  } catch {
+    /* no audio before a user gesture */
+  }
+}
+
+function playTone(kind: 'ringback' | 'ring') {
+  stopTone();
+  const play = () => {
+    if (kind === 'ringback') beep([425], 1000);
+    else {
+      beep([480, 620], 400);
+      setTimeout(() => beep([480, 620], 400), 600);
+      navigator.vibrate?.([400, 200, 400]);
+    }
+  };
+  play();
+  toneTimer = setInterval(play, kind === 'ringback' ? 4000 : 3000);
+}
+
+function stopTone() {
+  if (toneTimer) clearInterval(toneTimer);
+  toneTimer = null;
+  navigator.vibrate?.(0);
+}
+
+// ---------- actions ----------
+export async function startCall(peer: UserDTO, video: boolean) {
+  if (get().status !== 'idle') return;
+  if (!callsSupported()) {
+    toast(window.isSecureContext ? t.call.unsupported : t.voice.needHttps, 'error');
+    return;
+  }
+  const socket = getSocket();
+  if (!socket?.connected) return toast(t.call.noConnection, 'error');
+  // the "outgoing" screen shows at once; the permission prompt appears over it
+  set({ ...idle, status: 'outgoing', peer, video, camOn: video });
+  const local = await getMedia(video);
+  if (!local || get().status !== 'outgoing') {
+    local?.getTracks().forEach((tr) => tr.stop());
+    return reset();
+  }
+  set({ local, camOn: local.getVideoTracks().length > 0 });
+  void detectCameras();
+  socket.emit('call:start', { userId: peer.id, video }, (r: CallStartResult) => {
+    if (!r.ok) {
+      toast(r.error, 'error');
+      return reset();
+    }
+    if (get().status !== 'outgoing') {
+      // cancelled while the server was answering
+      emit('call:hangup', { callId: r.callId });
+      return;
+    }
+    iceServers = r.iceServers;
+    polite = false;
+    set({ callId: r.callId });
+    playTone('ringback');
+  });
+}
+
+export async function acceptCall() {
+  const { status, video, callId } = get();
+  if (status !== 'incoming' || !callId) return;
+  stopTone();
+  set({ status: 'connecting' });
+  const local = await getMedia(video);
+  if (get().callId !== callId) {
+    local?.getTracks().forEach((tr) => tr.stop());
+    return;
+  }
+  if (!local) return declineCall();
+  set({ local, camOn: local.getVideoTracks().length > 0 });
+  void detectCameras();
+  polite = true;
+  createPeer();
+  emit('call:accept', { callId });
+}
+
+export function declineCall() {
+  const { callId } = get();
+  if (callId) emit('call:decline', { callId });
+  reset();
+}
+
+export function hangup(reason: CallEndReason = 'ended') {
+  const { callId } = get();
+  if (callId) emit('call:hangup', { callId });
+  if (reason === 'failed') toast(t.call.reasons.failed, 'error');
+  reset();
+}
+
+export function toggleMic() {
+  const { local, micOn } = get();
+  local?.getAudioTracks().forEach((tr) => (tr.enabled = !micOn));
+  set({ micOn: !micOn });
+  sendMediaState();
+}
+
+/** The camera is really released when off (the light goes out), and started again when on. */
+export async function toggleCamera() {
+  const { local, camOn } = get();
+  if (!local) return;
+  if (camOn) {
+    for (const tr of local.getVideoTracks()) {
+      tr.stop();
+      local.removeTrack(tr);
+    }
+    await videoSender?.replaceTrack(null);
+    set({ camOn: false, local: new MediaStream(local.getTracks()) });
+    return sendMediaState();
+  }
+  await setCameraTrack(local);
+}
+
+export async function flipCamera() {
+  const { local, camOn } = get();
+  if (!local || !camOn) return;
+  await setCameraTrack(local, get().facing === 'user' ? 'environment' : 'user');
+}
+
+async function setCameraTrack(local: MediaStream, facing = get().facing) {
+  let track: MediaStreamTrack | undefined;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    track = s.getVideoTracks()[0];
+  } catch {
+    toast(t.voice.noCamera, 'error');
+    return;
+  }
+  if (!track) return;
+  if (get().status === 'idle') return track.stop();
+  for (const old of local.getVideoTracks()) {
+    old.stop();
+    local.removeTrack(old);
+  }
+  local.addTrack(track);
+  if (videoSender) await videoSender.replaceTrack(track);
+  else if (pc && tracksAdded) videoSender = pc.addTrack(track, local); // renegotiates
+  set({ camOn: true, facing, local: new MediaStream(local.getTracks()) });
+  sendMediaState();
+  void detectCameras();
+}
+
+function reset() {
+  stopTone();
+  if (failTimer) clearTimeout(failTimer);
+  failTimer = null;
+  get().local?.getTracks().forEach((tr) => tr.stop());
+  pc?.close();
+  pc = null;
+  makingOffer = false;
+  ignoreOffer = false;
+  tracksAdded = false;
+  videoSender = null;
+  pendingIce = [];
+  set(idle);
+}
+
+// ---------- server events ----------
+export function bindCallEvents(s: Socket) {
+  s.on(EV.callIncoming, (ev: CallIncomingEvent) => {
+    // the admin browsing as somebody must not take their calls
+    if (useStore.getState().me?.impersonator) return;
+    const cur = get();
+    if (cur.callId === ev.callId) return;
+    if (cur.status !== 'idle') {
+      // already talking in this tab: the server shows the caller "busy" only for new calls,
+      // so turn this one down right away
+      s.emit('call:decline', { callId: ev.callId });
+      return;
+    }
+    iceServers = ev.iceServers;
+    set({ ...idle, status: 'incoming', callId: ev.callId, peer: ev.from, video: ev.video });
+    playTone('ring');
+  });
+
+  s.on(EV.callAccepted, (d: { callId: string }) => {
+    if (get().callId !== d.callId || get().status !== 'outgoing') return;
+    stopTone();
+    set({ status: 'connecting' });
+    createPeer();
+    addLocalTracks(); // fires negotiationneeded: the caller makes the first offer
+  });
+
+  s.on(EV.callSignal, (d: { callId: string; signal: CallSignal }) => {
+    if (get().callId === d.callId) void onSignal(d.signal).catch(() => {});
+  });
+
+  s.on(EV.callEnd, (d: CallEndEvent) => {
+    const cur = get();
+    if (cur.callId !== d.callId) return;
+    const message =
+      cur.status === 'outgoing' && d.reason !== 'ended' ? t.call.reasons[d.reason] : d.reason === 'failed' ? t.call.reasons.failed : null;
+    if (message) toast(message, d.reason === 'failed' ? 'error' : 'info');
+    reset();
+  });
+
+  // the server ends the call when this tab drops off
+  s.on('disconnect', () => get().status !== 'idle' && reset());
+}

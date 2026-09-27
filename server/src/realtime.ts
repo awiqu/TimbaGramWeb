@@ -14,6 +14,15 @@ export function toUser(userId: number, event: string, data: unknown) {
   io?.to(userRoom(userId)).emit(event, data);
 }
 
+export function toSocket(socketId: string, event: string, data: unknown) {
+  io?.to(socketId).emit(event, data);
+}
+
+/** Emit to every tab of a user but one. */
+export function toUserExcept(userId: number, socketId: string, event: string, data: unknown) {
+  io?.to(userRoom(userId)).except(socketId).emit(event, data);
+}
+
 export function toChat(chatId: number, event: string, data: unknown) {
   io?.to(chatRoom(chatId)).emit(event, data);
 }
