@@ -182,6 +182,13 @@ a {
   background: var(--accent);
   color: #fff;
 }
+a.btn {
+  text-decoration: none;
+  color: inherit;
+}
+a.btn.primary {
+  color: #fff;
+}
 .btn.text {
   background: none;
   color: var(--accent);

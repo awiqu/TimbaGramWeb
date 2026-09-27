@@ -11,6 +11,15 @@ export const pushSupported = () =>
 export const notificationPermission = (): NotificationPermission | 'unsupported' =>
   'Notification' in window ? Notification.permission : 'unsupported';
 
+/**
+ * The same page on the site's https address, when this tab was opened over plain http
+ * and the server knows its https address (PUBLIC_URL).
+ */
+export function secureUrl(publicUrl: string | null | undefined): string | null {
+  if (window.isSecureContext || !publicUrl?.startsWith('https://')) return null;
+  return publicUrl + location.pathname + location.search;
+}
+
 let registration: Promise<ServiceWorkerRegistration | null> | null = null;
 
 export function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {

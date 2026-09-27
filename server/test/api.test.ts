@@ -787,3 +787,14 @@ describe('channel comments', () => {
     expect((await owner.req('GET', `/api/messages/${cm.id}`)).status).toBe(404);
   });
 });
+
+describe('app status', () => {
+  it('exposes the https address when PUBLIC_URL is set', async () => {
+    const before = (await app.inject({ method: 'GET', url: '/api/app/status' })).json();
+    expect(before.publicUrl).toBeNull();
+    config.publicUrl = 'https://timbagram.duckdns.org';
+    const after = (await app.inject({ method: 'GET', url: '/api/app/status' })).json();
+    expect(after.publicUrl).toBe('https://timbagram.duckdns.org');
+    config.publicUrl = null;
+  });
+});

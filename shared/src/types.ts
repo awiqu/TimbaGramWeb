@@ -255,6 +255,8 @@ export interface AppStatus {
   registrationOpen: boolean;
   maxUploadMb: number;
   version: string;
+  /** https address of the site (PUBLIC_URL), if configured */
+  publicUrl: string | null;
 }
 
 export interface AdminStats {

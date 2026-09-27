@@ -15,6 +15,27 @@ services:
     volumes:
       - ./data:/app/data
 
+  # HTTPS для своего домена (например, xxx.duckdns.org): сертификат Let's Encrypt
+  # получается и продлевается автоматически. Включается строками в .env:
+  #   DOMAIN=xxx.duckdns.org
+  #   COMPOSE_PROFILES=https
+  # Нужны открытые порты 80 и 443.
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to timbagram:3000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # здесь хранится сертификат — не удаляйте, иначе он будет запрашиваться заново
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - timbagram
+
   # Необязательно: бесплатный HTTPS-адрес без белого IP (нужен для пуш-уведомлений).
   # Запуск: docker compose --profile tunnel up -d
   # Адрес:  docker compose logs tunnel | grep trycloudflare.com
@@ -25,3 +46,7 @@ services:
     command: tunnel --no-autoupdate --url http://timbagram:3000
     depends_on:
       - timbagram
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -30,6 +30,7 @@ import {
   notificationPermission,
   playNotificationSound,
   pushSupported,
+  secureUrl,
 } from '../lib/push';
 import { ACCENTS, WALLPAPERS, resolvedTheme } from '../lib/theme';
 import { logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
@@ -335,6 +336,7 @@ function Notifications() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const ios = /iPhone|iPad/.test(navigator.userAgent) && !window.matchMedia('(display-mode: standalone)').matches;
+  const secure = secureUrl(useStore((s) => s.status?.publicUrl));
 
   useEffect(() => {
     if (!supported) return;
@@ -372,7 +374,18 @@ function Notifications() {
           </div>
           <Toggle checked={!!enabled} disabled={!supported || busy || enabled === null} onChange={(v) => void toggle(v)} />
         </div>
-        {!supported && <p className="muted-text small">{ios && window.isSecureContext ? t.settings.pushIos : t.settings.pushUnsupported}</p>}
+        {!supported && secure ? (
+          <>
+            <p className="muted-text small">{t.settings.pushNeedsHttps}</p>
+            <a className="btn small primary" href={secure}>
+              {t.settings.openSecure}
+            </a>
+          </>
+        ) : (
+          !supported && (
+            <p className="muted-text small">{ios && window.isSecureContext ? t.settings.pushIos : t.settings.pushUnsupported}</p>
+          )
+        )}
         {supported && permission === 'denied' && <p className="muted-text small danger-text">{t.settings.pushDenied}</p>}
       </div>
       <div className="settings-group">

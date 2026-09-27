@@ -4,7 +4,7 @@ import { Lock, Pause, Play, Trash2, Volume2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { fileUrl } from '../lib/api';
 import { duration as fmtDuration } from '../lib/format';
-import { toast } from '../store';
+import { toast, useStore } from '../store';
 import { t } from '../strings';
 
 export type RecordKind = 'voice' | 'round';
@@ -74,7 +74,8 @@ export function useRecorder(onDone: (r: Recording) => void) {
   async function start(kind: RecordKind) {
     if (rec.current) return;
     if (!canRecord()) {
-      toast(t.voice.needHttps, 'error');
+      const secure = useStore.getState().status?.publicUrl;
+      toast(secure && !window.isSecureContext ? t.voice.needHttpsAt(secure) : t.voice.needHttps, 'error');
       return;
     }
     let media: MediaStream;

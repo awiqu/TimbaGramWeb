@@ -1,4 +1,5 @@
 import { APP_VERSION, type AppStatus } from '@timba/shared';
+import { config } from './config.js';
 import { db } from './db.js';
 import { txt } from './strings.js';
 
@@ -42,7 +43,7 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 
 export function appStatus(): AppStatus {
   const s = getSettings();
-  return { ...s, version: APP_VERSION };
+  return { ...s, version: APP_VERSION, publicUrl: config.publicUrl };
 }
 
 export function resetSettingsCache() {

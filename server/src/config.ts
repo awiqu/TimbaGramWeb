@@ -17,6 +17,8 @@ export const config = {
   sessionDays: 180,
   /** contact for push services (VAPID "subject"): mailto: or https: URL */
   pushContact: process.env.PUSH_CONTACT ?? 'mailto:timbagram@example.com',
+  /** https address of the site; pages opened over plain http offer to switch to it */
+  publicUrl: process.env.PUBLIC_URL?.trim().replace(/\/+$/, '') || null,
 };
 
 export const uploadsDir = () => path.join(config.dataDir, 'uploads');
