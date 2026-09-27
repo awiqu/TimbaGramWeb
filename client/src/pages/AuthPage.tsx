@@ -18,6 +18,7 @@ export default function AuthPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const appName = status?.appName ?? APP_NAME;
   const registrationOpen = status?.registrationOpen !== false;
 
   async function submit(e: FormEvent) {
@@ -48,7 +49,7 @@ export default function AuthPage() {
     <div className="auth-page">
       <form className="auth-card" onSubmit={submit}>
         <img src="/logo.svg" alt="" className="auth-logo" />
-        <h1>{APP_NAME}</h1>
+        <h1>{appName}</h1>
         <p className="muted-text center">
           {mode === 'login' ? t.auth.loginSubtitle : t.auth.registerSubtitle}
         </p>

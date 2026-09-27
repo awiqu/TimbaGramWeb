@@ -109,8 +109,14 @@ export function connectSocket() {
   });
   s.on(EV.appStatus, (status: AppStatus) => {
     const st = useStore.getState();
-    useStore.setState({ status });
-    if (status.maintenance && !st.me?.isAdmin) {
+    const prev = st.status;
+    // "reload everywhere" from the admin panel
+    if (prev && status.buildId > prev.buildId) return location.reload();
+    useStore.setState({
+      status,
+      updateAvailable: prev && prev.version !== status.version ? status.version : st.updateAvailable,
+    });
+    if (status.maintenance && !st.me?.isAdmin && !st.me?.impersonator) {
       disconnectSocket();
       useStore.setState({ phase: 'maintenance' });
     }

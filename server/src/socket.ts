@@ -40,22 +40,25 @@ export function attachSocket(server: HttpServer): Server {
     const auth = resolveToken(parseCookies(socket.handshake.headers.cookie)[SESSION_COOKIE]);
     if (!auth) return next(new Error('unauthorized'));
     try {
-      assertAccess(auth.user);
+      assertAccess(auth.user, auth.session);
     } catch (e) {
       return next(new Error(e instanceof HttpError ? e.code : 'forbidden'));
     }
     socket.data.userId = auth.user.id;
     socket.data.sessionId = auth.session.id;
+    // the admin signed in as the user stays invisible: no online status
+    socket.data.stealth = !!auth.session.impersonator_id;
     next();
   });
 
   io.on('connection', (socket) => {
     const uid = socket.data.userId as number;
+    const stealth = !!socket.data.stealth;
     socket.join(userRoom(uid));
     const chats = db.prepare('SELECT chat_id FROM chat_members WHERE user_id = ?').all(uid) as { chat_id: number }[];
     for (const c of chats) socket.join(chatRoom(c.chat_id));
 
-    if (markOnline(uid)) broadcastPresence(uid, true, now());
+    if (!stealth && markOnline(uid)) broadcastPresence(uid, true, now());
 
     socket.on('typing', (data: { chatId?: number }) => {
       const chatId = Number(data?.chatId);
@@ -81,11 +84,12 @@ export function attachSocket(server: HttpServer): Server {
     });
 
     // the tab is visible: this user reads messages live and needs no push notifications
-    socket.on('client:active', (data: { active?: boolean }) => setSocketActive(uid, socket.id, !!data?.active));
+    // (the admin watching as the user does not count: the real user still needs their pushes)
+    socket.on('client:active', (data: { active?: boolean }) => !stealth && setSocketActive(uid, socket.id, !!data?.active));
 
     socket.on('disconnect', () => {
       setSocketActive(uid, socket.id, false);
-      if (markOffline(uid)) {
+      if (!stealth && markOffline(uid)) {
         const t = now();
         db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(t, uid);
         broadcastPresence(uid, false, t);

@@ -1,49 +1,250 @@
-import { ADMIN_USERNAME, EV, adminSettingsSchema, banUserSchema } from '@timba/shared';
+import type { AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, SessionDTO } from '@timba/shared';
+import {
+  ADMIN_USERNAME,
+  EV,
+  adminBroadcastSchema,
+  adminDeleteUserSchema,
+  adminPasswordSchema,
+  adminSendSchema,
+  adminSettingsSchema,
+  banUserSchema,
+  deleteMessagesSchema,
+} from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
-import { isAdmin, requireAdmin } from '../auth.js';
-import { db } from '../db.js';
-import { forbidden, notFound } from '../errors.js';
-import type { ChatRow } from '../permissions.js';
-import { disconnectAllExcept, disconnectUser, onlineCount, toAll, toUser } from '../realtime.js';
-import { type UserRow, getUserRow, userDTO, usersByIds } from '../serialize.js';
+import {
+  ADMIN_RETURN_COOKIE,
+  SESSION_COOKIE,
+  createSession,
+  hashPassword,
+  isAdmin,
+  requireAdmin,
+  setSessionCookie,
+} from '../auth.js';
+import { db, now } from '../db.js';
+import { badRequest, forbidden, notFound } from '../errors.js';
+import { type ChatRow, isGroupLike, requireChat } from '../permissions.js';
+import {
+  disconnectAllExcept,
+  disconnectSessions,
+  disconnectUser,
+  onlineCount,
+  toAll,
+  toChat,
+  toUser,
+} from '../realtime.js';
+import {
+  type MessageRow,
+  type UserRow,
+  getUserRow,
+  messagesDTO,
+  userDTO,
+  usersByIds,
+} from '../serialize.js';
+import { broadcastChat, deleteChat, getOrCreatePrivate } from '../services/chats.js';
 import { uploadsBytes } from '../services/files.js';
-import { appStatus, updateSettings } from '../settings.js';
-import { intParam, parse } from '../util.js';
+import { insertMessage, listMessages, publishMessage, sendMessage } from '../services/messages.js';
+import { appStatus, getSettings, updateSettings } from '../settings.js';
+import { intParam, optInt, parse } from '../util.js';
 import { txt } from '../strings.js';
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-const count = (sql: string) => (db.prepare(sql).get() as { c: number }).c;
+const count = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { c: number }).c;
+const DAY = 86400_000;
+
+function adminUserDTO(r: UserRow): AdminUserDTO {
+  // the admin sees the real profile, privacy settings do not apply
+  return { ...userDTO(r, { self: true }), isBanned: !!r.is_banned, banReason: r.ban_reason, createdAt: r.created_at };
+}
+
+function requireUser(id: unknown): UserRow {
+  const u = getUserRow(intParam(id));
+  if (!u) throw notFound(txt.errors.userNotFound);
+  return u;
+}
+
+/** A user the admin may ban, delete, sign in as… — anybody but the admin themself. */
+function requireTarget(id: unknown): UserRow {
+  const u = requireUser(id);
+  if (isAdmin(u)) throw forbidden(txt.errors.cannotTouchAdmin);
+  return u;
+}
+
+function sessionsOf(userId: number): SessionDTO[] {
+  const rows = db.prepare('SELECT * FROM sessions WHERE user_id = ? ORDER BY last_used_at DESC').all(userId) as {
+    id: string;
+    user_agent: string;
+    ip: string;
+    created_at: number;
+    last_used_at: number;
+    impersonator_id: number | null;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    userAgent: r.user_agent,
+    ip: r.ip,
+    createdAt: r.created_at,
+    lastUsedAt: r.last_used_at,
+    current: false,
+    impersonated: !!r.impersonator_id,
+  }));
+}
+
+/**
+ * Remove an account for good. Private chats with the user disappear for both sides, owned groups and
+ * channels go to the next admin (or oldest member) or are deleted when nobody is left.
+ */
+function deleteUser(u: UserRow, wipeMessages: boolean) {
+  toUser(u.id, EV.sessionRevoked, {});
+  disconnectUser(u.id);
+
+  const privateIds = (
+    db
+      .prepare(`SELECT c.id FROM chats c JOIN chat_members m ON m.chat_id = c.id WHERE m.user_id = ? AND c.type = 'private'`)
+      .all(u.id) as { id: number }[]
+  ).map((r) => r.id);
+  for (const id of privateIds) deleteChat(id);
+
+  const owned = db.prepare(`SELECT * FROM chats WHERE owner_id = ? AND type IN ('group', 'channel')`).all(u.id) as ChatRow[];
+  for (const chat of owned) {
+    const next = db
+      .prepare(
+        `SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ?
+         ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, joined_at LIMIT 1`,
+      )
+      .get(chat.id, u.id) as { user_id: number } | undefined;
+    if (!next) {
+      deleteChat(chat.id);
+      continue;
+    }
+    db.prepare(`UPDATE chat_members SET role = 'owner', admin_rights = '{}' WHERE chat_id = ? AND user_id = ?`).run(
+      chat.id,
+      next.user_id,
+    );
+    db.prepare('UPDATE chats SET owner_id = ? WHERE id = ?').run(next.user_id, chat.id);
+  }
+
+  if (wipeMessages) {
+    const rows = db.prepare('SELECT id, chat_id FROM messages WHERE sender_id = ?').all(u.id) as { id: number; chat_id: number }[];
+    const byChat = new Map<number, number[]>();
+    for (const r of rows) byChat.set(r.chat_id, [...(byChat.get(r.chat_id) ?? []), r.id]);
+    db.prepare('DELETE FROM messages WHERE sender_id = ?').run(u.id);
+    for (const [chatId, ids] of byChat) toChat(chatId, EV.messageDelete, { chatId, ids });
+  }
+
+  const groups = (db.prepare('SELECT chat_id FROM chat_members WHERE user_id = ?').all(u.id) as { chat_id: number }[]).map(
+    (r) => r.chat_id,
+  );
+  db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
+  for (const chatId of groups) {
+    toChat(chatId, EV.membersChanged, { chatId });
+    broadcastChat(chatId);
+  }
+}
+
+function adminChatDTO(chat: { id: number; last_activity_at: number; message_count: number }): AdminChatDTO {
+  const ids = (db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ? ORDER BY user_id').all(chat.id) as { user_id: number }[]).map(
+    (r) => r.user_id,
+  );
+  const users = usersByIds(ids);
+  const last = db
+    .prepare(`SELECT * FROM messages WHERE chat_id = ? AND thread_id IS NULL ORDER BY id DESC LIMIT 1`)
+    .get(chat.id) as MessageRow | undefined;
+  return {
+    id: chat.id,
+    members: ids.filter((id) => users.has(id)).map((id) => userDTO(users.get(id)!, { self: true })),
+    messageCount: chat.message_count,
+    lastMessage: last ? (messagesDTO([last])[0] ?? null) : null,
+    lastActivityAt: chat.last_activity_at,
+  };
+}
+
+function requirePrivateChat(id: unknown): ChatRow {
+  const chat = requireChat(intParam(id));
+  if (chat.type !== 'private') throw badRequest(txt.errors.chatNotFound);
+  return chat;
+}
 
 export default async function adminRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAdmin);
 
-  app.get('/api/admin/stats', async () => ({
-    users: count('SELECT COUNT(*) c FROM users'),
-    bannedUsers: count('SELECT COUNT(*) c FROM users WHERE is_banned = 1'),
-    groups: count(`SELECT COUNT(*) c FROM chats WHERE type = 'group'`),
-    channels: count(`SELECT COUNT(*) c FROM chats WHERE type = 'channel'`),
-    privateChats: count(`SELECT COUNT(*) c FROM chats WHERE type = 'private'`),
-    messages: count('SELECT COUNT(*) c FROM messages'),
-    files: count('SELECT COUNT(*) c FROM files'),
-    filesBytes: uploadsBytes(),
-    online: onlineCount(),
-  }));
+  // ---------- overview ----------
+  app.get('/api/admin/stats', async (): Promise<AdminStats> => {
+    const t = now();
+    const since = t - 13 * DAY;
+    const start = new Date(since);
+    start.setHours(0, 0, 0, 0);
+    const perDay = db
+      .prepare(
+        `SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch', 'localtime') day, COUNT(*) c
+         FROM messages WHERE created_at >= ? AND kind != 'service' GROUP BY day`,
+      )
+      .all(start.getTime()) as { day: string; c: number }[];
+    const byDay = new Map(perDay.map((r) => [r.day, r.c]));
+    const messagesByDay: AdminStats['messagesByDay'] = [];
+    for (let i = 0; i < 14; i++) {
+      const d = new Date(start.getTime() + i * DAY + DAY / 2);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      messagesByDay.push({ day: key, count: byDay.get(key) ?? 0 });
+    }
+    const top = db
+      .prepare(
+        `SELECT sender_id, COUNT(*) c FROM messages WHERE created_at >= ? AND sender_id IS NOT NULL AND kind != 'service'
+         GROUP BY sender_id ORDER BY c DESC LIMIT 5`,
+      )
+      .all(t - 7 * DAY) as { sender_id: number; c: number }[];
+    const topUsers = usersByIds(top.map((r) => r.sender_id));
+    return {
+      users: count('SELECT COUNT(*) c FROM users'),
+      bannedUsers: count('SELECT COUNT(*) c FROM users WHERE is_banned = 1'),
+      groups: count(`SELECT COUNT(*) c FROM chats WHERE type = 'group'`),
+      channels: count(`SELECT COUNT(*) c FROM chats WHERE type = 'channel'`),
+      privateChats: count(`SELECT COUNT(*) c FROM chats WHERE type = 'private'`),
+      messages: count('SELECT COUNT(*) c FROM messages'),
+      files: count('SELECT COUNT(*) c FROM files'),
+      filesBytes: uploadsBytes(),
+      online: onlineCount(),
+      sessions: count('SELECT COUNT(*) c FROM sessions WHERE impersonator_id IS NULL'),
+      newUsersWeek: count('SELECT COUNT(*) c FROM users WHERE created_at >= ?', t - 7 * DAY),
+      messagesDay: count(`SELECT COUNT(*) c FROM messages WHERE created_at >= ? AND kind != 'service'`, t - DAY),
+      messagesByDay,
+      topSenders: top
+        .filter((r) => topUsers.has(r.sender_id))
+        .map((r) => ({ user: userDTO(topUsers.get(r.sender_id)!, { self: true }), count: r.c })),
+    };
+  });
 
-  app.get<{ Querystring: { q?: string; offset?: string } }>('/api/admin/users', async (req) => {
+  // ---------- users ----------
+  app.get<{ Querystring: { q?: string; offset?: string; filter?: string } }>('/api/admin/users', async (req) => {
     const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
     const offset = Math.max(0, Number(req.query.offset) || 0);
+    const filter =
+      req.query.filter === 'banned' ? 'AND is_banned = 1' : req.query.filter === 'new' ? `AND created_at >= ${now() - 7 * DAY}` : '';
     const rows = db
       .prepare(
-        `SELECT * FROM users WHERE username LIKE @q ESCAPE '\\' OR (first_name || ' ' || last_name) LIKE @q ESCAPE '\\'
+        `SELECT * FROM users WHERE (username LIKE @q ESCAPE '\\' OR (first_name || ' ' || last_name) LIKE @q ESCAPE '\\') ${filter}
          ORDER BY id DESC LIMIT 50 OFFSET @offset`,
       )
       .all({ q: `%${q}%`, offset }) as UserRow[];
-    return rows.map((r) => ({ ...userDTO(r), isBanned: !!r.is_banned, banReason: r.ban_reason, createdAt: r.created_at }));
+    let list = rows.map(adminUserDTO);
+    if (req.query.filter === 'online') list = list.filter((u) => u.online);
+    return list;
+  });
+
+  app.get<{ Params: { id: string } }>('/api/admin/users/:id', async (req): Promise<AdminUserDetail> => {
+    const u = requireUser(req.params.id);
+    return {
+      ...adminUserDTO(u),
+      realLastSeenAt: u.last_seen_at,
+      isAdmin: isAdmin(u),
+      messageCount: count('SELECT COUNT(*) c FROM messages WHERE sender_id = ?', u.id),
+      chatCount: count('SELECT COUNT(*) c FROM chat_members WHERE user_id = ?', u.id),
+      ownedGroups: count(`SELECT COUNT(*) c FROM chats WHERE owner_id = ? AND type IN ('group', 'channel')`, u.id),
+      sessions: sessionsOf(u.id),
+    };
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/ban', async (req) => {
-    const u = getUserRow(intParam(req.params.id));
-    if (!u) throw notFound(txt.errors.userNotFound);
+    const u = requireUser(req.params.id);
     if (isAdmin(u)) throw forbidden(txt.errors.cannotBanAdmin);
     const { reason } = parse(banUserSchema, req.body);
     db.prepare('UPDATE users SET is_banned = 1, ban_reason = ? WHERE id = ?').run(reason, u.id);
@@ -53,21 +254,112 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/unban', async (req) => {
-    const u = getUserRow(intParam(req.params.id));
-    if (!u) throw notFound(txt.errors.userNotFound);
+    const u = requireUser(req.params.id);
     db.prepare(`UPDATE users SET is_banned = 0, ban_reason = '' WHERE id = ?`).run(u.id);
     return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/logout', async (req) => {
-    const u = getUserRow(intParam(req.params.id));
-    if (!u) throw notFound(txt.errors.userNotFound);
+    const u = requireTarget(req.params.id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
     toUser(u.id, EV.sessionRevoked, {});
     disconnectUser(u.id);
     return { ok: true };
   });
 
+  app.delete<{ Params: { id: string; sid: string } }>('/api/admin/users/:id/sessions/:sid', async (req) => {
+    const u = requireTarget(req.params.id);
+    const r = db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(req.params.sid, u.id);
+    if (!r.changes) throw notFound(txt.errors.sessionNotFound);
+    await disconnectSessions(new Set([req.params.sid]), EV.sessionRevoked);
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/password', async (req) => {
+    const u = requireTarget(req.params.id);
+    const { password } = parse(adminPasswordSchema, req.body);
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(password), u.id);
+    return { ok: true };
+  });
+
+  /** Sign in as the user; the admin's own session waits in a separate cookie. */
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/impersonate', async (req, reply) => {
+    const u = requireTarget(req.params.id);
+    const token = createSession(u.id, txt.labels.impersonationDevice, req.ip, req.auth.user.id);
+    setSessionCookie(reply, req.cookies[SESSION_COOKIE]!, ADMIN_RETURN_COOKIE);
+    setSessionCookie(reply, token);
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/delete', async (req) => {
+    const u = requireTarget(req.params.id);
+    const { wipeMessages } = parse(adminDeleteUserSchema, req.body);
+    deleteUser(u, wipeMessages);
+    return { ok: true };
+  });
+
+  // ---------- private chats ----------
+  app.get<{ Querystring: { q?: string; userId?: string; offset?: string } }>('/api/admin/chats', async (req) => {
+    const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
+    const rows = db
+      .prepare(
+        `SELECT c.id, c.last_activity_at, (SELECT COUNT(*) FROM messages x WHERE x.chat_id = c.id) AS message_count
+         FROM chats c WHERE c.type = 'private'
+         AND (@q = '' OR EXISTS (SELECT 1 FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = c.id
+           AND (u.username LIKE @like ESCAPE '\\' OR (u.first_name || ' ' || u.last_name) LIKE @like ESCAPE '\\')))
+         AND (@user IS NULL OR EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = @user))
+         ORDER BY c.last_activity_at DESC LIMIT 50 OFFSET @offset`,
+      )
+      .all({
+        q,
+        like: `%${q}%`,
+        user: optInt(req.query.userId) ?? null,
+        offset: Math.max(0, Number(req.query.offset) || 0),
+      }) as { id: number; last_activity_at: number; message_count: number }[];
+    return rows.map(adminChatDTO);
+  });
+
+  app.get<{ Params: { id: string } }>('/api/admin/chats/:id', async (req) => {
+    const chat = requirePrivateChat(req.params.id);
+    return adminChatDTO({
+      id: chat.id,
+      last_activity_at: chat.last_activity_at,
+      message_count: count('SELECT COUNT(*) c FROM messages WHERE chat_id = ?', chat.id),
+    });
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { before?: string; after?: string } }>(
+    '/api/admin/chats/:id/messages',
+    async (req) => {
+      const chat = requirePrivateChat(req.params.id);
+      return listMessages(chat.id, req.auth.user, { before: optInt(req.query.before), after: optInt(req.query.after) });
+    },
+  );
+
+  /** Write into a private chat on behalf of one of its members. */
+  app.post<{ Params: { id: string } }>('/api/admin/chats/:id/messages', async (req) => {
+    const chat = requirePrivateChat(req.params.id);
+    const body = parse(adminSendSchema, req.body);
+    const as = requireUser(body.asUserId);
+    return sendMessage(chat.id, as, { text: body.text, replyToId: body.replyToId, fileIds: [] });
+  });
+
+  /** Delete any messages for everybody. */
+  app.post('/api/admin/messages/delete', async (req) => {
+    const { ids } = parse(deleteMessagesSchema, req.body);
+    const rows = db
+      .prepare(`SELECT id, chat_id FROM messages WHERE id IN (${ids.map(() => '?').join(',')})`)
+      .all(...ids) as { id: number; chat_id: number }[];
+    const byChat = new Map<number, number[]>();
+    for (const r of rows) byChat.set(r.chat_id, [...(byChat.get(r.chat_id) ?? []), r.id]);
+    for (const [chatId, mids] of byChat) {
+      db.prepare(`DELETE FROM messages WHERE id IN (${mids.map(() => '?').join(',')})`).run(...mids);
+      toChat(chatId, EV.messageDelete, { chatId, ids: mids });
+    }
+    return { ok: true };
+  });
+
+  // ---------- groups & channels ----------
   app.get<{ Querystring: { q?: string } }>('/api/admin/groups', async (req) => {
     const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
     const rows = db
@@ -94,11 +386,32 @@ export default async function adminRoutes(app: FastifyInstance) {
     }));
   });
 
+  app.post<{ Params: { id: string } }>('/api/admin/groups/:id/delete', async (req) => {
+    const chat = requireChat(intParam(req.params.id));
+    if (!isGroupLike(chat)) throw badRequest(txt.errors.notAGroup);
+    deleteChat(chat.id);
+    return { ok: true };
+  });
+
+  // ---------- messenger ----------
+  /** A message from @admin to every user, in their private chat with the admin. */
+  app.post('/api/admin/broadcast', async (req) => {
+    const { text } = parse(adminBroadcastSchema, req.body);
+    const admin = req.auth.user;
+    const users = db.prepare('SELECT * FROM users WHERE is_banned = 0 AND id != ?').all(admin.id) as UserRow[];
+    for (const u of users) {
+      const chat = getOrCreatePrivate(admin, u);
+      broadcastChat(chat.id);
+      publishMessage(chat, admin, insertMessage(chat, admin, { text, files: [] }));
+    }
+    return { sent: users.length };
+  });
+
   app.get('/api/admin/settings', async () => appStatus());
 
   app.put('/api/admin/settings', async (req) => {
-    const patch = parse(adminSettingsSchema, req.body);
-    updateSettings(patch);
+    const { forceReload, ...patch } = parse(adminSettingsSchema, req.body);
+    updateSettings({ ...patch, ...(forceReload ? { buildId: getSettings().buildId + 1 } : {}) });
     const status = appStatus();
     toAll(EV.appStatus, status);
     if (status.maintenance) {

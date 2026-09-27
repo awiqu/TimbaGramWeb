@@ -214,6 +214,33 @@ export const adminSettingsSchema = z.object({
   maintenanceMessage: z.string().max(500).optional(),
   registrationOpen: z.boolean().optional(),
   maxUploadMb: z.number().int().min(1).max(4096).optional(),
+  appName: z.string().trim().min(1).max(32).optional(),
+  version: z.string().trim().min(1).max(32).optional(),
+  announcement: z.string().trim().max(500).optional(),
+  groupCreation: z.boolean().optional(),
+  channelCreation: z.boolean().optional(),
+  uploadsEnabled: z.boolean().optional(),
+  /** make every open client reload */
+  forceReload: z.boolean().optional(),
+});
+
+export const adminSendSchema = z.object({
+  asUserId: z.number().int().positive(),
+  text: z.string().trim().min(1, 'Пустое сообщение').max(MAX_MESSAGE_LENGTH),
+  replyToId: z.number().int().positive().nullable().optional(),
+});
+
+export const adminBroadcastSchema = z.object({
+  text: z.string().trim().min(1, 'Пустое сообщение').max(MAX_MESSAGE_LENGTH),
+});
+
+export const adminPasswordSchema = z.object({
+  password: passwordSchema,
+});
+
+export const adminDeleteUserSchema = z.object({
+  /** also delete everything the user wrote in groups and channels */
+  wipeMessages: z.boolean().optional().default(false),
 });
 
 export const banUserSchema = z.object({

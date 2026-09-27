@@ -49,6 +49,7 @@ import {
 import { requireOwnPhoto } from '../services/files.js';
 import { markRead, setPinned, sharedMedia } from '../services/messages.js';
 import { intParam, optInt, parse } from '../util.js';
+import { getSettings } from '../settings.js';
 import { txt } from '../strings.js';
 
 type IdParams = { Params: { id: string } };
@@ -120,6 +121,7 @@ export default async function chatRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/chats/group', async (req) => {
+    if (!getSettings().groupCreation && !isAdmin(req.auth.user)) throw forbidden(txt.errors.groupCreationOff);
     const body = parse(createGroupSchema, req.body);
     if (body.avatarFileId) requireOwnPhoto(body.avatarFileId, req.auth.user);
     const chat = createGroup(req.auth.user, body);
@@ -127,6 +129,7 @@ export default async function chatRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/chats/channel', async (req) => {
+    if (!getSettings().channelCreation && !isAdmin(req.auth.user)) throw forbidden(txt.errors.channelCreationOff);
     const body = parse(createGroupSchema, req.body);
     if (body.avatarFileId) requireOwnPhoto(body.avatarFileId, req.auth.user);
     const chat = createGroup(req.auth.user, body, 'channel');

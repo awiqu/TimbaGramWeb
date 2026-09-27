@@ -32,6 +32,8 @@ export interface Privacy {
 
 export interface MeDTO extends UserDTO {
   isAdmin: boolean;
+  /** set while the global admin is signed in as this user */
+  impersonator: string | null;
   prefs: Prefs;
   privacy: Privacy;
 }
@@ -247,6 +249,8 @@ export interface SessionDTO {
   createdAt: number;
   lastUsedAt: number;
   current: boolean;
+  /** the global admin signed in as the user (admin view only) */
+  impersonated?: boolean;
 }
 
 export interface AppStatus {
@@ -254,7 +258,17 @@ export interface AppStatus {
   maintenanceMessage: string;
   registrationOpen: boolean;
   maxUploadMb: number;
+  /** displayed name of the messenger */
+  appName: string;
+  /** current version; clients that loaded an older one are offered a reload */
   version: string;
+  /** bumped by the admin to make every open client reload */
+  buildId: number;
+  /** banner shown to everybody, empty = none */
+  announcement: string;
+  groupCreation: boolean;
+  channelCreation: boolean;
+  uploadsEnabled: boolean;
   /** https address of the site (PUBLIC_URL), if configured */
   publicUrl: string | null;
 }
@@ -269,12 +283,38 @@ export interface AdminStats {
   files: number;
   filesBytes: number;
   online: number;
+  sessions: number;
+  newUsersWeek: number;
+  messagesDay: number;
+  /** messages per day, oldest first, last 14 days */
+  messagesByDay: { day: string; count: number }[];
+  /** users who wrote the most in the last 7 days */
+  topSenders: { user: UserDTO; count: number }[];
 }
 
 export interface AdminUserDTO extends UserDTO {
   isBanned: boolean;
   banReason: string;
   createdAt: number;
+}
+
+export interface AdminUserDetail extends AdminUserDTO {
+  /** real values, without privacy applied */
+  realLastSeenAt: number | null;
+  isAdmin: boolean;
+  messageCount: number;
+  chatCount: number;
+  ownedGroups: number;
+  sessions: SessionDTO[];
+}
+
+export interface AdminChatDTO {
+  id: number;
+  /** one member for "saved messages", two otherwise */
+  members: UserDTO[];
+  messageCount: number;
+  lastMessage: MessageDTO | null;
+  lastActivityAt: number;
 }
 
 export interface AdminGroupDTO {

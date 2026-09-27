@@ -8,7 +8,8 @@ import { nanoid } from 'nanoid';
 import sharp from 'sharp';
 import { uploadsDir } from '../config.js';
 import { db, now } from '../db.js';
-import { HttpError, badRequest } from '../errors.js';
+import { isAdmin } from '../auth.js';
+import { HttpError, badRequest, forbidden } from '../errors.js';
 import { type FileRow, type UserRow, fileDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
 import { txt } from '../strings.js';
@@ -25,6 +26,7 @@ function fieldValue(fields: Record<string, unknown>, name: string): string | und
 }
 
 export async function saveUpload(req: FastifyRequest, user: UserRow) {
+  if (!getSettings().uploadsEnabled && !isAdmin(user)) throw forbidden(txt.errors.uploadsOff);
   const maxBytes = getSettings().maxUploadMb * 1024 * 1024;
   const part = await req.file({ limits: { fileSize: maxBytes, files: 1 } });
   if (!part) throw badRequest(txt.errors.noFile);

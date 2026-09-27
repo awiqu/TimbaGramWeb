@@ -121,7 +121,7 @@ function SettingsHome() {
           <Info size={22} /> {t.settings.about}
         </button>
         {me.isAdmin && (
-          <button className="accent-row" onClick={() => ui.setAdminOpen(true)}>
+          <button className="accent-row" onClick={() => ui.openAdmin()}>
             <ShieldAlert size={22} /> {t.settings.adminPanel}
           </button>
         )}
@@ -543,8 +543,8 @@ function About() {
   return (
     <div className="form-pad about">
       <img src="/logo.svg" alt="" width={96} height={96} />
-      <h2>{APP_NAME}</h2>
-      <div className="muted-text">{t.settings.version(APP_VERSION)}</div>
+      <h2>{status?.appName ?? APP_NAME}</h2>
+      <div className="muted-text">{t.settings.version(status?.version ?? APP_VERSION)}</div>
       <p>{t.settings.aboutText}</p>
       <div className="about-table">
         <div>
