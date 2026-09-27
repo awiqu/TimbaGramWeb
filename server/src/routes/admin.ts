@@ -47,6 +47,11 @@ import { insertMessage, listMessages, publishMessage, sendMessage } from '../ser
 import { appStatus, getSettings, updateSettings } from '../settings.js';
 import { intParam, optInt, parse } from '../util.js';
 import { txt } from '../strings.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+import { botUser, seedBots } from '../bots.js';
+import { customLogoPath, resetIconCache } from './pwa.js';
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const count = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { c: number }).c;
@@ -414,13 +419,49 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   app.put('/api/admin/settings', async (req) => {
     const { forceReload, ...patch } = parse(adminSettingsSchema, req.body);
+    const oldName = getSettings().appName;
     updateSettings({ ...patch, ...(forceReload ? { buildId: getSettings().buildId + 1 } : {}) });
     const status = appStatus();
     toAll(EV.appStatus, status);
+    // "Поддержка <name>" follows the new name
+    if (status.appName !== oldName) {
+      seedBots();
+      toAll(EV.userUpdate, userDTO(botUser('support')));
+    }
     if (status.maintenance) {
       const admin = db.prepare('SELECT id FROM users WHERE username = ?').get(ADMIN_USERNAME) as { id: number } | undefined;
       await disconnectAllExcept(new Set(admin ? [admin.id] : []));
     }
+    return status;
+  });
+
+  // ---------- logo ----------
+  /** Any picture becomes a 512×512 PNG: app icons, favicon and the login screen use it. */
+  app.post('/api/admin/logo', async (req) => {
+    const part = await req.file({ limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+    if (!part) throw badRequest(txt.errors.noFile);
+    const data = await part.toBuffer();
+    let png: Buffer;
+    try {
+      png = await sharp(data).rotate().resize(512, 512, { fit: 'cover' }).png().toBuffer();
+    } catch {
+      throw badRequest(txt.errors.imageRequired);
+    }
+    fs.mkdirSync(path.dirname(customLogoPath()), { recursive: true });
+    fs.writeFileSync(customLogoPath(), png);
+    updateSettings({ logoVersion: now() });
+    resetIconCache();
+    const status = appStatus();
+    toAll(EV.appStatus, status);
+    return status;
+  });
+
+  app.delete('/api/admin/logo', async () => {
+    fs.rmSync(customLogoPath(), { force: true });
+    updateSettings({ logoVersion: 0 });
+    resetIconCache();
+    const status = appStatus();
+    toAll(EV.appStatus, status);
     return status;
   });
 }

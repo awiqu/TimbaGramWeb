@@ -11,6 +11,8 @@ interface Settings {
   appName: string;
   version: string;
   buildId: number;
+  /** 0 = the built-in logo; otherwise the time the admin uploaded their own */
+  logoVersion: number;
   announcement: string;
   groupCreation: boolean;
   channelCreation: boolean;
@@ -25,6 +27,7 @@ const defaults: Settings = {
   appName: APP_NAME,
   version: APP_VERSION,
   buildId: 0,
+  logoVersion: 0,
   announcement: '',
   groupCreation: true,
   channelCreation: true,

@@ -53,7 +53,7 @@ export default function MainPage() {
   useEffect(() => {
     document.title = unread ? `(${unread > 99 ? '99+' : unread}) ${appName}` : appName;
   }, [unread, appName]);
-  useEffect(() => () => void (document.title = APP_NAME), []);
+  useEffect(() => () => void (document.title = useStore.getState().status?.appName ?? APP_NAME), []);
 
   useEffect(() => {
     ui.closeInfo();

@@ -1,6 +1,7 @@
 import { Share, SquarePlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from '../store';
+import { logoUrl } from '../lib/branding';
 import { t } from '../strings';
 
 const KEY = 'tg_ios_hint_hidden';
@@ -30,7 +31,6 @@ function hiddenThisVisit() {
  */
 export default function IosInstallHint() {
   const [show, setShow] = useState(() => isIos() && !isStandalone() && !hiddenThisVisit());
-  const appName = useStore((s) => s.status?.appName);
   if (!show) return null;
   const hide = () => {
     setShow(false);
@@ -46,8 +46,8 @@ export default function IosInstallHint() {
         <button className="icon-btn ios-hint-close" onClick={hide} aria-label={t.common.close}>
           <X size={20} />
         </button>
-        <img src="/logo.svg" alt="" width={64} height={64} />
-        <h3>{appName ? t.iosInstall.title.replace('TimbaGram', appName) : t.iosInstall.title}</h3>
+        <img src={logoUrl(useStore.getState().status)} alt="" width={64} height={64} />
+        <h3>{t.iosInstall.title}</h3>
         <p className="muted-text">{t.iosInstall.text}</p>
         <ol>
           <li>

@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { ApiError, post } from '../lib/api';
 import { setMe, useStore } from '../store';
+import { logoUrl } from '../lib/branding';
 import { t } from '../strings';
 
 export default function AuthPage() {
@@ -48,7 +49,7 @@ export default function AuthPage() {
   return (
     <div className="auth-page">
       <form className="auth-card" onSubmit={submit}>
-        <img src="/logo.svg" alt="" className="auth-logo" />
+        <img src={logoUrl(useStore.getState().status)} alt="" className="auth-logo" />
         <h1>{appName}</h1>
         <p className="muted-text center">
           {mode === 'login' ? t.auth.loginSubtitle : t.auth.registerSubtitle}

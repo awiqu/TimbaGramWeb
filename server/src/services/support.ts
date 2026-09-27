@@ -29,7 +29,7 @@ export function openSupport(user: UserRow): ChatRow {
   const bot = botUser('support');
   const chat = getOrCreatePrivate(user, bot);
   if (!db.prepare('SELECT 1 FROM messages WHERE chat_id = ? LIMIT 1').get(chat.id)) {
-    publishMessage(chat, bot, insertMessage(chat, bot, { text: txt.support.greeting, files: [] }));
+    publishMessage(chat, bot, insertMessage(chat, bot, { text: txt.support.greeting(getSettings().appName), files: [] }));
   }
   return chat;
 }
