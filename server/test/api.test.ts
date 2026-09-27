@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { supportIdle } from '../src/services/support.js';
@@ -983,7 +983,7 @@ describe('PupsoBank', () => {
     const ov = (await admin.req('GET', '/api/admin/bank')).body;
     expect(ov.accounts.find((x: { user: { id: number } }) => x.user.id === u.id).balance).toBe(103);
     expect(ov.accounts.find((x: { cash: boolean }) => x.cash).user.username).toBe('admin');
-    // УмныйТим needs a GigaChat key; without it nothing is charged
+    // УмныйТим needs a polza.ai key; without it nothing is charged
     expect((await u.req('POST', '/api/bank/ai', { question: 'привет' })).status).toBe(503);
     expect((await u.req('GET', '/api/bank')).body.balance).toBe(103);
     expect((await u.req('GET', '/api/admin/bank')).status).toBe(403);
@@ -1032,5 +1032,84 @@ describe('PupsoBank admin', () => {
     expect((await u.req('POST', '/api/bank/joke')).status).toBe(403);
     await admin.req('POST', `/api/admin/bank/accounts/${u.id}/ban`, { banned: false });
     await admin.req('PUT', '/api/admin/bank/settings', { startBalance: 10, jokePrice: 5 });
+  });
+});
+
+describe('УмныйТим (polza.ai, paid per 100k output tokens in advance)', () => {
+  it('charges blocks ahead and limits max_tokens by the balance', async () => {
+    const saved = { key: config.polzaKey, max: config.aiMaxTokens };
+    config.polzaKey = 'test-key';
+    config.aiMaxTokens = 1_000_000;
+    let lastBody: any = null;
+    let nextTokens = 0;
+    vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+      lastBody = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Ответ' }, finish_reason: 'stop' }], usage: { completion_tokens: nextTokens } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    try {
+      const r = await login('admin', 'adminpass');
+      const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+      const u = await register('smart_a');
+      const ask = () => u.req('POST', '/api/bank/ai', { question: 'Привет' });
+
+      // 10 ТК: the first 100k are paid up front (-3), then 7 ТК buy 2 more blocks -> up to 300k
+      nextTokens = 5_000;
+      let a = await ask();
+      expect(a.status).toBe(200);
+      expect(lastBody.model).toBe('deepseek/deepseek-v4-flash');
+      expect(lastBody.max_tokens).toBe(300_000);
+      expect(a.body).toMatchObject({ balance: 7, tokens: 5_000, aiTokensUsed: 5_000, aiTokensPaid: 100_000 });
+
+      // 101k written -> paid up to 200k
+      nextTokens = 96_000;
+      a = await ask();
+      expect(lastBody.max_tokens).toBe(95_000 + 2 * 100_000);
+      expect(a.body).toMatchObject({ balance: 4, aiTokensUsed: 101_000, aiTokensPaid: 200_000 });
+      const hist = (await u.req('GET', '/api/bank/history')).body.items;
+      expect(hist[0]).toMatchObject({ kind: 'ai', amount: -3 });
+
+      // no money: only the paid rest may be written, then questions stop
+      await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 0, set: true, notify: false });
+      nextTokens = 99_000;
+      a = await ask();
+      expect(lastBody.max_tokens).toBe(99_000);
+      expect(a.body).toMatchObject({ balance: 0, aiTokensUsed: 200_000, aiTokensPaid: 200_000 });
+      const broke = await ask();
+      expect(broke.status).toBe(400);
+      expect(broke.body.message).toContain('3 ТК');
+      expect((await u.req('GET', '/api/bank')).body).toMatchObject({ balance: 0, aiTokensUsed: 200_000, aiPrice: 3 });
+
+      // after a top-up the next block is paid ahead again
+      await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 3, notify: false });
+      nextTokens = 10;
+      a = await ask();
+      expect(a.body).toMatchObject({ balance: 0, aiTokensPaid: 300_000 });
+
+      // while an answer is being written, the money that may pay for it cannot be spent
+      const v = await register('smart_b');
+      await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 6, notify: false });
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      vi.stubGlobal('fetch', async () => {
+        await gate;
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }], usage: { completion_tokens: 1 } }), {
+          status: 200,
+        });
+      });
+      const pending = ask();
+      await new Promise((r) => setTimeout(r, 50));
+      expect((await u.req('POST', '/api/bank/transfer', { userId: v.id, amount: 6 })).status).toBe(400);
+      expect((await ask()).status).toBe(429);
+      release();
+      expect((await pending).status).toBe(200);
+      expect((await u.req('POST', '/api/bank/transfer', { userId: v.id, amount: 6 })).status).toBe(200);
+    } finally {
+      vi.unstubAllGlobals();
+      config.polzaKey = saved.key;
+      config.aiMaxTokens = saved.max;
+    }
   });
 });

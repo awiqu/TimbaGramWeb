@@ -3751,3 +3751,19 @@ button.info-row:hover,
 .bank-amount svg {
   vertical-align: -2px;
 }
+.bank-ai-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bank-ai-meter i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: #2e9e5b;
+  max-width: 100%;
+  transition: width 0.3s;
+}
+.bank-ai-intro svg {
+  flex: none;
+}

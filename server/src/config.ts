@@ -27,6 +27,12 @@ export const config = {
   publicUrl: process.env.PUBLIC_URL?.trim().replace(/\/+$/, '') || null,
   /** GigaChat authorization key (GC_API, as in the PupsoBank bot): support chat and УмныйТим */
   gigachatKey: (process.env.GC_API ?? process.env.GIGACHAT_KEY ?? '').trim(),
+  /** УмныйТим: polza.ai, an OpenAI compatible API */
+  polzaKey: (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim(),
+  polzaBaseUrl: (process.env.POLZA_BASE_URL?.trim() || 'https://polza.ai/api/v1').replace(/\/+$/, ''),
+  polzaModel: process.env.POLZA_MODEL?.trim() || 'deepseek/deepseek-v4-flash',
+  /** upper limit of max_tokens for one answer, whatever the balance allows */
+  aiMaxTokens: Number(process.env.AI_MAX_TOKENS) || 8192,
   gigachatScope: process.env.GIGACHAT_SCOPE?.trim() || 'GIGACHAT_API_PERS',
   /** optional PEM with the Russian Trusted Root CA; set = GigaChat certificates are verified */
   gigachatCaFile: process.env.GIGACHAT_CA_FILE?.trim() || '',
