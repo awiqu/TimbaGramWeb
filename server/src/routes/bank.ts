@@ -5,7 +5,10 @@ import {
   adminBankSettingsSchema,
   bankAiSchema,
   bankPromoSchema,
+  bankTopupSchema,
   bankTransferSchema,
+  BANK_TOPUP_PHONE,
+  EV,
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -24,12 +27,18 @@ import {
   balanceOfUser,
   bankInfo,
   buyJoke,
+  cashUser,
+  createTopup,
+  decideTopup,
   history,
+  pendingTopups,
+  setTopupMessage,
   transfer,
   updateBankSettings,
 } from '../bank/bank.js';
 import { badRequest, notFound } from '../errors.js';
-import { getUserRow } from '../serialize.js';
+import { displayName, getMessageRow, getUserRow, messageDTO } from '../serialize.js';
+import { toChat } from '../realtime.js';
 import { chatDTO } from '../services/chats.js';
 import { botSay, openSupport } from '../services/support.js';
 import { rateLimit } from '../auth.js';
@@ -61,6 +70,19 @@ export default async function bankRoutes(app: FastifyInstance) {
   app.post('/api/bank/promo', { preHandler: requireAuth }, async (req) => {
     rateLimit(`promo:${req.auth.user.id}`, 10, 60_000);
     return activatePromo(req.auth.user, parse(bankPromoSchema, req.body).code);
+  });
+
+  /** "I sent the money": the admin gets a check with buttons in the support chat. */
+  app.post('/api/bank/topup', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`topup:${req.auth.user.id}`, 10, 60 * 60_000);
+    const { amount } = parse(bankTopupSchema, req.body);
+    const u = req.auth.user;
+    const topup = createTopup(u, amount);
+    const msg = botSay('support', cashUser(), txt.bank.topupCheck(displayName(u), u.username, amount, BANK_TOPUP_PHONE));
+    setTopupMessage(topup.id, msg.id);
+    // show the buttons on the message that is already out
+    toChat(msg.chat_id, EV.messageEdit, messageDTO(getMessageRow(msg.id)!));
+    return { id: topup.id };
   });
 
   app.post('/api/bank/joke', { preHandler: requireAuth }, async (req) => buyJoke(req.auth.user));
@@ -100,6 +122,24 @@ export default async function bankRoutes(app: FastifyInstance) {
     adminSetBanned(Number(req.params.id), banned);
     return { ok: true };
   });
+
+  app.get('/api/admin/bank/topups', { preHandler: requireAdmin }, async () => pendingTopups());
+
+  app.post<{ Params: { id: string; action: string } }>(
+    '/api/admin/bank/topups/:id/:action',
+    { preHandler: requireAdmin },
+    async (req) => {
+      if (req.params.action !== 'approve' && req.params.action !== 'reject') throw notFound(txt.errors.notFound);
+      const approve = req.params.action === 'approve';
+      const { topup, user, balance } = decideTopup(Number(req.params.id), approve);
+      if (topup.message_id) {
+        const row = getMessageRow(topup.message_id);
+        if (row) toChat(row.chat_id, EV.messageEdit, messageDTO(row));
+      }
+      if (user) botSay('bank', user, approve ? txt.bank.topupApproved(topup.amount, balance) : txt.bank.topupRejected(topup.amount));
+      return { status: topup.status };
+    },
+  );
 
   app.post('/api/admin/bank/promos', { preHandler: requireAdmin }, async (req) => {
     const { code, tcoins, maxUses } = parse(adminBankPromoSchema, req.body);

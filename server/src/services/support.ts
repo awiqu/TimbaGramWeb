@@ -12,15 +12,16 @@ import { broadcastChat, getOrCreatePrivate } from './chats.js';
 import { insertMessage, markRead, publishMessage } from './messages.js';
 
 /** A message from a built-in account to a user, in their private chat. */
-export function botSay(kind: BotKind, user: UserRow, text: string): ChatRow {
+export function botSay(kind: BotKind, user: UserRow, text: string): MessageRow {
   const bot = botUser(kind);
   const key = [bot.id, user.id].sort((a, b) => a - b).join(':');
   const existed = !!db.prepare('SELECT 1 FROM chats WHERE private_key = ?').get(key);
   const chat = getOrCreatePrivate(bot, user);
   // a new chat has to reach the user before its first message
   if (!existed) broadcastChat(chat.id);
-  publishMessage(chat, bot, insertMessage(chat, bot, { text, files: [] }));
-  return chat;
+  const row = insertMessage(chat, bot, { text, files: [] });
+  publishMessage(chat, bot, row);
+  return row;
 }
 
 /** The user's chat with support; a new one starts with a greeting. */

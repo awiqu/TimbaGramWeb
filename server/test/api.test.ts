@@ -1113,3 +1113,46 @@ describe('УмныйТим (polza.ai, paid per 100k output tokens in advance)', 
     }
   });
 });
+
+describe('PupsoBank top-ups', () => {
+  it('sends a check to the admin support chat and credits 1 ТК per ₽ on approval', async () => {
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    const u = await register('topup_a');
+    const t = await u.req('POST', '/api/bank/topup', { amount: 150 });
+    expect(t.status).toBe(200);
+    // one check at a time
+    expect((await u.req('POST', '/api/bank/topup', { amount: 10 })).status).toBe(400);
+    expect((await u.req('POST', '/api/bank/topup', { amount: 0 })).status).toBe(400);
+
+    const chats = (await admin.req('GET', '/api/chats')).body as { id: number; peer: { bot: string } | null }[];
+    const support = chats.find((c) => c.peer?.bot === 'support')!;
+    const msgs = (await admin.req('GET', `/api/chats/${support.id}/messages`)).body as { text: string; topup?: { id: number; status: string; amount: number } }[];
+    const check = msgs.at(-1)!;
+    expect(check.text).toContain('150 ₽');
+    expect(check.text).toContain('+79214822402');
+    expect(check.topup).toMatchObject({ id: t.body.id, status: 'pending', amount: 150 });
+    expect((await admin.req('GET', '/api/admin/bank/topups')).body.some((x: { id: number }) => x.id === t.body.id)).toBe(true);
+
+    expect((await u.req('POST', `/api/admin/bank/topups/${t.body.id}/approve`)).status).toBe(403);
+    expect((await admin.req('POST', `/api/admin/bank/topups/${t.body.id}/approve`)).body.status).toBe('approved');
+    expect((await admin.req('POST', `/api/admin/bank/topups/${t.body.id}/reject`)).status).toBe(400);
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(160);
+    expect((await u.req('GET', '/api/bank/history')).body.items[0]).toMatchObject({ kind: 'topup', amount: 150 });
+
+    const t2 = await u.req('POST', '/api/bank/topup', { amount: 30 });
+    expect((await admin.req('POST', `/api/admin/bank/topups/${t2.body.id}/reject`)).body.status).toBe('rejected');
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(160);
+    const after = (await admin.req('GET', `/api/chats/${support.id}/messages`)).body as { topup?: { id: number; status: string } }[];
+    expect(after.find((m) => m.topup?.id === t2.body.id)!.topup!.status).toBe('rejected');
+  });
+
+  it('ignores the old per-question price of УмныйТим: 3 ТК per 100k', async () => {
+    const { db } = await import('../src/db.js');
+    db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bank', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(
+      JSON.stringify({ startBalance: 10, jokePrice: 5, aiPrice: 1 }),
+    );
+    const u = await register('topup_b');
+    expect((await u.req('GET', '/api/bank')).body.aiPrice).toBe(3);
+  });
+});

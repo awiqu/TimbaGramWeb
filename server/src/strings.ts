@@ -104,6 +104,13 @@ export const txt = {
     promoBankEmpty: 'Банк не может выдать награду — недостаточно средств',
     promoExists: 'Такой промокод уже существует',
     accountNotFound: 'Счёт не найден',
+    topupPending: 'Предыдущий перевод ещё проверяется',
+    topupNotFound: 'Заявка не найдена',
+    topupDecided: 'Заявка уже рассмотрена',
+    topupCheck: (name: string, username: string, amount: number, phone: string) =>
+      `💳 Проверка пополнения\n\n${name} (@${username}) перевёл ${amount} ₽ на номер +${phone}.\nЗачислить ${amount} ТК?`,
+    topupApproved: (amount: number, balance: number) => `✅ Пополнение подтверждено: +${amount} ТК.\n\n💰 Ваш новый баланс: ${balance} ТК.`,
+    topupRejected: (amount: number) => `❌ Перевод на ${amount} ₽ не найден. Пополнение отклонено.`,
     incomeJoke: 'Анекдот',
     incomeAi: 'УмныйТим',
     closedAccount: (u: string) => `Счёт удалённого @${u}`,

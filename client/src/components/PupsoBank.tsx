@@ -1,4 +1,5 @@
 import type {
+  MessageDTO,
   BankAiAnswer,
   BankHistory,
   BankJoke,
@@ -8,7 +9,7 @@ import type {
   SearchResult,
   UserDTO,
 } from '@timba/shared';
-import { ADMIN_USERNAME, BANK_MESSAGE_MAX } from '@timba/shared';
+import { BANK_MESSAGE_MAX, BANK_TOPUP_MAX, BANK_TOPUP_PHONE, BANK_TOPUP_PRESETS } from '@timba/shared';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -28,6 +29,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
+import { copyText } from '../lib/clipboard';
 import { dayLabel, fullName, timeHM } from '../lib/format';
 import { loadBank, openBankTransfer, setBankBalance, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { Avatar, Confirm, Modal, Spinner } from './ui';
@@ -47,7 +49,7 @@ export function BankHome() {
     [t.bank.transfer, <Send size={22} key="s" />, null, () => openBankTransfer()],
     // jokes look free: the price only shows up when the money runs out (like in the bot)
     [t.bank.joke, <Laugh size={22} key="j" />, null, () => setDialog('joke')],
-    [t.bank.smartTim, <Bot size={22} key="a" />, t.bank.aiTariffShort(bank.aiPrice), () => ui.setSidebar('bankAi')],
+    [t.bank.smartTim, <Bot size={22} key="a" />, null, () => ui.setSidebar('bankAi')],
     [t.bank.promo, <Ticket size={22} key="p" />, null, () => setDialog('promo')],
     [t.bank.topUp, <Plus size={22} key="t" />, null, () => setDialog('topup')],
     [t.bank.history, <History size={22} key="h" />, null, () => ui.setSidebar('bankHistory')],
@@ -164,40 +166,106 @@ function PromoModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** "+7 921 482-24-02" */
+const phoneLabel = (p: string) => `+${p[0]} ${p.slice(1, 4)} ${p.slice(4, 7)}-${p.slice(7, 9)}-${p.slice(9)}`;
+
+/** Top-up: pick an amount, send that many ₽ to the phone number, ask the admin to check. */
 function TopUpModal({ onClose }: { onClose: () => void }) {
-  const navigate = useNavigate();
-  return (
-    <Modal
-      title={t.bank.topUpTitle}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn text" onClick={onClose}>
-            {t.common.close}
-          </button>
+  const [amount, setAmount] = useState('');
+  const [step, setStep] = useState<'amount' | 'pay'>('amount');
+  const [busy, setBusy] = useState(false);
+  const n = Number(amount);
+  const valid = Number.isInteger(n) && n >= 1 && n <= BANK_TOPUP_MAX;
+
+  async function check() {
+    setBusy(true);
+    try {
+      await post('/api/bank/topup', { amount: n });
+      toast(t.bank.topupSent);
+      onClose();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (step === 'pay') {
+    return (
+      <Modal title={t.bank.topUpTitle} onClose={onClose} className="topup-modal">
+        <div className="topup-pay">
+          <div className="topup-sum">{n} ₽</div>
           <button
-            className="btn text"
-            onClick={async () => {
-              try {
-                const r = await get<{ type: string; user?: UserDTO }>(`/api/resolve/${ADMIN_USERNAME}`);
-                if (!r.user) return;
-                const c = await post<ChatDTO>('/api/chats/private', { userId: r.user.id });
-                upsertChat(c);
-                onClose();
-                ui.setSidebar('chats');
-                navigate(`/c/${c.id}`);
-              } catch (e) {
-                toastError(e);
-              }
-            }}
+            className="topup-phone"
+            onClick={async () => toast((await copyText(`+${BANK_TOPUP_PHONE}`)) ? t.common.copied : t.common.copyFailed)}
           >
-            {t.bank.topUpWrite}
+            {phoneLabel(BANK_TOPUP_PHONE)}
           </button>
-        </>
-      }
-    >
-      <p className="muted-text">{t.bank.topUpText}</p>
+          <div className="topup-wait">
+            <Spinner size={20} /> {t.bank.topupWaiting}
+          </div>
+          <button className="btn primary block" disabled={busy} onClick={() => void check()}>
+            {t.bank.topupCheck}
+          </button>
+        </div>
+      </Modal>
+    );
+  }
+  return (
+    <Modal title={t.bank.topUpTitle} onClose={onClose} className="topup-modal">
+      <div className="pill-row topup-presets">
+        {BANK_TOPUP_PRESETS.map((p) => (
+          <button key={p} className={`pill${n === p ? ' on' : ''}`} onClick={() => setAmount(String(p))}>
+            {p} ТК
+          </button>
+        ))}
+      </div>
+      <label className="field">
+        <span>{t.bank.amount}</span>
+        <input
+          autoFocus
+          inputMode="numeric"
+          value={amount}
+          placeholder="0"
+          onChange={(e) => setAmount(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          onKeyDown={(e) => e.key === 'Enter' && valid && setStep('pay')}
+        />
+      </label>
+      <button className="btn primary block" disabled={!valid} onClick={() => setStep('pay')}>
+        {t.bank.topupNext}
+      </button>
     </Modal>
+  );
+}
+
+/** Under the admin's top-up check in the support chat: confirm or reject right there. */
+export function TopupActions({ msg }: { msg: MessageDTO }) {
+  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const [busy, setBusy] = useState(false);
+  const topup = msg.topup!;
+  if (topup.status !== 'pending') {
+    return <div className={`topup-status ${topup.status}`}>{topup.status === 'approved' ? t.bank.topupApproved : t.bank.topupRejected}</div>;
+  }
+  if (!isAdmin) return null;
+  const decide = async (action: 'approve' | 'reject') => {
+    setBusy(true);
+    try {
+      await post(`/api/admin/bank/topups/${topup.id}/${action}`);
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="topup-actions" onClick={(e) => e.stopPropagation()}>
+      <button className="btn small primary" disabled={busy} onClick={() => void decide('approve')}>
+        {t.bank.topupApprove}
+      </button>
+      <button className="btn small danger-outline" disabled={busy} onClick={() => void decide('reject')}>
+        {t.bank.topupReject}
+      </button>
+    </div>
   );
 }
 
@@ -445,20 +513,16 @@ export function BankAi() {
     }
   }
 
-  const price = bank?.aiPrice ?? 3;
   const block = bank?.aiBlock ?? 100_000;
   const left = bank ? Math.max(0, bank.aiTokensPaid - bank.aiTokensUsed) : 0;
-  // how long an answer can be right now: the paid rest plus what the balance still buys
-  const canWrite = bank
-    ? Math.min(bank.aiMaxAnswer, left + (price > 0 ? Math.floor(Math.max(0, bank.balance) / price) * block : Infinity))
-    : 0;
-  const noMoney = !!bank && left <= 0 && price > 0 && bank.balance < price;
   return (
     <div className="bank-ai">
       <div className="bank-ai-feed">
-        <div className="bank-ai-intro">
-          <Sparkles size={18} /> {bank && !bank.aiAvailable ? t.bank.aiUnavailable : t.bank.aiIntro(price, block)}
-        </div>
+        {bank && !bank.aiAvailable && (
+          <div className="bank-ai-intro">
+            <Sparkles size={18} /> {t.bank.aiUnavailable}
+          </div>
+        )}
         {turns.map((m, i) => (
           <div key={i} className={`bank-ai-msg ${m.role}`}>
             {m.content}
@@ -470,12 +534,8 @@ export function BankAi() {
       <div className="bank-ai-foot">
         {bank && (
           <div className="bank-ai-meter">
-            <small className="muted-text">
-              {t.bank.balance}: {t.bank.coins(bank.balance)} · {t.bank.aiLeft(left)}
-              {Number.isFinite(canWrite) ? ` · ${t.bank.aiCanWrite(canWrite)}` : ''}
-            </small>
+            <small className="muted-text">{t.bank.aiLeft(left)}</small>
             <i style={{ width: `${Math.min(100, (left / block) * 100)}%` }} />
-            {noMoney && <small className="danger-text">{t.bank.aiNeedMoney(price)}</small>}
           </div>
         )}
         <div className="reader-compose">

@@ -51,15 +51,30 @@ interface OpRow {
 
 const DEFAULT_SETTINGS: BankSettings = { startBalance: BANK_START_BALANCE, jokePrice: BANK_JOKE_PRICE, aiPrice: BANK_AI_PRICE };
 
+/**
+ * Stored as JSON under "bank". The price of УмныйТим is kept as aiBlockPrice (ТК per 100k output
+ * tokens); an old "aiPrice" there was the price of one question and is ignored.
+ */
 export function bankSettings(): BankSettings {
   const r = db.prepare(`SELECT value FROM app_settings WHERE key = 'bank'`).get() as { value: string } | undefined;
-  return { ...DEFAULT_SETTINGS, ...(r ? JSON.parse(r.value) : {}) };
+  const stored = (r ? JSON.parse(r.value) : {}) as Partial<BankSettings> & { aiBlockPrice?: number };
+  return {
+    startBalance: stored.startBalance ?? DEFAULT_SETTINGS.startBalance,
+    jokePrice: stored.jokePrice ?? DEFAULT_SETTINGS.jokePrice,
+    aiPrice: stored.aiBlockPrice ?? DEFAULT_SETTINGS.aiPrice,
+  };
 }
 
 export function updateBankSettings(patch: Partial<BankSettings>): BankSettings {
-  const next = { ...bankSettings(), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+  const cur = bankSettings();
+  const next: BankSettings = {
+    startBalance: patch.startBalance ?? cur.startBalance,
+    jokePrice: patch.jokePrice ?? cur.jokePrice,
+    aiPrice: patch.aiPrice ?? cur.aiPrice,
+  };
+  const stored = { startBalance: next.startBalance, jokePrice: next.jokePrice, aiBlockPrice: next.aiPrice };
   db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bank', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(
-    JSON.stringify(next),
+    JSON.stringify(stored),
   );
   return next;
 }
@@ -471,4 +486,61 @@ export function importLegacyBank() {
   for (const f of [file, `${file}-wal`, `${file}-shm`]) {
     if (fs.existsSync(f)) fs.renameSync(f, f.replace('pupsobank.db', 'pupsobank.db.imported'));
   }
+}
+
+// ---------- top-ups (a money transfer, checked by the admin) ----------
+
+export interface TopupRow {
+  id: number;
+  user_id: number;
+  amount: number;
+  status: 'pending' | 'approved' | 'rejected';
+  message_id: number | null;
+  created_at: number;
+  decided_at: number | null;
+}
+
+export const getTopup = (id: number) => db.prepare('SELECT * FROM bank_topups WHERE id = ?').get(id) as TopupRow | undefined;
+
+/** The user says the money was sent; one check at a time. */
+export function createTopup(u: UserRow, amount: number): TopupRow {
+  requireActive(u);
+  if (db.prepare(`SELECT 1 FROM bank_topups WHERE user_id = ? AND status = 'pending'`).get(u.id)) {
+    throw badRequest(txt.bank.topupPending);
+  }
+  const res = db.prepare('INSERT INTO bank_topups (user_id, amount, created_at) VALUES (?, ?, ?)').run(u.id, amount, now());
+  return getTopup(Number(res.lastInsertRowid))!;
+}
+
+export function setTopupMessage(id: number, messageId: number) {
+  db.prepare('UPDATE bank_topups SET message_id = ? WHERE id = ?').run(messageId, id);
+}
+
+/** Confirm (the coins are credited, 1 ТК = 1 ₽) or reject a pending top-up. */
+export function decideTopup(id: number, approve: boolean): { topup: TopupRow; user: UserRow | undefined; balance: number } {
+  const t = getTopup(id);
+  if (!t) throw notFound(txt.bank.topupNotFound);
+  if (t.status !== 'pending') throw badRequest(txt.bank.topupDecided);
+  const user = getUserRow(t.user_id);
+  db.transaction(() => {
+    db.prepare('UPDATE bank_topups SET status = ?, decided_at = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', now(), id);
+    if (approve && user) {
+      ensureAccount(user);
+      move(user.id, t.amount);
+      addOp(user.id, 'topup', t.amount);
+    }
+  })();
+  return { topup: getTopup(id)!, user, balance: user ? balanceOfUser(user) : 0 };
+}
+
+export function pendingTopups() {
+  const rows = db.prepare(`SELECT * FROM bank_topups WHERE status = 'pending' ORDER BY id`).all() as TopupRow[];
+  const users = usersByIds(rows.map((r) => r.user_id));
+  return rows.map((r) => ({
+    id: r.id,
+    amount: r.amount,
+    status: r.status,
+    user: users.has(r.user_id) ? userDTO(users.get(r.user_id)!, { self: true }) : null,
+    createdAt: r.created_at,
+  }));
 }

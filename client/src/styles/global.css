@@ -3767,3 +3767,54 @@ button.info-row:hover,
 .bank-ai-intro svg {
   flex: none;
 }
+.topup-presets {
+  margin-bottom: 4px;
+}
+.topup-modal .btn.block {
+  margin-top: 14px;
+}
+.topup-pay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.topup-sum {
+  font-size: 36px;
+  font-weight: 700;
+}
+.topup-phone {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0.5px;
+}
+.topup-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+.topup-pay .btn.block {
+  align-self: stretch;
+}
+.topup-actions {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 2px;
+}
+.topup-actions .btn {
+  flex: 1;
+}
+.topup-status {
+  margin-top: 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.topup-status.approved {
+  color: #2e9e5b;
+}
+.topup-status.rejected {
+  color: var(--danger);
+}

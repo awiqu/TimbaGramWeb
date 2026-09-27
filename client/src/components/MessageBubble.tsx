@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
 import { PollView } from './Poll';
+import { TopupActions } from './PupsoBank';
 import { ReactionChips } from './Reactions';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, useLongPress } from './ui';
@@ -311,6 +312,7 @@ function MessageBubble({
               {!msg.reactions.length && time}
             </div>
           )}
+          {msg.topup && <TopupActions msg={msg} />}
           {msg.reactions.length > 0 ? (
             <div className="msg-foot">
               <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />

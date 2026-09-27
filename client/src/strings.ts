@@ -20,6 +20,7 @@ export const t = {
     error: 'Ошибка',
     saved: 'Сохранено',
     copyFailed: 'Не удалось скопировать',
+    copied: 'Скопировано',
     nobodyFound: 'Никого не найдено',
     nothingFound: 'Ничего не найдено',
     loading: 'Загрузка…',
@@ -602,6 +603,7 @@ export const t = {
     bankAiPrice: 'УмныйТим: ТК за 100 000 токенов ответа',
     bankSearch: 'Поиск по счетам',
     bankCashLabel: 'касса',
+    bankTopups: 'Пополнения на проверке',
     bankBalanceLabel: 'Баланс',
     bankFrozen: 'заморожен',
     bankAccount: (u: string) => `Счёт @${u}`,
@@ -799,7 +801,7 @@ export const t = {
     aiIntro: (n: number, block: number) =>
       `👶 УмныйТим (SmartTim 3 Pro) ответит на любой вопрос. Тариф: ${n} ТК за каждые ${block.toLocaleString('ru-RU')} токенов ответа, оплата вперёд. Длина ответа ограничена балансом.`,
     aiTariffShort: (n: number) => `${n} ТК / 100к`,
-    aiLeft: (n: number) => `оплачено ещё ${n.toLocaleString('ru-RU')} ток.`,
+    aiLeft: (n: number) => `Оплачено токенов: ${n.toLocaleString('ru-RU')}`,
     aiCanWrite: (n: number) => `ответ до ${n.toLocaleString('ru-RU')} ток.`,
     aiNeedMoney: (n: number) => `Чтобы спросить, нужно ${n} ТК на следующие 100 000 токенов`,
     aiPlaceholder: 'Спросите УмногоТима…',
@@ -813,6 +815,14 @@ export const t = {
     promoDone: (n: number) => `Промокод активирован: +${n} ТК`,
     // пополнение
     topUpTitle: 'Пополнение',
+    topupNext: 'Далее',
+    topupWaiting: 'Ожидание перевода',
+    topupCheck: 'Проверить перевод',
+    topupSent: 'Перевод отправлен на проверку',
+    topupApprove: 'Подтвердить',
+    topupReject: 'Отклонить',
+    topupApproved: '✅ Подтверждено',
+    topupRejected: '❌ Отклонено',
     topUpText: 'ТимбаКоины выдаёт ПупсоБожество. Напишите администратору, чтобы пополнить счёт, или активируйте промокод.',
     topUpWrite: 'Написать администратору',
     // история
@@ -820,6 +830,7 @@ export const t = {
     loadMore: 'Показать ещё',
     op: {
       start: () => 'Стартовый бонус',
+      topup: () => 'Пополнение',
       transfer_in: (peer: string | null) => `Перевод от @${peer ?? '—'}`,
       transfer_out: (peer: string | null) => `Перевод @${peer ?? '—'}`,
       joke: () => 'Анекдот',
