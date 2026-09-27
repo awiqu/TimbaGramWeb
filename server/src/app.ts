@@ -5,7 +5,7 @@ import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { seedAdmin } from './auth.js';
-import { initBank } from './bank/bank.js';
+import { importLegacyBank } from './bank/bank.js';
 import { seedBots } from './bots.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
@@ -32,7 +32,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   resetPushCache();
   await seedAdmin();
   seedBots();
-  initBank();
+  importLegacyBank();
 
   const app = Fastify({
     logger: opts.logger ? { level: 'info' } : false,

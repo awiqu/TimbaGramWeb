@@ -1,6 +1,8 @@
 import {
   adminBankGiveSchema,
+  adminBankPromoPatchSchema,
   adminBankPromoSchema,
+  adminBankSettingsSchema,
   bankAiSchema,
   bankPromoSchema,
   bankTransferSchema,
@@ -12,15 +14,19 @@ import {
   activatePromo,
   adminCreatePromo,
   adminDeletePromo,
+  adminAccount,
   adminGive,
+  adminOps,
   adminOverview,
   adminSetBanned,
+  adminUpdatePromo,
   askSmartTim,
   balanceOfUser,
   bankInfo,
   buyJoke,
   history,
   transfer,
+  updateBankSettings,
 } from '../bank/bank.js';
 import { badRequest, notFound } from '../errors.js';
 import { getUserRow } from '../serialize.js';
@@ -68,11 +74,24 @@ export default async function bankRoutes(app: FastifyInstance) {
   // ---------- admin ----------
   app.get('/api/admin/bank', { preHandler: requireAdmin }, async () => adminOverview());
 
+  app.get<{ Params: { id: string } }>('/api/admin/bank/accounts/:id', { preHandler: requireAdmin }, async (req) =>
+    adminAccount(Number(req.params.id)),
+  );
+
+  app.get<{ Querystring: { userId?: string; offset?: string } }>('/api/admin/bank/ops', { preHandler: requireAdmin }, async (req) =>
+    adminOps(Number(req.query.userId) || null, Math.max(0, Number(req.query.offset) || 0)),
+  );
+
+  app.put('/api/admin/bank/settings', { preHandler: requireAdmin }, async (req) =>
+    updateBankSettings(parse(adminBankSettingsSchema, req.body)),
+  );
+
   app.post('/api/admin/bank/give', { preHandler: requireAdmin }, async (req) => {
-    const { accountId, amount, reason } = parse(adminBankGiveSchema, req.body);
-    const res = adminGive(accountId, amount, reason);
-    const user = res.userId ? getUserRow(res.userId) : undefined;
-    if (user && !user.bot) botSay('bank', user, txt.bank.adminChange(amount, reason, res.balance));
+    const { userId, amount, set, reason, notify } = parse(adminBankGiveSchema, req.body);
+    const res = adminGive(userId, amount, set, reason);
+    if (notify && res.delta && !res.user.bot && res.user.id !== req.auth.user.id) {
+      botSay('bank', res.user, txt.bank.adminChange(res.delta, reason, res.balance));
+    }
     return { balance: res.balance };
   });
 
@@ -85,6 +104,11 @@ export default async function bankRoutes(app: FastifyInstance) {
   app.post('/api/admin/bank/promos', { preHandler: requireAdmin }, async (req) => {
     const { code, tcoins, maxUses } = parse(adminBankPromoSchema, req.body);
     adminCreatePromo(code, tcoins, maxUses);
+    return { ok: true };
+  });
+
+  app.patch<{ Params: { code: string } }>('/api/admin/bank/promos/:code', { preHandler: requireAdmin }, async (req) => {
+    adminUpdatePromo(req.params.code, parse(adminBankPromoPatchSchema, req.body));
     return { ok: true };
   });
 

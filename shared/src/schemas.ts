@@ -270,9 +270,13 @@ export const bankAiSchema = z.object({
 });
 
 export const adminBankGiveSchema = z.object({
-  accountId: z.number().int(),
-  amount: z.number().int().refine((n) => n !== 0, 'Сумма не может быть нулём'),
+  userId: z.number().int().positive(),
+  /** add (negative = take) or, with `set`, the new balance */
+  amount: z.number().int().min(-1_000_000_000).max(1_000_000_000),
+  set: z.boolean().optional().default(false),
   reason: z.string().trim().max(200).optional().default(''),
+  /** tell the user in the ПупсоБанк chat */
+  notify: z.boolean().optional().default(true),
 });
 
 export const adminBankPromoSchema = z.object({
@@ -284,4 +288,16 @@ export const adminBankPromoSchema = z.object({
     .regex(/^[A-Za-zА-Яа-яЁё0-9_-]+$/, 'Только буквы, цифры, - и _'),
   tcoins: z.number().int().positive(),
   maxUses: z.number().int().positive().nullable().optional().default(null),
+});
+
+export const adminBankPromoPatchSchema = z.object({
+  active: z.boolean().optional(),
+  tcoins: z.number().int().positive().optional(),
+  maxUses: z.number().int().positive().nullable().optional(),
+});
+
+export const adminBankSettingsSchema = z.object({
+  startBalance: z.number().int().min(0).max(1_000_000).optional(),
+  jokePrice: z.number().int().min(0).max(1_000_000).optional(),
+  aiPrice: z.number().int().min(0).max(1_000_000).optional(),
 });

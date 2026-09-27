@@ -99,6 +99,10 @@ export const txt = {
     promoBankEmpty: 'Банк не может выдать награду — недостаточно средств',
     promoExists: 'Такой промокод уже существует',
     accountNotFound: 'Счёт не найден',
+    incomeJoke: 'Анекдот',
+    incomeAi: 'УмныйТим',
+    closedAccount: (u: string) => `Счёт удалённого @${u}`,
+    imported: 'Перенос баланса из прежней версии банка',
     welcome: (n: number) =>
       `🌟 Добро пожаловать в ПупсоБанк!\n\n💰 На ваш счёт зачислено ${n} ТимбаКоинов.\nОткройте ПупсоБанк в настройках: переводы друзьям, анекдоты и УмныйТим.`,
     received: (amount: number, from: string, message: string, balance: number) =>

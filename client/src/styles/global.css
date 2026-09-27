@@ -3739,3 +3739,15 @@ button.info-row:hover,
 .composer.text-only {
   padding-left: 14px;
 }
+.bank-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0 12px;
+}
+.row.wrap {
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+}
+.bank-amount svg {
+  vertical-align: -2px;
+}

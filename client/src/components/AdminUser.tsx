@@ -1,16 +1,17 @@
 import type { AdminUserDetail, AdminUserDTO, ChatDTO } from '@timba/shared';
-import { Ban, KeyRound, LogIn, LogOut, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Trash2, UserCheck } from 'lucide-react';
+import { Ban, Banknote, KeyRound, LogIn, LogOut, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
 import { fullName, userAgentLabel } from '../lib/format';
 import { impersonate, toast, toastError, ui, upsertChat } from '../store';
+import { BankAccountModal } from './AdminBank';
 import { Avatar, Confirm, Modal, Spinner } from './ui';
 import { t } from '../strings';
 
 const dateTime = (ts: number) => new Date(ts).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' });
 
-type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | null;
+type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | 'bank' | null;
 
 /** Everything the global admin can do with one account: from the admin panel or right from the user's profile. */
 export function AdminUserModal({ userId, onClose, onChanged }: { userId: number; onClose: () => void; onChanged?: () => void }) {
@@ -131,6 +132,12 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
               <MessagesSquare size={20} />
               <span>{t.admin.openChats}</span>
             </button>
+            {!u.bot && (
+              <button onClick={() => setDialog('bank')}>
+                <Banknote size={20} />
+                <span>{t.bank.title}</span>
+              </button>
+            )}
             {!u.isAdmin && (
               <>
                 <button onClick={() => setDialog('impersonate')}>
@@ -187,6 +194,7 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
         </>
       )}
 
+      {u && dialog === 'bank' && <BankAccountModal userId={u.id} onClose={() => setDialog(null)} />}
       {u && dialog === 'ban' && <BanModal user={u} onClose={() => setDialog(null)} onDone={changed} />}
       {u && dialog === 'password' && <PasswordModal user={u} onClose={() => setDialog(null)} />}
       {u && dialog === 'impersonate' && (

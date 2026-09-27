@@ -31,7 +31,7 @@ export const VOICE_MAX_SECONDS = 15 * 60;
 export const ROUND_MAX_SECONDS = 60;
 export const WAVEFORM_BARS = 48;
 
-/** PupsoBank: ТимбаКоины (ТК) */
+/** PupsoBank: ТимбаКоины (ТК); defaults, the admin can change them */
 export const BANK_START_BALANCE = 10;
 export const BANK_JOKE_PRICE = 5;
 export const BANK_AI_PRICE = 2;

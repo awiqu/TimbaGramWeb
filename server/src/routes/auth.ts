@@ -32,8 +32,7 @@ import { type UserRow, getUserByUsername, getUserRow, parsePrivacy, userDTO } fr
 import { isUsernameTaken } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { appStatus, getSettings } from '../settings.js';
-import { BANK_START_BALANCE } from '@timba/shared';
-import { ensureAccount } from '../bank/bank.js';
+import { bankSettings, ensureAccount } from '../bank/bank.js';
 import { botSay } from '../services/support.js';
 import { parse } from '../util.js';
 import { txt } from '../strings.js';
@@ -62,7 +61,7 @@ async function revokeOthers(userId: number, keepSessionId: string) {
 /** Every new user gets a PupsoBank account with the starting balance. */
 function openBankAccount(user: UserRow) {
   try {
-    if (ensureAccount(user)) botSay('bank', user, txt.bank.welcome(BANK_START_BALANCE));
+    if (ensureAccount(user)) botSay('bank', user, txt.bank.welcome(bankSettings().startBalance));
   } catch {
     // the bank being unavailable must not break the sign-up; the account opens on first visit
   }

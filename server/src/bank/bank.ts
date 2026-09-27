@@ -1,190 +1,158 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import type { AdminBankOverview, BankHistory, BankInfo, BankOperation, BankOpKind } from '@timba/shared';
+import type {
+  AdminBankAccount,
+  AdminBankOp,
+  AdminBankOverview,
+  BankHistory,
+  BankInfo,
+  BankOperation,
+  BankOpKind,
+  BankSettings,
+} from '@timba/shared';
 import { ADMIN_USERNAME, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
-import { db } from '../db.js';
+import { db, now } from '../db.js';
 import { HttpError, badRequest, forbidden, notFound } from '../errors.js';
 import { askGigaChat, gigachatAvailable, type ChatMessage } from '../gigachat.js';
-import { type UserRow, displayName, userDTO, usersByIds } from '../serialize.js';
+import { type UserRow, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
 import { JOKES } from './jokes.js';
 
 /**
- * PupsoBank — the bank of the PupsoBankVK bot. The tables are exactly the bot's (db/db.py), so
- * PUPSOBANK_DB may point at the bot's pbank.db and both share one ledger. Accounts are keyed by
- * tg_id: VK users have their VK id there, TimbaGram users get the negative TimbaGram id, and the
- * bank's own account is ADMIN_ID of the bot (PUPSOBANK_ADMIN_ID) or, standalone, @admin's account.
+ * PupsoBank (moved over from the PupsoBankVK bot). Every TimbaGram user has an account keyed by
+ * their user id; the cash of the bank is @admin's account: joke and УмныйТим fees go there,
+ * promo codes are paid from it. Every change of a balance is one row in bank_ops.
  */
-let bdb: Database.Database;
 
-export function initBank() {
-  const file = config.pupsobankDb || path.join(config.dataDir, 'pupsobank.db');
-  bdb = new Database(file === ':memory:' ? ':memory:' : file);
-  bdb.pragma('journal_mode = WAL');
-  // the VK bot writes to the same file from another process
-  bdb.pragma('busy_timeout = 5000');
-  bdb.exec(`
-    CREATE TABLE IF NOT EXISTS admin_changes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, tg_id INTEGER NOT NULL, change INTEGER NOT NULL, reason TEXT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (tg_id) REFERENCES users(tg_id));
-    CREATE TABLE IF NOT EXISTS game_results (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, tg_id INTEGER NOT NULL, game_type TEXT NOT NULL,
-      amount_bet INTEGER NOT NULL, result INTEGER NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (tg_id) REFERENCES users(tg_id));
-    CREATE TABLE IF NOT EXISTS users (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, tg_id INTEGER UNIQUE NOT NULL, tcoins INTEGER DEFAULT 0,
-      name TEXT, username TEXT, banned INTEGER DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS payments (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, tg_id INTEGER NOT NULL, amount INTEGER NOT NULL,
-      stars_paid INTEGER NOT NULL, payment_id TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS promo_codes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, tcoins INTEGER NOT NULL, max_uses INTEGER,
-      used INTEGER DEFAULT 0, active INTEGER DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS promo_activations (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, tg_id INTEGER NOT NULL, promo_id INTEGER NOT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (tg_id) REFERENCES users(tg_id),
-      FOREIGN KEY (promo_id) REFERENCES promo_codes(id), UNIQUE(tg_id, promo_id));
-    CREATE TABLE IF NOT EXISTS transfers (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, from_tg_id INTEGER NOT NULL, to_tg_id INTEGER NOT NULL,
-      amount INTEGER NOT NULL, message TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-  `);
-}
-
-interface BankUserRow {
-  id: number;
-  tg_id: number;
-  tcoins: number;
-  name: string | null;
-  username: string | null;
+interface AccountRow {
+  user_id: number;
+  balance: number;
   banned: number;
-  created_at: string;
+  created_at: number;
 }
 
-const isMessengerAdmin = (u: Pick<UserRow, 'username'>) => u.username.toLowerCase() === ADMIN_USERNAME;
-
-/** The bank account of a TimbaGram user. */
-export function accountIdOf(u: UserRow): number {
-  if (isMessengerAdmin(u) && config.pupsobankAdminId) return config.pupsobankAdminId;
-  return -u.id;
+interface OpRow {
+  id: number;
+  user_id: number;
+  kind: BankOpKind;
+  amount: number;
+  peer_id: number | null;
+  peer_name: string | null;
+  message: string;
+  created_at: number;
 }
 
-/** The TimbaGram user behind a bank account, if any. */
-function userIdOfAccount(accountId: number): number | null {
-  if (accountId < 0) return -accountId;
-  if (config.pupsobankAdminId && accountId === config.pupsobankAdminId) {
-    return (db.prepare('SELECT id FROM users WHERE username = ?').get(ADMIN_USERNAME) as { id: number } | undefined)?.id ?? null;
-  }
-  return null;
+// ---------- settings ----------
+
+const DEFAULT_SETTINGS: BankSettings = { startBalance: BANK_START_BALANCE, jokePrice: BANK_JOKE_PRICE, aiPrice: BANK_AI_PRICE };
+
+export function bankSettings(): BankSettings {
+  const r = db.prepare(`SELECT value FROM app_settings WHERE key = 'bank'`).get() as { value: string } | undefined;
+  return { ...DEFAULT_SETTINGS, ...(r ? JSON.parse(r.value) : {}) };
 }
 
-/** The bank's own account: fees are paid to it, promo codes are paid from it. */
-export function bankAccountId(): number {
-  if (config.pupsobankAdminId) return config.pupsobankAdminId;
-  const admin = db.prepare('SELECT * FROM users WHERE username = ?').get(ADMIN_USERNAME) as UserRow;
-  return accountIdOf(admin);
-}
-
-const getAccount = (accountId: number) =>
-  bdb.prepare('SELECT * FROM users WHERE tg_id = ?').get(accountId) as BankUserRow | undefined;
-
-function ensureBankAccount() {
-  bdb.prepare('INSERT OR IGNORE INTO users (tg_id, tcoins, name, username) VALUES (?, 0, ?, ?)').run(
-    bankAccountId(),
-    txt.bots.bank.firstName,
-    ADMIN_USERNAME,
+export function updateBankSettings(patch: Partial<BankSettings>): BankSettings {
+  const next = { ...bankSettings(), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+  db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bank', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(
+    JSON.stringify(next),
   );
+  return next;
 }
 
-/**
- * Open the user's account (with the starting balance) or refresh its name.
- * Returns true when the account was just created.
- */
+// ---------- accounts ----------
+
+export function cashUser(): UserRow {
+  return db.prepare('SELECT * FROM users WHERE username = ?').get(ADMIN_USERNAME) as UserRow;
+}
+
+const getAccount = (userId: number) => db.prepare('SELECT * FROM bank_accounts WHERE user_id = ?').get(userId) as AccountRow | undefined;
+
+function addOp(userId: number, kind: BankOpKind, amount: number, peer?: UserRow | null, message = '', peerName?: string) {
+  db.prepare(
+    `INSERT INTO bank_ops (user_id, kind, amount, peer_id, peer_name, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(userId, kind, amount, peer?.id ?? null, peerName ?? peer?.username ?? null, message, now());
+}
+
+const move = (userId: number, delta: number) => db.prepare('UPDATE bank_accounts SET balance = balance + ? WHERE user_id = ?').run(delta, userId);
+
+/** Open the account with the starting balance; returns true when it was just opened. */
 export function ensureAccount(u: UserRow): boolean {
-  const id = accountIdOf(u);
-  const res = bdb
-    .prepare('INSERT OR IGNORE INTO users (tg_id, tcoins, name, username) VALUES (?, ?, ?, ?)')
-    .run(id, BANK_START_BALANCE, displayName(u), u.username);
-  if (!res.changes) {
-    bdb.prepare('UPDATE users SET name = ?, username = ? WHERE tg_id = ? AND (name IS NOT ? OR username IS NOT ?)').run(
-      displayName(u),
-      u.username,
-      id,
-      displayName(u),
-      u.username,
-    );
-  }
-  return res.changes > 0;
+  if (getAccount(u.id)) return false;
+  const start = u.bot ? 0 : bankSettings().startBalance;
+  return db.transaction(() => {
+    const res = db.prepare('INSERT OR IGNORE INTO bank_accounts (user_id, balance, created_at) VALUES (?, ?, ?)').run(u.id, start, now());
+    if (res.changes && start) addOp(u.id, 'start', start);
+    return res.changes > 0;
+  })();
 }
 
-function requireActive(u: UserRow): BankUserRow {
+function ensureCash(): UserRow {
+  const cash = cashUser();
+  ensureAccount(cash);
+  return cash;
+}
+
+function requireActive(u: UserRow): AccountRow {
   ensureAccount(u);
-  const acc = getAccount(accountIdOf(u))!;
+  const acc = getAccount(u.id)!;
   if (acc.banned) throw forbidden(txt.bank.banned, 'bank_banned');
   return acc;
 }
 
-const balanceOf = (accountId: number) => getAccount(accountId)?.tcoins ?? 0;
+export const balanceOfUser = (u: UserRow) => getAccount(u.id)?.balance ?? 0;
 
 export function bankInfo(u: UserRow): BankInfo {
   ensureAccount(u);
-  const acc = getAccount(accountIdOf(u))!;
-  return {
-    balance: acc.tcoins,
-    accountId: acc.tg_id,
-    banned: !!acc.banned,
-    jokePrice: BANK_JOKE_PRICE,
-    aiPrice: BANK_AI_PRICE,
-    aiAvailable: gigachatAvailable(),
-  };
+  const acc = getAccount(u.id)!;
+  const s = bankSettings();
+  return { balance: acc.balance, banned: !!acc.banned, jokePrice: s.jokePrice, aiPrice: s.aiPrice, aiAvailable: gigachatAvailable() };
 }
+
+// ---------- operations ----------
 
 export function transfer(from: UserRow, to: UserRow, amount: number, message: string): { balance: number } {
   if (from.id === to.id) throw badRequest(txt.bank.selfTransfer);
   requireActive(from);
   ensureAccount(to);
-  const fromId = accountIdOf(from);
-  const toId = accountIdOf(to);
-  if (fromId === toId) throw badRequest(txt.bank.selfTransfer);
-  bdb.transaction(() => {
-    if (balanceOf(fromId) < amount) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
-    bdb.prepare('UPDATE users SET tcoins = tcoins - ? WHERE tg_id = ?').run(amount, fromId);
-    bdb.prepare('UPDATE users SET tcoins = tcoins + ? WHERE tg_id = ?').run(amount, toId);
-    bdb
-      .prepare('INSERT INTO transfers (from_tg_id, to_tg_id, amount, message, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)')
-      .run(fromId, toId, amount, message);
+  db.transaction(() => {
+    if (getAccount(from.id)!.balance < amount) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
+    move(from.id, -amount);
+    move(to.id, amount);
+    addOp(from.id, 'transfer_out', -amount, to, message);
+    addOp(to.id, 'transfer_in', amount, from, message);
   })();
-  return { balance: balanceOf(fromId) };
+  return { balance: balanceOfUser(from) };
 }
 
-export const balanceOfUser = (u: UserRow) => balanceOf(accountIdOf(u));
-
-/** Take a fee to the bank, logged like the bot's games; returns a refund function. */
-function charge(u: UserRow, game: string, price: number, notEnough: string): () => void {
+/** A fee paid to the cash; returns a refund. */
+function charge(u: UserRow, kind: 'joke' | 'ai', price: number, notEnough: string): () => void {
   requireActive(u);
-  ensureBankAccount();
-  const id = accountIdOf(u);
-  const bank = bankAccountId();
-  let rowId = 0;
-  bdb.transaction(() => {
-    if (balanceOf(id) < price) throw new HttpError(400, 'insufficient_funds', notEnough);
-    bdb.prepare('UPDATE users SET tcoins = tcoins - ? WHERE tg_id = ?').run(price, id);
-    bdb.prepare('UPDATE users SET tcoins = tcoins + ? WHERE tg_id = ?').run(price, bank);
-    rowId = Number(
-      bdb.prepare('INSERT INTO game_results (tg_id, game_type, amount_bet, result) VALUES (?, ?, ?, ?)').run(id, game, price, -price)
-        .lastInsertRowid,
-    );
+  const cash = ensureCash();
+  if (price <= 0) return () => {};
+  const ids: number[] = [];
+  db.transaction(() => {
+    if (getAccount(u.id)!.balance < price) throw new HttpError(400, 'insufficient_funds', notEnough);
+    move(u.id, -price);
+    move(cash.id, price);
+    addOp(u.id, kind, -price);
+    ids.push(Number((db.prepare('SELECT last_insert_rowid() id').get() as { id: number }).id));
+    if (cash.id !== u.id) {
+      addOp(cash.id, 'income', price, u, kind === 'joke' ? txt.bank.incomeJoke : txt.bank.incomeAi);
+      ids.push(Number((db.prepare('SELECT last_insert_rowid() id').get() as { id: number }).id));
+    }
   })();
   return () =>
-    bdb.transaction(() => {
-      bdb.prepare('UPDATE users SET tcoins = tcoins + ? WHERE tg_id = ?').run(price, id);
-      bdb.prepare('UPDATE users SET tcoins = tcoins - ? WHERE tg_id = ?').run(price, bank);
-      bdb.prepare('DELETE FROM game_results WHERE id = ?').run(rowId);
+    db.transaction(() => {
+      move(u.id, price);
+      move(cash.id, -price);
+      db.prepare(`DELETE FROM bank_ops WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
     })();
 }
 
 export function buyJoke(u: UserRow) {
-  charge(u, 'joke', BANK_JOKE_PRICE, txt.bank.jokeNoMoney);
+  charge(u, 'joke', bankSettings().jokePrice, txt.bank.jokeNoMoney);
   const joke = JOKES[Math.floor(Math.random() * JOKES.length)]!;
   return { joke, balance: balanceOfUser(u) };
 }
@@ -192,7 +160,7 @@ export function buyJoke(u: UserRow) {
 /** УмныйТим from the bot, now paid; the fee comes back if he stays silent. */
 export async function askSmartTim(u: UserRow, question: string, history: { role: 'user' | 'assistant'; content: string }[]) {
   if (!gigachatAvailable()) throw new HttpError(503, 'ai_unavailable', txt.bank.aiUnavailable);
-  const refund = charge(u, 'ai', BANK_AI_PRICE, txt.bank.aiNoMoney);
+  const refund = charge(u, 'ai', bankSettings().aiPrice, txt.bank.aiNoMoney);
   const messages: ChatMessage[] = [{ role: 'system', content: txt.bank.aiPrompt }, ...history.slice(-8), { role: 'user', content: question }];
   try {
     const answer = await askGigaChat(messages, 600);
@@ -205,148 +173,226 @@ export async function askSmartTim(u: UserRow, question: string, history: { role:
 
 export function activatePromo(u: UserRow, rawCode: string): { tcoins: number; balance: number } {
   requireActive(u);
-  ensureBankAccount();
-  const code = rawCode.trim().toUpperCase();
-  const id = accountIdOf(u);
-  const bank = bankAccountId();
+  const cash = ensureCash();
+  const code = rawCode.trim();
   let tcoins = 0;
-  bdb.transaction(() => {
-    const promo = bdb
-      .prepare('SELECT id, tcoins, max_uses, used FROM promo_codes WHERE code = ? AND active = 1')
-      .get(code) as { id: number; tcoins: number; max_uses: number | null; used: number } | undefined;
+  db.transaction(() => {
+    const promo = db.prepare('SELECT * FROM bank_promos WHERE code = ? AND active = 1').get(code) as
+      | { code: string; tcoins: number; max_uses: number | null; used: number }
+      | undefined;
     if (!promo) throw badRequest(txt.bank.promoNotFound);
     if (promo.max_uses && promo.used >= promo.max_uses) throw badRequest(txt.bank.promoExhausted);
-    if (bdb.prepare('SELECT 1 FROM promo_activations WHERE tg_id = ? AND promo_id = ?').get(id, promo.id)) {
+    if (db.prepare('SELECT 1 FROM bank_promo_uses WHERE code = ? AND user_id = ?').get(promo.code, u.id)) {
       throw badRequest(txt.bank.promoUsed);
     }
-    if (id !== bank && balanceOf(bank) < promo.tcoins) throw badRequest(txt.bank.promoBankEmpty);
-    bdb.prepare('UPDATE users SET tcoins = tcoins + ? WHERE tg_id = ?').run(promo.tcoins, id);
-    bdb.prepare('UPDATE users SET tcoins = tcoins - ? WHERE tg_id = ?').run(promo.tcoins, bank);
-    bdb.prepare('UPDATE promo_codes SET used = used + 1 WHERE id = ?').run(promo.id);
-    bdb.prepare('INSERT INTO promo_activations (tg_id, promo_id) VALUES (?, ?)').run(id, promo.id);
-    bdb.prepare('INSERT INTO admin_changes (tg_id, change, reason) VALUES (?, ?, ?)').run(id, promo.tcoins, `Активация промокода ${code}`);
+    if (u.id !== cash.id && getAccount(cash.id)!.balance < promo.tcoins) throw badRequest(txt.bank.promoBankEmpty);
+    move(u.id, promo.tcoins);
+    move(cash.id, -promo.tcoins);
+    db.prepare('UPDATE bank_promos SET used = used + 1 WHERE code = ?').run(promo.code);
+    db.prepare('INSERT INTO bank_promo_uses (code, user_id, created_at) VALUES (?, ?, ?)').run(promo.code, u.id, now());
+    addOp(u.id, 'promo', promo.tcoins, null, '', promo.code);
+    if (u.id !== cash.id) addOp(cash.id, 'promo_payout', -promo.tcoins, u, promo.code);
     tcoins = promo.tcoins;
   })();
-  return { tcoins, balance: balanceOf(id) };
+  return { tcoins, balance: balanceOfUser(u) };
 }
 
-/** SQLite CURRENT_TIMESTAMP ("YYYY-MM-DD HH:MM:SS", UTC) to ms. */
-const ts = (s: string) => Date.parse(`${s.replace(' ', 'T')}Z`) || 0;
+const opDTO = (r: OpRow): BankOperation => ({
+  id: r.id,
+  kind: r.kind,
+  amount: r.amount,
+  peer: r.peer_name,
+  message: r.message,
+  createdAt: r.created_at,
+});
 
 export function history(u: UserRow, offset = 0, limit = 30): BankHistory {
   ensureAccount(u);
-  const id = accountIdOf(u);
-  const rows = bdb
-    .prepare(
-      `SELECT * FROM (
-         SELECT created_at, CASE WHEN game_type IN ('joke', 'ai') THEN game_type ELSE 'game' END AS kind,
-                result AS amount, NULL AS peer, '' AS message
-           FROM game_results WHERE tg_id = @id
-         UNION ALL
-         SELECT t.created_at, CASE WHEN t.from_tg_id = @id THEN 'transfer_out' ELSE 'transfer_in' END,
-                CASE WHEN t.from_tg_id = @id THEN -t.amount ELSE t.amount END,
-                CASE WHEN t.from_tg_id = @id THEN COALESCE(u_to.username, u_to.name) ELSE COALESCE(u_from.username, u_from.name) END,
-                COALESCE(t.message, '')
-           FROM transfers t
-           LEFT JOIN users u_to ON u_to.tg_id = t.to_tg_id
-           LEFT JOIN users u_from ON u_from.tg_id = t.from_tg_id
-           WHERE t.from_tg_id = @id OR t.to_tg_id = @id
-         UNION ALL
-         SELECT created_at, 'payment', amount, NULL, '' FROM payments WHERE tg_id = @id
-         UNION ALL
-         SELECT pa.created_at, 'promo', pc.tcoins, pc.code, ''
-           FROM promo_activations pa JOIN promo_codes pc ON pc.id = pa.promo_id WHERE pa.tg_id = @id
-         UNION ALL
-         SELECT created_at, 'admin', change, NULL, COALESCE(reason, '') FROM admin_changes
-           WHERE tg_id = @id AND COALESCE(reason, '') NOT LIKE 'Активация промокода%'
-       ) ORDER BY created_at DESC LIMIT @limit OFFSET @offset`,
-    )
-    .all({ id, limit: limit + 1, offset }) as {
-    created_at: string;
-    kind: BankOpKind;
-    amount: number;
-    peer: string | null;
-    message: string;
-  }[];
-  const items: BankOperation[] = rows.slice(0, limit).map((r) => ({
-    kind: r.kind,
-    amount: r.amount,
-    peer: r.peer,
-    message: r.message,
-    createdAt: ts(r.created_at),
-  }));
-  return { items, hasMore: rows.length > limit };
+  const rows = db
+    .prepare('SELECT * FROM bank_ops WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?')
+    .all(u.id, limit + 1, offset) as OpRow[];
+  return { items: rows.slice(0, limit).map(opDTO), hasMore: rows.length > limit };
 }
 
-/** The account's coins go back to the bank, like /delacc of the bot. */
+/** A deleted user's coins go back to the cash (like /delacc of the bot). */
 export function closeAccount(u: UserRow) {
-  const id = accountIdOf(u);
-  const acc = getAccount(id);
-  if (!acc || id === bankAccountId()) return;
-  ensureBankAccount();
-  bdb.transaction(() => {
-    if (acc.tcoins > 0) bdb.prepare('UPDATE users SET tcoins = tcoins + ? WHERE tg_id = ?').run(acc.tcoins, bankAccountId());
-    bdb.prepare('DELETE FROM users WHERE tg_id = ?').run(id);
+  const acc = getAccount(u.id);
+  const cash = cashUser();
+  if (!acc || u.id === cash.id) return;
+  ensureCash();
+  db.transaction(() => {
+    if (acc.balance > 0) {
+      move(cash.id, acc.balance);
+      addOp(cash.id, 'admin', acc.balance, null, txt.bank.closedAccount(u.username));
+    }
+    db.prepare('DELETE FROM bank_accounts WHERE user_id = ?').run(u.id);
   })();
 }
 
 // ---------- admin ----------
 
 export function adminOverview(): AdminBankOverview {
-  ensureBankAccount();
-  const rows = bdb.prepare('SELECT * FROM users ORDER BY tcoins DESC LIMIT 500').all() as BankUserRow[];
-  const userIds = new Map(rows.map((r) => [r.tg_id, userIdOfAccount(r.tg_id)]));
-  const users = usersByIds([...userIds.values()].filter((x): x is number => x !== null));
-  const promos = bdb.prepare('SELECT * FROM promo_codes ORDER BY created_at DESC').all() as {
+  const cash = ensureCash();
+  const rows = db
+    .prepare(`SELECT a.* FROM bank_accounts a JOIN users u ON u.id = a.user_id WHERE u.bot IS NULL ORDER BY a.balance DESC`)
+    .all() as AccountRow[];
+  const users = usersByIds(rows.map((r) => r.user_id));
+  const promos = db.prepare('SELECT * FROM bank_promos ORDER BY created_at DESC').all() as {
     code: string;
     tcoins: number;
     max_uses: number | null;
     used: number;
     active: number;
+    created_at: number;
   }[];
+  const dayStart = new Date();
+  dayStart.setHours(0, 0, 0, 0);
   return {
-    bankBalance: balanceOf(bankAccountId()),
-    totalBalance: (bdb.prepare('SELECT COALESCE(SUM(tcoins), 0) s FROM users').get() as { s: number }).s,
-    accounts: rows.map((r) => {
-      const uid = userIds.get(r.tg_id);
-      const user = uid ? users.get(uid) : undefined;
-      return {
-        accountId: r.tg_id,
-        user: user ? userDTO(user, { self: true }) : null,
-        name: r.name ?? '',
-        username: r.username ?? '',
-        balance: r.tcoins,
+    cashBalance: getAccount(cash.id)!.balance,
+    totalBalance: rows.reduce((s, r) => s + r.balance, 0),
+    accountCount: rows.length,
+    opsToday: (db.prepare('SELECT COUNT(*) c FROM bank_ops WHERE created_at >= ?').get(dayStart.getTime()) as { c: number }).c,
+    settings: bankSettings(),
+    accounts: rows
+      .filter((r) => users.has(r.user_id))
+      .map((r) => ({
+        user: userDTO(users.get(r.user_id)!, { self: true }),
+        balance: r.balance,
         banned: !!r.banned,
-      };
-    }),
-    promos: promos.map((p) => ({ code: p.code, tcoins: p.tcoins, maxUses: p.max_uses, used: p.used, active: !!p.active })),
-    shared: !!config.pupsobankDb,
+        cash: r.user_id === cash.id,
+        createdAt: r.created_at,
+      })),
+    promos: promos.map((p) => ({
+      code: p.code,
+      tcoins: p.tcoins,
+      maxUses: p.max_uses,
+      used: p.used,
+      active: !!p.active,
+      createdAt: p.created_at,
+    })),
   };
 }
 
-export function adminGive(accountId: number, amount: number, reason: string) {
-  if (!getAccount(accountId)) throw notFound(txt.bank.accountNotFound);
-  bdb.transaction(() => {
-    bdb.prepare('UPDATE users SET tcoins = tcoins + ? WHERE tg_id = ?').run(amount, accountId);
-    bdb.prepare('INSERT INTO admin_changes (tg_id, change, reason) VALUES (?, ?, ?)').run(accountId, amount, reason || null);
-  })();
-  return { balance: balanceOf(accountId), userId: userIdOfAccount(accountId) };
+/** One account for the admin; opens it if the user never visited the bank. */
+export function adminAccount(userId: number): AdminBankAccount {
+  const u = getUserRow(userId);
+  if (!u) throw notFound(txt.errors.userNotFound);
+  if (u.bot) throw badRequest(txt.errors.botAccount);
+  ensureAccount(u);
+  const a = getAccount(u.id)!;
+  return { user: userDTO(u, { self: true }), balance: a.balance, banned: !!a.banned, cash: u.id === cashUser().id, createdAt: a.created_at };
 }
 
-export function adminSetBanned(accountId: number, banned: boolean) {
-  if (!bdb.prepare('UPDATE users SET banned = ? WHERE tg_id = ?').run(banned ? 1 : 0, accountId).changes) {
-    throw notFound(txt.bank.accountNotFound);
+/** Recent operations of one user or of everybody. */
+export function adminOps(userId: number | null, offset = 0, limit = 50): { items: AdminBankOp[]; hasMore: boolean } {
+  const rows = (
+    userId
+      ? db.prepare('SELECT * FROM bank_ops WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?').all(userId, limit + 1, offset)
+      : db.prepare('SELECT * FROM bank_ops ORDER BY id DESC LIMIT ? OFFSET ?').all(limit + 1, offset)
+  ) as OpRow[];
+  const users = usersByIds(rows.map((r) => r.user_id));
+  return {
+    items: rows.slice(0, limit).map((r) => ({
+      ...opDTO(r),
+      user: users.has(r.user_id) ? userDTO(users.get(r.user_id)!, { self: true }) : null,
+    })),
+    hasMore: rows.length > limit,
+  };
+}
+
+/** Add to (or set) a balance; the cash is not touched — the admin prints and burns coins. */
+export function adminGive(userId: number, amount: number, set: boolean, reason: string) {
+  const u = getUserRow(userId);
+  if (!u) throw notFound(txt.errors.userNotFound);
+  ensureAccount(u);
+  const delta = set ? amount - getAccount(u.id)!.balance : amount;
+  if (delta !== 0) {
+    db.transaction(() => {
+      move(u.id, delta);
+      addOp(u.id, 'admin', delta, null, reason);
+    })();
   }
+  return { user: u, delta, balance: balanceOfUser(u) };
+}
+
+export function adminSetBanned(userId: number, banned: boolean) {
+  const u = getUserRow(userId);
+  if (!u) throw notFound(txt.errors.userNotFound);
+  ensureAccount(u);
+  db.prepare('UPDATE bank_accounts SET banned = ? WHERE user_id = ?').run(banned ? 1 : 0, userId);
 }
 
 export function adminCreatePromo(code: string, tcoins: number, maxUses: number | null) {
-  try {
-    bdb.prepare('INSERT INTO promo_codes (code, tcoins, max_uses) VALUES (?, ?, ?)').run(code.toUpperCase(), tcoins, maxUses);
-  } catch {
-    throw badRequest(txt.bank.promoExists);
-  }
+  const res = db
+    .prepare('INSERT OR IGNORE INTO bank_promos (code, tcoins, max_uses, created_at) VALUES (?, ?, ?, ?)')
+    .run(code.toUpperCase(), tcoins, maxUses, now());
+  if (!res.changes) throw badRequest(txt.bank.promoExists);
+}
+
+export function adminUpdatePromo(code: string, patch: { active?: boolean; tcoins?: number; maxUses?: number | null }) {
+  const p = db.prepare('SELECT code FROM bank_promos WHERE code = ?').get(code) as { code: string } | undefined;
+  if (!p) throw notFound(txt.bank.promoNotFound);
+  if (patch.active !== undefined) db.prepare('UPDATE bank_promos SET active = ? WHERE code = ?').run(patch.active ? 1 : 0, p.code);
+  if (patch.tcoins !== undefined) db.prepare('UPDATE bank_promos SET tcoins = ? WHERE code = ?').run(patch.tcoins, p.code);
+  if (patch.maxUses !== undefined) db.prepare('UPDATE bank_promos SET max_uses = ? WHERE code = ?').run(patch.maxUses, p.code);
 }
 
 export function adminDeletePromo(code: string) {
-  if (!bdb.prepare('DELETE FROM promo_codes WHERE code = ?').run(code.toUpperCase()).changes) throw notFound(txt.bank.promoNotFound);
+  if (!db.prepare('DELETE FROM bank_promos WHERE code = ?').run(code).changes) throw notFound(txt.bank.promoNotFound);
+}
+
+// ---------- the bank of the earlier version ----------
+
+/**
+ * The previous build kept the bank in data/pupsobank.db (TimbaGram users under negative ids).
+ * Balances and promo codes move into the main database once; the old file is renamed.
+ */
+export function importLegacyBank() {
+  const file = path.join(config.dataDir, 'pupsobank.db');
+  if (!fs.existsSync(file)) return;
+  if ((db.prepare('SELECT COUNT(*) c FROM bank_accounts').get() as { c: number }).c > 0) return;
+  let old: Database.Database | null = null;
+  try {
+    old = new Database(file, { readonly: true });
+    const accounts = old.prepare('SELECT tg_id, tcoins, username, banned FROM users').all() as {
+      tg_id: number;
+      tcoins: number;
+      username: string | null;
+      banned: number;
+    }[];
+    const byName = db.prepare('SELECT * FROM users WHERE username = ?');
+    db.transaction(() => {
+      for (const a of accounts) {
+        const u = (a.tg_id < 0 ? getUserRow(-a.tg_id) : undefined) ?? (a.username ? (byName.get(a.username) as UserRow | undefined) : undefined);
+        if (!u) continue;
+        db.prepare('INSERT OR IGNORE INTO bank_accounts (user_id, balance, banned, created_at) VALUES (?, 0, ?, ?)').run(u.id, a.banned ? 1 : 0, now());
+        move(u.id, a.tcoins);
+        addOp(u.id, 'admin', a.tcoins, null, txt.bank.imported);
+      }
+      const promos = old!.prepare('SELECT code, tcoins, max_uses, used, active FROM promo_codes').all() as {
+        code: string;
+        tcoins: number;
+        max_uses: number | null;
+        used: number;
+        active: number;
+      }[];
+      for (const p of promos) {
+        db.prepare('INSERT OR IGNORE INTO bank_promos (code, tcoins, max_uses, used, active, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+          p.code,
+          p.tcoins,
+          p.max_uses,
+          p.used,
+          p.active,
+          now(),
+        );
+      }
+    })();
+  } catch {
+    return;
+  } finally {
+    old?.close();
+  }
+  for (const f of [file, `${file}-wal`, `${file}-shm`]) {
+    if (fs.existsSync(f)) fs.renameSync(f, f.replace('pupsobank.db', 'pupsobank.db.imported'));
+  }
 }

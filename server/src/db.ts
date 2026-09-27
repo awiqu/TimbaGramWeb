@@ -248,6 +248,44 @@ const migrations: string[] = [
   ALTER TABLE users ADD COLUMN bot TEXT;
   CREATE UNIQUE INDEX idx_users_bot ON users(bot) WHERE bot IS NOT NULL;
   `,
+  // v6: PupsoBank moves in: accounts belong to TimbaGram users, the cash is @admin's account
+  `
+  CREATE TABLE bank_accounts (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    balance INTEGER NOT NULL DEFAULT 0,
+    banned INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE bank_ops (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    peer_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    peer_name TEXT,
+    message TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_bank_ops_user ON bank_ops(user_id, id);
+  CREATE INDEX idx_bank_ops_time ON bank_ops(created_at);
+
+  CREATE TABLE bank_promos (
+    code TEXT PRIMARY KEY COLLATE NOCASE,
+    tcoins INTEGER NOT NULL,
+    max_uses INTEGER,
+    used INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE bank_promo_uses (
+    code TEXT NOT NULL REFERENCES bank_promos(code) ON DELETE CASCADE ON UPDATE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (code, user_id)
+  );
+  `,
 ];
 
 export function initDb(file: string): DB {

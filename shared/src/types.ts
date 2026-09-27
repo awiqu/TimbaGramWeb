@@ -390,8 +390,6 @@ export interface ApiErrorBody {
 
 export interface BankInfo {
   balance: number;
-  /** account id in the PupsoBank database */
-  accountId: number;
   banned: boolean;
   jokePrice: number;
   aiPrice: number;
@@ -399,12 +397,24 @@ export interface BankInfo {
   aiAvailable: boolean;
 }
 
-export type BankOpKind = 'transfer_in' | 'transfer_out' | 'joke' | 'ai' | 'game' | 'promo' | 'admin' | 'payment';
+export type BankOpKind =
+  | 'start'
+  | 'transfer_in'
+  | 'transfer_out'
+  | 'joke'
+  | 'ai'
+  | 'promo'
+  | 'admin'
+  /** the cash (@admin): fees for jokes and УмныйТим */
+  | 'income'
+  /** the cash (@admin): a promo code paid out */
+  | 'promo_payout';
 
 export interface BankOperation {
+  id: number;
   kind: BankOpKind;
   amount: number;
-  /** transfers: the other side's username; promo: the code */
+  /** transfers and cash operations: the other side's username; promo: the code */
   peer: string | null;
   message: string;
   createdAt: number;
@@ -429,14 +439,19 @@ export interface BankAiAnswer {
   balance: number;
 }
 
+export interface BankSettings {
+  startBalance: number;
+  jokePrice: number;
+  aiPrice: number;
+}
+
 export interface AdminBankAccount {
-  accountId: number;
-  /** the TimbaGram user, null for accounts from the VK bot */
-  user: UserDTO | null;
-  name: string;
-  username: string;
+  user: UserDTO;
   balance: number;
   banned: boolean;
+  /** the bank's cash (@admin) */
+  cash: boolean;
+  createdAt: number;
 }
 
 export interface AdminBankPromo {
@@ -445,13 +460,20 @@ export interface AdminBankPromo {
   maxUses: number | null;
   used: number;
   active: boolean;
+  createdAt: number;
+}
+
+export interface AdminBankOp extends BankOperation {
+  user: UserDTO | null;
 }
 
 export interface AdminBankOverview {
-  /** the bank's own account (fees and promo payouts) */
-  bankBalance: number;
+  /** the cash: @admin's account, fees go in, promo codes are paid from it */
+  cashBalance: number;
   totalBalance: number;
+  accountCount: number;
+  opsToday: number;
+  settings: BankSettings;
   accounts: AdminBankAccount[];
   promos: AdminBankPromo[];
-  shared: boolean;
 }

@@ -923,7 +923,7 @@ describe('PupsoBank', () => {
     const u = await register('bank_a');
     const info = (await u.req('GET', '/api/bank')).body;
     expect(info.balance).toBe(10);
-    expect(info.accountId).toBe(-u.id);
+    expect((await u.req('GET', '/api/bank/history')).body.items[0]).toMatchObject({ kind: 'start', amount: 10 });
     const chats = (await u.req('GET', '/api/chats')).body as { peer: { bot: string } | null; lastMessage: { text: string }; me: { canSend: boolean } }[];
     const bankChat = chats.find((c) => c.peer?.bot === 'bank')!;
     expect(bankChat.lastMessage.text).toContain('10');
@@ -961,12 +961,15 @@ describe('PupsoBank', () => {
     expect(broke.status).toBe(400);
     expect(broke.body.message).toContain('Анекдоты были платные');
 
-    const bankBefore = (await admin.req('GET', '/api/admin/bank')).body.bankBalance;
+    const bankBefore = (await admin.req('GET', '/api/admin/bank')).body.cashBalance;
+    // joke fees went to the cash (@admin)
+    const cashOps = (await admin.req('GET', `/api/admin/bank/ops?userId=${admin.id}`)).body.items;
+    expect(cashOps[0]).toMatchObject({ kind: 'income', amount: 5, peer: 'bank_d' });
     expect((await admin.req('POST', '/api/admin/bank/promos', { code: 'pups', tcoins: 3, maxUses: 1 })).status).toBe(200);
     const p = await u.req('POST', '/api/bank/promo', { code: 'PUPS' });
     expect(p.body).toEqual({ tcoins: 3, balance: 3 });
     expect((await u.req('POST', '/api/bank/promo', { code: 'pups' })).status).toBe(400);
-    expect((await admin.req('GET', '/api/admin/bank')).body.bankBalance).toBe(bankBefore - 3);
+    expect((await admin.req('GET', '/api/admin/bank')).body.cashBalance).toBe(bankBefore - 3);
 
     // a promo code is paid from the bank's cash: not more than it has
     await admin.req('POST', '/api/admin/bank/promos', { code: 'HUGE', tcoins: 1_000_000 });
@@ -976,9 +979,10 @@ describe('PupsoBank', () => {
     expect((await u.req('POST', '/api/bank/promo', { code: 'NOPE' })).status).toBe(400);
     expect((await u.req('GET', '/api/bank')).body.balance).toBe(3);
 
-    expect((await admin.req('POST', '/api/admin/bank/give', { accountId: -u.id, amount: 100, reason: 'бонус' })).body.balance).toBe(103);
+    expect((await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 100, reason: 'бонус' })).body.balance).toBe(103);
     const ov = (await admin.req('GET', '/api/admin/bank')).body;
-    expect(ov.accounts.find((x: { accountId: number }) => x.accountId === -u.id).user.username).toBe('bank_d');
+    expect(ov.accounts.find((x: { user: { id: number } }) => x.user.id === u.id).balance).toBe(103);
+    expect(ov.accounts.find((x: { cash: boolean }) => x.cash).user.username).toBe('admin');
     // УмныйТим needs a GigaChat key; without it nothing is charged
     expect((await u.req('POST', '/api/bank/ai', { question: 'привет' })).status).toBe(503);
     expect((await u.req('GET', '/api/bank')).body.balance).toBe(103);
@@ -1003,5 +1007,30 @@ describe('PupsoBank', () => {
     // the second chat open does not greet again
     expect((await u.req('POST', '/api/support')).body.id).toBe(chat.id);
     expect((await u.req('GET', `/api/chats/${chat.id}/messages`)).body).toHaveLength(3);
+  });
+});
+
+describe('PupsoBank admin', () => {
+  it('sets prices, balances, promo codes and freezes accounts', async () => {
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    await admin.req('PUT', '/api/admin/bank/settings', { startBalance: 25, jokePrice: 7 });
+    const u = await register('bank_f');
+    expect((await u.req('GET', '/api/bank')).body).toMatchObject({ balance: 25, jokePrice: 7 });
+    expect((await u.req('POST', '/api/bank/joke')).body.balance).toBe(18);
+
+    expect((await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 50, set: true })).body.balance).toBe(50);
+    expect((await admin.req('GET', `/api/admin/bank/ops?userId=${u.id}`)).body.items[0]).toMatchObject({ kind: 'admin', amount: 32 });
+
+    await admin.req('POST', '/api/admin/bank/promos', { code: 'OFF', tcoins: 2 });
+    await admin.req('PATCH', '/api/admin/bank/promos/off', { active: false });
+    expect((await u.req('POST', '/api/bank/promo', { code: 'OFF' })).status).toBe(400);
+    await admin.req('PATCH', '/api/admin/bank/promos/OFF', { active: true, tcoins: 4 });
+    expect((await u.req('POST', '/api/bank/promo', { code: 'off' })).body.tcoins).toBe(4);
+
+    await admin.req('POST', `/api/admin/bank/accounts/${u.id}/ban`, { banned: true });
+    expect((await u.req('POST', '/api/bank/joke')).status).toBe(403);
+    await admin.req('POST', `/api/admin/bank/accounts/${u.id}/ban`, { banned: false });
+    await admin.req('PUT', '/api/admin/bank/settings', { startBalance: 10, jokePrice: 5 });
   });
 });
