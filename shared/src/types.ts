@@ -14,7 +14,11 @@ export interface UserDTO {
   online: boolean;
   /** set when the user hides their last seen time */
   lastSeenApprox: LastSeenApprox | null;
+  /** built-in accounts: the support chat and the PupsoBank notifications */
+  bot: BotKind | null;
 }
+
+export type BotKind = 'support' | 'bank';
 
 export interface UserProfileDTO extends UserDTO {
   /** the viewer blocked this user */
@@ -380,4 +384,96 @@ export interface ApiErrorBody {
   error: string;
   message: string;
   [k: string]: unknown;
+}
+
+// ---------- PupsoBank ----------
+
+export interface BankInfo {
+  balance: number;
+  banned: boolean;
+  jokePrice: number;
+  aiPrice: number;
+  /** УмныйТим can answer (the server has a GigaChat key) */
+  aiAvailable: boolean;
+}
+
+export type BankOpKind =
+  | 'start'
+  | 'transfer_in'
+  | 'transfer_out'
+  | 'joke'
+  | 'ai'
+  | 'promo'
+  | 'admin'
+  /** the cash (@admin): fees for jokes and УмныйТим */
+  | 'income'
+  /** the cash (@admin): a promo code paid out */
+  | 'promo_payout';
+
+export interface BankOperation {
+  id: number;
+  kind: BankOpKind;
+  amount: number;
+  /** transfers and cash operations: the other side's username; promo: the code */
+  peer: string | null;
+  message: string;
+  createdAt: number;
+}
+
+export interface BankHistory {
+  items: BankOperation[];
+  hasMore: boolean;
+}
+
+export interface BankTransferResult {
+  balance: number;
+}
+
+export interface BankJoke {
+  joke: string;
+  balance: number;
+}
+
+export interface BankAiAnswer {
+  answer: string;
+  balance: number;
+}
+
+export interface BankSettings {
+  startBalance: number;
+  jokePrice: number;
+  aiPrice: number;
+}
+
+export interface AdminBankAccount {
+  user: UserDTO;
+  balance: number;
+  banned: boolean;
+  /** the bank's cash (@admin) */
+  cash: boolean;
+  createdAt: number;
+}
+
+export interface AdminBankPromo {
+  code: string;
+  tcoins: number;
+  maxUses: number | null;
+  used: number;
+  active: boolean;
+  createdAt: number;
+}
+
+export interface AdminBankOp extends BankOperation {
+  user: UserDTO | null;
+}
+
+export interface AdminBankOverview {
+  /** the cash: @admin's account, fees go in, promo codes are paid from it */
+  cashBalance: number;
+  totalBalance: number;
+  accountCount: number;
+  opsToday: number;
+  settings: BankSettings;
+  accounts: AdminBankAccount[];
+  promos: AdminBankPromo[];
 }

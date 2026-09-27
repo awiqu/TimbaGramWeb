@@ -1,4 +1,5 @@
 import type {
+  BotKind,
   FileDTO,
   FileKind,
   LastSeenApprox,
@@ -28,6 +29,7 @@ export interface UserRow {
   privacy: string;
   created_at: number;
   last_seen_at: number | null;
+  bot: BotKind | null;
 }
 
 export interface FileRow {
@@ -114,6 +116,7 @@ export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean } 
     lastSeenAt: hideSeen ? null : r.last_seen_at,
     online: hideSeen ? false : online,
     lastSeenApprox: hideSeen ? (opts.blocked ? 'long' : lastSeenApprox(online, r.last_seen_at ?? r.created_at)) : null,
+    bot: r.bot ?? null,
   };
 }
 
@@ -124,6 +127,7 @@ export function isBlockedBy(ownerId: number, viewerId: number): boolean {
 
 /** May `actor` add `target` to a group? (privacy "groupInvites" and blocks; the global admin always may) */
 export function canInviteUser(actor: UserRow, target: UserRow): boolean {
+  if (target.bot) return false;
   if (actor.username.toLowerCase() === ADMIN_USERNAME) return true;
   if (isBlockedBy(target.id, actor.id)) return false;
   return parsePrivacy(target).groupInvites !== 'nobody';

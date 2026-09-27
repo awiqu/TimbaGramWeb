@@ -477,8 +477,8 @@ export default function Composer({
         </div>
       )}
       {bar}
-      <div className="composer">
-        {!editing && (
+      <div className={`composer${!canMedia && !canPolls ? ' text-only' : ''}`}>
+        {!editing && (canMedia || canPolls) && (
           <button
             className="icon-btn"
             aria-label={t.composer.attach}

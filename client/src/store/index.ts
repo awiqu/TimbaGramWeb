@@ -1,5 +1,6 @@
 import type {
   AppStatus,
+  BankInfo,
   ChatDTO,
   FolderDTO,
   MeDTO,
@@ -28,9 +29,13 @@ export type SidebarView =
   | 'sessions'
   | 'about'
   | 'newGroup'
-  | 'newChannel';
+  | 'newChannel'
+  | 'pupsobank'
+  | 'bankTransfer'
+  | 'bankAi'
+  | 'bankHistory';
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
-export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'system';
+export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'bank' | 'system';
 /** where the admin panel opens: a tab, optionally the chats of one user */
 export interface AdminTarget {
   tab: AdminTab;
@@ -73,6 +78,9 @@ interface State {
   info: InfoTarget | null;
   adminOpen: boolean;
   adminTarget: AdminTarget;
+  bank: BankInfo | null;
+  /** recipient picked before opening the transfer screen (from a profile) */
+  bankTransferTo: UserDTO | null;
   /** the admin changed the version after this tab loaded */
   updateAvailable: string | null;
   toasts: Toast[];
@@ -98,6 +106,8 @@ export const useStore = create<State>(() => ({
   info: null,
   adminOpen: false,
   adminTarget: { tab: 'stats' },
+  bank: null,
+  bankTransferTo: null,
   updateAvailable: null,
   toasts: [],
 }));
@@ -129,6 +139,8 @@ export function toastError(e: unknown) {
 export function resetSession() {
   set({
     phase: 'auth',
+    bank: null,
+    bankTransferTo: null,
     me: null,
     chats: {},
     chatsLoaded: false,
@@ -200,6 +212,22 @@ export async function returnToAdmin() {
     /* the admin session is gone: the reload shows the login page */
   }
   location.assign('/');
+}
+
+// ---------- PupsoBank ----------
+export async function loadBank() {
+  try {
+    set({ bank: await get<BankInfo>('/api/bank') });
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+export const setBankBalance = (balance: number) => set((s) => (s.bank ? { bank: { ...s.bank, balance } } : {}));
+
+/** Open the transfer screen, optionally with the recipient already chosen. */
+export function openBankTransfer(to: UserDTO | null = null) {
+  set({ bankTransferTo: to, sidebar: 'bankTransfer' });
 }
 
 // ---------- users ----------

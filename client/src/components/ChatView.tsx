@@ -407,6 +407,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     subtitle = chatMembersLabel(chat);
   } else if (isGroup) {
     subtitle = `${chatMembersLabel(chat)}${chat.onlineCount > 1 ? t.chat.online(chat.onlineCount) : ''}`;
+  } else if (peer?.bot) {
+    subtitle = <span className="bot-badge">{lastSeen(peer)}</span>;
   } else if (peer && !saved) {
     subtitle = <span className={peer.online ? 'accent' : ''}>{lastSeen(peer)}</span>;
   }
@@ -689,6 +691,16 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           <button className="join-btn" onClick={() => void setNotifications(chatId, !chat.me.notificationsMuted)}>
             {chat.me.notificationsMuted ? <Bell size={18} /> : <BellOff size={18} />}
             {chat.me.notificationsMuted ? t.chat.unmute : t.chat.mute}
+          </button>
+        ) : chat.peer?.bot === 'bank' ? (
+          <button
+            className="join-btn"
+            onClick={() => {
+              ui.setSidebar('pupsobank');
+              navigate('/');
+            }}
+          >
+            {t.bank.openBank}
           </button>
         ) : chat.me.mutedUntil ? (
           <div className="foot-note">

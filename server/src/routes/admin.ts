@@ -41,6 +41,7 @@ import {
   usersByIds,
 } from '../serialize.js';
 import { broadcastChat, deleteChat, getOrCreatePrivate } from '../services/chats.js';
+import { closeAccount } from '../bank/bank.js';
 import { uploadsBytes } from '../services/files.js';
 import { insertMessage, listMessages, publishMessage, sendMessage } from '../services/messages.js';
 import { appStatus, getSettings, updateSettings } from '../settings.js';
@@ -66,6 +67,7 @@ function requireUser(id: unknown): UserRow {
 function requireTarget(id: unknown): UserRow {
   const u = requireUser(id);
   if (isAdmin(u)) throw forbidden(txt.errors.cannotTouchAdmin);
+  if (u.bot) throw forbidden(txt.errors.botAccount);
   return u;
 }
 
@@ -96,6 +98,7 @@ function sessionsOf(userId: number): SessionDTO[] {
 function deleteUser(u: UserRow, wipeMessages: boolean) {
   toUser(u.id, EV.sessionRevoked, {});
   disconnectUser(u.id);
+  closeAccount(u);
 
   const privateIds = (
     db
@@ -194,7 +197,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       .all(t - 7 * DAY) as { sender_id: number; c: number }[];
     const topUsers = usersByIds(top.map((r) => r.sender_id));
     return {
-      users: count('SELECT COUNT(*) c FROM users'),
+      users: count('SELECT COUNT(*) c FROM users WHERE bot IS NULL'),
       bannedUsers: count('SELECT COUNT(*) c FROM users WHERE is_banned = 1'),
       groups: count(`SELECT COUNT(*) c FROM chats WHERE type = 'group'`),
       channels: count(`SELECT COUNT(*) c FROM chats WHERE type = 'channel'`),
@@ -398,7 +401,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.post('/api/admin/broadcast', async (req) => {
     const { text } = parse(adminBroadcastSchema, req.body);
     const admin = req.auth.user;
-    const users = db.prepare('SELECT * FROM users WHERE is_banned = 0 AND id != ?').all(admin.id) as UserRow[];
+    const users = db.prepare('SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND id != ?').all(admin.id) as UserRow[];
     for (const u of users) {
       const chat = getOrCreatePrivate(admin, u);
       broadcastChat(chat.id);

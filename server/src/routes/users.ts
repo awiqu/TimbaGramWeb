@@ -31,7 +31,7 @@ export default async function userRoutes(app: FastifyInstance) {
     const like = escapeLike(q);
     const users = db
       .prepare(
-        `SELECT * FROM users WHERE is_banned = 0 AND (
+        `SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND (
            username LIKE @prefix ESCAPE '\\' OR (first_name || ' ' || last_name) LIKE @any ESCAPE '\\')
          ORDER BY CASE WHEN username = @q THEN 0 ELSE 1 END, username LIMIT 20`,
       )

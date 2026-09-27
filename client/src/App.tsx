@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import IosInstallHint from './components/IosInstallHint';
 import { Toasts } from './components/ui';
 import AuthPage from './pages/AuthPage';
 import MainPage from './pages/MainPage';
@@ -23,6 +24,7 @@ export default function App() {
       {phase === 'main' && <MainPage />}
       {phase === 'banned' && <BlockedPage />}
       {phase === 'maintenance' && <MaintenancePage />}
+      {phase !== 'loading' && <IosInstallHint />}
       <Toasts />
     </>
   );

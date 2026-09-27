@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
+import { supportIdle } from '../src/services/support.js';
 
 let app: FastifyInstance;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-test-'));
@@ -909,5 +910,127 @@ describe('admin: user management', () => {
     expect(b.body.sent).toBeGreaterThan(0);
     const chats = (await kate.req('GET', '/api/chats')).body;
     expect(chats.some((c: { lastMessage: { text: string } | null }) => c.lastMessage?.text === 'news')).toBe(true);
+  });
+});
+
+describe('PupsoBank', () => {
+  async function adminClient() {
+    const r = await login('admin', 'adminpass');
+    return client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+  }
+
+  it('opens an account with 10 ТК on sign-up and greets from the bank chat', async () => {
+    const u = await register('bank_a');
+    const info = (await u.req('GET', '/api/bank')).body;
+    expect(info.balance).toBe(10);
+    expect((await u.req('GET', '/api/bank/history')).body.items[0]).toMatchObject({ kind: 'start', amount: 10 });
+    const chats = (await u.req('GET', '/api/chats')).body as { peer: { bot: string } | null; lastMessage: { text: string }; me: { canSend: boolean } }[];
+    const bankChat = chats.find((c) => c.peer?.bot === 'bank')!;
+    expect(bankChat.lastMessage.text).toContain('10');
+    // the bank only sends notifications
+    expect(bankChat.me.canSend).toBe(false);
+    // bots are not in the user search
+    expect((await u.req('GET', '/api/search?q=pupsobank')).body.users).toHaveLength(0);
+  });
+
+  it('transfers between users with a notification and a history', async () => {
+    const a = await register('bank_b');
+    const b = await register('bank_c');
+    expect((await a.req('POST', '/api/bank/transfer', { userId: b.id, amount: 11 })).status).toBe(400);
+    expect((await a.req('POST', '/api/bank/transfer', { userId: a.id, amount: 1 })).status).toBe(400);
+    const r = await a.req('POST', '/api/bank/transfer', { userId: b.id, amount: 4, message: 'на пиццу' });
+    expect(r.status).toBe(200);
+    expect(r.body.balance).toBe(6);
+    expect((await b.req('GET', '/api/bank')).body.balance).toBe(14);
+    const hist = (await b.req('GET', '/api/bank/history')).body;
+    expect(hist.items[0]).toMatchObject({ kind: 'transfer_in', amount: 4, peer: 'bank_b', message: 'на пиццу' });
+    expect((await a.req('GET', '/api/bank/history')).body.items[0]).toMatchObject({ kind: 'transfer_out', amount: -4 });
+    const chats = (await b.req('GET', '/api/chats')).body as { peer: { bot: string } | null; lastMessage: { text: string } }[];
+    expect(chats.find((c) => c.peer?.bot === 'bank')!.lastMessage.text).toContain('4 ТК от @bank_b');
+  });
+
+  it('sells jokes, pays promo codes from the bank and lets the admin give coins', async () => {
+    const admin = await adminClient();
+    const u = await register('bank_d');
+    const joke = await u.req('POST', '/api/bank/joke');
+    expect(joke.status).toBe(200);
+    expect(joke.body.balance).toBe(5);
+    expect(joke.body.joke.length).toBeGreaterThan(5);
+    await u.req('POST', '/api/bank/joke');
+    const broke = await u.req('POST', '/api/bank/joke');
+    expect(broke.status).toBe(400);
+    expect(broke.body.message).toContain('Анекдоты были платные');
+
+    const bankBefore = (await admin.req('GET', '/api/admin/bank')).body.cashBalance;
+    // joke fees went to the cash (@admin)
+    const cashOps = (await admin.req('GET', `/api/admin/bank/ops?userId=${admin.id}`)).body.items;
+    expect(cashOps[0]).toMatchObject({ kind: 'income', amount: 5, peer: 'bank_d' });
+    expect((await admin.req('POST', '/api/admin/bank/promos', { code: 'pups', tcoins: 3, maxUses: 1 })).status).toBe(200);
+    const p = await u.req('POST', '/api/bank/promo', { code: 'PUPS' });
+    expect(p.body).toEqual({ tcoins: 3, balance: 3 });
+    expect((await u.req('POST', '/api/bank/promo', { code: 'pups' })).status).toBe(400);
+    expect((await admin.req('GET', '/api/admin/bank')).body.cashBalance).toBe(bankBefore - 3);
+
+    // a promo code is paid from the bank's cash: not more than it has
+    await admin.req('POST', '/api/admin/bank/promos', { code: 'HUGE', tcoins: 1_000_000 });
+    const huge = await u.req('POST', '/api/bank/promo', { code: 'huge' });
+    expect(huge.status).toBe(400);
+    expect(huge.body.message).toContain('недостаточно средств');
+    expect((await u.req('POST', '/api/bank/promo', { code: 'NOPE' })).status).toBe(400);
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(3);
+
+    expect((await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 100, reason: 'бонус' })).body.balance).toBe(103);
+    const ov = (await admin.req('GET', '/api/admin/bank')).body;
+    expect(ov.accounts.find((x: { user: { id: number } }) => x.user.id === u.id).balance).toBe(103);
+    expect(ov.accounts.find((x: { cash: boolean }) => x.cash).user.username).toBe('admin');
+    // УмныйТим needs a GigaChat key; without it nothing is charged
+    expect((await u.req('POST', '/api/bank/ai', { question: 'привет' })).status).toBe(503);
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(103);
+    expect((await u.req('GET', '/api/admin/bank')).status).toBe(403);
+  });
+
+  it('support chat takes text only and always answers', async () => {
+    const u = await register('bank_e');
+    const chat = (await u.req('POST', '/api/support')).body;
+    expect(chat.peer.bot).toBe('support');
+    expect(chat.me.canSend).toBe(true);
+    expect(chat.me.canSendMedia).toBe(false);
+    expect(chat.me.canSendPolls).toBe(false);
+    const poll = await u.req('POST', `/api/chats/${chat.id}/polls`, { question: 'q', options: ['a', 'b'] });
+    expect(poll.status).toBe(403);
+    await u.req('POST', `/api/chats/${chat.id}/messages`, { text: 'Как включить уведомления?' });
+    await supportIdle();
+    const msgs = (await u.req('GET', `/api/chats/${chat.id}/messages`)).body as { text: string; senderId: number }[];
+    expect(msgs[0].senderId).toBe(chat.peer.id);
+    expect(msgs.at(-1)!.senderId).toBe(chat.peer.id);
+    expect(msgs).toHaveLength(3);
+    // the second chat open does not greet again
+    expect((await u.req('POST', '/api/support')).body.id).toBe(chat.id);
+    expect((await u.req('GET', `/api/chats/${chat.id}/messages`)).body).toHaveLength(3);
+  });
+});
+
+describe('PupsoBank admin', () => {
+  it('sets prices, balances, promo codes and freezes accounts', async () => {
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    await admin.req('PUT', '/api/admin/bank/settings', { startBalance: 25, jokePrice: 7 });
+    const u = await register('bank_f');
+    expect((await u.req('GET', '/api/bank')).body).toMatchObject({ balance: 25, jokePrice: 7 });
+    expect((await u.req('POST', '/api/bank/joke')).body.balance).toBe(18);
+
+    expect((await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 50, set: true })).body.balance).toBe(50);
+    expect((await admin.req('GET', `/api/admin/bank/ops?userId=${u.id}`)).body.items[0]).toMatchObject({ kind: 'admin', amount: 32 });
+
+    await admin.req('POST', '/api/admin/bank/promos', { code: 'OFF', tcoins: 2 });
+    await admin.req('PATCH', '/api/admin/bank/promos/off', { active: false });
+    expect((await u.req('POST', '/api/bank/promo', { code: 'OFF' })).status).toBe(400);
+    await admin.req('PATCH', '/api/admin/bank/promos/OFF', { active: true, tcoins: 4 });
+    expect((await u.req('POST', '/api/bank/promo', { code: 'off' })).body.tcoins).toBe(4);
+
+    await admin.req('POST', `/api/admin/bank/accounts/${u.id}/ban`, { banned: true });
+    expect((await u.req('POST', '/api/bank/joke')).status).toBe(403);
+    await admin.req('POST', `/api/admin/bank/accounts/${u.id}/ban`, { banned: false });
+    await admin.req('PUT', '/api/admin/bank/settings', { startBalance: 10, jokePrice: 5 });
   });
 });

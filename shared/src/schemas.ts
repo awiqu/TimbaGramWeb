@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
+  AI_QUESTION_MAX,
+  BANK_MESSAGE_MAX,
   POLL_EXPLANATION_MAX,
   POLL_MAX_OPTIONS,
   POLL_MIN_OPTIONS,
@@ -245,4 +247,57 @@ export const adminDeleteUserSchema = z.object({
 
 export const banUserSchema = z.object({
   reason: z.string().trim().max(200).optional().default(''),
+});
+
+export const bankTransferSchema = z.object({
+  userId: z.number().int().positive(),
+  amount: z.number().int('Только целое число').positive('Сумма должна быть больше нуля').max(1_000_000_000),
+  message: z.string().trim().max(BANK_MESSAGE_MAX).optional().default(''),
+});
+
+export const bankPromoSchema = z.object({
+  code: z.string().trim().min(1, 'Введите промокод').max(64),
+});
+
+export const bankAiSchema = z.object({
+  question: z.string().trim().min(1, 'Введите вопрос').max(AI_QUESTION_MAX),
+  /** previous turns of the conversation, oldest first */
+  history: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) }))
+    .max(10)
+    .optional()
+    .default([]),
+});
+
+export const adminBankGiveSchema = z.object({
+  userId: z.number().int().positive(),
+  /** add (negative = take) or, with `set`, the new balance */
+  amount: z.number().int().min(-1_000_000_000).max(1_000_000_000),
+  set: z.boolean().optional().default(false),
+  reason: z.string().trim().max(200).optional().default(''),
+  /** tell the user in the ПупсоБанк chat */
+  notify: z.boolean().optional().default(true),
+});
+
+export const adminBankPromoSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-zА-Яа-яЁё0-9_-]+$/, 'Только буквы, цифры, - и _'),
+  tcoins: z.number().int().positive(),
+  maxUses: z.number().int().positive().nullable().optional().default(null),
+});
+
+export const adminBankPromoPatchSchema = z.object({
+  active: z.boolean().optional(),
+  tcoins: z.number().int().positive().optional(),
+  maxUses: z.number().int().positive().nullable().optional(),
+});
+
+export const adminBankSettingsSchema = z.object({
+  startBalance: z.number().int().min(0).max(1_000_000).optional(),
+  jokePrice: z.number().int().min(0).max(1_000_000).optional(),
+  aiPrice: z.number().int().min(0).max(1_000_000).optional(),
 });

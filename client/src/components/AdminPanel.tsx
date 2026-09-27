@@ -1,6 +1,7 @@
 import type { AdminChatDTO, AdminGroupDTO, AdminStats, AdminUserDTO, AppStatus, ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
 import {
   ArrowLeft,
+  Banknote,
   BarChart3,
   ChevronRight,
   FileText,
@@ -23,6 +24,7 @@ import { useNavigate } from 'react-router-dom';
 import { fileUrl, get, post, put } from '../lib/api';
 import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, nameColor, timeHM } from '../lib/format';
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
+import AdminBank from './AdminBank';
 import { AdminUserModal } from './AdminUser';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
@@ -44,6 +46,7 @@ export default function AdminPanel() {
     ['users', t.admin.tabUsers, <Users size={20} key="b" />],
     ['chats', t.admin.tabChats, <MessagesSquare size={20} key="c" />],
     ['groups', t.admin.tabGroups, <UsersRound size={20} key="d" />],
+    ['bank', t.admin.tabBank, <Banknote size={20} key="f" />],
     ['system', t.admin.tabSystem, <Settings2 size={20} key="e" />],
   ];
   return createPortal(
@@ -75,6 +78,7 @@ export default function AdminPanel() {
               />
             )}
             {tab === 'groups' && <GroupsTab />}
+            {tab === 'bank' && <AdminBank />}
             {tab === 'system' && <SystemTab />}
           </div>
         </div>
