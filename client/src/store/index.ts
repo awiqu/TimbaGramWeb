@@ -30,6 +30,13 @@ export type SidebarView =
   | 'newGroup'
   | 'newChannel';
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
+export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'system';
+/** where the admin panel opens: a tab, optionally the chats of one user */
+export interface AdminTarget {
+  tab: AdminTab;
+  userId?: number;
+  username?: string;
+}
 
 interface ChatMessages {
   items: MessageDTO[];
@@ -65,6 +72,9 @@ interface State {
   sidebar: SidebarView;
   info: InfoTarget | null;
   adminOpen: boolean;
+  adminTarget: AdminTarget;
+  /** the admin changed the version after this tab loaded */
+  updateAvailable: string | null;
   toasts: Toast[];
 }
 
@@ -87,6 +97,8 @@ export const useStore = create<State>(() => ({
   sidebar: 'chats',
   info: null,
   adminOpen: false,
+  adminTarget: { tab: 'stats' },
+  updateAvailable: null,
   toasts: [],
 }));
 
@@ -164,10 +176,30 @@ export function updatePrefs(patch: Prefs) {
 }
 
 export async function logout() {
+  if (st().me?.impersonator) return returnToAdmin();
   // a different account may log in on this browser next: don't leave it subscribed
   await import('../lib/push').then((p) => p.disablePush()).catch(() => {});
   await post('/api/auth/logout').catch(() => {});
   resetSession();
+}
+
+/** The global admin signs in as another user; the page reloads into their account. */
+export async function impersonate(userId: number) {
+  try {
+    await post(`/api/admin/users/${userId}/impersonate`);
+    location.assign('/');
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+export async function returnToAdmin() {
+  try {
+    await post('/api/auth/impersonate/return');
+  } catch {
+    /* the admin session is gone: the reload shows the login page */
+  }
+  location.assign('/');
 }
 
 // ---------- users ----------
@@ -645,4 +677,5 @@ export const ui = {
   openInfo: (info: InfoTarget) => set({ info }),
   closeInfo: () => set({ info: null }),
   setAdminOpen: (adminOpen: boolean) => set({ adminOpen }),
+  openAdmin: (adminTarget: AdminTarget = { tab: 'stats' }) => set({ adminOpen: true, adminTarget }),
 };

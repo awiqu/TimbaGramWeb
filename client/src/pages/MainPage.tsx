@@ -1,6 +1,6 @@
 import type { ChatDTO, InvitePreview, UserDTO } from '@timba/shared';
 import { APP_NAME } from '@timba/shared';
-import { MessageCircle } from 'lucide-react';
+import { LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import AdminPanel from '../components/AdminPanel';
@@ -12,7 +12,7 @@ import { get, post } from '../lib/api';
 import { connectSocket, disconnectSocket, setNavigation } from '../lib/socket';
 import { chatMembersLabel } from '../lib/format';
 import { onServiceWorkerNavigate, registerServiceWorker, syncPush } from '../lib/push';
-import { loadChats, loadFolders, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
+import { loadChats, loadFolders, returnToAdmin, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
 import { t } from '../strings';
 
 export default function MainPage() {
@@ -37,7 +37,8 @@ export default function MainPage() {
     connectSocket();
     loadChats().catch(toastError);
     loadFolders().catch(() => {});
-    void registerServiceWorker().then(() => syncPush());
+    // the admin signed in as somebody else must not take over their push notifications
+    if (!useStore.getState().me?.impersonator) void registerServiceWorker().then(() => syncPush());
     const offNav = onServiceWorkerNavigate((url) => navigate(url));
     return () => {
       offNav();
@@ -47,9 +48,10 @@ export default function MainPage() {
 
   // unread counter in the tab title, like "(3) TimbaGram"
   const unread = useStore((s) => unreadTotal(s.chats));
+  const appName = useStore((s) => s.status?.appName ?? APP_NAME);
   useEffect(() => {
-    document.title = unread ? `(${unread > 99 ? '99+' : unread}) ${APP_NAME}` : APP_NAME;
-  }, [unread]);
+    document.title = unread ? `(${unread > 99 ? '99+' : unread}) ${appName}` : appName;
+  }, [unread, appName]);
   useEffect(() => () => void (document.title = APP_NAME), []);
 
   useEffect(() => {
@@ -80,6 +82,8 @@ export default function MainPage() {
   const joinMatch = matchPath('/join/:token', location.pathname);
 
   return (
+    <div className="app-shell">
+      <Banners />
     <div className={`layout${chatId ? ' has-chat' : ''}${info && chatId ? ' has-info' : ''}`}>
       <Sidebar activeChatId={chatId} />
       <main className="main">
@@ -96,6 +100,67 @@ export default function MainPage() {
       {chatId && info && <InfoPanel chatId={chatId} />}
       {adminOpen && <AdminPanel />}
       {joinMatch && <JoinModal token={joinMatch.params.token!} />}
+    </div>
+    </div>
+  );
+}
+
+const DISMISSED_KEY = 'tg_announcement_dismissed';
+
+/** Strips above the app: admin signed in as a user, the admin's announcement, a new version. */
+function Banners() {
+  const me = useStore((s) => s.me);
+  const announcement = useStore((s) => s.status?.announcement ?? '');
+  const update = useStore((s) => s.updateAvailable);
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(DISMISSED_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const showAnnouncement = !!announcement && announcement !== dismissed;
+  if (!me?.impersonator && !showAnnouncement && !update) return null;
+  return (
+    <div className="banners">
+      {me?.impersonator && (
+        <div className="banner impersonation">
+          <ShieldCheck size={18} />
+          <span>{t.banner.impersonating(me.username)}</span>
+          <button className="btn small" onClick={() => void returnToAdmin()}>
+            <LogOut size={14} /> {t.banner.returnToAdmin}
+          </button>
+        </div>
+      )}
+      {update && (
+        <div className="banner">
+          <RefreshCw size={18} />
+          <span>{t.banner.update(update)}</span>
+          <button className="btn small" onClick={() => location.reload()}>
+            {t.banner.updateButton}
+          </button>
+        </div>
+      )}
+      {showAnnouncement && (
+        <div className="banner announcement">
+          <Megaphone size={18} />
+          <span className="pre-wrap">{announcement}</span>
+          <button
+            className="icon-btn"
+            aria-label={t.banner.dismiss}
+            onClick={() => {
+              setDismissed(announcement);
+              try {
+                localStorage.setItem(DISMISSED_KEY, announcement);
+              } catch {
+                /* private mode */
+              }
+            }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -238,6 +238,11 @@ const migrations: string[] = [
     INSERT INTO messages_fts(rowid, text) SELECT new.id, new.text WHERE new.kind != 'service' AND new.text != '';
   END;
   `,
+  // v4: the global admin can sign in as any user
+  `
+  ALTER TABLE sessions ADD COLUMN impersonator_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+  CREATE INDEX idx_messages_sender ON messages(sender_id, created_at);
+  `,
 ];
 
 export function initDb(file: string): DB {

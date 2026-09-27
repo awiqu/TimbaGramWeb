@@ -1,4 +1,4 @@
-import { APP_VERSION, type AppStatus } from '@timba/shared';
+import { APP_NAME, APP_VERSION, type AppStatus } from '@timba/shared';
 import { config } from './config.js';
 import { db } from './db.js';
 import { txt } from './strings.js';
@@ -8,6 +8,13 @@ interface Settings {
   maintenanceMessage: string;
   registrationOpen: boolean;
   maxUploadMb: number;
+  appName: string;
+  version: string;
+  buildId: number;
+  announcement: string;
+  groupCreation: boolean;
+  channelCreation: boolean;
+  uploadsEnabled: boolean;
 }
 
 const defaults: Settings = {
@@ -15,6 +22,13 @@ const defaults: Settings = {
   maintenanceMessage: txt.labels.defaultMaintenance,
   registrationOpen: true,
   maxUploadMb: 100,
+  appName: APP_NAME,
+  version: APP_VERSION,
+  buildId: 0,
+  announcement: '',
+  groupCreation: true,
+  channelCreation: true,
+  uploadsEnabled: true,
 };
 
 let cache: Settings | null = null;
@@ -43,7 +57,7 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 
 export function appStatus(): AppStatus {
   const s = getSettings();
-  return { ...s, version: APP_VERSION, publicUrl: config.publicUrl };
+  return { ...s, publicUrl: config.publicUrl };
 }
 
 export function resetSettingsCache() {

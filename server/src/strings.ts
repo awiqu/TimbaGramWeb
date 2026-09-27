@@ -48,6 +48,7 @@ export const txt = {
     round: '📹 Видеосообщение',
     pollPreview: (question: string) => `📊 ${question}`,
     defaultMaintenance: 'TimbaGram временно уничтожен. Попробуйте позже.',
+    impersonationDevice: 'Вход администратора',
     clientNotBuilt: 'npm run build` или `npm run dev`.',
   },
 
@@ -71,6 +72,11 @@ export const txt = {
     sessionNotFound: 'Сеанс не найден',
     userNotFound: 'Пользователь не найден',
     cannotBanAdmin: 'Нельзя заблокировать бога',
+    cannotTouchAdmin: 'С аккаунтом бога так нельзя',
+    notImpersonating: 'Вы не входили под чужим аккаунтом',
+    groupCreationOff: 'Создание групп отключено администратором',
+    channelCreationOff: 'Создание каналов отключено администратором',
+    uploadsOff: 'Загрузка файлов отключена администратором',
     // чаты и группы
     chatNotFound: 'Чат не найден',
     noAccess: 'Нет доступа к этому чату',

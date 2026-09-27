@@ -11,7 +11,9 @@ import {
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import {
+  ADMIN_RETURN_COOKIE,
   SESSION_COOKIE,
+  type SessionRow,
   assertAccess,
   createSession,
   deleteSession,
@@ -33,15 +35,24 @@ import { appStatus, getSettings } from '../settings.js';
 import { parse } from '../util.js';
 import { txt } from '../strings.js';
 
-export function meDTO(u: UserRow): MeDTO {
-  return { ...userDTO(u, { self: true }), isAdmin: isAdmin(u), prefs: JSON.parse(u.prefs || '{}'), privacy: parsePrivacy(u) };
+export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>): MeDTO {
+  const impersonator = session?.impersonator_id ? getUserRow(session.impersonator_id) : undefined;
+  return {
+    ...userDTO(u, { self: true }),
+    isAdmin: isAdmin(u),
+    impersonator: impersonator?.username ?? null,
+    prefs: JSON.parse(u.prefs || '{}'),
+    privacy: parsePrivacy(u),
+  };
 }
 
+/** The user's own sessions; the admin signed in as the user is not listed and not revoked. */
 async function revokeOthers(userId: number, keepSessionId: string) {
-  const ids = (
-    db.prepare('SELECT id FROM sessions WHERE user_id = ? AND id != ?').all(userId, keepSessionId) as { id: string }[]
-  ).map((r) => r.id);
-  db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(userId, keepSessionId);
+  const where = 'user_id = ? AND id != ? AND impersonator_id IS NULL';
+  const ids = (db.prepare(`SELECT id FROM sessions WHERE ${where}`).all(userId, keepSessionId) as { id: string }[]).map(
+    (r) => r.id,
+  );
+  db.prepare(`DELETE FROM sessions WHERE ${where}`).run(userId, keepSessionId);
   await disconnectSessions(new Set(ids), EV.sessionRevoked);
 }
 
@@ -81,14 +92,29 @@ export default async function authRoutes(app: FastifyInstance) {
     const auth = resolveToken(req.cookies[SESSION_COOKIE]);
     if (auth) deleteSession(auth.session.id);
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    reply.clearCookie(ADMIN_RETURN_COOKIE, { path: '/' });
     return { ok: true };
   });
 
   app.get('/api/auth/me', async (req) => {
     const auth = resolveToken(req.cookies[SESSION_COOKIE]);
     if (!auth) throw unauthorized();
-    assertAccess(auth.user);
-    return meDTO(auth.user);
+    assertAccess(auth.user, auth.session);
+    return meDTO(auth.user, auth.session);
+  });
+
+  /** The admin stops acting as a user and gets their own session back. */
+  app.post('/api/auth/impersonate/return', async (req, reply) => {
+    const auth = resolveToken(req.cookies[SESSION_COOKIE]);
+    const admin = resolveToken(req.cookies[ADMIN_RETURN_COOKIE]);
+    if (auth?.session.impersonator_id) deleteSession(auth.session.id);
+    reply.clearCookie(ADMIN_RETURN_COOKIE, { path: '/' });
+    if (!admin || !isAdmin(admin.user)) {
+      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      throw unauthorized();
+    }
+    setSessionCookie(reply, req.cookies[ADMIN_RETURN_COOKIE]!);
+    return meDTO(admin.user, admin.session);
   });
 
   app.patch('/api/me', { preHandler: requireAuth }, async (req) => {
@@ -116,7 +142,7 @@ export default async function authRoutes(app: FastifyInstance) {
     );
     const updated = getUserRow(user.id)!;
     toAll(EV.userUpdate, userDTO(updated));
-    return meDTO(updated);
+    return meDTO(updated, req.auth.session);
   });
 
   app.put('/api/me/prefs', { preHandler: requireAuth }, async (req) => {
@@ -132,7 +158,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const updated = getUserRow(user.id)!;
     // everybody else sees the user through the new settings
     toAll(EV.userUpdate, userDTO(updated));
-    return meDTO(updated);
+    return meDTO(updated, req.auth.session);
   });
 
   app.post('/api/me/password', { preHandler: requireAuth }, async (req) => {
@@ -147,8 +173,8 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.get('/api/me/sessions', { preHandler: requireAuth }, async (req) => {
     const rows = db
-      .prepare('SELECT * FROM sessions WHERE user_id = ? ORDER BY last_used_at DESC')
-      .all(req.auth.user.id) as {
+      .prepare('SELECT * FROM sessions WHERE user_id = ? AND (impersonator_id IS NULL OR id = ?) ORDER BY last_used_at DESC')
+      .all(req.auth.user.id, req.auth.session.id) as {
       id: string;
       user_agent: string;
       ip: string;
@@ -166,7 +192,9 @@ export default async function authRoutes(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { id: string } }>('/api/me/sessions/:id', { preHandler: requireAuth }, async (req) => {
-    const r = db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(req.params.id, req.auth.user.id);
+    const r = db
+      .prepare('DELETE FROM sessions WHERE id = ? AND user_id = ? AND impersonator_id IS NULL')
+      .run(req.params.id, req.auth.user.id);
     if (!r.changes) throw notFound(txt.errors.sessionNotFound);
     await disconnectSessions(new Set([req.params.id]), EV.sessionRevoked);
     return { ok: true };

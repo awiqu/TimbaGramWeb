@@ -798,3 +798,116 @@ describe('app status', () => {
     config.publicUrl = null;
   });
 });
+
+describe('admin: user management', () => {
+  const cookieOf = (setCookie: unknown, name: string) => {
+    const list = Array.isArray(setCookie) ? setCookie : [String(setCookie)];
+    const c = list.find((x: string) => x.startsWith(`${name}=`));
+    return c ? c.split(';')[0]! : null;
+  };
+  async function adminClient() {
+    const r = await login('admin', 'adminpass');
+    return client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+  }
+
+  it('signs in as a user, hides that session from them and returns to the admin', async () => {
+    const admin = await adminClient();
+    const fred = await register('fred1');
+    await admin.req('POST', `/api/admin/users/${fred.id}/ban`, { reason: 'x' });
+
+    const r = await app.inject({ method: 'POST', url: `/api/admin/users/${fred.id}/impersonate`, headers: { cookie: admin.cookie } });
+    expect(r.statusCode).toBe(200);
+    const session = cookieOf(r.headers['set-cookie'], 'tg_session')!;
+    const ret = cookieOf(r.headers['set-cookie'], 'tg_admin_return')!;
+    expect(ret.split('=')[1]).toBe(admin.cookie.split('=')[1]);
+    const as = await client(`${session}; ${ret}`, fred.id);
+
+    // works even though fred is banned
+    const me = await as.req('GET', '/api/auth/me');
+    expect(me.body.username).toBe('fred1');
+    expect(me.body.impersonator).toBe('admin');
+    expect((await as.req('GET', '/api/chats')).status).toBe(200);
+    // the admin cannot be impersonated
+    expect((await admin.req('POST', `/api/admin/users/${admin.id}/impersonate`)).status).toBe(403);
+
+    // fred does not see the admin's session; the admin does
+    await admin.req('POST', `/api/admin/users/${fred.id}/unban`);
+    expect((await fred.req('GET', '/api/me/sessions')).body).toHaveLength(1);
+    const detail = (await admin.req('GET', `/api/admin/users/${fred.id}`)).body;
+    expect(detail.sessions).toHaveLength(2);
+    expect(detail.sessions.filter((s: { impersonated: boolean }) => s.impersonated)).toHaveLength(1);
+
+    const back = await app.inject({ method: 'POST', url: '/api/auth/impersonate/return', headers: { cookie: as.cookie } });
+    expect(back.statusCode).toBe(200);
+    expect(back.json().username).toBe('admin');
+    expect(cookieOf(back.headers['set-cookie'], 'tg_session')).toBe(admin.cookie);
+    expect((await (await client(session, fred.id)).req('GET', '/api/auth/me')).status).toBe(401);
+    expect((await admin.req('GET', `/api/admin/users/${fred.id}`)).body.sessions).toHaveLength(1);
+
+    // ending one session
+    const sid = (await admin.req('GET', `/api/admin/users/${fred.id}`)).body.sessions[0].id;
+    expect((await admin.req('DELETE', `/api/admin/users/${fred.id}/sessions/${sid}`)).status).toBe(200);
+    expect((await fred.req('GET', '/api/chats')).status).toBe(401);
+  });
+
+  it('reads private chats and writes on behalf of either member', async () => {
+    const admin = await adminClient();
+    const gina = await register('gina1');
+    const hank = await register('hank1');
+    const chat = (await gina.req('POST', '/api/chats/private', { userId: hank.id })).body;
+    await gina.req('POST', `/api/chats/${chat.id}/messages`, { text: 'secret' });
+
+    const list = (await admin.req('GET', `/api/admin/chats?q=gina1`)).body;
+    expect(list[0].id).toBe(chat.id);
+    expect(list[0].members.map((u: { id: number }) => u.id).sort()).toEqual([gina.id, hank.id].sort());
+    const msgs = (await admin.req('GET', `/api/admin/chats/${chat.id}/messages`)).body;
+    expect(msgs.map((m: { text: string }) => m.text)).toContain('secret');
+
+    const sent = await admin.req('POST', `/api/admin/chats/${chat.id}/messages`, { asUserId: hank.id, text: 'from hank' });
+    expect(sent.status).toBe(200);
+    expect(sent.body.senderId).toBe(hank.id);
+    const seen = (await gina.req('GET', `/api/chats/${chat.id}/messages`)).body;
+    expect(seen.at(-1).text).toBe('from hank');
+    expect((await admin.req('POST', '/api/admin/messages/delete', { ids: [sent.body.id] })).status).toBe(200);
+    expect((await gina.req('GET', `/api/messages/${sent.body.id}`)).status).toBe(404);
+    // regular users have no access
+    expect((await gina.req('GET', '/api/admin/chats')).status).toBe(403);
+  });
+
+  it('deletes accounts and hands their groups over', async () => {
+    const admin = await adminClient();
+    const ivan = await register('ivan1');
+    const judy = await register('judy1');
+    const pm = (await ivan.req('POST', '/api/chats/private', { userId: judy.id })).body;
+    const g = (await ivan.req('POST', '/api/chats/group', { title: 'Ivan group', memberIds: [judy.id] })).body;
+    await ivan.req('POST', `/api/chats/${g.id}/messages`, { text: 'bye' });
+
+    expect((await admin.req('POST', `/api/admin/users/${admin.id}/delete`, {})).status).toBe(403);
+    expect((await admin.req('POST', `/api/admin/users/${ivan.id}/delete`, { wipeMessages: true })).status).toBe(200);
+    expect((await admin.req('GET', `/api/admin/users/${ivan.id}`)).status).toBe(404);
+    expect((await ivan.req('GET', '/api/chats')).status).toBe(401);
+    expect((await judy.req('GET', `/api/chats/${pm.id}`)).status).toBe(404);
+    const group = (await judy.req('GET', `/api/chats/${g.id}`)).body;
+    expect(group.ownerId).toBe(judy.id);
+    const texts = (await judy.req('GET', `/api/chats/${g.id}/messages`)).body.map((m: { text: string }) => m.text);
+    expect(texts).not.toContain('bye');
+  });
+
+  it('manages messenger settings', async () => {
+    const admin = await adminClient();
+    const kate = await register('kate1');
+    const s = (await admin.req('PUT', '/api/admin/settings', { version: '2.0.0', appName: 'Timba', announcement: 'hi', forceReload: true })).body;
+    expect(s.version).toBe('2.0.0');
+    expect(s.appName).toBe('Timba');
+    expect(s.buildId).toBe(1);
+    await admin.req('PUT', '/api/admin/settings', { groupCreation: false, uploadsEnabled: false });
+    expect((await kate.req('POST', '/api/chats/group', { title: 'no' })).status).toBe(403);
+    expect((await admin.req('POST', '/api/chats/group', { title: 'yes' })).status).toBe(200);
+    await admin.req('PUT', '/api/admin/settings', { groupCreation: true, uploadsEnabled: true, announcement: '' });
+
+    const b = await admin.req('POST', '/api/admin/broadcast', { text: 'news' });
+    expect(b.body.sent).toBeGreaterThan(0);
+    const chats = (await kate.req('GET', '/api/chats')).body;
+    expect(chats.some((c: { lastMessage: { text: string } | null }) => c.lastMessage?.text === 'news')).toBe(true);
+  });
+});

@@ -13,6 +13,7 @@ import {
   Pencil,
   RefreshCw,
   Shield,
+  ShieldCheck,
   ShieldOff,
   Trash2,
   User,
@@ -37,6 +38,7 @@ import {
 } from './GroupModals';
 import MediaViewer from './MediaViewer';
 import { FileRow } from './MessageBubble';
+import { AdminUserModal } from './AdminUser';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './ui';
 import { t } from '../strings';
@@ -94,8 +96,10 @@ function NotificationsRow({ chat }: { chat: ChatDTO }) {
 function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?: () => void }) {
   const cached = useStore((s) => s.users[userId]);
   const meId = useStore((s) => s.me?.id);
+  const iAmAdmin = useStore((s) => !!s.me?.isAdmin);
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [confirmBlock, setConfirmBlock] = useState(false);
+  const [manage, setManage] = useState(false);
   const navigate = useNavigate();
 
   const load = () =>
@@ -168,6 +172,14 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           )}
         </div>
         {isPeerOfChat && <SharedMedia chatId={chat.id} />}
+        {!saved && iAmAdmin && (
+          <div className="info-rows">
+            <button className="info-row accent-text" onClick={() => setManage(true)}>
+              <ShieldCheck size={22} />
+              <div>{t.admin.profileActions}</div>
+            </button>
+          </div>
+        )}
         {!saved && user && (
           <div className="info-rows danger-rows">
             <button
@@ -183,6 +195,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           </div>
         )}
       </div>
+      {manage && <AdminUserModal userId={userId} onClose={() => setManage(false)} onChanged={() => void load()} />}
       {confirmBlock && user && (
         <Confirm
           title={t.privacy.blockTitle}

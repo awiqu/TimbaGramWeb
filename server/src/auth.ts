@@ -10,6 +10,8 @@ import { getSettings } from './settings.js';
 import { txt } from './strings.js';
 
 export const SESSION_COOKIE = 'tg_session';
+/** the admin's own session while they are signed in as somebody else */
+export const ADMIN_RETURN_COOKIE = 'tg_admin_return';
 
 export interface SessionRow {
   id: string;
@@ -19,6 +21,7 @@ export interface SessionRow {
   ip: string;
   created_at: number;
   last_used_at: number;
+  impersonator_id: number | null;
 }
 
 export interface Auth {
@@ -38,13 +41,13 @@ const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex'
 
 export const isAdmin = (u: Pick<UserRow, 'username'>) => u.username.toLowerCase() === ADMIN_USERNAME;
 
-export function createSession(userId: number, userAgent: string, ip: string): string {
+export function createSession(userId: number, userAgent: string, ip: string, impersonatorId: number | null = null): string {
   const token = crypto.randomBytes(32).toString('base64url');
   const t = now();
   db.prepare(
-    `INSERT INTO sessions (id, token_hash, user_id, user_agent, ip, created_at, last_used_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(crypto.randomUUID(), sha256(token), userId, userAgent.slice(0, 300), ip, t, t);
+    `INSERT INTO sessions (id, token_hash, user_id, user_agent, ip, created_at, last_used_at, impersonator_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(crypto.randomUUID(), sha256(token), userId, userAgent.slice(0, 300), ip, t, t, impersonatorId);
   return token;
 }
 
@@ -71,8 +74,12 @@ export function resolveToken(token: string | undefined): Auth | null {
   return { user, session };
 }
 
-/** Throws if the user may not use the messenger right now (banned / maintenance). */
-export function assertAccess(user: UserRow) {
+/**
+ * Throws if the user may not use the messenger right now (banned / maintenance).
+ * The global admin signed in as a user always gets through.
+ */
+export function assertAccess(user: UserRow, session?: Pick<SessionRow, 'impersonator_id'>) {
+  if (session?.impersonator_id) return;
   if (user.is_banned) {
     throw new HttpError(403, 'banned', txt.errors.banned, { reason: user.ban_reason });
   }
@@ -85,7 +92,7 @@ export function assertAccess(user: UserRow) {
 export async function requireAuth(req: FastifyRequest) {
   const auth = resolveToken(req.cookies[SESSION_COOKIE]);
   if (!auth) throw unauthorized();
-  assertAccess(auth.user);
+  assertAccess(auth.user, auth.session);
   req.auth = auth;
 }
 
@@ -94,8 +101,8 @@ export async function requireAdmin(req: FastifyRequest) {
   if (!isAdmin(req.auth.user)) throw new HttpError(403, 'forbidden', txt.errors.adminOnly);
 }
 
-export function setSessionCookie(reply: FastifyReply, token: string) {
-  reply.setCookie(SESSION_COOKIE, token, {
+export function setSessionCookie(reply: FastifyReply, token: string, name = SESSION_COOKIE) {
+  reply.setCookie(name, token, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
