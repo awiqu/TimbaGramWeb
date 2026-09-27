@@ -1,3 +1,11 @@
+# Публичные DNS для контейнеров: на части VPS Docker передаёт в контейнер системный
+# 127.0.0.53, который изнутри контейнера недоступен, — тогда не работают ни получение
+# HTTPS-сертификата, ни отправка пуш-уведомлений.
+x-dns: &dns
+  - 1.1.1.1
+  - 8.8.8.8
+  - 77.88.8.8
+
 services:
   timbagram:
     build: .
@@ -14,6 +22,7 @@ services:
       TZ: Europe/Moscow
     volumes:
       - ./data:/app/data
+    dns: *dns
 
   # HTTPS для своего домена (например, xxx.duckdns.org): сертификат Let's Encrypt
   # получается и продлевается автоматически. Включается строками в .env:
@@ -33,6 +42,7 @@ services:
       # здесь хранится сертификат — не удаляйте, иначе он будет запрашиваться заново
       - caddy_data:/data
       - caddy_config:/config
+    dns: *dns
     depends_on:
       - timbagram
 
@@ -44,6 +54,7 @@ services:
     profiles: ["tunnel"]
     restart: unless-stopped
     command: tunnel --no-autoupdate --url http://timbagram:3000
+    dns: *dns
     depends_on:
       - timbagram
 

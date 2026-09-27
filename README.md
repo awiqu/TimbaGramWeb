@@ -104,7 +104,11 @@ HTTPS нужен для пуш-уведомлений, голосовых и в�
 
 Если кто-то зайдёт по старому http-адресу, TimbaGram в настройках уведомлений предложит «Открыть защищённую версию» (адрес берётся из `PUBLIC_URL`).
 
-Не работает? `docker compose logs caddy`: ошибки `timeout`/`connection refused` — закрыт порт 80 или 443; `NXDOMAIN`/не тот IP — в DuckDNS записан другой IP.
+Не работает? `docker compose logs caddy`:
+- `address already in use` при запуске — порт 80/443 занят другой программой: `sudo ss -ltnp | grep -E ':(80|443)\s'` покажет какой;
+- `lookup … on 127.0.0.53:53 … connection refused` — у контейнера не было DNS; в `docker-compose.yml` уже прописаны публичные DNS, выполните `git pull && docker compose up -d`;
+- `timeout`/`connection refused` при проверке домена — закрыт порт 80 или 443;
+- `NXDOMAIN`/не тот IP — в DuckDNS записан другой IP.
 
 ## Пуш-уведомления (бесплатно, без белого IP)
 
