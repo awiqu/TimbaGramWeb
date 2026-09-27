@@ -23,7 +23,17 @@ function at(hours: number, minutes: number, dayOffset: number) {
 }
 
 /** "Отправить позже": pick the time. */
-export function ScheduleModal({ onClose, onPick }: { onClose: () => void; onPick: (sendAt: number) => void }) {
+export function ScheduleModal({
+  onClose,
+  onPick,
+  title = t.schedule.title,
+  confirmLabel = t.schedule.confirm,
+}: {
+  onClose: () => void;
+  onPick: (sendAt: number) => void;
+  title?: string;
+  confirmLabel?: string;
+}) {
   const [value, setValue] = useState(() => localInput(Date.now() + 3600_000));
   const presets: [string, number][] = [
     [t.schedule.inHour, Date.now() + 3600_000],
@@ -34,7 +44,7 @@ export function ScheduleModal({ onClose, onPick }: { onClose: () => void; onPick
   const valid = Number.isFinite(ts) && ts > Date.now() + 10_000;
   return (
     <Modal
-      title={t.schedule.title}
+      title={title}
       onClose={onClose}
       footer={
         <>
@@ -49,7 +59,7 @@ export function ScheduleModal({ onClose, onPick }: { onClose: () => void; onPick
               onPick(ts);
             }}
           >
-            {t.schedule.confirm}
+            {confirmLabel}
           </button>
         </>
       }

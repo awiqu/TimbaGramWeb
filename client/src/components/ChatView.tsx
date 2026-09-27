@@ -21,6 +21,7 @@ import {
   Undo2,
   Upload,
   X,
+  AlarmClock,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -55,6 +56,7 @@ import { pollVoted, retractVote, stopPoll } from './Poll';
 import { QuickReactions, ReactorsModal } from './Reactions';
 import { ReadersModal } from './Readers';
 import ChatSearch from './ChatSearch';
+import { ScheduleModal } from './Scheduled';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
 
@@ -104,6 +106,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const [editing, setEditing] = useState<MessageDTO | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [menu, setMenu] = useState<{ x: number; y: number; msg: MessageDTO } | null>(null);
+  const [remindMsg, setRemindMsg] = useState<MessageDTO | null>(null);
   const [forwardIds, setForwardIds] = useState<number[] | null>(null);
   const [deleteIds, setDeleteIds] = useState<number[] | null>(null);
   const [viewer, setViewer] = useState<{ files: FileDTO[]; index: number } | null>(null);
@@ -317,7 +320,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       : m.senderId === me.id
         ? chat.me.canSend
         : isChannel && chat.me.rights.editMessages;
-    if (canEdit && !m.forwardedFrom && !m.poll)
+    const isCard = m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist';
+    if (canEdit && !m.forwardedFrom && !m.poll && !isCard)
       out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
     if (m.poll && !m.poll.closed) {
       if (pollVoted(m.poll) && !m.poll.quiz)
@@ -345,7 +349,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         onClick: () => post(`/api/chats/${chatId}/pins`, { messageId: m.id, pinned: !pinned }).catch(toastError),
       });
     }
-    out.push({ label: t.chat.forward, icon: <Forward size={18} />, onClick: () => setForwardIds([m.id]) });
+    if (m.id > 0) out.push({ label: t.chat.remind, icon: <AlarmClock size={18} />, onClick: () => setRemindMsg(m) });
+    if (!isCard) out.push({ label: t.chat.forward, icon: <Forward size={18} />, onClick: () => setForwardIds([m.id]) });
     out.push({ label: t.chat.select, icon: <CheckSquare size={18} />, onClick: () => toggleSelect(m) });
     out.push({ label: t.chat.delete, icon: <Trash2 size={18} />, danger: true, onClick: () => setDeleteIds([m.id]) });
     return out;
@@ -712,6 +717,18 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         )}
       </footer>
 
+      {remindMsg && (
+        <ScheduleModal
+          title={t.chat.remind}
+          confirmLabel={t.chat.remindConfirm}
+          onClose={() => setRemindMsg(null)}
+          onPick={(at) =>
+            post(`/api/messages/${remindMsg.id}/remind`, { at })
+              .then(() => toast(t.chat.remindDone))
+              .catch(toastError)
+          }
+        />
+      )}
       {dragOver && (
         <div className="drop-zone">
           <Upload size={42} />

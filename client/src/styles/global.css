@@ -3936,3 +3936,236 @@ button.info-row:hover,
   max-height: 6.5em;
   overflow: hidden;
 }
+
+/* ================= big emoji ================= */
+.bubble.jumbo {
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+.bubble.jumbo::before,
+.bubble.jumbo::after {
+  display: none !important;
+}
+.bubble.jumbo .msg-text {
+  line-height: 1.15;
+}
+.bubble.jumbo-1 .msg-text {
+  font-size: 64px;
+}
+.bubble.jumbo-2 .msg-text {
+  font-size: 48px;
+}
+.bubble.jumbo-3 .msg-text {
+  font-size: 38px;
+}
+.bubble.jumbo .msg-time {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  color: #fff;
+  vertical-align: bottom;
+}
+.bubble.jumbo .msg-time .ticks {
+  color: #fff;
+}
+
+/* ================= cards ================= */
+.card-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+  overflow-wrap: anywhere;
+}
+.card-transfer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  padding: 10px 12px;
+  margin: 2px 0 4px;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, #2e9e5b 0%, #1f7a8c 100%);
+}
+.card-transfer-sum {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  font-weight: 700;
+}
+.card-transfer small {
+  opacity: 0.9;
+}
+.card-fund,
+.card-checklist {
+  min-width: 240px;
+  max-width: 340px;
+  padding: 4px 2px 2px;
+}
+.card-fund-sum {
+  font-size: 20px;
+  font-weight: 700;
+  color: #2e9e5b;
+}
+.card-bar {
+  height: 6px;
+  border-radius: 3px;
+  margin: 6px 0;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  overflow: hidden;
+}
+.card-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #2e9e5b;
+  transition: width 0.3s;
+}
+.card-fund-people {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 20px;
+}
+.card-fund-people .avatar + .avatar {
+  margin-left: -6px;
+}
+.card-fund-people small {
+  margin-left: 6px;
+  color: var(--text-2);
+}
+.card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.card-actions .btn {
+  flex: 1;
+}
+.card-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.checklist-items {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+}
+.checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  text-align: left;
+  border-radius: 8px;
+}
+.checklist-item:hover:not(:disabled) {
+  background: var(--hover);
+}
+.checklist-item .checkbox {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.checklist-item.done .checkbox {
+  border-color: #2e9e5b;
+  background: #2e9e5b;
+}
+.checklist-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.checklist-item.done .checklist-text {
+  text-decoration: line-through;
+  color: var(--text-2);
+}
+.checklist-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  color: var(--text-2);
+}
+.checklist-add input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  padding: 4px 0;
+}
+.checklist-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.checklist-edit-row {
+  display: flex;
+  gap: 4px;
+}
+.checklist-edit-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+}
+.checklist-edit > .btn {
+  align-self: flex-start;
+}
+.coins-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.coins-members .pill {
+  padding-left: 4px;
+}
+.transcribe {
+  margin-top: 4px;
+}
+.transcribe-btn {
+  width: 30px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.transcribe-btn.on {
+  color: #fff;
+  background: var(--accent);
+}
+.transcript {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 320px;
+}

@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
 import { PollView } from './Poll';
+import { ChecklistCard, FundCard, TranscribeButton, TransferCard } from './Cards';
 import { TopupActions } from './PupsoBank';
 import { ReactionChips } from './Reactions';
 import { RoundPlayer, VoicePlayer } from './Voice';
@@ -32,6 +33,19 @@ function marked(text: string, highlight: string | undefined, key: string): React
   if (!parts.length) return text;
   if (last < text.length) parts.push(text.slice(last));
   return <Fragment key={key}>{parts}</Fragment>;
+}
+
+const EMOJI_ONLY_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\p{Emoji_Modifier}|\u200d|\ufe0f|\s)+$/u;
+const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('ru', { granularity: 'grapheme' }) : null;
+
+/** 1…3 when the text is nothing but that many emoji, else 0. */
+export function emojiCount(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed || !EMOJI_ONLY_RE.test(trimmed) || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(trimmed)) return 0;
+  // digits, # and * count only as keycap emoji (1️⃣)
+  if (/[0-9#*]/.test(trimmed.replace(/[0-9#*]\ufe0f?\u20e3/g, ''))) return 0;
+  const n = segmenter ? [...segmenter.segment(trimmed.replace(/\s+/g, ''))].length : [...trimmed.replace(/\s+/g, '')].length;
+  return n >= 1 && n <= 3 ? n : 0;
 }
 
 /** Links and @mentions inside plain text. */
@@ -225,6 +239,8 @@ function MessageBubble({
   const voice = msg.attachments.find((a) => a.kind === 'voice');
   const round = msg.attachments.find((a) => a.kind === 'round');
   const mediaOnly = (media.length > 0 || !!round) && !msg.text && !files.length;
+  // one to three emoji alone are shown big, without a bubble, like in Telegram
+  const jumbo = msg.kind === 'text' && !msg.forwardedFrom && !msg.replyTo ? emojiCount(msg.text) : 0;
   const pending = msg.id < 0;
   const showName = isGroup && !mine && first;
   const sender = msg.sender;
@@ -314,7 +330,7 @@ function MessageBubble({
       )}
       <div className="swipe-wrap" ref={rowRef}>
         <div
-          className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}`}
+          className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}`}
           onContextMenu={press.onContextMenu}
           onDoubleClick={(e) => {
             if ((e.target as HTMLElement).closest('a,button,video,.poll')) return;
@@ -351,6 +367,10 @@ function MessageBubble({
           ))}
           {voice && <VoicePlayer f={voice} mine={mine} />}
           {round && <RoundPlayer f={round} />}
+          {(voice || round) && <TranscribeButton f={(voice || round)!} />}
+          {msg.transfer && <TransferCard msg={msg} mine={mine} />}
+          {msg.fund && <FundCard msg={msg} />}
+          {msg.checklist && <ChecklistCard msg={msg} />}
           {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
           {msg.text && (
             <div className="msg-text">

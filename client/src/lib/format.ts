@@ -105,6 +105,9 @@ export function messagePreview(m: MessageDTO | null): string {
   if (!m) return '';
   if (m.kind === 'service') return m.text;
   if (m.poll) return t.poll.preview(m.poll.question);
+  if (m.transfer) return `💸 ${t.cards.coinsTitle}: ${m.transfer.amount} ТК`;
+  if (m.fund) return `💰 ${m.fund.title}`;
+  if (m.checklist) return `☑️ ${m.checklist.title}`;
   if (m.text) return stripFormatting(m.text).replace(/\s+/g, ' ');
   const a = m.attachments;
   if (!a.length) return '';

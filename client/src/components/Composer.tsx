@@ -8,6 +8,9 @@ import {
   CalendarClock,
   Check,
   Code,
+  Coins,
+  ListChecks,
+  PiggyBank,
   EyeOff,
   FileText,
   Image,
@@ -37,6 +40,7 @@ import {
   useStore,
 } from '../store';
 import { ScheduleModal, ScheduledListModal } from './Scheduled';
+import { ChecklistCreateModal, CoinsModal, FundCreateModal } from './Cards';
 import { PollCreateModal } from './Poll';
 import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPreview, useRecorder } from './Voice';
 import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
@@ -113,6 +117,12 @@ export default function Composer({
   // subscribers write comments with media, but no polls
   const canMedia = threadId ? true : chat.me.canSendMedia;
   const canPolls = !threadId && chat.me.canSendPolls;
+  // ТК, fundraisers and checklists: not in comments, channels or chats with the built-in accounts
+  const savedChat = chat.type === 'private' && chat.peer?.id === me.id;
+  const canCards = !threadId && chat.type !== 'channel' && !chat.peer?.bot && chat.me.canSend;
+  const canCoins = canCards && !savedChat;
+  const canFund = canCards && chat.type === 'group';
+  const [cardModal, setCardModal] = useState<'coins' | 'fund' | 'checklist' | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -585,14 +595,15 @@ export default function Composer({
           </button>
         </div>
       )}
-      <div className={`composer${!canMedia && !canPolls ? ' text-only' : ''}`}>
-        {!editing && (canMedia || canPolls) && (
+      <div className={`composer${!canMedia && !canPolls && !canCards ? ' text-only' : ''}`}>
+        {!editing && (canMedia || canPolls || canCards) && (
           <button
             className="icon-btn"
             aria-label={t.composer.attach}
             onClick={(e) => {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setAttachMenu({ x: r.left, y: r.top - (canPolls ? 150 : 110) });
+              const rows = (canMedia ? 2 : 0) + (canPolls ? 1 : 0) + (canCoins ? 1 : 0) + (canFund ? 1 : 0) + (canCards ? 1 : 0);
+              setAttachMenu({ x: r.left, y: r.top - 20 - rows * 44 });
             }}
           >
             <Paperclip size={22} />
@@ -682,14 +693,24 @@ export default function Composer({
           y={attachMenu.y}
           onClose={() => setAttachMenu(null)}
           items={[
-            { label: t.composer.photoOrVideo, icon: <Image size={18} />, onClick: () => mediaInput.current?.click() },
-            { label: t.composer.file, icon: <FileText size={18} />, onClick: () => fileInput.current?.click() },
+            ...(canMedia
+              ? [
+                  { label: t.composer.photoOrVideo, icon: <Image size={18} />, onClick: () => mediaInput.current?.click() },
+                  { label: t.composer.file, icon: <FileText size={18} />, onClick: () => fileInput.current?.click() },
+                ]
+              : []),
             ...(canPolls
               ? [{ label: t.composer.poll, icon: <BarChart3 size={18} />, onClick: () => setPollOpen(true) }]
               : []),
+            ...(canCards ? [{ label: t.cards.checklist, icon: <ListChecks size={18} />, onClick: () => setCardModal('checklist') }] : []),
+            ...(canCoins ? [{ label: t.cards.coins, icon: <Coins size={18} />, onClick: () => setCardModal('coins') }] : []),
+            ...(canFund ? [{ label: t.cards.fund, icon: <PiggyBank size={18} />, onClick: () => setCardModal('fund') }] : []),
           ]}
         />
       )}
+      {cardModal === 'coins' && <CoinsModal chat={chat} onClose={() => setCardModal(null)} onSent={onSent} />}
+      {cardModal === 'fund' && <FundCreateModal chat={chat} onClose={() => setCardModal(null)} onSent={onSent} />}
+      {cardModal === 'checklist' && <ChecklistCreateModal chat={chat} onClose={() => setCardModal(null)} onSent={onSent} />}
       {sendMenu && (
         <ContextMenu
           x={sendMenu.x}
