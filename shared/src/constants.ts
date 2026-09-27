@@ -34,7 +34,9 @@ export const WAVEFORM_BARS = 48;
 /** PupsoBank: ТимбаКоины (ТК); defaults, the admin can change them */
 export const BANK_START_BALANCE = 10;
 export const BANK_JOKE_PRICE = 5;
-export const BANK_AI_PRICE = 2;
+/** УмныйТим: ТК for every started block of BANK_AI_BLOCK output tokens, paid in advance */
+export const BANK_AI_PRICE = 3;
+export const BANK_AI_BLOCK = 100_000;
 export const BANK_MESSAGE_MAX = 200;
 export const AI_QUESTION_MAX = 1000;
 

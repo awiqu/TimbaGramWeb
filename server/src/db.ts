@@ -286,6 +286,11 @@ const migrations: string[] = [
     PRIMARY KEY (code, user_id)
   );
   `,
+  // v7: УмныйТим is paid per block of output tokens
+  `
+  ALTER TABLE bank_accounts ADD COLUMN ai_tokens_used INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE bank_accounts ADD COLUMN ai_tokens_paid INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function initDb(file: string): DB {

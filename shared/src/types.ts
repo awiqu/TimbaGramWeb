@@ -392,8 +392,17 @@ export interface BankInfo {
   balance: number;
   banned: boolean;
   jokePrice: number;
+  /** УмныйТим: ТК per block of output tokens, paid in advance */
   aiPrice: number;
-  /** УмныйТим can answer (the server has a GigaChat key) */
+  /** tokens in one paid block (100 000) */
+  aiBlock: number;
+  /** output tokens УмныйТим has written for this user so far */
+  aiTokensUsed: number;
+  /** output tokens already paid for (whole blocks) */
+  aiTokensPaid: number;
+  /** longest answer the server asks for, whatever the balance */
+  aiMaxAnswer: number;
+  /** УмныйТим can answer (the server has a polza.ai key) */
   aiAvailable: boolean;
 }
 
@@ -437,6 +446,12 @@ export interface BankJoke {
 export interface BankAiAnswer {
   answer: string;
   balance: number;
+  /** output tokens of this answer */
+  tokens: number;
+  aiTokensUsed: number;
+  aiTokensPaid: number;
+  /** the answer stopped at the limit the balance allows */
+  cut: boolean;
 }
 
 export interface BankSettings {

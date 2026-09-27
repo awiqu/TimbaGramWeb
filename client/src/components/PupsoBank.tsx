@@ -47,7 +47,7 @@ export function BankHome() {
     [t.bank.transfer, <Send size={22} key="s" />, null, () => openBankTransfer()],
     // jokes look free: the price only shows up when the money runs out (like in the bot)
     [t.bank.joke, <Laugh size={22} key="j" />, null, () => setDialog('joke')],
-    [t.bank.smartTim, <Bot size={22} key="a" />, t.bank.price(bank.aiPrice), () => ui.setSidebar('bankAi')],
+    [t.bank.smartTim, <Bot size={22} key="a" />, t.bank.aiTariffShort(bank.aiPrice), () => ui.setSidebar('bankAi')],
     [t.bank.promo, <Ticket size={22} key="p" />, null, () => setDialog('promo')],
     [t.bank.topUp, <Plus size={22} key="t" />, null, () => setDialog('topup')],
     [t.bank.history, <History size={22} key="h" />, null, () => ui.setSidebar('bankHistory')],
@@ -432,7 +432,9 @@ export function BankAi() {
     setBusy(true);
     try {
       const r = await post<BankAiAnswer>('/api/bank/ai', { question, history: turns.slice(-8) });
-      setBankBalance(r.balance);
+      useStore.setState((s) =>
+        s.bank ? { bank: { ...s.bank, balance: r.balance, aiTokensUsed: r.aiTokensUsed, aiTokensPaid: r.aiTokensPaid } } : {},
+      );
       setTurns((cur) => [...cur, { role: 'assistant', content: r.answer }]);
     } catch (e) {
       toastError(e);
@@ -443,12 +445,19 @@ export function BankAi() {
     }
   }
 
-  const price = bank?.aiPrice ?? 2;
+  const price = bank?.aiPrice ?? 3;
+  const block = bank?.aiBlock ?? 100_000;
+  const left = bank ? Math.max(0, bank.aiTokensPaid - bank.aiTokensUsed) : 0;
+  // how long an answer can be right now: the paid rest plus what the balance still buys
+  const canWrite = bank
+    ? Math.min(bank.aiMaxAnswer, left + (price > 0 ? Math.floor(Math.max(0, bank.balance) / price) * block : Infinity))
+    : 0;
+  const noMoney = !!bank && left <= 0 && price > 0 && bank.balance < price;
   return (
     <div className="bank-ai">
       <div className="bank-ai-feed">
         <div className="bank-ai-intro">
-          <Sparkles size={18} /> {bank && !bank.aiAvailable ? t.bank.aiUnavailable : t.bank.aiIntro(price)}
+          <Sparkles size={18} /> {bank && !bank.aiAvailable ? t.bank.aiUnavailable : t.bank.aiIntro(price, block)}
         </div>
         {turns.map((m, i) => (
           <div key={i} className={`bank-ai-msg ${m.role}`}>
@@ -460,9 +469,14 @@ export function BankAi() {
       </div>
       <div className="bank-ai-foot">
         {bank && (
-          <small className="muted-text">
-            {t.bank.balance}: {t.bank.coins(bank.balance)} · {t.bank.price(price)}
-          </small>
+          <div className="bank-ai-meter">
+            <small className="muted-text">
+              {t.bank.balance}: {t.bank.coins(bank.balance)} · {t.bank.aiLeft(left)}
+              {Number.isFinite(canWrite) ? ` · ${t.bank.aiCanWrite(canWrite)}` : ''}
+            </small>
+            <i style={{ width: `${Math.min(100, (left / block) * 100)}%` }} />
+            {noMoney && <small className="danger-text">{t.bank.aiNeedMoney(price)}</small>}
+          </div>
         )}
         <div className="reader-compose">
           {turns.length > 0 && (

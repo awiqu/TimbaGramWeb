@@ -599,7 +599,7 @@ export const t = {
     bankSettings: 'Настройки банка',
     bankStart: 'Стартовый баланс новых пользователей',
     bankJokePrice: 'Цена анекдота (пользователь её не видит)',
-    bankAiPrice: 'Цена вопроса УмномуТиму',
+    bankAiPrice: 'УмныйТим: ТК за 100 000 токенов ответа',
     bankSearch: 'Поиск по счетам',
     bankCashLabel: 'касса',
     bankBalanceLabel: 'Баланс',
@@ -796,7 +796,12 @@ export const t = {
     jokeMore: 'Ещё анекдот',
     // ИИ
     aiTitle: 'УмныйТим',
-    aiIntro: (n: number) => `👶 УмныйТим (SmartTim 3 Pro) ответит на любой вопрос. Каждый вопрос стоит ${n} ТК.`,
+    aiIntro: (n: number, block: number) =>
+      `👶 УмныйТим (SmartTim 3 Pro) ответит на любой вопрос. Тариф: ${n} ТК за каждые ${block.toLocaleString('ru-RU')} токенов ответа, оплата вперёд. Длина ответа ограничена балансом.`,
+    aiTariffShort: (n: number) => `${n} ТК / 100к`,
+    aiLeft: (n: number) => `оплачено ещё ${n.toLocaleString('ru-RU')} ток.`,
+    aiCanWrite: (n: number) => `ответ до ${n.toLocaleString('ru-RU')} ток.`,
+    aiNeedMoney: (n: number) => `Чтобы спросить, нужно ${n} ТК на следующие 100 000 токенов`,
     aiPlaceholder: 'Спросите УмногоТима…',
     aiUnavailable: 'УмныйТим сейчас недоступен',
     aiThinking: 'УмныйТим думает…',

@@ -10,12 +10,13 @@ import type {
   BankOpKind,
   BankSettings,
 } from '@timba/shared';
-import { ADMIN_USERNAME, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
+import { ADMIN_USERNAME, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
 import { db, now } from '../db.js';
 import { HttpError, badRequest, forbidden, notFound } from '../errors.js';
-import { askGigaChat, gigachatAvailable, type ChatMessage } from '../gigachat.js';
+import type { ChatMessage } from '../gigachat.js';
+import { complete, polzaAvailable } from '../polza.js';
 import { type UserRow, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
 import { JOKES } from './jokes.js';
@@ -31,6 +32,8 @@ interface AccountRow {
   balance: number;
   banned: number;
   created_at: number;
+  ai_tokens_used: number;
+  ai_tokens_paid: number;
 }
 
 interface OpRow {
@@ -103,11 +106,26 @@ function requireActive(u: UserRow): AccountRow {
 
 export const balanceOfUser = (u: UserRow) => getAccount(u.id)?.balance ?? 0;
 
+/** ТК held while УмныйТим writes an answer: they may be needed to pay for it. */
+const reserved = new Map<number, number>();
+/** What the user may spend right now. */
+const spendable = (userId: number) => (getAccount(userId)?.balance ?? 0) - (reserved.get(userId) ?? 0);
+
 export function bankInfo(u: UserRow): BankInfo {
   ensureAccount(u);
   const acc = getAccount(u.id)!;
   const s = bankSettings();
-  return { balance: acc.balance, banned: !!acc.banned, jokePrice: s.jokePrice, aiPrice: s.aiPrice, aiAvailable: gigachatAvailable() };
+  return {
+    balance: acc.balance,
+    banned: !!acc.banned,
+    jokePrice: s.jokePrice,
+    aiPrice: s.aiPrice,
+    aiBlock: BANK_AI_BLOCK,
+    aiTokensUsed: acc.ai_tokens_used,
+    aiTokensPaid: acc.ai_tokens_paid,
+    aiMaxAnswer: config.aiMaxTokens,
+    aiAvailable: polzaAvailable(),
+  };
 }
 
 // ---------- operations ----------
@@ -117,7 +135,7 @@ export function transfer(from: UserRow, to: UserRow, amount: number, message: st
   requireActive(from);
   ensureAccount(to);
   db.transaction(() => {
-    if (getAccount(from.id)!.balance < amount) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
+    if (spendable(from.id) < amount) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
     move(from.id, -amount);
     move(to.id, amount);
     addOp(from.id, 'transfer_out', -amount, to, message);
@@ -126,49 +144,107 @@ export function transfer(from: UserRow, to: UserRow, amount: number, message: st
   return { balance: balanceOfUser(from) };
 }
 
-/** A fee paid to the cash; returns a refund. */
-function charge(u: UserRow, kind: 'joke' | 'ai', price: number, notEnough: string): () => void {
-  requireActive(u);
-  const cash = ensureCash();
-  if (price <= 0) return () => {};
-  const ids: number[] = [];
-  db.transaction(() => {
-    if (getAccount(u.id)!.balance < price) throw new HttpError(400, 'insufficient_funds', notEnough);
-    move(u.id, -price);
-    move(cash.id, price);
-    addOp(u.id, kind, -price);
-    ids.push(Number((db.prepare('SELECT last_insert_rowid() id').get() as { id: number }).id));
-    if (cash.id !== u.id) {
-      addOp(cash.id, 'income', price, u, kind === 'joke' ? txt.bank.incomeJoke : txt.bank.incomeAi);
-      ids.push(Number((db.prepare('SELECT last_insert_rowid() id').get() as { id: number }).id));
-    }
-  })();
-  return () =>
-    db.transaction(() => {
-      move(u.id, price);
-      move(cash.id, -price);
-      db.prepare(`DELETE FROM bank_ops WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
-    })();
+/** Pay `price` from the user to the cash; call inside a transaction after checking the balance. */
+function payToCash(u: UserRow, cash: UserRow, kind: 'joke' | 'ai', price: number, message = '') {
+  move(u.id, -price);
+  move(cash.id, price);
+  addOp(u.id, kind, -price, null, message);
+  if (cash.id !== u.id) addOp(cash.id, 'income', price, u, kind === 'joke' ? txt.bank.incomeJoke : txt.bank.incomeAi);
 }
 
 export function buyJoke(u: UserRow) {
-  charge(u, 'joke', bankSettings().jokePrice, txt.bank.jokeNoMoney);
+  requireActive(u);
+  const cash = ensureCash();
+  const price = bankSettings().jokePrice;
+  if (price > 0) {
+    db.transaction(() => {
+      if (spendable(u.id) < price) throw new HttpError(400, 'insufficient_funds', txt.bank.jokeNoMoney);
+      payToCash(u, cash, 'joke', price);
+    })();
+  }
   const joke = JOKES[Math.floor(Math.random() * JOKES.length)]!;
   return { joke, balance: balanceOfUser(u) };
 }
 
-/** УмныйТим from the bot, now paid; the fee comes back if he stays silent. */
+/**
+ * Bring the paid tokens up to `target` (a whole number of blocks), as far as the money allows.
+ * Returns false when the balance does not cover it.
+ */
+function payBlocks(u: UserRow, cash: UserRow, target: number, price: number, allowPartial: boolean): boolean {
+  return db.transaction(() => {
+    const acc = getAccount(u.id)!;
+    let blocks = Math.ceil((target - acc.ai_tokens_paid) / BANK_AI_BLOCK);
+    if (blocks <= 0) return true;
+    if (price > 0) {
+      const affordable = Math.floor(Math.max(0, acc.balance) / price);
+      if (affordable < blocks) {
+        if (!allowPartial) return false;
+        blocks = affordable;
+      }
+      if (blocks > 0) {
+        const upTo = acc.ai_tokens_paid + blocks * BANK_AI_BLOCK;
+        payToCash(u, cash, 'ai', blocks * price, txt.bank.aiBlocks(blocks * BANK_AI_BLOCK, upTo));
+      }
+    }
+    if (blocks > 0) db.prepare('UPDATE bank_accounts SET ai_tokens_paid = ai_tokens_paid + ? WHERE user_id = ?').run(blocks * BANK_AI_BLOCK, u.id);
+    return blocks * BANK_AI_BLOCK >= target - acc.ai_tokens_paid;
+  })();
+}
+
+/** Paid tokens always cover what was written, rounded up to whole blocks (101k written = 200k paid). */
+const paidTargetFor = (used: number) => (Math.floor(used / BANK_AI_BLOCK) + 1) * BANK_AI_BLOCK;
+
+/**
+ * УмныйТим: polza.ai, paid in advance per block of output tokens. Before asking, the current
+ * block must be paid; the answer may be as long as the paid rest plus what the balance can
+ * still buy (capped by AI_MAX_TOKENS). That money is held until the answer is settled.
+ */
 export async function askSmartTim(u: UserRow, question: string, history: { role: 'user' | 'assistant'; content: string }[]) {
-  if (!gigachatAvailable()) throw new HttpError(503, 'ai_unavailable', txt.bank.aiUnavailable);
-  const refund = charge(u, 'ai', bankSettings().aiPrice, txt.bank.aiNoMoney);
-  const messages: ChatMessage[] = [{ role: 'system', content: txt.bank.aiPrompt }, ...history.slice(-8), { role: 'user', content: question }];
+  if (!polzaAvailable()) throw new HttpError(503, 'ai_unavailable', txt.bank.aiUnavailable);
+  requireActive(u);
+  if (reserved.has(u.id)) throw new HttpError(429, 'ai_busy', txt.bank.aiBusy);
+  const cash = ensureCash();
+  const price = bankSettings().aiPrice;
+
+  // the block being written must be paid before the first token
+  let acc = getAccount(u.id)!;
+  if (acc.ai_tokens_paid <= acc.ai_tokens_used) {
+    if (!payBlocks(u, cash, paidTargetFor(acc.ai_tokens_used), price, false)) {
+      throw new HttpError(400, 'insufficient_funds', txt.bank.aiNoMoney(price, BANK_AI_BLOCK));
+    }
+    acc = getAccount(u.id)!;
+  }
+  const prepaid = acc.ai_tokens_paid - acc.ai_tokens_used;
+  const extraBlocks = price > 0 ? Math.floor(Math.max(0, acc.balance) / price) : Number.MAX_SAFE_INTEGER;
+  const maxTokens = Math.max(1, Math.min(config.aiMaxTokens, prepaid + extraBlocks * BANK_AI_BLOCK));
+  const hold = price * Math.ceil(Math.max(0, maxTokens - prepaid) / BANK_AI_BLOCK);
+  reserved.set(u.id, hold);
+
+  const messages: ChatMessage[] = [{ role: 'system', content: txt.bank.aiPrompt }, ...history.slice(-10), { role: 'user', content: question }];
+  let result;
   try {
-    const answer = await askGigaChat(messages, 600);
-    return { answer, balance: balanceOfUser(u) };
+    result = await complete(messages, maxTokens);
   } catch {
-    refund();
+    reserved.delete(u.id);
     throw new HttpError(503, 'ai_unavailable', txt.bank.aiUnavailable);
   }
+  reserved.delete(u.id);
+
+  // count what was written and pay for every block it reached (in advance: 101k -> 200k)
+  const tokens = result.outputTokens;
+  db.prepare('UPDATE bank_accounts SET ai_tokens_used = ai_tokens_used + ? WHERE user_id = ?').run(tokens, u.id);
+  acc = getAccount(u.id)!;
+  // a debt left by an over-long answer blocks the next question until it is paid
+  payBlocks(u, cash, paidTargetFor(acc.ai_tokens_used), price, true);
+  acc = getAccount(u.id)!;
+  return {
+    answer: result.truncated && maxTokens < config.aiMaxTokens ? `${result.text}\n\n${txt.bank.aiCut}` : result.text,
+    balance: acc.balance,
+    tokens,
+    aiTokensUsed: acc.ai_tokens_used,
+    aiTokensPaid: acc.ai_tokens_paid,
+    cut: result.truncated && maxTokens < config.aiMaxTokens,
+  };
 }
 
 export function activatePromo(u: UserRow, rawCode: string): { tcoins: number; balance: number } {
