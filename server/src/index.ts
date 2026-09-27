@@ -3,6 +3,7 @@ import { buildApp } from './app.js';
 import { config } from './config.js';
 import { startCleanupTimer, startExpiryTimer } from './services/messages.js';
 import { startScheduledTimer } from './services/scheduled.js';
+import { startReminderTimer } from './services/reminders.js';
 import { startPollTimer } from './services/polls.js';
 import { attachSocket } from './socket.js';
 
@@ -12,6 +13,7 @@ startPollTimer();
 startCleanupTimer();
 startExpiryTimer();
 startScheduledTimer();
+startReminderTimer();
 await app.listen({ port: config.port, host: config.host });
 
 const lan = Object.values(os.networkInterfaces())

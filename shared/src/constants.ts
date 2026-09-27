@@ -31,6 +31,8 @@ export const VOICE_MAX_SECONDS = 15 * 60;
 export const ROUND_MAX_SECONDS = 60;
 export const WAVEFORM_BARS = 48;
 
+export const CHECKLIST_MAX_ITEMS = 30;
+
 /** auto-delete timer of a chat, seconds */
 export const AUTO_DELETE_OPTIONS = [86400, 7 * 86400, 30 * 86400];
 /** slow mode in groups, seconds (0 = off) */

@@ -1,5 +1,8 @@
 import type {
   BotKind,
+  ChatTransferDTO,
+  ChecklistDTO,
+  FundDTO,
   FileDTO,
   FileKind,
   LastSeenApprox,
@@ -46,6 +49,7 @@ export interface FileRow {
   height: number | null;
   duration: number | null;
   waveform: string | null;
+  transcript: string | null;
   created_at: number;
 }
 
@@ -65,6 +69,8 @@ export interface MessageRow {
   created_at: number;
   silent: number;
   expires_at: number | null;
+  /** transfer / fund / checklist id for those kinds */
+  extra_id: number | null;
 }
 
 export interface PollRow {
@@ -184,6 +190,7 @@ export function fileDTO(r: FileRow): FileDTO {
     duration: r.duration,
     hasThumb: !!r.thumb_path,
     waveform: r.waveform ? (JSON.parse(r.waveform) as number[]) : null,
+    ...(r.transcript ? { transcript: r.transcript } : {}),
   };
 }
 
@@ -379,6 +386,12 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       .map(({ first: _f, ...rest }) => (viewerId === undefined ? rest : { ...rest, mine: !!rest.mine }));
   };
 
+  // cards: ТК transfers, fundraisers, checklists
+  const extraIds = (kind: string) => rows.filter((r) => r.kind === kind && r.extra_id).map((r) => r.extra_id!);
+  const transfers = transfersDTO(extraIds('transfer'));
+  const funds = fundsDTO(extraIds('fund'));
+  const checklists = checklistsDTO(extraIds('checklist'));
+
   // top-up checks sent to the admin
   const topupRows = db
     .prepare(`SELECT * FROM bank_topups WHERE message_id IN (${ph(ids.length)})`)
@@ -454,6 +467,9 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       createdAt: r.created_at,
       ...(topups.has(r.id) ? { topup: topups.get(r.id) } : {}),
       ...(r.silent ? { silent: true } : {}),
+      ...(r.kind === 'transfer' && r.extra_id && transfers.has(r.extra_id) ? { transfer: transfers.get(r.extra_id) } : {}),
+      ...(r.kind === 'fund' && r.extra_id && funds.has(r.extra_id) ? { fund: funds.get(r.extra_id) } : {}),
+      ...(r.kind === 'checklist' && r.extra_id && checklists.has(r.extra_id) ? { checklist: checklists.get(r.extra_id) } : {}),
       ...(r.expires_at ? { expiresAt: r.expires_at } : {}),
     };
   });
@@ -461,4 +477,92 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
 
 export function messageDTO(r: MessageRow, viewerId?: number): MessageDTO {
   return messagesDTO([r], viewerId)[0]!;
+}
+
+// ---------- cards in messages ----------
+
+function transfersDTO(ids: number[]): Map<number, ChatTransferDTO> {
+  if (!ids.length) return new Map();
+  const rows = db.prepare(`SELECT * FROM chat_transfers WHERE id IN (${ph(ids.length)})`).all(...ids) as {
+    id: number;
+    from_id: number | null;
+    to_id: number | null;
+    amount: number;
+  }[];
+  const users = usersByIds(rows.flatMap((r) => [r.from_id, r.to_id]).filter((x): x is number => x !== null));
+  const u = (id: number | null) => (id && users.has(id) ? userDTO(users.get(id)!) : null);
+  return new Map(rows.map((r) => [r.id, { amount: r.amount, from: u(r.from_id), to: u(r.to_id) }]));
+}
+
+export function fundsDTO(ids: number[]): Map<number, FundDTO> {
+  if (!ids.length) return new Map();
+  const rows = db.prepare(`SELECT * FROM funds WHERE id IN (${ph(ids.length)})`).all(...ids) as {
+    id: number;
+    title: string;
+    goal: number | null;
+    collected: number;
+    closed: number;
+    creator_id: number | null;
+  }[];
+  const contrib = db
+    .prepare(
+      `SELECT fund_id, user_id, SUM(amount) amount, MAX(id) last FROM fund_contributions WHERE fund_id IN (${ph(ids.length)})
+       GROUP BY fund_id, user_id ORDER BY last DESC`,
+    )
+    .all(...ids) as { fund_id: number; user_id: number | null; amount: number }[];
+  const users = usersByIds(contrib.map((c) => c.user_id).filter((x): x is number => x !== null));
+  return new Map(
+    rows.map((r) => {
+      const mine = contrib.filter((c) => c.fund_id === r.id);
+      return [
+        r.id,
+        {
+          id: r.id,
+          title: r.title,
+          goal: r.goal,
+          collected: r.collected,
+          contributors: mine.length,
+          closed: !!r.closed,
+          creatorId: r.creator_id,
+          recent: mine
+            .filter((c) => c.user_id !== null && users.has(c.user_id))
+            .slice(0, 3)
+            .map((c) => ({ user: userDTO(users.get(c.user_id!)!), amount: c.amount })),
+        },
+      ];
+    }),
+  );
+}
+
+export function checklistsDTO(ids: number[]): Map<number, ChecklistDTO> {
+  if (!ids.length) return new Map();
+  const lists = db.prepare(`SELECT * FROM checklists WHERE id IN (${ph(ids.length)})`).all(...ids) as {
+    id: number;
+    title: string;
+    creator_id: number | null;
+    others_can_add: number;
+  }[];
+  const items = db
+    .prepare(`SELECT * FROM checklist_items WHERE checklist_id IN (${ph(ids.length)}) ORDER BY position, id`)
+    .all(...ids) as { id: number; checklist_id: number; text: string; done_by: number | null; done_at: number | null }[];
+  const users = usersByIds(items.map((i) => i.done_by).filter((x): x is number => x !== null));
+  return new Map(
+    lists.map((l) => [
+      l.id,
+      {
+        id: l.id,
+        title: l.title,
+        creatorId: l.creator_id,
+        othersCanAdd: !!l.others_can_add,
+        items: items
+          .filter((i) => i.checklist_id === l.id)
+          .map((i) => ({
+            id: i.id,
+            text: i.text,
+            doneBy: i.done_by && users.has(i.done_by) ? userDTO(users.get(i.done_by)!) : null,
+            doneAt: i.done_at,
+          })),
+      },
+    ]),
+  );
 }

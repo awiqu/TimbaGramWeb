@@ -31,6 +31,13 @@ export const config = {
   polzaKey: (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim(),
   polzaBaseUrl: (process.env.POLZA_BASE_URL?.trim() || 'https://polza.ai/api/v1').replace(/\/+$/, ''),
   polzaModel: process.env.POLZA_MODEL?.trim() || 'deepseek/deepseek-v4-flash',
+  /**
+   * Voice transcription: any OpenAI compatible /audio/transcriptions endpoint.
+   * By default Groq (free plan: console.groq.com, key "gsk_..."), model whisper-large-v3-turbo.
+   */
+  transcribeKey: (process.env.TRANSCRIBE_API_KEY ?? process.env.GROQ_API_KEY ?? '').trim(),
+  transcribeBaseUrl: (process.env.TRANSCRIBE_BASE_URL?.trim() || 'https://api.groq.com/openai/v1').replace(/\/+$/, ''),
+  transcribeModel: process.env.TRANSCRIBE_MODEL?.trim() || 'whisper-large-v3-turbo',
   /** upper limit of max_tokens for one answer, whatever the balance allows */
   aiMaxTokens: Number(process.env.AI_MAX_TOKENS) || 8192,
   gigachatScope: process.env.GIGACHAT_SCOPE?.trim() || 'GIGACHAT_API_PERS',

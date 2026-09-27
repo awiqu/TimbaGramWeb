@@ -1214,3 +1214,121 @@ describe('Telegram-like extras', () => {
     expect((await owner.req('POST', `/api/chats/${g.id}/messages`, { text: 'b' })).status).toBe(200);
   });
 });
+
+describe('cards, reminders, transcripts', () => {
+  it('sends ТК right in a chat as a card', async () => {
+    const a = await register('card_a');
+    const b = await register('card_b');
+    const c = await register('card_c');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const m = await a.req('POST', `/api/chats/${chat.id}/send-coins`, { toUserId: b.id, amount: 4, comment: 'на кофе' });
+    expect(m.status).toBe(200);
+    expect(m.body).toMatchObject({ kind: 'transfer', text: 'на кофе', transfer: { amount: 4, to: { id: b.id }, from: { id: a.id } } });
+    expect((await b.req('GET', '/api/bank')).body.balance).toBe(14);
+    // not a member of the chat, too much, to yourself
+    expect((await a.req('POST', `/api/chats/${chat.id}/send-coins`, { toUserId: c.id, amount: 1 })).status).toBe(404);
+    expect((await a.req('POST', `/api/chats/${chat.id}/send-coins`, { toUserId: b.id, amount: 100 })).status).toBe(400);
+    expect((await a.req('POST', `/api/chats/${chat.id}/send-coins`, { toUserId: a.id, amount: 1 })).status).toBe(400);
+    // cards can be neither edited nor forwarded
+    expect((await a.req('PATCH', `/api/messages/${m.body.id}`, { text: 'x' })).status).toBe(403);
+  });
+
+  it('collects money for a group fundraiser', async () => {
+    const owner = await register('fund_a');
+    const x = await register('fund_b');
+    const y = await register('fund_c');
+    const g = (await owner.req('POST', '/api/chats/group', { title: 'Подарок', memberIds: [x.id, y.id] })).body;
+    const card = (await owner.req('POST', `/api/chats/${g.id}/funds`, { title: 'Торт маме', goal: 15 })).body;
+    expect(card.fund).toMatchObject({ title: 'Торт маме', goal: 15, collected: 0, closed: false });
+    const r1 = await x.req('POST', `/api/funds/${card.fund.id}/contribute`, { amount: 6 });
+    expect(r1.body.balance).toBe(4);
+    await y.req('POST', `/api/funds/${card.fund.id}/contribute`, { amount: 5 });
+    expect((await x.req('POST', `/api/funds/${card.fund.id}/contribute`, { amount: 50 })).status).toBe(400);
+    expect((await owner.req('GET', '/api/bank')).body.balance).toBe(21);
+    const after = (await owner.req('GET', `/api/messages/${card.id}`)).body;
+    expect(after.fund).toMatchObject({ collected: 11, contributors: 2 });
+    expect((await x.req('POST', `/api/funds/${card.fund.id}/close`)).status).toBe(403);
+    expect((await owner.req('POST', `/api/funds/${card.fund.id}/close`)).body.fund.closed).toBe(true);
+    expect((await y.req('POST', `/api/funds/${card.fund.id}/contribute`, { amount: 1 })).status).toBe(400);
+  });
+
+  it('keeps a shared checklist', async () => {
+    const a = await register('list_a');
+    const b = await register('list_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const card = (await a.req('POST', `/api/chats/${chat.id}/checklists`, { title: 'Покупки', items: ['Молоко', 'Хлеб'] })).body;
+    expect(card.checklist.items.map((i: { text: string }) => i.text)).toEqual(['Молоко', 'Хлеб']);
+    const item = card.checklist.items[0].id;
+    const done = (await b.req('POST', `/api/checklists/${card.checklist.id}/items/${item}/toggle`)).body;
+    expect(done.checklist.items[0].doneBy.id).toBe(b.id);
+    const added = (await b.req('POST', `/api/checklists/${card.checklist.id}/items`, { text: 'Сыр' })).body;
+    expect(added.checklist.items).toHaveLength(3);
+    const undone = (await a.req('POST', `/api/checklists/${card.checklist.id}/items/${item}/toggle`)).body;
+    expect(undone.checklist.items[0].doneBy).toBeNull();
+    const c = await register('list_c');
+    expect((await c.req('POST', `/api/checklists/${card.checklist.id}/items/${item}/toggle`)).status).toBe(403);
+  });
+
+  it('reminds about a message in saved messages', async () => {
+    const { db } = await import('../src/db.js');
+    const { sendDueReminders } = await import('../src/services/reminders.js');
+    const a = await register('rem_a');
+    const b = await register('rem_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const m = (await b.req('POST', `/api/chats/${chat.id}/messages`, { text: 'Позвони бабушке' })).body;
+    expect((await a.req('POST', `/api/messages/${m.id}/remind`, { at: Date.now() + 1000 })).status).toBe(400);
+    const r = await a.req('POST', `/api/messages/${m.id}/remind`, { at: Date.now() + 3600_000 });
+    expect(r.status).toBe(200);
+    db.prepare('UPDATE reminders SET remind_at = ? WHERE id = ?').run(Date.now() - 1, r.body.id);
+    sendDueReminders();
+    const chats = (await a.req('GET', '/api/chats')).body as { id: number; peer: { id: number } | null }[];
+    const saved = chats.find((c) => c.peer?.id === a.id)!;
+    const msgs = (await a.req('GET', `/api/chats/${saved.id}/messages`)).body as { text: string; forwardedFrom: unknown }[];
+    expect(msgs.at(-2)!.text).toContain('Напоминание');
+    expect(msgs.at(-1)).toMatchObject({ text: 'Позвони бабушке', forwardedFrom: { name: 'rem_b' } });
+  });
+
+  it('transcribes voice messages once and keeps the text', async () => {
+    const saved = config.transcribeKey;
+    const a = await register('voice_a');
+    const b = await register('voice_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const boundary = '----v';
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="as"\r\n\r\nvoice\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="v.webm"\r\nContent-Type: audio/webm\r\n\r\n`),
+      Buffer.alloc(2000, 7),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const up = await app.inject({
+      method: 'POST',
+      url: '/api/files',
+      payload,
+      headers: { cookie: a.cookie, 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+    const file = up.json();
+    expect(file.kind).toBe('voice');
+    await a.req('POST', `/api/chats/${chat.id}/messages`, { fileIds: [file.id] });
+
+    expect((await b.req('POST', `/api/files/${file.id}/transcribe`)).status).toBe(503);
+    config.transcribeKey = 'test';
+    let calls = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls++;
+      expect(url).toContain('/audio/transcriptions');
+      return new Response(JSON.stringify({ text: ' Привет, это голосовое ' }), { status: 200 });
+    });
+    try {
+      expect((await b.req('POST', `/api/files/${file.id}/transcribe`)).body.text).toBe('Привет, это голосовое');
+      expect((await a.req('POST', `/api/files/${file.id}/transcribe`)).body.text).toBe('Привет, это голосовое');
+      expect(calls).toBe(1);
+      const msgs = (await b.req('GET', `/api/chats/${chat.id}/messages`)).body as { attachments: { transcript?: string }[] }[];
+      expect(msgs.at(-1)!.attachments[0]!.transcript).toBe('Привет, это голосовое');
+      const c = await register('voice_c');
+      expect((await c.req('POST', `/api/files/${file.id}/transcribe`)).status).toBe(403);
+    } finally {
+      vi.unstubAllGlobals();
+      config.transcribeKey = saved;
+    }
+  });
+});

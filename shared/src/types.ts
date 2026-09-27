@@ -1,7 +1,7 @@
 export type Role = 'owner' | 'admin' | 'member';
 export type ChatType = 'private' | 'group' | 'channel';
 export type FileKind = 'photo' | 'video' | 'file' | 'voice' | 'round';
-export type MessageKind = 'text' | 'media' | 'service' | 'poll';
+export type MessageKind = 'text' | 'media' | 'service' | 'poll' | 'transfer' | 'fund' | 'checklist';
 
 export interface UserDTO {
   id: number;
@@ -63,6 +63,8 @@ export interface FileDTO {
   hasThumb: boolean;
   /** voice messages: WAVEFORM_BARS levels 0..31 */
   waveform: number[] | null;
+  /** voice and round messages: the text, once somebody asked for it */
+  transcript?: string | null;
 }
 
 export interface ReplyPreview {
@@ -160,6 +162,46 @@ export interface MessageDTO {
   silent?: boolean;
   /** auto-delete: disappears at this time (ms) */
   expiresAt?: number | null;
+  /** kind "transfer": ТК sent right in the chat */
+  transfer?: ChatTransferDTO;
+  /** kind "fund": a fundraiser ("Скинуться") */
+  fund?: FundDTO;
+  /** kind "checklist" */
+  checklist?: ChecklistDTO;
+}
+
+export interface ChatTransferDTO {
+  amount: number;
+  from: UserDTO | null;
+  to: UserDTO | null;
+}
+
+export interface FundDTO {
+  id: number;
+  title: string;
+  /** null = no target */
+  goal: number | null;
+  collected: number;
+  contributors: number;
+  closed: boolean;
+  creatorId: number | null;
+  /** the last people who chipped in */
+  recent: { user: UserDTO; amount: number }[];
+}
+
+export interface ChecklistItemDTO {
+  id: number;
+  text: string;
+  doneBy: UserDTO | null;
+  doneAt: number | null;
+}
+
+export interface ChecklistDTO {
+  id: number;
+  title: string;
+  creatorId: number | null;
+  othersCanAdd: boolean;
+  items: ChecklistItemDTO[];
 }
 
 export interface ScheduledMessageDTO {
@@ -300,6 +342,8 @@ export interface AppStatus {
   uploadsEnabled: boolean;
   /** https address of the site (PUBLIC_URL), if configured */
   publicUrl: string | null;
+  /** voice messages can be turned into text */
+  transcription: boolean;
 }
 
 export interface AdminStats {

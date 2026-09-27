@@ -142,6 +142,9 @@ export function insertMessage(
     pollId?: number | null;
     threadId?: number | null;
     silent?: boolean;
+    /** cards: transfer / fund / checklist with the id of their row */
+    kind?: 'transfer' | 'fund' | 'checklist';
+    extraId?: number;
   },
 ): MessageRow {
   const t = now();
@@ -149,13 +152,13 @@ export function insertMessage(
     const res = db
       .prepare(
         `INSERT INTO messages (chat_id, sender_id, kind, text, reply_to_id, forwarded_from_id, forwarded_from_name,
-           signature, poll_id, thread_id, created_at, silent, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           signature, poll_id, thread_id, created_at, silent, expires_at, extra_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         chat.id,
         sender.id,
-        data.pollId ? 'poll' : data.files.length ? 'media' : 'text',
+        data.kind ?? (data.pollId ? 'poll' : data.files.length ? 'media' : 'text'),
         data.text,
         data.replyToId ?? null,
         data.fwdId ?? null,
@@ -167,6 +170,7 @@ export function insertMessage(
         data.silent ? 1 : 0,
         // the chat's auto-delete timer starts when the message is sent
         chat.auto_delete ? t + chat.auto_delete * 1000 : null,
+        data.extraId ?? null,
       );
     const mid = Number(res.lastInsertRowid);
     const ins = db.prepare('INSERT INTO message_files (message_id, file_id, position) VALUES (?, ?, ?)');
@@ -325,7 +329,9 @@ export function editMessage(messageId: number, user: UserRow, text: string) {
   const m = getMessageRow(messageId);
   if (!m) throw notFound(txt.errors.messageNotFound);
   if (m.kind === 'poll') throw forbidden(txt.errors.cannotEditPoll);
-  if (m.kind === 'service' || m.forwarded_from_name) throw forbidden(txt.errors.cannotEditMessage);
+  if (m.kind === 'service' || m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist' || m.forwarded_from_name) {
+    throw forbidden(txt.errors.cannotEditMessage);
+  }
   const chat = requireView(m.chat_id, user);
   const me = membership(chat, user);
   // in channels admins with the right may edit any post
@@ -382,7 +388,9 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
   assertSlowMode(target, user);
   const rows = db
     .prepare(
-      `SELECT * FROM messages WHERE chat_id = ? AND kind != 'service' AND id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,
+      // transfers, fundraisers and checklists belong to their chat
+      `SELECT * FROM messages WHERE chat_id = ? AND kind NOT IN ('service', 'transfer', 'fund', 'checklist')
+       AND id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,
     )
     .all(fromChatId, ...ids) as MessageRow[];
   const out = [];

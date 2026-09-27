@@ -327,6 +327,68 @@ const migrations: string[] = [
   CREATE INDEX idx_scheduled_due ON scheduled_messages(send_at);
   CREATE INDEX idx_scheduled_chat ON scheduled_messages(chat_id, user_id);
   `,
+  // v10: ТК transfers and fundraisers in chats, checklists, reminders, voice transcripts
+  `
+  ALTER TABLE messages ADD COLUMN extra_id INTEGER;
+  ALTER TABLE files ADD COLUMN transcript TEXT;
+
+  CREATE TABLE chat_transfers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    to_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    amount INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE funds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    creator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    goal INTEGER,
+    collected INTEGER NOT NULL DEFAULT 0,
+    closed INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE fund_contributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fund_id INTEGER NOT NULL REFERENCES funds(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    amount INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_fund_contrib ON fund_contributions(fund_id);
+
+  CREATE TABLE checklists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    creator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    others_can_add INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE checklist_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    checklist_id INTEGER NOT NULL REFERENCES checklists(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    done_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    done_at INTEGER
+  );
+  CREATE INDEX idx_checklist_items ON checklist_items(checklist_id, position);
+
+  CREATE TABLE reminders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    chat_id INTEGER,
+    snapshot TEXT NOT NULL DEFAULT '',
+    remind_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_reminders_due ON reminders(remind_at);
+  `,
 ];
 
 export function initDb(file: string): DB {

@@ -57,7 +57,7 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 
 export function appStatus(): AppStatus {
   const s = getSettings();
-  return { ...s, publicUrl: config.publicUrl };
+  return { ...s, publicUrl: config.publicUrl, transcription: !!config.transcribeKey };
 }
 
 export function resetSettingsCache() {

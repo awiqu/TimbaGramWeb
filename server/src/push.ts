@@ -63,6 +63,9 @@ export function deleteSubscription(userId: number, endpoint: string) {
 /** Short text for the notification body. */
 function preview(m: MessageDTO): string {
   if (m.poll) return txt.labels.pollPreview(m.poll.question);
+  if (m.transfer) return txt.labels.transferPreview(m.transfer.amount);
+  if (m.fund) return txt.labels.fundPreview(m.fund.title);
+  if (m.checklist) return txt.labels.checklistPreview(m.checklist.title);
   if (m.text) {
     const text = stripFormatting(m.text);
     return text.length > 200 ? `${text.slice(0, 200)}…` : text;
@@ -110,6 +113,12 @@ export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, 
     ...(m.silent ? { silent: true } : {}),
   };
   void sendToSubscriptions(subs, payload);
+}
+
+/** A push to one user, whatever the chat (reminders come from the user's own saved messages). */
+export function notifyUser(userId: number, payload: PushNotificationPayload) {
+  const subs = db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(userId) as SubscriptionRow[];
+  if (subs.length) void sendToSubscriptions(subs, payload);
 }
 
 async function sendToSubscriptions(subs: SubscriptionRow[], payload: PushNotificationPayload) {

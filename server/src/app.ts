@@ -12,6 +12,7 @@ import { initDb } from './db.js';
 import { HttpError } from './errors.js';
 import adminRoutes from './routes/admin.js';
 import bankRoutes from './routes/bank.js';
+import cardRoutes from './routes/cards.js';
 import authRoutes from './routes/auth.js';
 import chatRoutes from './routes/chats.js';
 import fileRoutes from './routes/files.js';
@@ -67,6 +68,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(pwaRoutes);
   await app.register(adminRoutes);
   await app.register(bankRoutes);
+  await app.register(cardRoutes);
 
   // SPA fallback: any non-API GET serves index.html
   app.setNotFoundHandler((req, reply) => {

@@ -5,6 +5,7 @@ import {
   AI_QUESTION_MAX,
   BANK_MESSAGE_MAX,
   BANK_TOPUP_MAX,
+  CHECKLIST_MAX_ITEMS,
   AUTO_DELETE_OPTIONS,
   SLOW_MODE_OPTIONS,
   POLL_EXPLANATION_MAX,
@@ -322,4 +323,36 @@ export const adminBankSettingsSchema = z.object({
 
 export const bankTopupSchema = z.object({
   amount: z.number().int('Только целое число').min(1, 'Сумма должна быть больше нуля').max(BANK_TOPUP_MAX),
+});
+
+export const chatTransferSchema = z.object({
+  toUserId: z.number().int().positive(),
+  amount: z.number().int('Только целое число').positive('Сумма должна быть больше нуля').max(1_000_000_000),
+  comment: z.string().trim().max(BANK_MESSAGE_MAX).optional().default(''),
+  clientId: z.string().max(64).optional(),
+});
+
+export const createFundSchema = z.object({
+  title: z.string().trim().min(1, 'Напишите, на что собираем').max(100),
+  goal: z.number().int().positive().max(1_000_000_000).nullable().optional().default(null),
+  clientId: z.string().max(64).optional(),
+});
+
+export const fundContributeSchema = z.object({
+  amount: z.number().int('Только целое число').positive('Сумма должна быть больше нуля').max(1_000_000_000),
+});
+
+export const createChecklistSchema = z.object({
+  title: z.string().trim().min(1, 'Введите название списка').max(100),
+  items: z.array(z.string().trim().min(1).max(200)).min(1, 'Добавьте хотя бы один пункт').max(CHECKLIST_MAX_ITEMS),
+  othersCanAdd: z.boolean().optional().default(true),
+  clientId: z.string().max(64).optional(),
+});
+
+export const checklistAddSchema = z.object({
+  text: z.string().trim().min(1).max(200),
+});
+
+export const remindSchema = z.object({
+  at: z.number().int().positive(),
 });
