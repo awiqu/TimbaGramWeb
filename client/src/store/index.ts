@@ -15,7 +15,7 @@ import type {
 import { MESSAGES_PAGE } from '@timba/shared';
 import { create } from 'zustand';
 import { ApiError, del, get, post, put, setApiErrorHook } from '../lib/api';
-import { applyPrefs, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
+import { applyPrefs, currentTheme, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
 import { t } from '../strings';
 
 export type Phase = 'loading' | 'auth' | 'main' | 'banned' | 'maintenance';
@@ -220,7 +220,11 @@ export async function refreshMe() {
 export const useIsPremium = () => useStore((s) => !!s.me?.premiumUntil && s.me.premiumUntil > Date.now());
 
 export function updatePrefs(patch: Prefs) {
-  const prefs = { ...st().prefs, ...patch };
+  const prefs: Prefs = { ...st().prefs, ...patch };
+  // settings saved before themes were the only choice turn into the closest theme once anything changes
+  prefs.colorTheme = currentTheme(prefs).id;
+  delete prefs.accent;
+  delete prefs.wallpaper;
   set({ prefs });
   saveLocalPrefs(prefs);
   applyPrefs(prefs);
