@@ -9,6 +9,7 @@ import { importLegacyBank } from './bank/bank.js';
 import { seedBots } from './bots.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
+import { applyServerLabels } from './labels.js';
 import { HttpError } from './errors.js';
 import adminRoutes from './routes/admin.js';
 import bankRoutes from './routes/bank.js';
@@ -33,6 +34,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   initDb(opts.dbFile ?? path.join(config.dataDir, 'timbagram.db'));
   resetSettingsCache();
   resetPushCache();
+  applyServerLabels();
   await seedAdmin();
   seedBots();
   importLegacyBank();

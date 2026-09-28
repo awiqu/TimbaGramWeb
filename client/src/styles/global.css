@@ -6281,3 +6281,164 @@ button.contact-row:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ================= admin: labels ================= */
+.labels-tab {
+  max-width: 760px;
+  padding-bottom: 8px;
+}
+.labels-tab > .settings-caption:first-child {
+  margin-top: 0;
+}
+.labels-hint {
+  display: block;
+  margin-bottom: 12px;
+}
+.labels-tools {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  background: var(--bg);
+  padding: 8px 0 4px;
+}
+.labels-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--bg-3);
+  color: var(--text-2);
+}
+.labels-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 10px 0;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.labels-scope {
+  margin-top: 8px;
+}
+.labels-section {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  margin: 18px 2px 6px;
+}
+.labels-empty {
+  padding: 24px 0;
+  text-align: center;
+}
+.label-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.label-row.changed {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+.label-row.dirty {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.label-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.label-key code {
+  font-size: 11px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.label-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+}
+.label-row textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+.label-default {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.label-default small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.label-default .btn {
+  flex-shrink: 0;
+}
+.labels-more {
+  display: block;
+  margin: 10px auto;
+}
+.labels-bar {
+  position: sticky;
+  bottom: -24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  margin-top: 10px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.labels-pending {
+  font-size: 13px;
+  color: var(--accent);
+  margin-right: auto;
+}
+.about-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0;
+  text-align: left;
+}
+.about-editor textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  box-sizing: border-box;
+}
+.about-admin {
+  justify-content: center;
+  margin: 4px 0 12px;
+}
+@media (max-width: 767px) {
+  .labels-tools {
+    top: -12px;
+  }
+}

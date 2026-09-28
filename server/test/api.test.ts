@@ -1634,3 +1634,41 @@ describe('several accounts', () => {
     expect((await b.req('GET', '/api/auth/accounts')).body).toEqual([]);
   });
 });
+
+describe('interface labels', () => {
+  it('lets the admin replace texts, applies server ones at once and brings the defaults back', async () => {
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    const user = await register('labeluser');
+
+    const initial = await admin.req('GET', '/api/admin/labels');
+    expect(initial.status).toBe(200);
+    const def = initial.body.serverDefaults.find((d: { key: string }) => d.key === 'server.service.renamed');
+    expect(def).toMatchObject({ text: '{1} изменил(а) название группы на «{2}»', args: 2 });
+    expect(initial.body.serverDefaults.some((d: { key: string }) => d.key === 'server.locale')).toBe(false);
+
+    expect((await user.req('PUT', '/api/admin/labels', { set: { 'settings.aboutText': 'x' } })).status).toBe(403);
+    expect((await admin.req('PUT', '/api/admin/labels', { set: { 'bad key!': 'x' } })).status).toBe(400);
+
+    const saved = await admin.req('PUT', '/api/admin/labels', {
+      set: { 'settings.aboutText': 'Лучший мессенджер', 'server.errors.userNotFound': 'Нет такого: {1}' },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.labels['settings.aboutText']).toBe('Лучший мессенджер');
+    // everybody, even without a session, gets the texts
+    const pub = await app.inject({ method: 'GET', url: '/api/app/labels' });
+    expect(JSON.parse(pub.body).labels['settings.aboutText']).toBe('Лучший мессенджер');
+    const status = await app.inject({ method: 'GET', url: '/api/app/status' });
+    expect(JSON.parse(status.body).labelsVersion).toBe(saved.body.version);
+    expect(JSON.parse(status.body).labels).toBeUndefined();
+    // server texts change right away
+    expect((await user.req('GET', '/api/users/999999')).body.message).toBe('Нет такого: {1}');
+
+    const before = JSON.parse(status.body).buildId;
+    const reset = await admin.req('PUT', '/api/admin/labels', { set: { 'server.errors.userNotFound': null }, reload: true });
+    expect(reset.body.labels).toEqual({ 'settings.aboutText': 'Лучший мессенджер' });
+    expect((await user.req('GET', '/api/users/999999')).body.message).toBe('Пользователь не найден');
+    const after = await app.inject({ method: 'GET', url: '/api/app/status' });
+    expect(JSON.parse(after.body).buildId).toBe(before + 1);
+  });
+});

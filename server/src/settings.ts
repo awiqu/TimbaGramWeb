@@ -27,6 +27,10 @@ interface Settings {
   premiumPrice: number;
   /** support answers tickets automatically; off = every ticket goes straight to the operator */
   supportBot: boolean;
+  /** replaced interface texts, see shared/src/labels.ts; sent separately from the status */
+  labels: Record<string, string>;
+  /** bumped on every change of the labels */
+  labelsVersion: number;
 }
 
 const defaults: Settings = {
@@ -47,6 +51,8 @@ const defaults: Settings = {
   premiumUrl: '',
   premiumPrice: PREMIUM_PRICE,
   supportBot: true,
+  labels: {},
+  labelsVersion: 0,
 };
 
 let cache: Settings | null = null;
@@ -74,7 +80,7 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 }
 
 export function appStatus(): AppStatus {
-  const s = getSettings();
+  const { labels: _labels, ...s } = getSettings();
   return { ...s, publicUrl: config.publicUrl, transcription: !!config.transcribeKey };
 }
 

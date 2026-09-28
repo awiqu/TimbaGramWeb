@@ -370,6 +370,8 @@ export interface AppStatus {
   premiumPrice: number;
   /** automatic answers in support tickets */
   supportBot: boolean;
+  /** bumped when the admin changes interface texts (/api/app/labels) */
+  labelsVersion: number;
   /** https address of the site (PUBLIC_URL), if configured */
   publicUrl: string | null;
   /** voice messages can be turned into text */

@@ -44,6 +44,7 @@ import { appStatus, getSettings } from '../settings.js';
 import { bankSettings, ensureAccount } from '../bank/bank.js';
 import { botSay } from '../services/support.js';
 import { parse } from '../util.js';
+import { labelsDTO } from '../labels.js';
 import { txt } from '../strings.js';
 
 function phoneTaken(phone: string, exceptId = 0) {
@@ -124,6 +125,8 @@ function settleAccounts(req: FastifyRequest, reply: FastifyReply, userId: number
 
 export default async function authRoutes(app: FastifyInstance) {
   app.get('/api/app/status', async () => appStatus());
+  /** replaced interface texts; the login screen needs them too, so no session is required */
+  app.get('/api/app/labels', async () => labelsDTO());
 
   app.post('/api/auth/register', async (req, reply) => {
     rateLimit(`reg:${req.ip}`, 10, 10 * 60_000);
