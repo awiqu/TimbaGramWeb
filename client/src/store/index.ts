@@ -15,7 +15,7 @@ import type {
 import { MESSAGES_PAGE } from '@timba/shared';
 import { create } from 'zustand';
 import { ApiError, del, get, post, put, setApiErrorHook } from '../lib/api';
-import { applyPrefs, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
+import { applyPrefs, currentTheme, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
 import { t } from '../strings';
 
 export type Phase = 'loading' | 'auth' | 'main' | 'banned' | 'maintenance';
@@ -46,7 +46,7 @@ export type SidebarView =
   | 'supportNew'
   | 'supportTicket';
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
-export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'bank' | 'support' | 'labels' | 'system';
+export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'bank' | 'premium' | 'support' | 'labels' | 'system';
 /** where the admin panel opens: a tab, optionally the chats of one user */
 export interface AdminTarget {
   tab: AdminTab;
@@ -222,7 +222,11 @@ export async function refreshMe() {
 export const useIsPremium = () => useStore((s) => !!s.me?.premiumUntil && s.me.premiumUntil > Date.now());
 
 export function updatePrefs(patch: Prefs) {
-  const prefs = { ...st().prefs, ...patch };
+  const prefs: Prefs = { ...st().prefs, ...patch };
+  // settings saved before themes were the only choice turn into the closest theme once anything changes
+  prefs.colorTheme = currentTheme(prefs).id;
+  delete prefs.accent;
+  delete prefs.wallpaper;
   set({ prefs });
   saveLocalPrefs(prefs);
   applyPrefs(prefs);

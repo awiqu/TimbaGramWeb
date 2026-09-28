@@ -29,6 +29,8 @@ import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, n
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
 import AdminBank from './AdminBank';
 import AdminLabels from './AdminLabels';
+import AdminPremium from './AdminPremium';
+import { PremiumStar } from './Premium';
 import { AdminSupport } from './Support';
 import { AdminUserModal } from './AdminUser';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
@@ -52,6 +54,7 @@ export default function AdminPanel() {
     ['chats', t.admin.tabChats, <MessagesSquare size={20} key="c" />],
     ['groups', t.admin.tabGroups, <UsersRound size={20} key="d" />],
     ['bank', t.admin.tabBank, <Coins size={20} key="f" />],
+    ['premium', t.admin.tabPremium, <PremiumStar size={20} key="p" />],
     ['support', t.admin.tabSupport, <LifeBuoy size={20} key="g" />],
     ['labels', t.admin.tabLabels, <Type size={20} key="h" />],
     ['system', t.admin.tabSystem, <Settings2 size={20} key="e" />],
@@ -86,6 +89,7 @@ export default function AdminPanel() {
             )}
             {tab === 'groups' && <GroupsTab />}
             {tab === 'bank' && <AdminBank />}
+            {tab === 'premium' && <AdminPremium />}
             {tab === 'support' && <AdminSupport />}
             {tab === 'labels' && <AdminLabels />}
             {tab === 'system' && <SystemTab />}

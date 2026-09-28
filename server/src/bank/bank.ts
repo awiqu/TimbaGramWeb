@@ -284,7 +284,10 @@ export function activatePromo(u: UserRow, rawCode: string): { tcoins: number; ba
     const promo = db.prepare('SELECT * FROM bank_promos WHERE code = ? AND active = 1').get(code) as
       | { code: string; tcoins: number; max_uses: number | null; used: number }
       | undefined;
-    if (!promo) throw badRequest(txt.bank.promoNotFound);
+    if (!promo) {
+      const premium = db.prepare('SELECT 1 FROM premium_promos WHERE code = ?').get(code.toUpperCase());
+      throw badRequest(premium ? txt.bank.promoIsPremium : txt.bank.promoNotFound);
+    }
     if (promo.max_uses && promo.used >= promo.max_uses) throw badRequest(txt.bank.promoExhausted);
     if (db.prepare('SELECT 1 FROM bank_promo_uses WHERE code = ? AND user_id = ?').get(promo.code, u.id)) {
       throw badRequest(txt.bank.promoUsed);
@@ -424,6 +427,7 @@ export function adminSetBanned(userId: number, banned: boolean) {
 }
 
 export function adminCreatePromo(code: string, tcoins: number, maxUses: number | null) {
+  if (db.prepare('SELECT 1 FROM premium_promos WHERE code = ?').get(code.toUpperCase())) throw badRequest(txt.bank.promoExists);
   const res = db
     .prepare('INSERT OR IGNORE INTO bank_promos (code, tcoins, max_uses, created_at) VALUES (?, ?, ?, ?)')
     .run(code.toUpperCase(), tcoins, maxUses, now());

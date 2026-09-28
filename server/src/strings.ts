@@ -1,3 +1,4 @@
+import { isPremiumForever } from '@timba/shared';
 import { supportGuide } from './supportGuide.js';
 
 /** -1 is an infinite balance */
@@ -130,11 +131,23 @@ export const txt = {
     check: (name: string, username: string, price: number, phone: string | null) =>
       `⭐ Проверка оплаты ТимбаГрам Премиум\n\n${name} (@${username}) оплатил ${price} ₽ ` +
       `${phone ? `переводом на номер +${phone}` : 'по ссылке для оплаты Премиума'}.\nВыдать Премиум на месяц?`,
-    until: (ts: number) => new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\.$/, ''),
+    /** "до 28 октября 2026" or "бессрочно" */
+    until: (ts: number) =>
+      isPremiumForever(ts)
+        ? 'бессрочно'
+        : `до ${new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\.$/, '')}`,
     approved: (until: string) =>
-      `⭐ Оплата подтверждена! ТимбаГрам Премиум активен до ${until}.\n\nТеперь у вас есть значок Премиума, игры в Настройках → «Игры» и увеличенный лимит загрузки файлов.`,
+      `⭐ Оплата подтверждена! ТимбаГрам Премиум активен ${until}.\n\nТеперь у вас есть значок Премиума, игры в Настройках → «Игры» и увеличенный лимит загрузки файлов.`,
     rejected: (price: number) => `❌ Оплата Премиума на ${price} ₽ не найдена. Заявка отклонена.`,
-    given: (until: string) => `⭐ Администратор выдал вам ТимбаГрам Премиум до ${until}.`,
+    given: (until: string) => `⭐ Администратор выдал вам ТимбаГрам Премиум ${until}.`,
+    changed: (until: string) => `⭐ Администратор изменил срок ТимбаГрам Премиум: теперь он активен ${until}.`,
+    noDate: 'Выберите дату окончания',
+    cutForever: 'Бессрочный Премиум нельзя сократить на дни: задайте дату окончания',
+    promoExists: 'Такой промокод уже есть',
+    promoNotFound: 'Промокод не найден или больше не действует',
+    promoUsedUp: 'Этот промокод уже использовали максимальное число раз',
+    promoAlready: 'Вы уже активировали этот промокод',
+    promoIsCoins: 'Это промокод на ТимбаКоины: введите его в разделе «ТимбаКоины» → «Активировать промокод»',
     removed: 'ТимбаГрам Премиум отключён администратором.',
   },
 
@@ -155,6 +168,7 @@ export const txt = {
     promoUsed: 'Вы уже использовали этот промокод',
     promoBankEmpty: 'Банк не может выдать награду — недостаточно средств',
     promoExists: 'Такой промокод уже существует',
+    promoIsPremium: 'Это промокод на ТимбаГрам Премиум: введите его на странице Премиума',
     accountNotFound: 'Счёт не найден',
     topupPending: 'Предыдущий перевод ещё проверяется',
     topupNotFound: 'Заявка не найдена',

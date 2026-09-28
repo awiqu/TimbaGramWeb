@@ -9,6 +9,7 @@ import {
   bankTransferSchema,
   casinoRouletteSchema,
   casinoSlotsSchema,
+  redeemPromoSchema,
   type RouletteBet,
   BANK_TOPUP_PHONE,
 } from '@timba/shared';
@@ -41,7 +42,7 @@ import { notFound } from '../errors.js';
 import { displayName, getUserRow } from '../serialize.js';
 import { getSettings } from '../settings.js';
 import { spinRoulette, spinSlots } from '../bank/casino.js';
-import { announcePremium } from '../premium.js';
+import { announcePremium, redeemPromo } from '../premium.js';
 import { notify, topupDecided } from '../notifications.js';
 import { rateLimit } from '../auth.js';
 import { parse } from '../util.js';
@@ -91,6 +92,14 @@ export default async function bankRoutes(app: FastifyInstance) {
     const topup = createTopup(u, premiumPrice, 'premium');
     notify('support', cashUser().id, txt.premium.check(displayName(u), u.username, premiumPrice, premiumUrl ? null : BANK_TOPUP_PHONE), topup.id);
     return { id: topup.id };
+  });
+
+  /** ТимбаГрам Премиум by a promo code from the admin. */
+  app.post('/api/premium/redeem', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`promo:${req.auth.user.id}`, 10, 10 * 60_000);
+    const premiumUntil = redeemPromo(req.auth.user.id, parse(redeemPromoSchema, req.body).code);
+    announcePremium(req.auth.user.id);
+    return { premiumUntil };
   });
 
   // ---------- Казино (ТимбаГрам Премиум) ----------
