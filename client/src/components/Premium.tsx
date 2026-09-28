@@ -1,5 +1,5 @@
-import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR, isPremiumForever } from '@timba/shared';
-import { CloudUpload, CreditCard, Gamepad2, Sparkles, Ticket } from 'lucide-react';
+import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR, PREMIUM_WEEKLY_BONUS, isPremiumForever } from '@timba/shared';
+import { CloudUpload, Coins, CreditCard, Gamepad2, Sparkles, Ticket } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
@@ -100,6 +100,13 @@ export function PremiumScreen() {
       color: 'linear-gradient(135deg, #ff9a3c, #ffc53d)',
       title: t.premium.featUpload,
       text: t.premium.featUploadText(baseMb * PREMIUM_UPLOAD_FACTOR, baseMb),
+    },
+    {
+      icon: <Coins size={20} />,
+      color: 'linear-gradient(135deg, #2ecc71, #1abc9c)',
+      title: t.premium.featBonus,
+      text: t.premium.featBonusText(PREMIUM_WEEKLY_BONUS),
+      onClick: premium ? () => ui.setSidebar('pupsobank') : undefined,
     },
   ];
 
