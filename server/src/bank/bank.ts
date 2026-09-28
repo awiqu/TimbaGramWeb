@@ -9,8 +9,9 @@ import type {
   BankOperation,
   BankOpKind,
   BankSettings,
+  TopupKind,
 } from '@timba/shared';
-import { ADMIN_USERNAME, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
+import { ADMIN_USERNAME, PREMIUM_DAYS, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
 import { db, now } from '../db.js';
@@ -20,6 +21,7 @@ import { complete, polzaAvailable } from '../polza.js';
 import { type UserRow, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
 import { JOKES } from './jokes.js';
+import { extendPremium } from '../premium.js';
 
 /**
  * ТимбаКоины. Every user has an account keyed by their user id. There is no common cash: bought
@@ -488,6 +490,7 @@ export function importLegacyBank() {
 export interface TopupRow {
   id: number;
   user_id: number;
+  kind: TopupKind;
   amount: number;
   status: 'pending' | 'approved' | 'rejected';
   message_id: number | null;
@@ -497,13 +500,15 @@ export interface TopupRow {
 
 export const getTopup = (id: number) => db.prepare('SELECT * FROM bank_topups WHERE id = ?').get(id) as TopupRow | undefined;
 
-/** The user says the money was sent; one check at a time. */
-export function createTopup(u: UserRow, amount: number): TopupRow {
-  requireActive(u);
-  if (db.prepare(`SELECT 1 FROM bank_topups WHERE user_id = ? AND status = 'pending'`).get(u.id)) {
-    throw badRequest(txt.bank.topupPending);
+/** The user says the money was sent; one check of each kind at a time. */
+export function createTopup(u: UserRow, amount: number, kind: TopupKind = 'coins'): TopupRow {
+  if (kind === 'coins') requireActive(u);
+  if (db.prepare(`SELECT 1 FROM bank_topups WHERE user_id = ? AND kind = ? AND status = 'pending'`).get(u.id, kind)) {
+    throw badRequest(kind === 'premium' ? txt.premium.pending : txt.bank.topupPending);
   }
-  const res = db.prepare('INSERT INTO bank_topups (user_id, amount, created_at) VALUES (?, ?, ?)').run(u.id, amount, now());
+  const res = db
+    .prepare('INSERT INTO bank_topups (user_id, kind, amount, created_at) VALUES (?, ?, ?, ?)')
+    .run(u.id, kind, amount, now());
   return getTopup(Number(res.lastInsertRowid))!;
 }
 
@@ -511,7 +516,7 @@ export function setTopupMessage(id: number, messageId: number) {
   db.prepare('UPDATE bank_topups SET message_id = ? WHERE id = ?').run(messageId, id);
 }
 
-/** Confirm (the coins are credited, 1 ТК = 1 ₽) or reject a pending top-up. */
+/** Confirm (the coins are credited, 1 ТК = 1 ₽; a premium payment adds a month) or reject a pending top-up. */
 export function decideTopup(id: number, approve: boolean): { topup: TopupRow; user: UserRow | undefined; balance: number } {
   const t = getTopup(id);
   if (!t) throw notFound(txt.bank.topupNotFound);
@@ -519,7 +524,9 @@ export function decideTopup(id: number, approve: boolean): { topup: TopupRow; us
   const user = getUserRow(t.user_id);
   db.transaction(() => {
     db.prepare('UPDATE bank_topups SET status = ?, decided_at = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', now(), id);
-    if (approve && user) {
+    if (approve && user && t.kind === 'premium') {
+      extendPremium(user.id, PREMIUM_DAYS);
+    } else if (approve && user) {
       ensureAccount(user);
       move(user.id, t.amount);
       addOp(user.id, 'topup', t.amount);
@@ -533,6 +540,7 @@ export function pendingTopups() {
   const users = usersByIds(rows.map((r) => r.user_id));
   return rows.map((r) => ({
     id: r.id,
+    kind: r.kind,
     amount: r.amount,
     status: r.status,
     user: users.has(r.user_id) ? userDTO(users.get(r.user_id)!, { self: true }) : null,

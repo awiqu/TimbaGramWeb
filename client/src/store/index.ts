@@ -36,6 +36,8 @@ export type SidebarView =
   | 'bankTransfer'
   | 'bankAi'
   | 'bankHistory'
+  | 'premium'
+  | 'games'
   | 'support'
   | 'supportNew'
   | 'supportTicket';
@@ -199,6 +201,18 @@ export function setMe(me: MeDTO) {
   applyPrefs(prefs);
   set((s) => ({ me, prefs, users: { ...s.users, [me.id]: me } }));
 }
+
+/** Reload the own profile (premium given, extended or taken away). */
+export async function refreshMe() {
+  try {
+    setMe(await get<MeDTO>('/api/auth/me'));
+  } catch {
+    /* offline: the next bootstrap brings it */
+  }
+}
+
+/** ТимбаГрам Премиум is active for the signed-in user. */
+export const useIsPremium = () => useStore((s) => !!s.me?.premiumUntil && s.me.premiumUntil > Date.now());
 
 export function updatePrefs(patch: Prefs) {
   const prefs = { ...st().prefs, ...patch };

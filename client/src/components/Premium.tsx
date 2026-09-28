@@ -1,0 +1,159 @@
+import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR } from '@timba/shared';
+import { CloudUpload, CreditCard, Gamepad2, Sparkles } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { post } from '../lib/api';
+import { copyText } from '../lib/clipboard';
+import { refreshMe, toast, toastError, ui, useIsPremium, useStore } from '../store';
+import { t } from '../strings';
+
+/**
+ * The ТимбаГрам Премиум sign: a four-pointed "Тимба-star" with a small spark, in a violet-pink-orange
+ * gradient. Next to the names of premium users and, big, on the premium screen.
+ */
+export function PremiumStar({ size = 18, className }: { size?: number; className?: string }) {
+  const id = useId().replace(/:/g, '');
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`pg${id}`} x1="3" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#7b5cff" />
+          <stop offset="0.55" stopColor="#e056fd" />
+          <stop offset="1" stopColor="#ff9a3c" />
+        </linearGradient>
+      </defs>
+      <path
+        fill={`url(#pg${id})`}
+        d="M11 2.2c.35-1 1.65-1 2 0l1.55 4.5a4 4 0 0 0 2.45 2.45l4.5 1.55c1 .35 1 1.65 0 2l-4.5 1.55a4 4 0 0 0-2.45 2.45L13 21.8c-.35 1-1.65 1-2 0l-1.55-4.5A4 4 0 0 0 7 14.85L2.5 13.3c-1-.35-1-1.65 0-2L7 9.75A4 4 0 0 0 9.45 7.3Z"
+      />
+      <circle cx="19.6" cy="4.4" r="1.7" fill={`url(#pg${id})`} />
+    </svg>
+  );
+}
+
+/** The badge after a name; nothing for everybody else. */
+export function PremiumBadge({ user, size = 16 }: { user: { premium?: boolean } | null | undefined; size?: number }) {
+  if (!user?.premium) return null;
+  return (
+    <span className="premium-badge" title={t.premium.title}>
+      <PremiumStar size={size} />
+    </span>
+  );
+}
+
+/** "28 октября 2026 г" (without the dot: the sentence adds its own) */
+const until = (ts: number) =>
+  new Date(ts).toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\.$/, '');
+
+/** Settings → ТимбаГрам Премиум: the star, what it gives, pay and ask the admin to check. */
+export function PremiumScreen() {
+  const me = useStore((s) => s.me)!;
+  const status = useStore((s) => s.status);
+  const premium = useIsPremium();
+  const [paid, setPaid] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const price = status?.premiumPrice ?? 399;
+  const payUrl = status?.premiumUrl ?? '';
+  const baseMb = status?.maxUploadMb ?? 100;
+
+  useEffect(() => {
+    // the admin may have decided on the check since the page was loaded
+    void refreshMe();
+  }, []);
+
+  async function copyPhone() {
+    setPaid(true);
+    toast((await copyText(`+${BANK_TOPUP_PHONE}`)) ? t.common.copied : t.common.copyFailed);
+  }
+
+  async function check() {
+    setBusy(true);
+    try {
+      await post('/api/premium/check');
+      toast(t.premium.checkSent);
+      await refreshMe();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const features = [
+    {
+      icon: <Gamepad2 size={20} />,
+      color: 'linear-gradient(135deg, #7b5cff, #b06bff)',
+      title: t.premium.featGames,
+      text: t.premium.featGamesText,
+      onClick: premium ? () => ui.setSidebar('games') : undefined,
+    },
+    {
+      icon: <PremiumStar size={20} className="on-white" />,
+      color: 'linear-gradient(135deg, #e056fd, #ff5f9e)',
+      title: t.premium.featBadge,
+      text: t.premium.featBadgeText,
+    },
+    {
+      icon: <CloudUpload size={20} />,
+      color: 'linear-gradient(135deg, #ff9a3c, #ffc53d)',
+      title: t.premium.featUpload,
+      text: t.premium.featUploadText(baseMb * PREMIUM_UPLOAD_FACTOR, baseMb),
+    },
+  ];
+
+  return (
+    <div className="form-pad premium-screen">
+      <div className="prem-hero">
+        <div className="prem-rays" />
+        <div className="prem-glow" />
+        {Array.from({ length: 14 }, (_, i) => (
+          <i key={i} className="prem-spark" style={{ '--a': `${(360 / 14) * i}deg`, '--d': `${(i % 5) * 0.45}s` } as React.CSSProperties} />
+        ))}
+        <PremiumStar size={112} className="prem-star" />
+      </div>
+      <h2 className="prem-title">{t.premium.title}</h2>
+      <p className="prem-sub muted-text">
+        {premium && me.premiumUntil ? t.premium.activeUntil(until(me.premiumUntil)) : t.premium.subtitle}
+      </p>
+
+      <div className="prem-features">
+        {features.map((f) => (
+          <button key={f.title} className="prem-feature" onClick={f.onClick} disabled={!f.onClick}>
+            <span className="prem-feature-icon" style={{ background: f.color }}>
+              {f.icon}
+            </span>
+            <span className="prem-feature-body">
+              <b>{f.title}</b>
+              <small>{f.text}</small>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="prem-pay">
+        {payUrl ? (
+          <a className="btn block prem-pay-btn" href={payUrl} target="_blank" rel="noopener noreferrer" onClick={() => setPaid(true)}>
+            <CreditCard size={18} /> {premium ? t.premium.extend(price) : t.premium.pay(price)}
+          </a>
+        ) : (
+          <>
+            <button className="btn block prem-pay-btn" onClick={() => void copyPhone()}>
+              <Sparkles size={18} /> {premium ? t.premium.extend(price) : t.premium.pay(price)}
+            </button>
+            <p className="muted-text prem-hint">{t.premium.phoneHint(price)}</p>
+            <button className="topup-phone" onClick={() => void copyPhone()}>
+              +{BANK_TOPUP_PHONE}
+            </button>
+          </>
+        )}
+        {me.premiumPending ? (
+          <div className="prem-pending">{t.premium.pending}</div>
+        ) : (
+          <button className={`btn block${paid ? ' primary' : ''}`} disabled={busy} onClick={() => void check()}>
+            {t.premium.check}
+          </button>
+        )}
+        <p className="muted-text prem-hint">{t.premium.checkHint}</p>
+      </div>
+    </div>
+  );
+}

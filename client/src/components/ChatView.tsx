@@ -64,6 +64,7 @@ import ChatSearch from './ChatSearch';
 import { ScheduleModal } from './Scheduled';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
+import { PremiumBadge } from './Premium';
 
 export default function ChatView({ chatId, threadId }: { chatId: number; threadId?: number }) {
   const chat = useStore((s) => s.chats[chatId]);
@@ -542,7 +543,10 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               saved={saved}
             />
             <div className="chat-head-text">
-              <div className="chat-head-title">{chat.title}</div>
+              <div className="chat-head-title">
+                {chat.title}
+                {!saved && chat.type === 'private' && <PremiumBadge user={peer} />}
+              </div>
               <div className="chat-head-sub">{subtitle}</div>
             </div>
           </div>

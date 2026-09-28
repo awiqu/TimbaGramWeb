@@ -1,4 +1,4 @@
-import { APP_NAME, APP_VERSION, type AppStatus } from '@timba/shared';
+import { APP_NAME, APP_VERSION, PREMIUM_PRICE, type AppStatus } from '@timba/shared';
 import { config } from './config.js';
 import { db } from './db.js';
 import { txt } from './strings.js';
@@ -21,6 +21,10 @@ interface Settings {
   donateUrl: string;
   /** "Оплатить" in the top-up dialog opens this page; empty = pay by the phone number */
   topupUrl: string;
+  /** "Оплатить" on the ТимбаГрам Премиум screen opens this page; empty = pay by the phone number */
+  premiumUrl: string;
+  /** ₽ a month */
+  premiumPrice: number;
   /** support answers tickets automatically; off = every ticket goes straight to the operator */
   supportBot: boolean;
 }
@@ -40,6 +44,8 @@ const defaults: Settings = {
   uploadsEnabled: true,
   donateUrl: '',
   topupUrl: '',
+  premiumUrl: '',
+  premiumPrice: PREMIUM_PRICE,
   supportBot: true,
 };
 

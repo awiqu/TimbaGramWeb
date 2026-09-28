@@ -277,6 +277,13 @@ export const adminSettingsSchema = z.object({
     .max(500)
     .refine((v) => !v || /^https?:\/\/[^\s]+$/.test(v), 'Ссылка должна начинаться с https://')
     .optional(),
+  premiumUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => !v || /^https?:\/\/[^\s]+$/.test(v), 'Ссылка должна начинаться с https://')
+    .optional(),
+  premiumPrice: z.number().int().min(1).max(100_000).optional(),
   supportBot: z.boolean().optional(),
   /** make every open client reload */
   forceReload: z.boolean().optional(),
@@ -407,4 +414,11 @@ export const createTicketSchema = z.object({
 
 export const ticketMessageSchema = z.object({
   text: z.string().trim().min(1, 'Введите сообщение').max(4000),
+});
+
+/** the admin gives or extends premium by `days`, or takes it away */
+export const adminPremiumSchema = z.object({
+  action: z.enum(['give', 'remove']),
+  days: z.number().int().min(1).max(3650).optional(),
+  notify: z.boolean().optional(),
 });

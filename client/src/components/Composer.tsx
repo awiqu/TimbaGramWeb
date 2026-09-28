@@ -1,5 +1,5 @@
 import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, UserDTO } from '@timba/shared';
-import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH } from '@timba/shared';
+import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR } from '@timba/shared';
 import {
   BarChart3,
   Bell,
@@ -218,11 +218,14 @@ export default function Composer({
       toast(t.composer.tooManyAttachments(MAX_ATTACHMENTS), 'error');
       return;
     }
-    const maxBytes = (useStore.getState().status?.maxUploadMb ?? 100) * 1024 * 1024;
+    const me = useStore.getState().me;
+    const premium = !!me?.premiumUntil && me.premiumUntil > Date.now();
+    const maxMb = (useStore.getState().status?.maxUploadMb ?? 100) * (premium ? PREMIUM_UPLOAD_FACTOR : 1);
+    const maxBytes = maxMb * 1024 * 1024;
     const list: Attachment[] = [];
     for (const file of files.slice(0, room)) {
       if (file.size > maxBytes) {
-        toast(t.composer.fileTooLarge(file.name, useStore.getState().status?.maxUploadMb ?? 100), 'error');
+        toast(t.composer.fileTooLarge(file.name, maxMb), 'error');
         continue;
       }
       const media = !asFile && isMediaFile(file);

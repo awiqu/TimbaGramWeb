@@ -1168,6 +1168,46 @@ describe('PupsoBank top-ups', () => {
   });
 });
 
+describe('ТимбаГрам Премиум', () => {
+  it('is paid like a top-up: the admin confirms a month, the badge shows, balance stays', async () => {
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    const u = await register('prem_a');
+    const other = await register('prem_b');
+    expect((await u.req('GET', '/api/auth/me')).body).toMatchObject({ premium: false, premiumUntil: null, premiumPending: false });
+
+    const t = await u.req('POST', '/api/premium/check');
+    expect(t.status).toBe(200);
+    expect((await u.req('POST', '/api/premium/check')).status).toBe(400);
+    // a coin top-up may wait at the same time
+    expect((await u.req('POST', '/api/bank/topup', { amount: 5 })).status).toBe(200);
+    expect((await u.req('GET', '/api/auth/me')).body.premiumPending).toBe(true);
+
+    const chats = (await admin.req('GET', '/api/chats')).body as { id: number; peer: { bot: string } | null }[];
+    const support = chats.find((c) => c.peer?.bot === 'support')!;
+    const msgs = (await admin.req('GET', `/api/chats/${support.id}/messages`)).body as { text: string; topup?: { id: number; kind: string } }[];
+    const check = msgs.find((m) => m.topup?.id === t.body.id)!;
+    expect(check.topup!.kind).toBe('premium');
+    expect(check.text).toContain('399 ₽');
+
+    const before = (await u.req('GET', '/api/bank')).body.balance;
+    expect((await admin.req('POST', `/api/admin/bank/topups/${t.body.id}/approve`)).body.status).toBe('approved');
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(before);
+    const me = (await u.req('GET', '/api/auth/me')).body;
+    expect(me.premium).toBe(true);
+    expect(me.premiumUntil).toBeGreaterThan(Date.now() + 29 * 86400_000);
+    expect((await other.req('GET', `/api/users/${u.id}`)).body.premium).toBe(true);
+
+    // the admin extends, then removes
+    const ext = await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 30 });
+    expect(ext.body.premiumUntil).toBeGreaterThan(me.premiumUntil + 29 * 86400_000);
+    expect((await u.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'remove' })).status).toBe(403);
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'remove' });
+    expect((await u.req('GET', '/api/auth/me')).body).toMatchObject({ premium: false, premiumUntil: null });
+    expect((await admin.req('GET', `/api/admin/users/${u.id}`)).body.premiumUntil).toBeNull();
+  });
+});
+
 describe('Telegram-like extras', () => {
   it('schedules messages, sends them on time or right away', async () => {
     const { db } = await import('../src/db.js');

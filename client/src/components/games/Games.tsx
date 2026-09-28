@@ -1,0 +1,66 @@
+import { Lock } from 'lucide-react';
+import { type ComponentType, useState } from 'react';
+import { ui, useIsPremium } from '../../store';
+import { t } from '../../strings';
+import { PremiumStar } from '../Premium';
+import { Modal } from '../ui';
+import { Flappy, Game2048, Snake } from './Arcade';
+import { Connect4, Fifteen, Memory, Minesweeper, TicTacToe } from './Board';
+import { Clicker, Guess, Hangman, Reaction, Rps } from './Casual';
+
+const GAMES: { id: string; icon: string; color: string; C: ComponentType }[] = [
+  { id: 'tictactoe', icon: '❌', color: '#5b8def', C: TicTacToe },
+  { id: 'hangman', icon: '🔤', color: '#8e6cf1', C: Hangman },
+  { id: 'clicker', icon: '⭐', color: '#f5a524', C: Clicker },
+  { id: 'connect4', icon: '🔴', color: '#ef5a5a', C: Connect4 },
+  { id: 'flappy', icon: '🐦', color: '#34b3e4', C: Flappy },
+  { id: 'snake', icon: '🐍', color: '#3dbb62', C: Snake },
+  { id: 'g2048', icon: '🔢', color: '#e8a33d', C: Game2048 },
+  { id: 'minesweeper', icon: '💣', color: '#6b7a8f', C: Minesweeper },
+  { id: 'memory', icon: '🧠', color: '#e056a0', C: Memory },
+  { id: 'rps', icon: '✌️', color: '#20b2aa', C: Rps },
+  { id: 'fifteen', icon: '🧩', color: '#7d64d8', C: Fifteen },
+  { id: 'guess', icon: '🎯', color: '#ff7a45', C: Guess },
+  { id: 'reaction', icon: '⚡', color: '#2fbf71', C: Reaction },
+];
+
+/** Profile → Игры: the list of mini-games; they are part of ТимбаГрам Премиум. */
+export function GamesHome() {
+  const premium = useIsPremium();
+  const [open, setOpen] = useState<string | null>(null);
+  const game = GAMES.find((g) => g.id === open);
+  return (
+    <div className="form-pad games-home">
+      {!premium && (
+        <button className="games-locked" onClick={() => ui.setSidebar('premium')}>
+          <PremiumStar size={40} />
+          <span>
+            <b>{t.premium.locked}</b>
+            <small>{t.premium.lockedText}</small>
+          </span>
+          <span className="btn small prem-pay-btn">{t.premium.getPremium}</span>
+        </button>
+      )}
+      <div className="games-grid">
+        {GAMES.map((g) => {
+          const [name, desc] = t.games.list[g.id]!;
+          return (
+            <button key={g.id} className="game-tile" onClick={() => (premium ? setOpen(g.id) : ui.setSidebar('premium'))}>
+              <span className="game-tile-icon" style={{ background: g.color }}>
+                {g.icon}
+              </span>
+              <b>{name}</b>
+              <small>{desc}</small>
+              {!premium && <Lock size={14} className="game-tile-lock" />}
+            </button>
+          );
+        })}
+      </div>
+      {game && premium && (
+        <Modal title={t.games.list[game.id]![0]} onClose={() => setOpen(null)} className="game-modal">
+          <game.C />
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -16,6 +16,8 @@ export interface UserDTO {
   lastSeenApprox: LastSeenApprox | null;
   /** built-in accounts: the support chat and the PupsoBank notifications */
   bot: BotKind | null;
+  /** ТимбаГрам Премиум is active: the badge next to the name */
+  premium: boolean;
 }
 
 export type BotKind = 'support' | 'bank';
@@ -45,6 +47,10 @@ export interface MeDTO extends UserDTO {
   prefs: Prefs;
   privacy: Privacy;
   phone: string | null;
+  /** when ТимбаГрам Премиум ends; null = never had it or it is over */
+  premiumUntil: number | null;
+  /** a premium payment waits for the admin's check */
+  premiumPending: boolean;
 }
 
 export interface Prefs {
@@ -351,6 +357,10 @@ export interface AppStatus {
   donateUrl: string;
   /** top-up payment page; empty = pay by the phone number */
   topupUrl: string;
+  /** ТимбаГрам Премиум: the payment page ("Оплатить"); empty = pay by the phone number */
+  premiumUrl: string;
+  /** ₽ a month */
+  premiumPrice: number;
   /** automatic answers in support tickets */
   supportBot: boolean;
   /** https address of the site (PUBLIC_URL), if configured */
@@ -382,6 +392,7 @@ export interface AdminUserDTO extends UserDTO {
   isBanned: boolean;
   banReason: string;
   createdAt: number;
+  premiumUntil: number | null;
 }
 
 export interface AdminUserDetail extends AdminUserDTO {
@@ -663,8 +674,12 @@ export interface BankAiAnswer {
 
 export type TopupStatus = 'pending' | 'approved' | 'rejected';
 
+/** coins = ТимбаКоины top-up, premium = a month of ТимбаГрам Премиум */
+export type TopupKind = 'coins' | 'premium';
+
 export interface TopupDTO {
   id: number;
+  kind: TopupKind;
   amount: number;
   status: TopupStatus;
   user: UserDTO | null;

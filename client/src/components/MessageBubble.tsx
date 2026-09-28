@@ -12,6 +12,7 @@ import { ReactionChips } from './Reactions';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
+import { PremiumBadge } from './Premium';
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[a-zA-Z][a-zA-Z0-9_]{2,31})/g;
 
@@ -342,6 +343,7 @@ function MessageBubble({
           {showName && sender && (
             <div className="msg-sender" style={{ color: nameColor(sender.id) }} onClick={() => onUserClick(sender.id)}>
               {fullName(sender)}
+              <PremiumBadge user={sender} size={14} />
             </div>
           )}
           {msg.forwardedFrom && (

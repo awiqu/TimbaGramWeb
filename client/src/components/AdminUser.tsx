@@ -6,6 +6,7 @@ import { del, get, post } from '../lib/api';
 import { fullName, userAgentLabel } from '../lib/format';
 import { impersonate, toast, toastError, ui, upsertChat } from '../store';
 import { BankAccountModal } from './AdminBank';
+import { PremiumBadge, PremiumStar } from './Premium';
 import { Avatar, Confirm, Modal, Spinner } from './ui';
 import { t } from '../strings';
 
@@ -78,7 +79,10 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
           <div className="admin-user-hero">
             <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={80} online={u.online} />
             <div className="admin-user-title">
-              <h3>{fullName(u)}</h3>
+              <h3>
+                {fullName(u)}
+                <PremiumBadge user={u} size={20} />
+              </h3>
               <div className="muted-text">
                 @{u.username} · {t.admin.userId(u.id)}
               </div>
@@ -117,6 +121,8 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
               <b>{u.online ? t.format.online : u.realLastSeenAt ? dateTime(u.realLastSeenAt) : t.admin.never}</b>
             </span>
           </div>
+
+          {!u.bot && <PremiumAdmin user={u} onChanged={changed} />}
 
           <div className="admin-action-grid">
             <button onClick={write}>
@@ -319,5 +325,69 @@ function PasswordModal({ user, onClose }: { user: AdminUserDTO; onClose: () => v
         <input autoFocus type="text" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={128} />
       </label>
     </Modal>
+  );
+}
+
+/** ТимбаГрам Премиум of the user: give, extend by N days or take away. */
+function PremiumAdmin({ user, onChanged }: { user: AdminUserDetail; onChanged: () => void }) {
+  const [days, setDays] = useState('30');
+  const [notify, setNotify] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const active = !!user.premiumUntil && user.premiumUntil > Date.now();
+  const date = (ts: number) => new Date(ts).toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' });
+
+  async function send(action: 'give' | 'remove') {
+    setBusy(true);
+    try {
+      const r = await post<{ premiumUntil: number | null }>(`/api/admin/users/${user.id}/premium`, {
+        action,
+        days: Number(days) || 30,
+        notify,
+      });
+      toast(r.premiumUntil ? t.premium.adminGiven(date(r.premiumUntil)) : t.premium.adminRemoved);
+      onChanged();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="admin-premium">
+      <div className="admin-premium-head">
+        <PremiumStar size={26} />
+        <div>
+          <b>{t.premium.adminTitle}</b>
+          <small className="muted-text">{active ? t.premium.adminActive(date(user.premiumUntil!)) : t.premium.adminNone}</small>
+        </div>
+      </div>
+      <div className="admin-premium-row">
+        <label className="field">
+          <span>{t.premium.adminDays}</span>
+          <input value={days} inputMode="numeric" onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+        </label>
+        <div className="pill-row">
+          {[7, 30, 90, 365].map((d) => (
+            <button key={d} className={`pill${Number(days) === d ? ' on' : ''}`} onClick={() => setDays(String(d))}>
+              {d}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="check-row">
+        <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> {t.premium.adminNotify}
+      </label>
+      <div className="row gap">
+        <button className="btn small primary" disabled={busy || !Number(days)} onClick={() => void send('give')}>
+          {active ? t.premium.adminExtend : t.premium.adminGive}
+        </button>
+        {active && (
+          <button className="btn small danger-outline" disabled={busy} onClick={() => void send('remove')}>
+            {t.premium.adminRemove}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

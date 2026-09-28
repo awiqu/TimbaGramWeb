@@ -46,6 +46,7 @@ import Settings from './Settings';
 import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, RoundPlus, TabBar } from './Tabs';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
 import { t } from '../strings';
+import { PremiumBadge } from './Premium';
 
 export default function Sidebar({ activeChatId }: { activeChatId: number | null }) {
   const view = useStore((s) => s.sidebar);
@@ -249,7 +250,10 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                   <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} online={u.online} />
                   <div className="chat-item-body">
                     <div className="chat-item-top">
-                      <span className="chat-item-title">{u.id === meId ? t.common.savedMessages : fullName(u)}</span>
+                      <span className="chat-item-title">
+                        {u.id === meId ? t.common.savedMessages : fullName(u)}
+                        {u.id !== meId && <PremiumBadge user={u} size={15} />}
+                      </span>
                     </div>
                     <div className="chat-item-bottom">
                       <span className="chat-item-preview accent">@{u.username}</span>
@@ -465,6 +469,7 @@ const ChatItem = memo(function ChatItem({
               {chat.type === 'group' && <Users size={14} className="title-icon" />}
               {chat.type === 'channel' && <Megaphone size={14} className="title-icon" />}
               {chat.title}
+              {!saved && chat.type === 'private' && <PremiumBadge user={peer} size={15} />}
               {chat.me.notificationsMuted && <BellOff size={13} className="muted-icon" />}
             </span>
             {mine && !saved && chat.type !== 'channel' && (

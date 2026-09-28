@@ -48,6 +48,7 @@ import { AdminUserModal } from './AdminUser';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './ui';
 import { t } from '../strings';
+import { PremiumBadge } from './Premium';
 
 export default function InfoPanel({ chatId }: { chatId: number }) {
   const info = useStore((s) => s.info);
@@ -179,7 +180,10 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
       <div className="panel-scroll scroll">
         <div className="profile-hero">
           <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={120} saved={saved && isPeerOfChat} />
-          <h2>{saved && isPeerOfChat ? t.common.savedMessages : fullName(u)}</h2>
+          <h2>
+            {saved && isPeerOfChat ? t.common.savedMessages : fullName(u)}
+            {!(saved && isPeerOfChat) && <PremiumBadge user={u} size={22} />}
+          </h2>
           {u.bot ? (
             <span className="bot-badge">{lastSeen(u)}</span>
           ) : (
@@ -498,6 +502,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
             <div className="chat-item-body">
               <span className="chat-item-title">
                 {fullName(u)}
+                <PremiumBadge user={u} size={15} />
                 {m.mutedUntil && <MicOff size={13} className="muted-icon" />}
               </span>
               <span className={`chat-item-preview${u.online ? ' accent' : ''}`}>{lastSeen(u)}</span>
