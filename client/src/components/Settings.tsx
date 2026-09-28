@@ -27,6 +27,7 @@ import {
   Gamepad2,
   Dices,
   Pencil,
+  Sticker,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -61,6 +62,7 @@ import { logoUrl } from '../lib/branding';
 import { applyLabels, clientLabelDefaults, currentLabels } from '../lib/labels';
 import type { LabelsDTO } from '@timba/shared';
 import { t } from '../strings';
+import { StickerPackEditor, StickersSettings } from './Stickers';
 
 export default function Settings() {
   const view = useStore((s) => s.sidebar);
@@ -73,6 +75,7 @@ export default function Settings() {
     supportNotifications: 'support',
     supportNew: 'support',
     supportTicket: 'support',
+    stickerPack: 'stickers',
   };
   const back = () => ui.setSidebar(parent[view] ?? 'settings');
   const titles: Record<string, string> = {
@@ -93,6 +96,8 @@ export default function Settings() {
     premium: t.premium.title,
     games: t.games.title,
     casino: t.casino.title,
+    stickers: t.stickers.title,
+    stickerPack: t.stickers.title,
     support: t.support.button,
     supportNew: t.tickets.new,
     supportTicket: t.tickets.ticketTitle(ticketId ?? 0),
@@ -133,6 +138,8 @@ export default function Settings() {
         {view === 'premium' && <PremiumScreen />}
         {view === 'games' && <GamesHome />}
         {view === 'casino' && <CasinoHome />}
+        {view === 'stickers' && <StickersSettings />}
+        {view === 'stickerPack' && <StickerPackEditor />}
         {view === 'support' && <SupportHome />}
         {view === 'supportNew' && <SupportNew />}
         {view === 'supportTicket' && <SupportTicket />}
@@ -240,6 +247,7 @@ function SettingsHome() {
           onClick={() => ui.setSidebar('sessions')}
         />
         <Row icon={<FolderOpen size={18} />} color="#32ade6" label={t.folders.title} onClick={() => ui.setSidebar('folders')} />
+        <Row icon={<Sticker size={18} />} color="#3d6fe0" label={t.stickers.title} onClick={() => ui.setSidebar('stickers')} />
       </Group>
       <Group>
         <Row icon={<Bell size={18} />} color="#ff3b30" label={t.settings.notifications} onClick={() => ui.setSidebar('notifications')} />

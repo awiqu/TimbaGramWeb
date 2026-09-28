@@ -12,6 +12,8 @@ import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
 import { PremiumBadge } from './Premium';
+import { StickerImage, openStickerPack } from './Stickers';
+import { toast } from '../store';
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[a-zA-Z][a-zA-Z0-9_]{2,31})/g;
 
@@ -241,6 +243,9 @@ function MessageBubble({
   const mediaOnly = (media.length > 0 || !!round) && !msg.text && !files.length;
   // one to three emoji alone are shown big, without a bubble, like in Telegram
   const jumbo = msg.kind === 'text' && !msg.forwardedFrom && !msg.replyTo ? emojiCount(msg.text) : 0;
+  // a sticker: big, without a bubble; its emoji is only for previews
+  const sticker = msg.kind === 'sticker' ? msg.sticker : undefined;
+  const text = sticker ? '' : msg.text;
   const pending = msg.id < 0;
   const showName = isGroup && !mine && first;
   const sender = msg.sender;
@@ -330,7 +335,7 @@ function MessageBubble({
       )}
       <div className="swipe-wrap" ref={rowRef}>
         <div
-          className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}`}
+          className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}`}
           onContextMenu={press.onContextMenu}
           onDoubleClick={(e) => {
             if ((e.target as HTMLElement).closest('a,button,video,.poll')) return;
@@ -373,9 +378,24 @@ function MessageBubble({
           {msg.fund && <FundCard msg={msg} />}
           {msg.checklist && <ChecklistCard msg={msg} />}
           {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
-          {msg.text && (
+          {sticker && (
+            <button
+              className="sticker-in-msg"
+              title={t.stickers.openPack}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (selectionMode) return;
+                if (!sticker.fileId) openStickerPack({ kind: 'builtin' });
+                else if (sticker.packId) openStickerPack({ kind: 'id', id: sticker.packId });
+                else toast(t.stickers.packGone);
+              }}
+            >
+              <StickerImage sticker={sticker} size={160} />
+            </button>
+          )}
+          {text && (
             <div className="msg-text">
-              <RichText text={msg.text} highlight={highlight} />
+              <RichText text={text} highlight={highlight} />
               {!msg.reactions.length && time}
             </div>
           )}
@@ -385,7 +405,7 @@ function MessageBubble({
               {time}
             </div>
           ) : (
-            !msg.text && time
+            !text && time
           )}
           {onOpenComments && msg.commentCount !== null && msg.id > 0 && (
             <button

@@ -7165,3 +7165,280 @@ button.contact-row:hover {
   font: inherit;
   letter-spacing: 0.08em;
 }
+
+/* ================= stickers ================= */
+.sticker-panel {
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  height: min(340px, 45vh);
+}
+.sticker-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.sticker-tabs::-webkit-scrollbar {
+  display: none;
+}
+.sticker-tabs-gap {
+  flex: 1;
+}
+.sticker-tab {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  overflow: hidden;
+}
+.sticker-tab:hover {
+  background: var(--hover);
+}
+.sticker-tab.on {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.sticker-tab-letter {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #6ec1ff, #3d6fe0);
+}
+.sticker-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 2px 12px 4px;
+  flex-shrink: 0;
+}
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 4px;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  align-content: start;
+}
+.sticker-panel .sticker-grid {
+  flex: 1;
+}
+.sticker-grid.in-modal {
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  max-height: min(60vh, 460px);
+  padding: 4px 0 0;
+}
+.sticker-grid.in-editor {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  padding: 8px 0 16px;
+}
+.sticker-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  transition: transform 0.12s, background 0.12s;
+}
+button.sticker-cell:hover:not(:disabled) {
+  background: var(--hover);
+}
+button.sticker-cell:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.sticker-cell.add {
+  border: 2px dashed var(--border);
+  color: var(--accent);
+  gap: 2px;
+  align-content: center;
+  text-align: center;
+}
+.sticker-cell.add small {
+  font-size: 11px;
+}
+.sticker-cell-emoji {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-size: 16px;
+}
+.sticker-img {
+  display: block;
+  object-fit: contain;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.sticker-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 24px 12px;
+}
+.bubble.sticker-msg {
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-width: 0;
+}
+.bubble.sticker-msg::before,
+.bubble.sticker-msg::after {
+  display: none !important;
+}
+.bubble.sticker-msg .msg-reply,
+.bubble.sticker-msg .msg-forward,
+.bubble.sticker-msg .msg-sender {
+  background: var(--bubble-in);
+  border-radius: 12px;
+  padding: 4px 8px;
+  margin-bottom: 4px;
+  max-width: 220px;
+}
+.msg-row.out .bubble.sticker-msg .msg-reply,
+.msg-row.out .bubble.sticker-msg .msg-forward {
+  background: var(--bubble-out);
+}
+.sticker-in-msg {
+  display: block;
+  width: 160px;
+  max-width: 45vw;
+  padding: 0;
+}
+.sticker-in-msg svg,
+.sticker-in-msg img {
+  width: 100%;
+  height: auto;
+}
+.bubble.sticker-msg .msg-time {
+  display: inline-flex;
+  float: right;
+  font-size: 11px;
+  padding: 1px 6px;
+  margin-top: 2px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  color: #fff;
+}
+.bubble.sticker-msg .msg-time .ticks {
+  color: #fff;
+}
+.sticker-pack-sub {
+  margin-bottom: 6px;
+}
+.sticker-pack-modal .modal-foot .btn.primary {
+  margin-left: auto;
+}
+.sticker-pack-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--bg);
+  text-align: left;
+  margin-bottom: 6px;
+}
+.sticker-pack-row:hover {
+  background: var(--hover);
+}
+.sticker-pack-thumb {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.sticker-pack-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sticker-pack-meta b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stickers-settings .btn.block {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+.sticker-editor-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.sticker-editor-title {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.sticker-edit-modal .modal-foot .grow {
+  flex: 1;
+}
+.sticker-edit-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.sticker-edit-preview > svg,
+.sticker-edit-preview > img {
+  width: 160px;
+  height: 160px;
+  border-radius: 12px;
+  background: repeating-conic-gradient(var(--bg-2) 0 25%, transparent 0 50%) 0 0 / 20px 20px;
+}
+.sticker-edit-modal .btn.block {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+.sticker-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.sticker-emoji {
+  font-size: 22px;
+  aspect-ratio: 1;
+  border-radius: 10px;
+}
+.sticker-emoji:hover {
+  background: var(--hover);
+}
+.sticker-emoji.on {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.sticker-edit-modal .field {
+  margin-bottom: 4px;
+}
+/* the sticker cropper: a square frame over a checkerboard, so transparency shows */
+.cropper-modal.square .cropper-mask {
+  border-radius: 0;
+}
+.cropper-modal.square .cropper-frame {
+  background: repeating-conic-gradient(#d9d9d9 0 25%, #ffffff 0 50%) 0 0 / 20px 20px;
+}

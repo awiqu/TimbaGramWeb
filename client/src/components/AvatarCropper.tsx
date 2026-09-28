@@ -6,6 +6,13 @@ import { Modal } from './ui';
 
 /** the square result, enough for a sharp avatar on any screen */
 const OUT = 640;
+/** stickers: the size Telegram uses, with transparency kept */
+const STICKER_OUT = 512;
+
+export interface CropOptions {
+  /** a sticker: square frame, 512 px, transparent corners stay transparent */
+  sticker?: boolean;
+}
 const MAX_ZOOM = 4;
 
 interface View {
@@ -20,7 +27,7 @@ interface View {
  * Move and zoom the photo under a round frame, like Telegram's photo editor: drag with a finger
  * or the mouse, pinch, scroll or use the slider. The result is a square JPEG.
  */
-function Cropper({ src, onDone }: { src: string; onDone: (blob: Blob | null) => void }) {
+function Cropper({ src, onDone, sticker }: { src: string; onDone: (blob: Blob | null) => void; sticker?: boolean }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [size, setSize] = useState(300);
@@ -120,21 +127,24 @@ function Cropper({ src, onDone }: { src: string; onDone: (blob: Blob | null) => 
   const save = () => {
     const img = imgRef.current;
     if (!img || !natural) return onDone(null);
+    const out = sticker ? STICKER_OUT : OUT;
     const canvas = document.createElement('canvas');
-    canvas.width = OUT;
-    canvas.height = OUT;
+    canvas.width = out;
+    canvas.height = out;
     const ctx = canvas.getContext('2d')!;
     ctx.imageSmoothingQuality = 'high';
     const side = size / view.scale;
-    ctx.drawImage(img, -view.x / view.scale, -view.y / view.scale, side, side, 0, 0, OUT, OUT);
-    canvas.toBlob((b) => onDone(b), 'image/jpeg', 0.9);
+    ctx.drawImage(img, -view.x / view.scale, -view.y / view.scale, side, side, 0, 0, out, out);
+    // browsers without WebP encoding (old Safari) give PNG, which keeps transparency too
+    if (sticker) canvas.toBlob((b) => onDone(b), 'image/webp', 0.92);
+    else canvas.toBlob((b) => onDone(b), 'image/jpeg', 0.9);
   };
 
   return (
     <Modal
-      title={t.cropper.title}
+      title={sticker ? t.stickers.cropTitle : t.cropper.title}
       onClose={() => onDone(null)}
-      className="cropper-modal"
+      className={`cropper-modal${sticker ? ' square' : ''}`}
       footer={
         <>
           <button className="btn text" onClick={() => onDone(null)}>
@@ -192,7 +202,7 @@ function Cropper({ src, onDone }: { src: string; onDone: (blob: Blob | null) => 
 }
 
 /** Opens the editor over the app; resolves with the square photo, or null when cancelled. */
-export function cropAvatar(file: File): Promise<Blob | null> {
+export function cropAvatar(file: File, opts: CropOptions = {}): Promise<Blob | null> {
   return new Promise((resolve) => {
     const src = URL.createObjectURL(file);
     const host = document.createElement('div');
@@ -204,6 +214,6 @@ export function cropAvatar(file: File): Promise<Blob | null> {
       URL.revokeObjectURL(src);
       resolve(blob);
     };
-    root.render(<Cropper src={src} onDone={done} />);
+    root.render(<Cropper src={src} onDone={done} sticker={opts.sticker} />);
   });
 }

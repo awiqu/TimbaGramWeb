@@ -1,4 +1,4 @@
-import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, UserDTO } from '@timba/shared';
+import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, StickerDTO, UserDTO } from '@timba/shared';
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR } from '@timba/shared';
 import {
   BarChart3,
@@ -19,6 +19,7 @@ import {
   Pencil,
   Reply,
   Send,
+  Smile,
   Strikethrough,
   X,
 } from 'lucide-react';
@@ -45,6 +46,7 @@ import { PollCreateModal } from './Poll';
 import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPreview, useRecorder } from './Voice';
 import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
 import { t } from '../strings';
+import { StickerPanel, sendSticker } from './Stickers';
 
 interface Attachment {
   key: string;
@@ -131,6 +133,7 @@ export default function Composer({
   const [scheduleOpen, setScheduleOpen] = useState<{ silent: boolean } | null>(null);
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
+  const [stickersOpen, setStickersOpen] = useState(false);
   const sendPress = useLongPress((x, y) => canSubmit && !editing && setSendMenu({ x: x - 200, y: y - 110 }));
 
   // slow mode: a countdown instead of the send button
@@ -359,6 +362,22 @@ export default function Composer({
     }
   }
 
+  async function pickSticker(s: StickerDTO) {
+    if (slowLeft) {
+      toast(t.composer.slowMode(slowLeft), 'error');
+      return;
+    }
+    if (isTouch()) setStickersOpen(false);
+    const replyTo = reply;
+    onCancelReply();
+    try {
+      await sendSticker(chat.id, s, { replyToId: replyTo?.id ?? null, threadId: threadId ?? null });
+      onSent();
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   function detectMention(value: string, caret: number) {
     if (!canMention) return;
     const m = /(^|\s)@([a-zA-Z0-9_]{0,32})$/.exec(value.slice(0, caret));
@@ -578,6 +597,7 @@ export default function Composer({
           ))}
         </div>
       )}
+      {stickersOpen && !editing && <StickerPanel onPick={(s) => void pickSticker(s)} onClose={() => setStickersOpen(false)} />}
       {bar}
       {hasSelection && !recorder.state && (
         <div className="format-bar" onMouseDown={(e) => e.preventDefault()}>
@@ -644,6 +664,17 @@ export default function Composer({
           onPaste={onPaste}
           maxLength={MAX_MESSAGE_LENGTH}
         />
+        {!editing && canMedia && !recorder.state && !sendingRec && (
+          <button
+            className={`icon-btn sticker-toggle${stickersOpen ? ' accent' : ''}`}
+            aria-label={t.stickers.button}
+            title={t.stickers.button}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setStickersOpen((v) => !v)}
+          >
+            <Smile size={22} />
+          </button>
+        )}
         {!threadId && chat.scheduledCount > 0 && !editing && (
           <button className="icon-btn accent" title={t.schedule.listTitle} onClick={() => setScheduledOpen(true)}>
             <CalendarClock size={20} />
