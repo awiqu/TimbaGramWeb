@@ -1,4 +1,4 @@
-import type { ChatDTO, FileDTO, MessageDTO } from '@timba/shared';
+import type { ChatDTO, FileDTO, JoinResult, MessageDTO } from '@timba/shared';
 import { READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/shared';
 import {
   ArrowDown,
@@ -12,6 +12,8 @@ import {
   Copy,
   Forward,
   Info,
+  Link2,
+  UserPlus,
   Pencil,
   Phone,
   Pin,
@@ -27,7 +29,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { get, post } from '../lib/api';
+import { del, get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview } from '../lib/format';
 import { startCall } from '../lib/call';
@@ -65,6 +67,7 @@ import { ScheduleModal } from './Scheduled';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
 import { PremiumBadge } from './Premium';
+import { RequestsModal } from './Invites';
 
 export default function ChatView({ chatId, threadId }: { chatId: number; threadId?: number }) {
   const chat = useStore((s) => s.chats[chatId]);
@@ -123,6 +126,9 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const [reactorsMsg, setReactorsMsg] = useState<MessageDTO | null>(null);
   const [readersMsg, setReadersMsg] = useState<MessageDTO | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  // a tapped #hashtag opens the search with it
+  const [searchSeed, setSearchSeed] = useState<{ q: string; n: number }>({ q: '', n: 0 });
+  const [requestsOpen, setRequestsOpen] = useState(false);
   const [highlight, setHighlight] = useState('');
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -168,6 +174,15 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     if (!useStore.getState().messages[feedKey(chatId, threadId)]?.loaded) loadMessages(chatId, false, threadId).catch(toastError);
     else loadMessages(chatId, false, threadId).catch(() => {});
   }, [chatId, threadId]);
+
+  useEffect(() => {
+    const onTag = (e: Event) => {
+      setSearchSeed((s) => ({ q: (e as CustomEvent<string>).detail, n: s.n + 1 }));
+      setSearchOpen(true);
+    };
+    window.addEventListener('tg-hashtag', onTag);
+    return () => window.removeEventListener('tg-hashtag', onTag);
+  }, []);
 
   // edit via ArrowUp from composer
   useEffect(() => {
@@ -355,6 +370,13 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         icon: <Copy size={18} />,
         onClick: async () => toast((await copyText(m.text)) ? t.chat.textCopied : t.common.copyFailed),
       });
+    if ((isGroup || isChannel) && !inThread && m.id > 0) {
+      out.push({
+        label: t.chat.copyLink,
+        icon: <Link2 size={18} />,
+        onClick: async () => toast((await copyText(messageLink(chat, m.id))) ? t.chat.linkCopied : t.common.copyFailed),
+      });
+    }
     if (chat.me.canPin && !inThread) {
       const pinned = chat.pinned.some((p) => p.id === m.id);
       out.push({
@@ -506,9 +528,12 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         </header>
       ) : searchOpen ? (
         <ChatSearch
+          key={searchSeed.n}
           chatId={chatId}
+          initialQuery={searchSeed.q}
           onClose={() => {
             setSearchOpen(false);
+            setSearchSeed((s) => ({ q: '', n: s.n + 1 }));
             setHighlight('');
           }}
           onJump={(id) => void jumpTo(id)}
@@ -569,6 +594,13 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       )}
 
       {isGroup && !inThread && !impersonating && <GroupCallBanner chatId={chatId} />}
+
+      {!inThread && chat.pendingRequests > 0 && (
+        <button className="requests-bar" onClick={() => setRequestsOpen(true)}>
+          <UserPlus size={18} />
+          <span>{t.invites.requestsBar(chat.pendingRequests)}</span>
+        </button>
+      )}
 
       {pin && (
         <div className="pinned-bar" onClick={() => { void jumpTo(pin.id); setPinIndex((i) => (i + 1) % pins.length); }}>
@@ -674,18 +706,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               onSent={scrollToBottom}
             />
           ) : !chat.me.isMember && chat.isPublic && !chat.me.isBanned ? (
-            <button
-              className="join-btn"
-              onClick={async () => {
-                try {
-                  upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/join`));
-                } catch (e) {
-                  toastError(e);
-                }
-              }}
-            >
-              {t.chat.joinChannel}
-            </button>
+            <JoinButton chat={chat} label={t.chat.joinChannel} />
           ) : (
             <div className="foot-note">{chat.commentsEnabled ? t.comments.subscribe : t.comments.closed}</div>
           )
@@ -705,18 +726,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           />
         ) : !chat.me.isMember && (isGroup || isChannel) ? (
           chat.isPublic && !chat.me.isBanned ? (
-            <button
-              className="join-btn"
-              onClick={async () => {
-                try {
-                  upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/join`));
-                } catch (e) {
-                  toastError(e);
-                }
-              }}
-            >
-              {isChannel ? t.chat.joinChannel : t.chat.joinGroup}
-            </button>
+            <JoinButton chat={chat} label={isChannel ? t.chat.joinChannel : t.chat.joinGroup} />
           ) : (
             <div className="foot-note">{isChannel ? t.chat.notSubscriber : t.chat.notMember}</div>
           )
@@ -735,6 +745,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         )}
       </footer>
 
+      {requestsOpen && <RequestsModal chat={chat} onClose={() => setRequestsOpen(false)} />}
       {remindMsg && (
         <ScheduleModal
           title={t.chat.remind}
@@ -858,5 +869,51 @@ function DeleteDialog({
       {isGroup && allForAll && <p className="muted-text">{t.chat.deleteForAllGroup}</p>}
       {!allForAll && <p className="muted-text">{t.chat.deleteOnlyForMe}</p>}
     </Modal>
+  );
+}
+
+/** A link to one message: public chats by their name, others by id (works for their members). */
+export const messageLink = (chat: ChatDTO, messageId: number) =>
+  chat.isPublic && chat.publicUsername
+    ? `${location.origin}/u/${chat.publicUsername}/${messageId}`
+    : `${location.origin}/c/${chat.id}/m/${messageId}`;
+
+/** "Вступить" of a public chat; with approval on it sends a request, then offers to take it back. */
+function JoinButton({ chat, label }: { chat: ChatDTO; label: string }) {
+  const refresh = () => fetchChat(chat.id).catch(() => null);
+  if (chat.joinRequested) {
+    return (
+      <button
+        className="join-btn"
+        onClick={async () => {
+          try {
+            await del(`/api/chats/${chat.id}/request`);
+            await refresh();
+          } catch (e) {
+            toastError(e);
+          }
+        }}
+      >
+        {t.invites.requestPending} · {t.invites.cancelRequest}
+      </button>
+    );
+  }
+  return (
+    <button
+      className="join-btn"
+      onClick={async () => {
+        try {
+          const r = await post<JoinResult>(`/api/chats/${chat.id}/join`);
+          if ('requested' in r) {
+            toast(t.invites.requestSent);
+            await refresh();
+          } else upsertChat(r);
+        } catch (e) {
+          toastError(e);
+        }
+      }}
+    >
+      {chat.joinApproval ? t.invites.sendRequest : label}
+    </button>
   );
 }

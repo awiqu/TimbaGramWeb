@@ -1,5 +1,5 @@
 import type { FileDTO, MessageDTO } from '@timba/shared';
-import { FORMAT_RE } from '@timba/shared';
+import { FORMAT_RE, HASHTAG_RE } from '@timba/shared';
 import { BellOff, Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileText, Play, Reply, Timer } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -15,7 +15,13 @@ import { PremiumBadge } from './Premium';
 import { StickerImage, openStickerPack } from './Stickers';
 import { toast } from '../store';
 
-const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[a-zA-Z][a-zA-Z0-9_]{2,31})/g;
+const URL_RE = new RegExp(
+  `(https?:\\/\\/[^\\s<]+[^\\s<.,:;"')\\]!?])|(@[a-zA-Z][a-zA-Z0-9_]{2,31})|(${HASHTAG_RE.source})`,
+  'gu',
+);
+
+/** A tapped #hashtag opens the search in the current chat (ChatView listens). */
+export const openHashtag = (tag: string) => window.dispatchEvent(new CustomEvent('tg-hashtag', { detail: tag }));
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -57,7 +63,14 @@ function linkify(text: string, highlight: string | undefined, key: string): Reac
   for (const m of text.matchAll(URL_RE)) {
     const i = m.index!;
     if (i > last) out.push(marked(text.slice(last, i), highlight, `${key}h${i}`));
-    if (m[1]) {
+    if (m[1] && m[1].startsWith(`${location.origin}/`)) {
+      // our own links (a message, an invite, a sticker pack) open right here, not in a new tab
+      out.push(
+        <Link key={`${key}a${i}`} to={m[1].slice(location.origin.length)} onClick={(e) => e.stopPropagation()}>
+          {m[1]}
+        </Link>,
+      );
+    } else if (m[1]) {
       out.push(
         <a key={`${key}a${i}`} href={m[1]} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
           {m[1]}
@@ -68,6 +81,22 @@ function linkify(text: string, highlight: string | undefined, key: string): Reac
         <Link key={`${key}u${i}`} to={`/u/${m[2].slice(1)}`} onClick={(e) => e.stopPropagation()}>
           {m[2]}
         </Link>,
+      );
+    } else if (m[3]) {
+      const tag = m[3];
+      out.push(
+        <a
+          key={`${key}t${i}`}
+          href="#"
+          className="hashtag"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openHashtag(tag);
+          }}
+        >
+          {tag}
+        </a>,
       );
     }
     last = i + m[0].length;
