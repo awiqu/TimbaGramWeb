@@ -1012,6 +1012,7 @@ export const t = {
       admin: () => 'Начисление администратора',
       income: (peer: string | null) => `Доход от @${peer ?? '—'}`,
       promo_payout: (peer: string | null) => `Выплата по промокоду @${peer ?? '—'}`,
+      casino: () => 'Казино',
     } as Record<string, (peer: string | null) => string>,
     sendTo: 'Перевести ТимбаКоины',
     openBank: 'Открыть ТимбаКоины',

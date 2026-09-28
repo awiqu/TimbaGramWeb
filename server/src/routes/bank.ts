@@ -7,6 +7,9 @@ import {
   bankPromoSchema,
   bankTopupSchema,
   bankTransferSchema,
+  casinoRouletteSchema,
+  casinoSlotsSchema,
+  type RouletteBet,
   BANK_TOPUP_PHONE,
   EV,
 } from '@timba/shared';
@@ -39,6 +42,7 @@ import {
 import { badRequest, notFound } from '../errors.js';
 import { displayName, getMessageRow, getUserRow, messageDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
+import { spinRoulette, spinSlots } from '../bank/casino.js';
 import { announcePremium } from '../premium.js';
 import { toChat } from '../realtime.js';
 import { chatDTO } from '../services/chats.js';
@@ -100,6 +104,17 @@ export default async function bankRoutes(app: FastifyInstance) {
     setTopupMessage(topup.id, msg.id);
     toChat(msg.chat_id, EV.messageEdit, messageDTO(getMessageRow(msg.id)!));
     return { id: topup.id };
+  });
+
+  // ---------- Казино (ТимбаГрам Премиум) ----------
+  app.post('/api/casino/slots', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`casino:${req.auth.user.id}`, 120, 60_000);
+    return spinSlots(req.auth.user, parse(casinoSlotsSchema, req.body).amount);
+  });
+
+  app.post('/api/casino/roulette', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`casino:${req.auth.user.id}`, 120, 60_000);
+    return spinRoulette(req.auth.user, parse(casinoRouletteSchema, req.body) as RouletteBet);
   });
 
   app.post('/api/bank/joke', { preHandler: requireAuth }, async (req) => buyJoke(req.auth.user));

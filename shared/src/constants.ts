@@ -58,6 +58,14 @@ export const PREMIUM_PRICE = 399;
 export const PREMIUM_DAYS = 30;
 /** premium users may upload files this many times larger than the admin's limit */
 export const PREMIUM_UPLOAD_FACTOR = 4;
+
+/** Казино (ТимбаГрам Премиум): bets in ТК */
+export const CASINO_MIN_BET = 1;
+export const CASINO_MAX_BET = 10_000;
+/** slot symbols from the most common to the rarest */
+export const SLOT_SYMBOLS = ['🍒', '🍋', '🍇', '🔔', '⭐', '💎', '7️⃣'];
+/** red numbers of the roulette; the rest but 0 are black */
+export const ROULETTE_RED = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
 export const AI_QUESTION_MAX = 1000;
 
 
