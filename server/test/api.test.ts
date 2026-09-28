@@ -1552,6 +1552,89 @@ describe('support tickets', () => {
   });
 });
 
+describe('several accounts', () => {
+  /** a tiny browser cookie jar: set-cookie in, cookie header out */
+  function jar() {
+    const cookies = new Map<string, string>();
+    const req = async (method: string, url: string, payload?: object) => {
+      const r = await app.inject({
+        method: method as 'GET',
+        url,
+        payload,
+        remoteAddress: `10.9.${Math.floor(++ipSeq / 250)}.${ipSeq % 250}`,
+        headers: { cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') },
+      });
+      const set = r.headers['set-cookie'];
+      for (const c of Array.isArray(set) ? set : set ? [set] : []) {
+        const [pair, ...attrs] = c.split(';');
+        const [k, v = ''] = pair!.split('=');
+        if (!v || attrs.some((a) => /expires=Thu, 01 Jan 1970/i.test(a) || /max-age=0\b/i.test(a))) cookies.delete(k!);
+        else cookies.set(k!, v);
+      }
+      return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
+    };
+    return { req, cookies };
+  }
+
+  it('adds accounts, switches between them and logs out into the next one', async () => {
+    const b = jar();
+    const first = await b.req('POST', '/api/auth/register', { username: 'multi1', password: 'secret123', firstName: 'M1' });
+    expect(first.status).toBe(200);
+
+    expect((await b.req('POST', '/api/auth/accounts/add')).status).toBe(200);
+    expect((await b.req('GET', '/api/auth/me')).status).toBe(401);
+    const waiting = await b.req('GET', '/api/auth/accounts');
+    expect(waiting.body.map((a: any) => [a.username, a.current])).toEqual([['multi1', false]]);
+
+    const second = await b.req('POST', '/api/auth/register', { username: 'multi2', password: 'secret123', firstName: 'M2' });
+    expect(second.status).toBe(200);
+    let list = await b.req('GET', '/api/auth/accounts');
+    expect(list.body.map((a: any) => [a.username, a.current])).toEqual([
+      ['multi2', true],
+      ['multi1', false],
+    ]);
+
+    // the account that is not open shows its unread messages
+    const before = list.body[1].unread;
+    const chat = await b.req('POST', '/api/chats/private', { userId: first.body.id });
+    await b.req('POST', `/api/chats/${chat.body.id}/messages`, { text: 'hi', clientId: 'multi-1' });
+    list = await b.req('GET', '/api/auth/accounts');
+    expect(list.body[1].unread).toBe(before + 1);
+
+    expect((await b.req('POST', '/api/auth/accounts/switch', { userId: first.body.id })).status).toBe(200);
+    expect((await b.req('GET', '/api/auth/me')).body.username).toBe('multi1');
+    list = await b.req('GET', '/api/auth/accounts');
+    expect(list.body.map((a: any) => [a.username, a.current])).toEqual([
+      ['multi1', true],
+      ['multi2', false],
+    ]);
+    expect((await b.req('POST', '/api/auth/accounts/switch', { userId: 999999 })).status).toBe(404);
+
+    // signing in again to an account that is already here does not duplicate it
+    await b.req('POST', '/api/auth/accounts/add');
+    await b.req('POST', '/api/auth/login', { username: 'multi2', password: 'secret123' });
+    list = await b.req('GET', '/api/auth/accounts');
+    expect(list.body.map((a: any) => a.username)).toEqual(['multi2', 'multi1']);
+
+    // three accounts without premium
+    await b.req('POST', '/api/auth/accounts/add');
+    await b.req('POST', '/api/auth/register', { username: 'multi3', password: 'secret123', firstName: 'M3' });
+    const tooMany = await b.req('POST', '/api/auth/accounts/add');
+    expect(tooMany.status).toBe(403);
+    expect(tooMany.body.error).toBe('accounts_limit');
+
+    const out = await b.req('POST', '/api/auth/logout');
+    expect(out.body.switched).toBe(true);
+    expect((await b.req('GET', '/api/auth/me')).body.username).toBe('multi2');
+    await b.req('POST', '/api/auth/logout');
+    expect((await b.req('GET', '/api/auth/me')).body.username).toBe('multi1');
+    const last = await b.req('POST', '/api/auth/logout');
+    expect(last.body.switched).toBe(false);
+    expect((await b.req('GET', '/api/auth/me')).status).toBe(401);
+    expect((await b.req('GET', '/api/auth/accounts')).body).toEqual([]);
+  });
+});
+
 describe('interface labels', () => {
   it('lets the admin replace texts, applies server ones at once and brings the defaults back', async () => {
     const r = await login('admin', 'adminpass');

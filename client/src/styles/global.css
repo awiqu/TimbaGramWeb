@@ -6226,6 +6226,62 @@ button.contact-row:hover {
   padding: 0;
 }
 
+/* ================= several accounts ================= */
+.account-row .ios-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.account-row.add {
+  color: var(--accent);
+}
+.account-add-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.auth-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 20px;
+}
+.auth-accounts-caption {
+  margin: 12px 4px 2px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--text-2);
+}
+.auth-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--bg-2);
+  text-align: left;
+}
+.auth-account:hover {
+  background: var(--hover);
+}
+.auth-account-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.auth-account-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ================= admin: labels ================= */
 .labels-tab {
   max-width: 760px;

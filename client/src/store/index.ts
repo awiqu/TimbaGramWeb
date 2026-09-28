@@ -1,4 +1,5 @@
 import type {
+  AccountDTO,
   AppStatus,
   BankInfo,
   ChatDTO,
@@ -94,6 +95,8 @@ interface State {
   bankTransferTo: UserDTO | null;
   /** the admin changed the version after this tab loaded */
   updateAvailable: string | null;
+  /** every account signed in on this browser, the open one first */
+  accounts: AccountDTO[];
   toasts: Toast[];
 }
 
@@ -131,6 +134,7 @@ export const useStore = create<State>(() => ({
   drafts: loadDrafts(),
   bankTransferTo: null,
   updateAvailable: null,
+  accounts: [],
   toasts: [],
 }));
 
@@ -224,10 +228,43 @@ export function updatePrefs(patch: Prefs) {
 
 export async function logout() {
   if (st().me?.impersonator) return returnToAdmin();
-  // a different account may log in on this browser next: don't leave it subscribed
-  await import('../lib/push').then((p) => p.disablePush()).catch(() => {});
-  await post('/api/auth/logout').catch(() => {});
+  await loadAccounts();
+  // a different account may log in on this browser next: don't leave it subscribed;
+  // with another account signed in, the subscription moves over to it after the reload
+  if (st().accounts.length < 2) await import('../lib/push').then((p) => p.disablePush()).catch(() => {});
+  const r = await post<{ switched?: boolean }>('/api/auth/logout').catch(() => null);
+  if (r?.switched) return location.assign('/');
   resetSession();
+}
+
+// ---------- several accounts ----------
+export async function loadAccounts() {
+  try {
+    set({ accounts: await get<AccountDTO[]>('/api/auth/accounts') });
+  } catch {
+    /* offline: keep what we have */
+  }
+}
+
+/** The open account waits in the list, the login page opens for another one. */
+export async function addAccount() {
+  try {
+    await post('/api/auth/accounts/add');
+    location.assign('/');
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+/** The page reloads into the other account: nothing of the current one stays in memory. */
+export async function switchAccount(userId: number) {
+  try {
+    await post('/api/auth/accounts/switch', { userId });
+    location.assign('/');
+  } catch (e) {
+    toastError(e);
+    void loadAccounts();
+  }
 }
 
 /** The global admin signs in as another user; the page reloads into their account. */

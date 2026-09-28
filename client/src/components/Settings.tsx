@@ -44,6 +44,7 @@ import {
 } from '../lib/push';
 import { ACCENTS, COLOR_THEMES, WALLPAPERS, resolvedTheme } from '../lib/theme';
 import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useIsPremium, useStore } from '../store';
+import { AccountsGroup } from './Accounts';
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { GamesHome } from './games/Games';
@@ -199,6 +200,7 @@ function SettingsHome() {
           {me.phone ? `${formatPhone(me.phone)} · ` : ''}@{me.username}
         </div>
       </div>
+      <AccountsGroup />
       <Group>
         <Row
           icon={<Wallet size={19} />}

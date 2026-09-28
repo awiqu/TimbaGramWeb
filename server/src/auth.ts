@@ -12,6 +12,8 @@ import { txt } from './strings.js';
 export const SESSION_COOKIE = 'tg_session';
 /** the admin's own session while they are signed in as somebody else */
 export const ADMIN_RETURN_COOKIE = 'tg_admin_return';
+/** the other accounts signed in on this browser: their session tokens, "." separated */
+export const ACCOUNTS_COOKIE = 'tg_accounts';
 
 export interface SessionRow {
   id: string;
@@ -108,6 +110,17 @@ export function setSessionCookie(reply: FastifyReply, token: string, name = SESS
     sameSite: 'lax',
     maxAge: config.sessionDays * 86400,
   });
+}
+
+/** Tokens of the other accounts waiting on this browser; invalid entries are left for the caller to drop. */
+export function readAccounts(req: FastifyRequest): string[] {
+  return (req.cookies[ACCOUNTS_COOKIE] ?? '').split('.').filter(Boolean);
+}
+
+export function writeAccounts(reply: FastifyReply, tokens: string[]) {
+  const unique = [...new Set(tokens)];
+  if (unique.length) setSessionCookie(reply, unique.join('.'), ACCOUNTS_COOKIE);
+  else reply.clearCookie(ACCOUNTS_COOKIE, { path: '/' });
 }
 
 export async function seedAdmin() {
