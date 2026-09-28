@@ -51,6 +51,7 @@ import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { GamesHome } from './games/Games';
 import { CasinoHome } from './Casino';
+import { PvpHome, PvpMatch } from './Pvp';
 import { PremiumBadge, PremiumScreen, PremiumStar } from './Premium';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
 import { useNotificationsUnread } from '../lib/notifications';
@@ -76,6 +77,8 @@ export default function Settings() {
     supportNew: 'support',
     supportTicket: 'support',
     stickerPack: 'stickers',
+    pvp: 'games',
+    pvpMatch: 'pvp',
   };
   const back = () => ui.setSidebar(parent[view] ?? 'settings');
   const titles: Record<string, string> = {
@@ -98,6 +101,8 @@ export default function Settings() {
     casino: t.casino.title,
     stickers: t.stickers.title,
     stickerPack: t.stickers.title,
+    pvp: t.pvp.title,
+    pvpMatch: t.pvp.title,
     support: t.support.button,
     supportNew: t.tickets.new,
     supportTicket: t.tickets.ticketTitle(ticketId ?? 0),
@@ -140,6 +145,8 @@ export default function Settings() {
         {view === 'casino' && <CasinoHome />}
         {view === 'stickers' && <StickersSettings />}
         {view === 'stickerPack' && <StickerPackEditor />}
+        {view === 'pvp' && <PvpHome />}
+        {view === 'pvpMatch' && <PvpMatch />}
         {view === 'support' && <SupportHome />}
         {view === 'supportNew' && <SupportNew />}
         {view === 'supportTicket' && <SupportTicket />}

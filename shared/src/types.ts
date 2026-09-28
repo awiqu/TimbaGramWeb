@@ -697,6 +697,8 @@ export type BankOpKind =
   | 'promo_payout'
   /** a round in the Казино: the win minus the bet */
   | 'casino'
+  /** a multiplayer game on ТК (duel, dice): the stake or the win */
+  | 'pvp'
   /** the weekly bonus of ТимбаГрам Премиум */
   | 'premium_bonus';
 
@@ -820,4 +822,52 @@ export interface AdminBankOverview {
   settings: BankSettings;
   accounts: AdminBankAccount[];
   promos: AdminBankPromo[];
+}
+
+// ---------- multiplayer games on ТК ----------
+
+export type PvpGame = 'duel' | 'dice';
+/** pending: the invite waits for an answer; active: both stakes are held; the rest are over */
+export type PvpStatus = 'pending' | 'active' | 'finished' | 'declined' | 'cancelled' | 'expired';
+/** duel: shoot with the current chance, aim (+chance) or knock the other's aim back to the base */
+export type DuelAction = 'shoot' | 'aim' | 'knock';
+
+export interface PvpMove {
+  by: number;
+  action: DuelAction | 'roll';
+  /** shoot: the chance it had, % */
+  chance?: number;
+  hit?: boolean;
+  /** dice: 1…6 */
+  roll?: number;
+  /** dice: the round it was rolled in (ties are rolled again) */
+  round?: number;
+  /** the server made it because the player ran out of time */
+  auto?: boolean;
+  at: number;
+}
+
+export interface PvpMatchDTO {
+  id: number;
+  game: PvpGame;
+  status: PvpStatus;
+  /** each player's stake, ТК; the winner takes both */
+  stake: number;
+  creator: UserDTO;
+  opponent: UserDTO;
+  /** duel: whose move it is */
+  turn: number | null;
+  /** pending: when the invite expires; active: when the move (or dice round) times out */
+  deadline: number | null;
+  /** duel: every player's chance to hit, % */
+  aim: Record<number, number>;
+  /** dice: the current round and what was rolled in it so far */
+  round: number;
+  rolls: Record<number, number>;
+  moves: PvpMove[];
+  winnerId: number | null;
+  /** the loser gave up or ran out of time */
+  forfeit: boolean;
+  createdAt: number;
+  updatedAt: number;
 }

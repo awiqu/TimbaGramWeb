@@ -469,6 +469,14 @@ export const casinoRouletteSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('dozen'), value: z.union([z.literal(1), z.literal(2), z.literal(3)]), amount: casinoAmount }),
   z.object({ type: z.enum(['red', 'black', 'even', 'odd', 'low', 'high']), amount: casinoAmount }),
 ]);
+export const pvpCreateSchema = z.object({
+  game: z.enum(['duel', 'dice']),
+  userId: z.number().int().positive(),
+  stake: casinoAmount,
+});
+
+export const pvpMoveSchema = z.object({ action: z.enum(['shoot', 'aim', 'knock', 'roll']) });
+
 /** Надписи из админ-панели: новый текст или null — вернуть исходный */
 export const adminLabelsSchema = z.object({
   set: z

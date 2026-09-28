@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../strings';
-import { type Dir, GameBar, rand, useBest, useDirections } from './common';
+import { type Dir, GameBar, Joystick, rand, useBest, useDirections } from './common';
 
 const css = (name: string, fallback: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -265,7 +265,7 @@ export function Snake() {
       <GameBar left={t.games.score(score)} right={`🏆 ${best}`} onRestart={restart} />
       <div className="game-status">{over ? t.games.gameOver : ''}</div>
       <canvas ref={canvas} width={SN * 18} height={SN * 18} className="game-canvas square" onPointerDown={() => (s.current.started = true)} />
-      <Pad onDir={onDir} />
+      <Joystick onDir={onDir} />
     </div>
   );
 }

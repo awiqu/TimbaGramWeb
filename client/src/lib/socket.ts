@@ -29,6 +29,7 @@ import { bindGroupCallEvents } from './groupCall';
 import { bindSupportEvents } from './support';
 import { bindNotificationEvents } from './notifications';
 import { bindStickerEvents } from './stickers';
+import { bindPvpEvents } from './pvp';
 import { prefetchLabels } from './labels';
 
 let socket: Socket | null = null;
@@ -123,6 +124,7 @@ export function connectSocket() {
   bindSupportEvents(s);
   bindNotificationEvents(s);
   bindStickerEvents(s);
+  bindPvpEvents(s);
   s.on(EV.appStatus, (status: AppStatus) => {
     const st = useStore.getState();
     const prev = st.status;

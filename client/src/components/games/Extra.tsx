@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../strings';
-import { GameBar, rand, shuffle, useBest } from './common';
+import { GameBar, Joystick, type Stick, rand, shuffle, useBest } from './common';
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -16,6 +16,7 @@ export function Breakout() {
   const [lives, setLives] = useState(3);
   const [level, setLevel] = useState(1);
   const [best, submit] = useBest('breakout');
+  const stick = useRef<Stick>({ x: 0, y: 0 });
   const state = useRef({
     paddle: AW / 2,
     ball: { x: AW / 2, y: AH - 60, vx: 0, vy: 0 },
@@ -77,6 +78,7 @@ export function Breakout() {
       const dt = Math.min(2, (now - last) / 16.67);
       last = now;
       const b = s.ball;
+      if (stick.current.x) s.paddle = Math.max(34, Math.min(AW - 34, s.paddle + stick.current.x * 9 * dt));
       if (s.stuck) {
         b.x = s.paddle;
         b.y = AH - 40;
@@ -175,6 +177,7 @@ export function Breakout() {
     <div className="game">
       <GameBar left={`${t.games.score(score)} · ${'❤️'.repeat(Math.max(0, lives))}`} right={`${t.games.levelShort(level)} · 🏆 ${best}`} onRestart={restart} />
       <canvas ref={canvas} width={AW} height={AH} className="game-canvas" />
+      <Joystick horizontal onMove={(v) => (stick.current = v)} />
     </div>
   );
 }

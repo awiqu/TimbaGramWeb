@@ -3,16 +3,17 @@ import { type ComponentType, Suspense, lazy, useState } from 'react';
 import { ui, useIsPremium } from '../../store';
 import { t } from '../../strings';
 import { PremiumStar } from '../Premium';
+import { PvpBanner } from '../Pvp';
 import { Modal, Spinner } from '../ui';
 import { Flappy, Game2048, Snake } from './Arcade';
 import { Connect4, Fifteen, Memory, Minesweeper, TicTacToe } from './Board';
 import { Clicker, Guess, Hangman, Reaction, Rps } from './Casual';
 import { Battleship, Breakout, Stack, Sudoku } from './Extra';
-import { PaperIo } from './Paper';
 import { Tetris } from './Tetris';
 
-// three.js is big: Helix Jump loads it only when opened
+// three.js is big: the 3D games load it only when opened
 const HelixJump = lazy(() => import('./Helix'));
+const PaperIo = lazy(() => import('./Paper'));
 
 const GAMES: { id: string; icon: string; color: string; C: ComponentType }[] = [
   { id: 'helix', icon: '🌀', color: '#ff5f9e', C: HelixJump },
@@ -54,6 +55,7 @@ export function GamesHome() {
           <span className="btn small prem-pay-btn">{t.premium.getPremium}</span>
         </button>
       )}
+      <PvpBanner />
       <div className="games-grid">
         {GAMES.map((g) => {
           const [name, desc] = t.games.list[g.id]!;
