@@ -16,7 +16,7 @@ function linkState(l: InviteLinkDTO): string {
   if (l.revoked) return t.invites.revoked;
   if (l.usageLimit !== null && l.uses >= l.usageLimit) return t.invites.usedUp;
   if (l.expiresAt !== null && l.expiresAt <= Date.now()) return t.invites.expired;
-  return l.expiresAt ? t.invites.until(dateTime(l.expiresAt)) : t.invites.never;
+  return l.expiresAt ? t.invites.until(dateTime(l.expiresAt)) : t.invites.forever;
 }
 
 async function copyLink(token: string, done = t.invites.copied) {

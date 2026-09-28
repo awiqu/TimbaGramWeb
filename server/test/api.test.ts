@@ -2147,6 +2147,7 @@ describe('ссылки-приглашения, заявки, статистик�
     expect(st.joins30).toBe(3);
     expect(st.leaves30).toBe(1);
     expect(st.growth7).toBe(2);
+    expect(st.days.at(-1).messages).toBe(1);
     const p = st.posts.find((x: { message: { id: number } }) => x.message.id === post.id);
     expect(p.views).toBe(2);
     expect(p.shares).toBe(1);

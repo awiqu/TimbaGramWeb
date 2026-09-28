@@ -34,7 +34,7 @@ export function chatStats(chat: ChatRow, viewer: UserRow, tzOffset: number): Cha
     (
       db
         .prepare(
-          `SELECT (created_at - @from) / ${DAY} d, COUNT(*) c FROM messages
+          `SELECT CAST((created_at - @from) / ${DAY} AS INTEGER) d, COUNT(*) c FROM messages
            WHERE chat_id = @chat AND created_at >= @from AND kind != 'service' AND thread_id IS NULL GROUP BY d`,
         )
         .all({ chat: chat.id, from }) as { d: number; c: number }[]
