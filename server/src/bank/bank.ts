@@ -183,6 +183,41 @@ export function playRound(u: UserRow, bet: number, win: number, message: string)
   return balanceOfUser(u);
 }
 
+/**
+ * A multiplayer game starts: both players put in the stake at once, or nobody does. Throws with
+ * `who` = the player who cannot pay, so the caller can tell whose balance was short.
+ */
+export function pvpTakeStakes(a: UserRow, b: UserRow, stake: number, message: string) {
+  for (const u of [a, b]) {
+    try {
+      requireActive(u);
+    } catch (e) {
+      throw Object.assign(e as HttpError, { who: u.id });
+    }
+  }
+  db.transaction(() => {
+    for (const [u, peer] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      if (spendable(u.id) < stake) {
+        throw Object.assign(new HttpError(400, 'insufficient_funds', txt.bank.insufficient), { who: u.id });
+      }
+      move(u.id, -stake);
+      addOp(u.id, 'pvp', -stake, peer, message);
+    }
+  })();
+}
+
+/** The pot of a multiplayer game goes to the winner (or a stake back to each player). */
+export function pvpPay(u: UserRow, amount: number, peer: UserRow, message: string) {
+  ensureAccount(u);
+  db.transaction(() => {
+    move(u.id, amount);
+    addOp(u.id, 'pvp', amount, peer, message);
+  })();
+}
+
 export function buyJoke(u: UserRow) {
   requireActive(u);
   const price = bankSettings().jokePrice;

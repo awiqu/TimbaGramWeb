@@ -78,6 +78,17 @@ export const SLOT_SYMBOLS = ['🍒', '🍋', '🍇', '🔔', '⭐', '💎', '7�
 export const ROULETTE_RED = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
 export const AI_QUESTION_MAX = 1000;
 
+/** Multiplayer games on ТК: the duel's chances to hit, %, and the timers */
+export const DUEL_BASE_CHANCE = 30;
+export const DUEL_AIM_STEP = 20;
+export const DUEL_MAX_CHANCE = 90;
+/** a duel move (or a dice round) not made in time: the duel is lost, the die is rolled by the server */
+export const PVP_TURN_MS = 3 * 60_000;
+/** an invite nobody answered is gone after this long */
+export const PVP_INVITE_MS = 15 * 60_000;
+/** open invites one player may have sent at a time */
+export const PVP_MAX_OPEN = 5;
+
 
 
 /** Socket.IO event names (server -> client) */
@@ -110,6 +121,7 @@ export const EV = {
   groupCallLeft: 'gcall:left',
   groupCallSignal: 'gcall:signal',
   groupCallMedia: 'gcall:media',
+  pvp: 'pvp:update',
 } as const;
 
 /** an unanswered call stops ringing after this long */

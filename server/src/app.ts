@@ -9,6 +9,7 @@ import { importLegacyBank } from './bank/bank.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
 import { initNotifications } from './notifications.js';
+import { initPvp, startPvpTimer, stopPvpTimer } from './bank/pvp.js';
 import { applyServerLabels } from './labels.js';
 import { HttpError } from './errors.js';
 import adminRoutes from './routes/admin.js';
@@ -16,6 +17,7 @@ import bankRoutes from './routes/bank.js';
 import callRoutes from './routes/calls.js';
 import supportRoutes from './routes/support.js';
 import notificationRoutes from './routes/notifications.js';
+import pvpRoutes from './routes/pvp.js';
 import cardRoutes from './routes/cards.js';
 import authRoutes from './routes/auth.js';
 import chatRoutes from './routes/chats.js';
@@ -38,6 +40,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   applyServerLabels();
   await seedAdmin();
   initNotifications();
+  initPvp();
   importLegacyBank();
 
   const app = Fastify({
@@ -77,6 +80,9 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(callRoutes);
   await app.register(supportRoutes);
   await app.register(notificationRoutes);
+  await app.register(pvpRoutes);
+  startPvpTimer();
+  app.addHook('onClose', async () => stopPvpTimer());
 
   // Landing page lives in client/public/site; relative links there need the trailing slash
   app.get('/site', (_req, reply) => reply.redirect('/site/'));

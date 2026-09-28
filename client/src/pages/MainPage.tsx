@@ -9,6 +9,8 @@ import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
 import ChatView from '../components/ChatView';
 import InfoPanel from '../components/InfoPanel';
 import Sidebar from '../components/Sidebar';
+import { PvpInvitePopup } from '../components/Pvp';
+import { openMatch } from '../lib/pvp';
 import { Avatar, Modal } from '../components/ui';
 import { get, post } from '../lib/api';
 import { connectSocket, disconnectSocket, setNavigation } from '../lib/socket';
@@ -89,6 +91,15 @@ export default function MainPage() {
     navigate('/', { replace: true });
   }, [location.pathname, navigate]);
 
+  // /games/pvp/:id from a push of a multiplayer game
+  useEffect(() => {
+    const m = matchPath('/games/pvp/:id', location.pathname);
+    if (!m) return;
+    if (Number(m.params.id)) openMatch(Number(m.params.id));
+    else ui.setSidebar('pvp');
+    navigate('/', { replace: true });
+  }, [location.pathname, navigate]);
+
   // /u/:username deep links
   useEffect(() => {
     const m = matchPath('/u/:username', location.pathname);
@@ -136,6 +147,7 @@ export default function MainPage() {
     </div>
       <CallScreen />
       <GroupCallScreen />
+      <PvpInvitePopup />
     </div>
   );
 }
