@@ -696,7 +696,9 @@ export type BankOpKind =
   /** the cash (@admin): a promo code paid out */
   | 'promo_payout'
   /** a round in the Казино: the win minus the bet */
-  | 'casino';
+  | 'casino'
+  /** the weekly bonus of ТимбаГрам Премиум */
+  | 'premium_bonus';
 
 export type RouletteBet =
   | { type: 'number'; value: number; amount: number }
