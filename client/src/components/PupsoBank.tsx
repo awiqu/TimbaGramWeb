@@ -273,6 +273,8 @@ const opIcon = (op: BankOperation) =>
     <Bot size={20} />
   ) : op.kind === 'promo' ? (
     <Gift size={20} />
+  ) : op.kind === 'premium_bonus' ? (
+    <Coins size={20} />
   ) : (
     <Zap size={20} />
   );

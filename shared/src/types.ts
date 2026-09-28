@@ -662,8 +662,10 @@ export type BankOpKind =
   | 'promo_payout'
   /** a round in the Казино: the win minus the bet */
   | 'casino'
-  /** a multiplayer game on ТК (duel, dice): the stake, the win or a refund */
-  | 'pvp';
+  /** a multiplayer game on ТК (duel, dice): the stake or the win */
+  | 'pvp'
+  /** the weekly bonus of ТимбаГрам Премиум */
+  | 'premium_bonus';
 
 export type RouletteBet =
   | { type: 'number'; value: number; amount: number }

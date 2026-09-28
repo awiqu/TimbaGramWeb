@@ -5,7 +5,7 @@ import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { seedAdmin } from './auth.js';
-import { importLegacyBank } from './bank/bank.js';
+import { importLegacyBank, initPremiumBonus } from './bank/bank.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
 import { initNotifications } from './notifications.js';
@@ -42,6 +42,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   initNotifications();
   initPvp();
   importLegacyBank();
+  initPremiumBonus();
 
   const app = Fastify({
     logger: opts.logger ? { level: 'info' } : false,

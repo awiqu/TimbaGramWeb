@@ -11,7 +11,7 @@ import type {
   BankSettings,
   TopupKind,
 } from '@timba/shared';
-import { ADMIN_USERNAME, PREMIUM_DAYS, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
+import { ADMIN_USERNAME, PREMIUM_DAYS, PREMIUM_WEEKLY_BONUS, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
 import { db, now } from '../db.js';
@@ -22,6 +22,7 @@ import { type UserRow, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
 import { JOKES } from './jokes.js';
 import { extendPremium } from '../premium.js';
+import { notify } from '../notifications.js';
 
 /**
  * ТимбаКоины. Every user has an account keyed by their user id. There is no common cash: bought
@@ -594,4 +595,63 @@ export function pendingTopups() {
     user: users.has(r.user_id) ? userDTO(users.get(r.user_id)!, { self: true }) : null,
     createdAt: r.created_at,
   }));
+}
+
+// ---------- weekly bonus of ТимбаГрам Премиум ----------
+
+const WEEK = 7 * 86400_000;
+
+/**
+ * premium_bonus.last_at is when the user last got the bonus. The table lives outside the numbered
+ * migrations, so it never collides with a migration added elsewhere.
+ */
+export function initPremiumBonus() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS premium_bonus (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      last_at INTEGER NOT NULL
+    );
+  `);
+}
+
+/**
+ * Pay the weekly bonus if the premium is active and a week has passed since the last one (or there
+ * was none): the first one comes on the day the premium starts. Returns true when it was paid.
+ */
+export function payPremiumBonus(userId: number): boolean {
+  const u = getUserRow(userId);
+  if (!u?.premium_until || u.premium_until <= now()) return false;
+  ensureAccount(u);
+  const paid = db.transaction(() => {
+    const last = db.prepare('SELECT last_at FROM premium_bonus WHERE user_id = ?').get(u.id) as { last_at: number } | undefined;
+    if (last && last.last_at + WEEK > now()) return false;
+    db.prepare(
+      'INSERT INTO premium_bonus (user_id, last_at) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET last_at = excluded.last_at',
+    ).run(u.id, now());
+    move(u.id, PREMIUM_WEEKLY_BONUS);
+    addOp(u.id, 'premium_bonus', PREMIUM_WEEKLY_BONUS, null, txt.premium.weeklyBonusOp);
+    return true;
+  })();
+  if (paid) notify('bank', u.id, txt.premium.weeklyBonus(PREMIUM_WEEKLY_BONUS, balanceOfUser(u)));
+  return paid;
+}
+
+/** Everybody with an active premium whose bonus is due. */
+export function payDuePremiumBonuses() {
+  const t = now();
+  const ids = db
+    .prepare(
+      `SELECT u.id FROM users u LEFT JOIN premium_bonus b ON b.user_id = u.id
+       WHERE u.premium_until > ? AND (b.last_at IS NULL OR b.last_at <= ?)`,
+    )
+    .all(t, t - WEEK) as { id: number }[];
+  for (const { id } of ids) payPremiumBonus(id);
+}
+
+let bonusTimer: ReturnType<typeof setInterval> | null = null;
+
+export function startPremiumBonusTimer() {
+  if (bonusTimer) return;
+  payDuePremiumBonuses();
+  bonusTimer = setInterval(payDuePremiumBonuses, 600_000);
 }

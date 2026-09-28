@@ -5,6 +5,8 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
+import { PREMIUM_WEEKLY_BONUS } from '@timba/shared';
+import { payDuePremiumBonuses } from '../src/bank/bank.js';
 
 let app: FastifyInstance;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-test-'));
@@ -1245,7 +1247,7 @@ describe('PupsoBank top-ups', () => {
 });
 
 describe('ТимбаГрам Премиум', () => {
-  it('is paid like a top-up: the admin confirms a month, the badge shows, balance stays', async () => {
+  it('is paid like a top-up: the admin confirms a month, the badge shows, the weekly bonus comes', async () => {
     const r = await login('admin', 'adminpass');
     const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
     const u = await register('prem_a');
@@ -1266,7 +1268,8 @@ describe('ТимбаГрам Премиум', () => {
 
     const before = (await u.req('GET', '/api/bank')).body.balance;
     expect((await admin.req('POST', `/api/admin/bank/topups/${t.body.id}/approve`)).body.status).toBe('approved');
-    expect((await u.req('GET', '/api/bank')).body.balance).toBe(before);
+    // the first weekly bonus comes on the day of the purchase
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(before + PREMIUM_WEEKLY_BONUS);
     const me = (await u.req('GET', '/api/auth/me')).body;
     expect(me.premium).toBe(true);
     expect(me.premiumUntil).toBeGreaterThan(Date.now() + 29 * 86400_000);
@@ -1280,6 +1283,44 @@ describe('ТимбаГрам Премиум', () => {
     expect((await u.req('GET', '/api/auth/me')).body).toMatchObject({ premium: false, premiumUntil: null });
     expect((await admin.req('GET', `/api/admin/users/${u.id}`)).body.premiumUntil).toBeNull();
     await premiumTerms(admin, await register('prem_c'));
+  });
+
+  it('pays the weekly bonus once a week while the premium is active', async () => {
+    const admin = await sharedAdmin();
+    const u = await register('prem_bonus');
+    const balance = async () => (await u.req('GET', '/api/bank')).body.balance as number;
+    const start = await balance();
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 30, notify: false });
+    expect(await balance()).toBe(start + PREMIUM_WEEKLY_BONUS);
+    expect((await u.req('GET', '/api/bank/history')).body.items[0]).toMatchObject({ kind: 'premium_bonus', amount: PREMIUM_WEEKLY_BONUS });
+    const note = (await u.req('GET', '/api/notifications/bank')).body as { text: string }[];
+    expect(note.some((n) => n.text.includes(`+${PREMIUM_WEEKLY_BONUS} ТК`))).toBe(true);
+
+    // extending within the week pays nothing more; the timer neither
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 30, notify: false });
+    payDuePremiumBonuses();
+    expect(await balance()).toBe(start + PREMIUM_WEEKLY_BONUS);
+
+    // a week later the next one comes
+    const real = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(real + 7 * 86400_000 + 1000);
+    try {
+      payDuePremiumBonuses();
+      payDuePremiumBonuses();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await balance()).toBe(start + 2 * PREMIUM_WEEKLY_BONUS);
+
+    // no premium, no bonus
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'remove', notify: false });
+    const spy2 = vi.spyOn(Date, 'now').mockReturnValue(real + 15 * 86400_000);
+    try {
+      payDuePremiumBonuses();
+    } finally {
+      spy2.mockRestore();
+    }
+    expect(await balance()).toBe(start + 2 * PREMIUM_WEEKLY_BONUS);
   });
 });
 
@@ -1348,7 +1389,9 @@ describe('Казино', () => {
     expect((await u.req('POST', '/api/casino/slots', { amount: 1 })).status).toBe(403);
     await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 1, notify: false });
     expect((await u.req('POST', '/api/casino/slots', { amount: 0 })).status).toBe(400);
-    expect((await u.req('POST', '/api/casino/slots', { amount: 11 })).status).toBe(400);
+    // more than the balance (the start one plus the first weekly bonus)
+    const rich = (await u.req('GET', '/api/bank')).body.balance as number;
+    expect((await u.req('POST', '/api/casino/slots', { amount: rich + 1 })).status).toBe(400);
     expect((await u.req('POST', '/api/casino/roulette', { type: 'number', value: 37, amount: 1 })).status).toBe(400);
 
     let balance = (await u.req('GET', '/api/bank')).body.balance as number;
@@ -1860,6 +1903,8 @@ describe('multiplayer games on ТК', () => {
     const { admin, p1, p2 } = await setup('duel_a', 'duel_b');
     expect((await p1.req('POST', '/api/pvp', { game: 'duel', userId: p2.id, stake: 30 })).body.error).toBe('premium_required');
     await admin.req('POST', `/api/admin/users/${p1.id}/premium`, { action: 'give', days: 30, notify: false });
+    // Премиум brings its weekly bonus: start both from the same balance
+    await admin.req('POST', '/api/admin/bank/give', { userId: p1.id, amount: 100, set: true, notify: false });
     expect((await p1.req('POST', '/api/pvp', { game: 'duel', userId: p1.id, stake: 30 })).status).toBe(400);
     const inv = await p1.req('POST', '/api/pvp', { game: 'duel', userId: p2.id, stake: 30 });
     expect(inv.body).toMatchObject({ status: 'pending', stake: 30, game: 'duel' });
@@ -1902,6 +1947,8 @@ describe('multiplayer games on ТК', () => {
   it('dice: ties are rolled again, a missed move times out', async () => {
     const { admin, p1, p2 } = await setup('dice_a', 'dice_b');
     await admin.req('POST', `/api/admin/users/${p1.id}/premium`, { action: 'give', days: 30, notify: false });
+    // Премиум brings its weekly bonus: start both from the same balance
+    await admin.req('POST', '/api/admin/bank/give', { userId: p1.id, amount: 100, set: true, notify: false });
     expect((await p1.req('POST', '/api/pvp', { game: 'dice', userId: p2.id, stake: 500 })).body.error).toBe('insufficient_funds');
     await admin.req('POST', '/api/admin/bank/give', { userId: p1.id, amount: 900, notify: false });
     // not enough coins on the invited side
