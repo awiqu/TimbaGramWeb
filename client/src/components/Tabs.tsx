@@ -26,8 +26,9 @@ import { joinGroupCall, useGroupCall } from '../lib/groupCall';
 import { useSupport } from '../lib/support';
 import { type SidebarView, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { t } from '../strings';
+import { AccountsMenu, useOtherAccountsUnread } from './Accounts';
 import { NewCallLinkModal } from './GroupCallScreen';
-import { Avatar, Confirm, Modal, Spinner } from './ui';
+import { Avatar, Confirm, Modal, Spinner, useLongPress } from './ui';
 
 /** The four sections at the bottom of the sidebar, like Telegram on iPhone. */
 export const ROOT_VIEWS: SidebarView[] = ['contacts', 'calls', 'chats', 'settings'];
@@ -42,13 +43,18 @@ export function useSettingsBadge() {
   const support = useSupport((s) => s.unread);
   const admin = useSupport((s) => s.adminBadge);
   const isAdmin = useStore((s) => !!s.me?.isAdmin);
-  return bank + support + (isAdmin ? admin : 0);
+  const accounts = useOtherAccountsUnread();
+  return bank + support + (isAdmin ? admin : 0) + accounts;
 }
 
 export function TabBar() {
   const view = useStore((s) => s.sidebar);
   const unread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && c.unreadCount > 0 && !c.me.notificationsMuted).length);
   const settingsBadge = useSettingsBadge();
+  const impersonating = useStore((s) => !!s.me?.impersonator);
+  const [accountsMenu, setAccountsMenu] = useState<{ x: number; y: number } | null>(null);
+  // long press on "Настройки" switches the account, as in Telegram
+  const press = useLongPress((x, y) => !impersonating && setAccountsMenu({ x: Math.min(x, window.innerWidth - 250), y: y - 12 }));
   const tabs: [SidebarView, string, React.ReactNode][] = [
     ['contacts', t.tabs.contacts, <UserRound size={26} key="c" />],
     ['calls', t.tabs.calls, <Phone size={25} key="p" />],
@@ -58,7 +64,7 @@ export function TabBar() {
   return (
     <nav className="tab-bar">
       {tabs.map(([id, label, icon]) => (
-        <button key={id} className={view === id ? 'on' : ''} onClick={() => ui.setSidebar(id)}>
+        <button key={id} className={view === id ? 'on' : ''} onClick={() => ui.setSidebar(id)} {...(id === 'settings' ? press : {})}>
           <span className="tab-icon">
             {icon}
             {id === 'chats' && unread > 0 && <span className="tab-badge">{unread > 99 ? '99+' : unread}</span>}
@@ -67,6 +73,7 @@ export function TabBar() {
           <span>{label}</span>
         </button>
       ))}
+      {accountsMenu && <AccountsMenu x={accountsMenu.x} y={accountsMenu.y} onClose={() => setAccountsMenu(null)} />}
     </nav>
   );
 }

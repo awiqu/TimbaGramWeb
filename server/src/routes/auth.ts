@@ -1,6 +1,9 @@
 import {
   ADMIN_USERNAME,
+  type AccountDTO,
   EV,
+  MAX_ACCOUNTS,
+  MAX_ACCOUNTS_PREMIUM,
   type MeDTO,
   changePasswordSchema,
   loginSchema,
@@ -9,9 +12,12 @@ import {
   registerSchema,
   updateProfileSchema,
 } from '@timba/shared';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import {
+  ACCOUNTS_COOKIE,
   ADMIN_RETURN_COOKIE,
+  type Auth,
   SESSION_COOKIE,
   type SessionRow,
   assertAccess,
@@ -20,10 +26,12 @@ import {
   hashPassword,
   isAdmin,
   rateLimit,
+  readAccounts,
   requireAuth,
   resolveToken,
   setSessionCookie,
   verifyPassword,
+  writeAccounts,
 } from '../auth.js';
 import { db, now } from '../db.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
@@ -75,6 +83,45 @@ function openBankAccount(user: UserRow) {
   }
 }
 
+/** Unread messages of a signed-in account that is not open right now (chats with notifications on). */
+function accountUnread(userId: number): number {
+  const r = db
+    .prepare(
+      `SELECT COUNT(*) c FROM messages m JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
+       WHERE m.id > cm.last_read_id AND m.thread_id IS NULL AND (m.sender_id IS NULL OR m.sender_id != ?)
+       AND cm.notify_muted = 0 AND (cm.muted_until IS NULL OR cm.muted_until < ?)`,
+    )
+    .get(userId, userId, now()) as { c: number };
+  return r.c;
+}
+
+/** The other accounts of this browser that are still signed in, one per user, never the current one. */
+function stashedAccounts(req: FastifyRequest, current: Auth | null): { token: string; auth: Auth }[] {
+  const seen = new Set(current ? [current.user.id] : []);
+  const out: { token: string; auth: Auth }[] = [];
+  for (const token of readAccounts(req)) {
+    const auth = resolveToken(token);
+    if (!auth || auth.session.impersonator_id || seen.has(auth.user.id)) continue;
+    seen.add(auth.user.id);
+    out.push({ token, auth });
+  }
+  return out;
+}
+
+/** After a sign-in: the new account leaves the waiting list, an older session of the same user is closed. */
+function settleAccounts(req: FastifyRequest, reply: FastifyReply, userId: number) {
+  if (!req.cookies[ACCOUNTS_COOKIE]) return;
+  const rest = stashedAccounts(req, null).filter((a) => {
+    if (a.auth.user.id !== userId) return true;
+    deleteSession(a.auth.session.id);
+    return false;
+  });
+  writeAccounts(
+    reply,
+    rest.map((a) => a.token),
+  );
+}
+
 export default async function authRoutes(app: FastifyInstance) {
   app.get('/api/app/status', async () => appStatus());
 
@@ -93,6 +140,7 @@ export default async function authRoutes(app: FastifyInstance) {
       .run(body.username, body.firstName, body.lastName, await hashPassword(body.password), now(), body.phone || null);
     const user = getUserRow(Number(res.lastInsertRowid))!;
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
+    settleAccounts(req, reply, user.id);
     openBankAccount(user);
     return meDTO(user);
   });
@@ -106,14 +154,66 @@ export default async function authRoutes(app: FastifyInstance) {
     }
     assertAccess(user);
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
+    settleAccounts(req, reply, user.id);
     return meDTO(user);
   });
 
+  /** Signs out of the open account; the next account of this browser, if any, opens instead. */
   app.post('/api/auth/logout', async (req, reply) => {
     const auth = resolveToken(req.cookies[SESSION_COOKIE]);
     if (auth) deleteSession(auth.session.id);
-    reply.clearCookie(SESSION_COOKIE, { path: '/' });
     reply.clearCookie(ADMIN_RETURN_COOKIE, { path: '/' });
+    const [next, ...rest] = stashedAccounts(req, null);
+    writeAccounts(
+      reply,
+      rest.map((a) => a.token),
+    );
+    if (next) {
+      setSessionCookie(reply, next.token);
+      return { ok: true, switched: true };
+    }
+    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return { ok: true, switched: false };
+  });
+
+  /** Every account signed in on this browser, the open one first. Works signed out too (the login page lists them). */
+  app.get('/api/auth/accounts', async (req, reply): Promise<AccountDTO[]> => {
+    const current = resolveToken(req.cookies[SESSION_COOKIE]);
+    const stashed = stashedAccounts(req, current);
+    if (stashed.length !== readAccounts(req).length) {
+      writeAccounts(
+        reply,
+        stashed.map((a) => a.token),
+      );
+    }
+    const list: AccountDTO[] = [];
+    if (current) list.push({ ...userDTO(current.user, { self: true }), current: true, unread: 0 });
+    for (const a of stashed) list.push({ ...userDTO(a.auth.user, { self: true }), current: false, unread: accountUnread(a.auth.user.id) });
+    return list;
+  });
+
+  /** "Add account": the open account waits in the list, the browser shows the login page. */
+  app.post('/api/auth/accounts/add', { preHandler: requireAuth }, async (req, reply) => {
+    if (req.auth.session.impersonator_id) throw forbidden(txt.errors.accountsImpersonating);
+    const stashed = stashedAccounts(req, req.auth);
+    const limit = isPremium(req.auth.user) ? MAX_ACCOUNTS_PREMIUM : MAX_ACCOUNTS;
+    if (stashed.length + 1 >= limit) throw forbidden(txt.errors.accountsLimit(limit), 'accounts_limit');
+    writeAccounts(reply, [req.cookies[SESSION_COOKIE]!, ...stashed.map((a) => a.token)]);
+    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  /** Open another account of this browser; the one open now waits in the list. */
+  app.post('/api/auth/accounts/switch', async (req, reply) => {
+    const { userId } = parse(z.object({ userId: z.number().int() }), req.body);
+    const current = resolveToken(req.cookies[SESSION_COOKIE]);
+    if (current?.session.impersonator_id) throw forbidden(txt.errors.accountsImpersonating);
+    const stashed = stashedAccounts(req, current);
+    const target = stashed.find((a) => a.auth.user.id === userId);
+    if (!target) throw notFound(txt.errors.accountNotFound);
+    const rest = stashed.filter((a) => a !== target).map((a) => a.token);
+    writeAccounts(reply, current ? [req.cookies[SESSION_COOKIE]!, ...rest] : rest);
+    setSessionCookie(reply, target.token);
     return { ok: true };
   });
 
