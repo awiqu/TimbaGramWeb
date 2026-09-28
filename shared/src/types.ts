@@ -62,6 +62,9 @@ export interface AccountDTO extends UserDTO {
 
 export interface Prefs {
   theme?: 'light' | 'dark' | 'system';
+  /** id of a ready-made theme (accent color + chat background) */
+  colorTheme?: string;
+  /** legacy: accent color and chat background picked separately, mapped to the closest theme */
   accent?: string;
   wallpaper?: string;
   fontSize?: number;

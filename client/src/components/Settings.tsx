@@ -43,7 +43,7 @@ import {
   pushSupported,
   secureUrl,
 } from '../lib/push';
-import { ACCENTS, COLOR_THEMES, WALLPAPERS, resolvedTheme } from '../lib/theme';
+import { COLOR_THEMES, currentTheme, resolvedTheme } from '../lib/theme';
 import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useIsPremium, useStore } from '../store';
 import { AccountsGroup } from './Accounts';
 import { FoldersSettings } from './Folders';
@@ -395,8 +395,7 @@ function Appearance() {
   const prefs = useStore((s) => s.prefs);
   const theme = prefs.theme ?? 'system';
   const dark = resolvedTheme(prefs) === 'dark';
-  const accent = prefs.accent ?? ACCENTS[0];
-  const wallpaper = prefs.wallpaper ?? 'default';
+  const current = currentTheme(prefs).id;
   const size = prefs.fontSize ?? 15;
   return (
     <div className="appearance">
@@ -474,11 +473,10 @@ function Appearance() {
         </div>
         <div className="theme-list">
           {COLOR_THEMES.map((th) => {
-            const wp = WALLPAPERS.find((w) => w.id === th.wallpaper) ?? WALLPAPERS[0]!;
-            const on = th.accent === accent && th.wallpaper === wallpaper;
+            const on = th.id === current;
             return (
-              <button key={th.id} className={`theme-item${on ? ' on' : ''}`} onClick={() => updatePrefs({ accent: th.accent, wallpaper: th.wallpaper })}>
-                <span className="theme-thumb" style={{ background: dark ? wp.dark : wp.light }}>
+              <button key={th.id} className={`theme-item${on ? ' on' : ''}`} onClick={() => updatePrefs({ colorTheme: th.id })}>
+                <span className="theme-thumb" style={{ background: dark ? th.dark : th.light }}>
                   <i className="in" />
                   <i className="out" style={{ background: `linear-gradient(90deg, ${th.accent}, color-mix(in srgb, ${th.accent} 70%, #7a5cff))` }} />
                 </span>
@@ -490,30 +488,6 @@ function Appearance() {
       </div>
       <div className="ios-footnote">{t.settings.colorThemeHint}</div>
 
-      <div className="ios-caption">{t.settings.accent}</div>
-      <div className="ios-group swatch-card">
-        <div className="swatches">
-          {ACCENTS.map((c) => (
-            <button key={c} className={`swatch${accent === c ? ' on' : ''}`} style={{ background: c }} onClick={() => updatePrefs({ accent: c })} aria-label={c} />
-          ))}
-        </div>
-      </div>
-
-      <div className="ios-caption">{t.settings.wallpaper}</div>
-      <div className="ios-group swatch-card">
-        <div className="wallpapers">
-          {WALLPAPERS.map((w) => (
-            <button
-              key={w.id}
-              className={`wallpaper${wallpaper === w.id ? ' on' : ''}`}
-              style={{ background: dark ? w.dark : w.light }}
-              onClick={() => updatePrefs({ wallpaper: w.id })}
-            >
-              <span>{w.name}</span>
-            </button>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
