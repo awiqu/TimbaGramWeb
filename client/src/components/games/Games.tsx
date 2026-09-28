@@ -3,6 +3,7 @@ import { type ComponentType, Suspense, lazy, useState } from 'react';
 import { ui, useIsPremium } from '../../store';
 import { t } from '../../strings';
 import { PremiumStar } from '../Premium';
+import { PvpBanner } from '../Pvp';
 import { Modal, Spinner } from '../ui';
 import { Flappy, Game2048, Snake } from './Arcade';
 import { Connect4, Fifteen, Memory, Minesweeper, TicTacToe } from './Board';
@@ -54,6 +55,7 @@ export function GamesHome() {
           <span className="btn small prem-pay-btn">{t.premium.getPremium}</span>
         </button>
       )}
+      <PvpBanner />
       <div className="games-grid">
         {GAMES.map((g) => {
           const [name, desc] = t.games.list[g.id]!;

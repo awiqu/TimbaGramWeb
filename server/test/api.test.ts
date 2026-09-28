@@ -1888,3 +1888,99 @@ describe('interface labels', () => {
     expect(JSON.parse(after.body).buildId).toBe(before + 1);
   });
 });
+
+describe('multiplayer games on ТК', () => {
+  const setup = async (a: string, b: string) => {
+    const admin = await sharedAdmin();
+    const p1 = await register(a);
+    const p2 = await register(b);
+    for (const p of [p1, p2]) await admin.req('POST', '/api/admin/bank/give', { userId: p.id, amount: 100, set: true, notify: false });
+    return { admin, p1, p2 };
+  };
+  const balance = async (c: Client) => (await c.req('GET', '/api/bank')).body.balance as number;
+
+  it('duel: invite needs Премиум, stakes go to the winner', async () => {
+    const { admin, p1, p2 } = await setup('duel_a', 'duel_b');
+    expect((await p1.req('POST', '/api/pvp', { game: 'duel', userId: p2.id, stake: 30 })).body.error).toBe('premium_required');
+    await admin.req('POST', `/api/admin/users/${p1.id}/premium`, { action: 'give', days: 30, notify: false });
+    // Премиум brings its weekly bonus: start both from the same balance
+    await admin.req('POST', '/api/admin/bank/give', { userId: p1.id, amount: 100, set: true, notify: false });
+    expect((await p1.req('POST', '/api/pvp', { game: 'duel', userId: p1.id, stake: 30 })).status).toBe(400);
+    const inv = await p1.req('POST', '/api/pvp', { game: 'duel', userId: p2.id, stake: 30 });
+    expect(inv.body).toMatchObject({ status: 'pending', stake: 30, game: 'duel' });
+    // one open game per pair; the inviter cannot accept for the other side
+    expect((await p1.req('POST', '/api/pvp', { game: 'dice', userId: p2.id, stake: 5 })).status).toBe(400);
+    expect((await p1.req('POST', `/api/pvp/${inv.body.id}/accept`)).status).toBe(403);
+    expect((await p2.req('GET', '/api/pvp')).body.some((m: { id: number }) => m.id === inv.body.id)).toBe(true);
+
+    let m = (await p2.req('POST', `/api/pvp/${inv.body.id}/accept`)).body;
+    expect(m.status).toBe('active');
+    expect(await balance(p1)).toBe(70);
+    expect(await balance(p2)).toBe(70);
+    expect(m.aim).toEqual({ [p1.id]: 30, [p2.id]: 30 });
+
+    const byId = { [p1.id]: p1, [p2.id]: p2 };
+    const waiting = byId[m.turn === p1.id ? p2.id : p1.id]!;
+    expect((await waiting.req('POST', `/api/pvp/${m.id}/move`, { action: 'shoot' })).status).toBe(400);
+    expect((await byId[m.turn]!.req('POST', `/api/pvp/${m.id}/move`, { action: 'roll' })).status).toBe(400);
+    // aim raises the own chance, knock resets the other's
+    const first = m.turn as number;
+    m = (await byId[first]!.req('POST', `/api/pvp/${m.id}/move`, { action: 'aim' })).body;
+    expect(m.aim[first]).toBe(50);
+    m = (await byId[m.turn]!.req('POST', `/api/pvp/${m.id}/move`, { action: 'knock' })).body;
+    expect(m.aim[first]).toBe(30);
+    for (let i = 0; i < 4; i++) m = (await byId[m.turn]!.req('POST', `/api/pvp/${m.id}/move`, { action: 'aim' })).body;
+    expect(m.aim[first]).toBe(70);
+    for (let i = 0; i < 4; i++) m = (await byId[m.turn]!.req('POST', `/api/pvp/${m.id}/move`, { action: 'aim' })).body;
+    expect(m.aim[first]).toBe(90);
+    for (let i = 0; i < 200 && m.status === 'active'; i++) {
+      m = (await byId[m.turn]!.req('POST', `/api/pvp/${m.id}/move`, { action: 'shoot' })).body;
+    }
+    expect(m.status).toBe('finished');
+    const winner = byId[m.winnerId]!;
+    const loser = winner === p1 ? p2 : p1;
+    expect(await balance(winner)).toBe(130);
+    expect(await balance(loser)).toBe(70);
+    expect((await winner.req('POST', `/api/pvp/${m.id}/move`, { action: 'shoot' })).status).toBe(400);
+  });
+
+  it('dice: ties are rolled again, a missed move times out', async () => {
+    const { admin, p1, p2 } = await setup('dice_a', 'dice_b');
+    await admin.req('POST', `/api/admin/users/${p1.id}/premium`, { action: 'give', days: 30, notify: false });
+    // Премиум brings its weekly bonus: start both from the same balance
+    await admin.req('POST', '/api/admin/bank/give', { userId: p1.id, amount: 100, set: true, notify: false });
+    expect((await p1.req('POST', '/api/pvp', { game: 'dice', userId: p2.id, stake: 500 })).body.error).toBe('insufficient_funds');
+    await admin.req('POST', '/api/admin/bank/give', { userId: p1.id, amount: 900, notify: false });
+    // not enough coins on the invited side
+    const big = await p1.req('POST', '/api/pvp', { game: 'dice', userId: p2.id, stake: 500 });
+    expect((await p2.req('POST', `/api/pvp/${big.body.id}/accept`)).body.error).toBe('insufficient_funds');
+    expect((await p2.req('POST', `/api/pvp/${big.body.id}/decline`)).body.status).toBe('declined');
+
+    const inv = await p1.req('POST', '/api/pvp', { game: 'dice', userId: p2.id, stake: 10 });
+    let m = (await p2.req('POST', `/api/pvp/${inv.body.id}/accept`)).body;
+    for (let i = 0; i < 100 && m.status === 'active'; i++) {
+      await p1.req('POST', `/api/pvp/${m.id}/move`, { action: 'roll' });
+      expect((await p1.req('POST', `/api/pvp/${m.id}/move`, { action: 'roll' })).status).toBe(400);
+      m = (await p2.req('POST', `/api/pvp/${m.id}/move`, { action: 'roll' })).body;
+    }
+    expect(m.status).toBe('finished');
+    const rolls = m.moves.filter((x: { round: number }) => x.round === m.round);
+    expect(rolls).toHaveLength(2);
+    expect(rolls[0].roll).not.toBe(rolls[1].roll);
+    const total = (await balance(p1)) + (await balance(p2));
+    expect(total).toBe(1100);
+
+    // a duel whose player does not move is lost by them
+    const { tickPvp } = await import('../src/bank/pvp.js');
+    const d = await p1.req('POST', '/api/pvp', { game: 'duel', userId: p2.id, stake: 5 });
+    const started = (await p2.req('POST', `/api/pvp/${d.body.id}/accept`)).body;
+    tickPvp(Date.now() + 10 * 60_000);
+    const over = (await p1.req('GET', `/api/pvp/${d.body.id}`)).body;
+    expect(over).toMatchObject({ status: 'finished', forfeit: true });
+    expect(over.winnerId).not.toBe(started.turn);
+    // an unanswered invite expires
+    const e = await p1.req('POST', '/api/pvp', { game: 'dice', userId: p2.id, stake: 5 });
+    tickPvp(Date.now() + 60 * 60_000);
+    expect((await p2.req('GET', `/api/pvp/${e.body.id}`)).body.status).toBe('expired');
+  });
+});
