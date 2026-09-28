@@ -7,6 +7,15 @@
  * Служебные сообщения в группах («X создал(а) группу») и тексты ошибок сервера
  * лежат в server/src/strings.ts.
  */
+/** 1 участник, 2 участника, 5 участников */
+const pl = (n: number, one: string, few: string, many: string) => {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+};
+
 export const t = {
   /** Язык для форматирования дат и времени */
   locale: 'ru-RU',
@@ -79,6 +88,7 @@ export const t = {
     membersShort: (n: number) => `${n} уч.`,
     newChat: 'Новый чат',
     newGroup: 'Новая группа',
+    newCall: 'Звонок по ссылке',
     newChannel: 'Новый канал',
     newMessage: 'Новое сообщение',
     typing: 'печатает…',
@@ -261,6 +271,25 @@ export const t = {
     noVoice: 'Нет голосовых и видеосообщений',
   },
 
+  gcall: {
+    title: 'Групповой звонок',
+    start: 'Начать звонок',
+    join: 'Присоединиться',
+    ongoing: 'Идёт групповой звонок',
+    you: 'Вы',
+    minimize: 'Свернуть',
+    participants: (n: number) => `${n} ${pl(n, 'участник', 'участника', 'участников')}`,
+    nowTalking: (n: number) => `сейчас ${pl(n, 'говорит', 'говорят', 'говорят')} ${n}`,
+    invitedBy: (name: string) => `Приглашает ${name}`,
+    newLink: 'Звонок по ссылке',
+    newLinkHint: 'Создайте ссылку и отправьте её тем, кого хотите позвать. Присоединиться сможет любой пользователь с этой ссылкой.',
+    linkTitle: 'Название',
+    linkTitlePlaceholder: 'Например, Семейный созвон',
+    createLink: 'Создать ссылку',
+    copy: 'Копировать',
+    share: 'Поделиться',
+    linkCopied: 'Ссылка скопирована',
+  },
   call: {
     call: 'Позвонить',
     video: 'Видео',
@@ -276,6 +305,11 @@ export const t = {
     camOff: 'Выключить камеру',
     camOn: 'Включить камеру',
     flip: 'Сменить камеру',
+    speaker: 'Динамик',
+    output: 'Звук',
+    screenOn: 'Экран',
+    screenOff: 'Остановить показ',
+    cameraReplaced: 'Вместо камеры показывается экран',
     peerMuted: 'микрофон выключен',
     noMic: 'Нет доступа к микрофону',
     noConnection: 'Нет связи с сервером',
@@ -1011,5 +1045,6 @@ export const t = {
     uploadNetwork: 'Ошибка сети при загрузке',
     uploadAborted: 'Загрузка отменена',
     needImage: 'Нужно изображение (JPG, PNG, WEBP, GIF)',
+    finishCallFirst: 'Сначала завершите текущий звонок',
   },
 };

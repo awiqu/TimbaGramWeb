@@ -12,7 +12,9 @@ import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import { toast, useStore } from '../store';
 import { t } from '../strings';
+import { useGroupCall } from './groupCall';
 import { getSocket } from './socket';
+import { type AudioOutput, listOutputs, nextOutput, phonePair } from './speaker';
 
 /**
  * One-to-one audio/video calls over WebRTC: the media goes straight between the two browsers
@@ -37,6 +39,12 @@ interface CallState {
   canFlip: boolean;
   /** the front camera is shown mirrored, like in a mirror */
   facing: 'user' | 'environment';
+  /** sending the screen instead of the camera */
+  screenOn: boolean;
+  peerScreenOn: boolean;
+  /** audio outputs the browser lets us choose and the chosen one (see speaker.ts) */
+  outputs: AudioOutput[];
+  sinkId: string;
   startedAt: number | null;
   local: MediaStream | null;
   remote: MediaStream | null;
@@ -53,6 +61,10 @@ const idle: CallState = {
   peerCamOn: false,
   canFlip: false,
   facing: 'user',
+  screenOn: false,
+  peerScreenOn: false,
+  outputs: [],
+  sinkId: '',
   startedAt: null,
   local: null,
   remote: null,
@@ -86,11 +98,11 @@ function signal(s: CallSignal) {
 }
 
 function sendMediaState() {
-  const { micOn, camOn } = get();
-  signal({ type: 'media', audio: micOn, video: camOn });
+  const { micOn, camOn, screenOn } = get();
+  signal({ type: 'media', audio: micOn, video: camOn || screenOn, screen: screenOn });
 }
 
-async function getMedia(video: boolean): Promise<MediaStream | null> {
+export async function getMedia(video: boolean): Promise<MediaStream | null> {
   try {
     return await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -182,7 +194,7 @@ function addLocalTracks() {
 async function onSignal(s: CallSignal) {
   if (!pc) return;
   if (s.type === 'media') {
-    set({ peerMicOn: s.audio, peerCamOn: s.video });
+    set({ peerMicOn: s.audio, peerCamOn: s.video, peerScreenOn: !!s.screen });
     return;
   }
   if (s.type === 'ice') {
@@ -255,8 +267,60 @@ function stopTone() {
 }
 
 // ---------- actions ----------
+export const screenShareSupported = () => !!navigator.mediaDevices?.getDisplayMedia;
+
+/** Ask the browser for a screen, window or tab; null when refused. */
+export async function getScreen(): Promise<MediaStreamTrack | null> {
+  try {
+    const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15 } }, audio: false });
+    return s.getVideoTracks()[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The screen goes out in place of the camera; stopping it (here or in the browser bar) leaves the video off. */
+export async function toggleScreen() {
+  const { local, screenOn, camOn } = get();
+  if (!local) return;
+  if (screenOn) return stopVideo(local);
+  const track = await getScreen();
+  if (!track) return;
+  if (get().status === 'idle') return track.stop();
+  track.onended = () => {
+    if (get().screenOn && get().local?.getVideoTracks().includes(track)) void stopVideo(get().local!);
+  };
+  await putVideoTrack(local, track);
+  set({ screenOn: true, camOn: false });
+  sendMediaState();
+  if (camOn) toast(t.call.cameraReplaced);
+}
+
+async function stopVideo(local: MediaStream) {
+  for (const tr of local.getVideoTracks()) {
+    tr.stop();
+    local.removeTrack(tr);
+  }
+  await videoSender?.replaceTrack(null);
+  set({ camOn: false, screenOn: false, local: new MediaStream(local.getTracks()) });
+  sendMediaState();
+}
+
+async function putVideoTrack(local: MediaStream, track: MediaStreamTrack) {
+  for (const old of local.getVideoTracks()) {
+    old.onended = null;
+    old.stop();
+    local.removeTrack(old);
+  }
+  local.addTrack(track);
+  if (videoSender) await videoSender.replaceTrack(track);
+  else if (pc && tracksAdded) videoSender = pc.addTrack(track, local); // renegotiates
+  set({ local: new MediaStream(local.getTracks()) });
+}
+
 export async function startCall(peer: UserDTO, video: boolean) {
   if (get().status !== 'idle') return;
+  if (useGroupCall.getState().status !== 'idle') return toast(t.errors.finishCallFirst, 'error');
   if (!callsSupported()) {
     toast(window.isSecureContext ? t.call.unsupported : t.voice.needHttps, 'error');
     return;
@@ -272,6 +336,7 @@ export async function startCall(peer: UserDTO, video: boolean) {
   }
   set({ local, camOn: local.getVideoTracks().length > 0 });
   void detectCameras();
+  void detectOutputs();
   socket.emit('call:start', { userId: peer.id, video }, (r: CallStartResult) => {
     if (!r.ok) {
       toast(r.error, 'error');
@@ -302,6 +367,7 @@ export async function acceptCall() {
   if (!local) return declineCall();
   set({ local, camOn: local.getVideoTracks().length > 0 });
   void detectCameras();
+  void detectOutputs();
   polite = true;
   createPeer();
   emit('call:accept', { callId });
@@ -320,6 +386,24 @@ export function hangup(reason: CallEndReason = 'ended') {
   reset();
 }
 
+/** Called once the microphone is allowed: only then does the browser name the outputs. */
+async function detectOutputs() {
+  const outputs = await listOutputs();
+  if (get().status === 'idle') return;
+  // a phone call starts on the earpiece when the browser can tell it apart, like a normal call
+  const pair = phonePair(outputs);
+  const sinkId = get().sinkId || (pair ? (get().video ? pair.speaker.id : pair.earpiece.id) : '');
+  set({ outputs: outputs.length > 1 ? outputs : [], sinkId });
+}
+
+export function switchOutput() {
+  const { outputs, sinkId } = get();
+  const next = nextOutput(outputs, sinkId);
+  if (!next) return;
+  set({ sinkId: next.id });
+  if (!phonePair(outputs)) toast(next.label);
+}
+
 export function toggleMic() {
   const { local, micOn } = get();
   local?.getAudioTracks().forEach((tr) => (tr.enabled = !micOn));
@@ -331,15 +415,7 @@ export function toggleMic() {
 export async function toggleCamera() {
   const { local, camOn } = get();
   if (!local) return;
-  if (camOn) {
-    for (const tr of local.getVideoTracks()) {
-      tr.stop();
-      local.removeTrack(tr);
-    }
-    await videoSender?.replaceTrack(null);
-    set({ camOn: false, local: new MediaStream(local.getTracks()) });
-    return sendMediaState();
-  }
+  if (camOn) return stopVideo(local);
   await setCameraTrack(local);
 }
 
@@ -360,14 +436,8 @@ async function setCameraTrack(local: MediaStream, facing = get().facing) {
   }
   if (!track) return;
   if (get().status === 'idle') return track.stop();
-  for (const old of local.getVideoTracks()) {
-    old.stop();
-    local.removeTrack(old);
-  }
-  local.addTrack(track);
-  if (videoSender) await videoSender.replaceTrack(track);
-  else if (pc && tracksAdded) videoSender = pc.addTrack(track, local); // renegotiates
-  set({ camOn: true, facing, local: new MediaStream(local.getTracks()) });
+  await putVideoTrack(local, track);
+  set({ camOn: true, screenOn: false, facing });
   sendMediaState();
   void detectCameras();
 }

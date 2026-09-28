@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { EV } from '@timba/shared';
 import { Server } from 'socket.io';
 import { attachCalls } from './calls.js';
+import { attachGroupCalls } from './groupCalls.js';
 import { SESSION_COOKIE, assertAccess, resolveToken } from './auth.js';
 import { db, now } from './db.js';
 import { HttpError } from './errors.js';
@@ -61,6 +62,7 @@ export function attachSocket(server: HttpServer): Server {
 
     if (!stealth && markOnline(uid)) broadcastPresence(uid, true, now());
     attachCalls(socket, uid);
+    attachGroupCalls(socket, uid);
 
     socket.on('typing', (data: { chatId?: number }) => {
       const chatId = Number(data?.chatId);

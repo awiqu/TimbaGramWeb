@@ -1,18 +1,31 @@
-import { Mic, MicOff, Phone, PhoneOff, SwitchCamera, Video, VideoOff } from 'lucide-react';
+import { Ear, Headphones, Mic, MicOff, MonitorUp, Phone, PhoneOff, SwitchCamera, Video, VideoOff, Volume2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { acceptCall, declineCall, flipCamera, hangup, toggleCamera, toggleMic, useCall } from '../lib/call';
+import {
+  acceptCall,
+  declineCall,
+  flipCamera,
+  hangup,
+  screenShareSupported,
+  switchOutput,
+  toggleCamera,
+  toggleMic,
+  toggleScreen,
+  useCall,
+} from '../lib/call';
+import { type AudioOutput, applySink, phonePair } from '../lib/speaker';
 import { fullName } from '../lib/format';
 import { t } from '../strings';
 import { Avatar } from './ui';
 
 /** A ref that plays the stream in the element, also when the element mounts later. */
-const attach = (stream: MediaStream | null) => (el: HTMLMediaElement | null) => {
+export const attach = (stream: MediaStream | null, sinkId?: string) => (el: HTMLMediaElement | null) => {
+  if (el && sinkId !== undefined) applySink(el, sinkId);
   if (!el || el.srcObject === stream) return;
   el.srcObject = stream;
   if (stream) void el.play().catch(() => {});
 };
 
-function Timer({ since }: { since: number }) {
+export function Timer({ since }: { since: number }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const i = setInterval(() => tick((n) => n + 1), 1000);
@@ -31,6 +44,7 @@ export default function CallScreen() {
   if (c.status === 'idle' || !c.peer) return null;
   const name = fullName(c.peer);
   const showRemote = c.status === 'active' && c.peerCamOn && !!c.remote?.getVideoTracks().length;
+  const videoOn = c.camOn || c.screenOn;
   const status =
     c.status === 'incoming'
       ? c.video
@@ -45,8 +59,8 @@ export default function CallScreen() {
   return (
     <div className={`call-screen${showRemote ? ' has-video' : ''}`}>
       {/* sound always plays through its own element; the video element stays muted */}
-      <audio ref={attach(c.remote)} autoPlay />
-      <video ref={attach(c.remote)} className="call-remote" autoPlay playsInline muted hidden={!showRemote} />
+      <audio ref={attach(c.remote, c.sinkId)} autoPlay />
+      <video ref={attach(c.remote)} className={`call-remote${c.peerScreenOn ? ' screen' : ''}`} autoPlay playsInline muted hidden={!showRemote} />
 
       <div className="call-top">
         {!showRemote && <Avatar id={c.peer.id} name={name} fileId={c.peer.avatarFileId} size={120} />}
@@ -57,8 +71,8 @@ export default function CallScreen() {
         </div>
       </div>
 
-      {c.camOn && c.local && (
-        <video ref={attach(c.local)} className={`call-local${c.facing === 'user' ? ' mirror' : ''}`} autoPlay playsInline muted />
+      {videoOn && c.local && (
+        <video ref={attach(c.local)} className={`call-local${c.camOn && c.facing === 'user' ? ' mirror' : ''}`} autoPlay playsInline muted />
       )}
 
       <div className="call-buttons">
@@ -72,29 +86,74 @@ export default function CallScreen() {
             </CallButton>
           </>
         ) : (
-          <>
-            {c.camOn && c.canFlip && (
-              <CallButton label={t.call.flip} onClick={() => void flipCamera()}>
-                <SwitchCamera size={26} />
-              </CallButton>
-            )}
-            <CallButton label={c.camOn ? t.call.camOff : t.call.camOn} className={c.camOn ? 'on' : ''} onClick={() => void toggleCamera()}>
-              {c.camOn ? <Video size={26} /> : <VideoOff size={26} />}
-            </CallButton>
-            <CallButton label={c.micOn ? t.call.micOff : t.call.micOn} className={c.micOn ? 'on' : ''} onClick={toggleMic}>
-              {c.micOn ? <Mic size={26} /> : <MicOff size={26} />}
-            </CallButton>
-            <CallButton label={t.call.end} className="danger" onClick={() => hangup()}>
-              <PhoneOff size={28} />
-            </CallButton>
-          </>
+          <CallControls
+            micOn={c.micOn}
+            camOn={c.camOn}
+            screenOn={c.screenOn}
+            canFlip={c.canFlip}
+            outputs={c.outputs}
+            sinkId={c.sinkId}
+            onMic={toggleMic}
+            onCam={() => void toggleCamera()}
+            onFlip={() => void flipCamera()}
+            onScreen={() => void toggleScreen()}
+            onOutput={switchOutput}
+            onEnd={() => hangup()}
+          />
         )}
       </div>
     </div>
   );
 }
 
-function CallButton({
+/** Camera, screen, sound output, microphone and hang up: the same row in one-to-one and group calls. */
+export function CallControls(p: {
+  micOn: boolean;
+  camOn: boolean;
+  screenOn: boolean;
+  canFlip: boolean;
+  outputs: AudioOutput[];
+  sinkId: string;
+  onMic: () => void;
+  onCam: () => void;
+  onFlip: () => void;
+  onScreen: () => void;
+  onOutput: () => void;
+  onEnd: () => void;
+}) {
+  const pair = phonePair(p.outputs);
+  const loud = pair ? p.sinkId === pair.speaker.id : false;
+  return (
+    <>
+      {p.camOn && p.canFlip && (
+        <CallButton label={t.call.flip} onClick={p.onFlip}>
+          <SwitchCamera size={26} />
+        </CallButton>
+      )}
+      {p.outputs.length > 1 && (
+        <CallButton label={pair ? t.call.speaker : t.call.output} className={loud ? 'on' : ''} onClick={p.onOutput}>
+          {pair ? loud ? <Volume2 size={26} /> : <Ear size={26} /> : <Headphones size={26} />}
+        </CallButton>
+      )}
+      <CallButton label={p.camOn ? t.call.camOff : t.call.camOn} className={p.camOn ? 'on' : ''} onClick={p.onCam}>
+        {p.camOn ? <Video size={26} /> : <VideoOff size={26} />}
+      </CallButton>
+      {screenShareSupported() && (
+        <CallButton label={p.screenOn ? t.call.screenOff : t.call.screenOn} className={p.screenOn ? 'on' : ''} onClick={p.onScreen}>
+          <MonitorUp size={26} />
+        </CallButton>
+      )}
+      <CallButton label={p.micOn ? t.call.micOff : t.call.micOn} className={p.micOn ? 'on' : ''} onClick={p.onMic}>
+        {p.micOn ? <Mic size={26} /> : <MicOff size={26} />}
+      </CallButton>
+      <CallButton label={t.call.end} className="danger" onClick={p.onEnd}>
+        <PhoneOff size={28} />
+      </CallButton>
+    </>
+  );
+}
+
+export function CallButton({
   label,
   className = '',
   onClick,

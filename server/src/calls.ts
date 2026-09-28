@@ -8,6 +8,7 @@ import { notifyUser } from './push.js';
 import { isOnline, toSocket, toUser, toUserExcept } from './realtime.js';
 import { broadcastChat, getOrCreatePrivate, serviceMessage } from './services/chats.js';
 import { getUserRow, isBlockedBy, userDTOFor } from './serialize.js';
+import { inGroupCall } from './groupCalls.js';
 import { txt } from './strings.js';
 
 /**
@@ -91,7 +92,7 @@ function start(uid: number, socket: Socket, data: { userId?: unknown; video?: un
   }
   if (isBlockedBy(uid, peer.id)) return fail(txt.errors.youBlocked);
   if (isBlockedBy(peer.id, uid)) return fail(txt.errors.callUnavailable);
-  if (callOfUser.has(uid)) return fail(txt.errors.callYouBusy);
+  if (callOfUser.has(uid) || inGroupCall(uid)) return fail(txt.errors.callYouBusy);
   if (!isOnline(peer.id) && !db.prepare('SELECT 1 FROM push_subscriptions WHERE user_id = ?').get(peer.id)) {
     return fail(txt.errors.callOffline);
   }
@@ -109,7 +110,7 @@ function start(uid: number, socket: Socket, data: { userId?: unknown; video?: un
   calls.set(call.id, call);
   callOfUser.set(uid, call.id);
 
-  if (callOfUser.has(peer.id)) {
+  if (callOfUser.has(peer.id) || inGroupCall(peer.id)) {
     // the line is busy: the caller hears it, the callee only sees the missed call in the chat
     setTimeout(() => endCall(call, 'busy'), 0);
     return { ok: true, callId: call.id, iceServers: iceServers(uid) };
@@ -189,6 +190,9 @@ export function attachCalls(socket: Socket, uid: number) {
     if (call && (call.callerSocket === socket.id || call.calleeSocket === socket.id)) endCall(call, 'failed');
   });
 }
+
+/** In a one-to-one call (ringing included). */
+export const busyInCall = (userId: number) => callOfUser.has(userId);
 
 /** tests */
 export const activeCalls = () => calls.size;

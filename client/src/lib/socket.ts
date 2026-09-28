@@ -24,6 +24,7 @@ import {
 } from '../store';
 import { API_BASE, get } from './api';
 import { bindCallEvents } from './call';
+import { bindGroupCallEvents } from './groupCall';
 
 let socket: Socket | null = null;
 let navigateHome: () => void = () => {};
@@ -109,6 +110,7 @@ export function connectSocket() {
     resetSession();
   });
   bindCallEvents(s);
+  bindGroupCallEvents(s);
   s.on(EV.appStatus, (status: AppStatus) => {
     const st = useStore.getState();
     const prev = st.status;

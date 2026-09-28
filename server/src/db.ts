@@ -389,6 +389,15 @@ const migrations: string[] = [
   );
   CREATE INDEX idx_reminders_due ON reminders(remind_at);
   `,
+  // v11: group calls by link
+  `
+  CREATE TABLE call_links (
+    token TEXT PRIMARY KEY,
+    creator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function initDb(file: string): DB {

@@ -13,6 +13,7 @@ import {
   Megaphone,
   Menu,
   Pencil,
+  Phone,
   Pin,
   PinOff,
   Search,
@@ -38,6 +39,7 @@ import {
   draftKey,
 } from '../store';
 import { ChatFoldersModal } from './Folders';
+import { NewCallLinkModal } from './GroupCallScreen';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
@@ -65,6 +67,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const [result, setResult] = useState<SearchResult | null>(null);
   const [found, setFound] = useState<MessageDTO[]>([]);
   const [fabMenu, setFabMenu] = useState<{ x: number; y: number } | null>(null);
+  const [callLink, setCallLink] = useState(false);
   const folders = useStore((s) => s.folders);
   const [tab, setTabState] = useState<number | 'all'>(() => {
     try {
@@ -321,12 +324,13 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
           aria-label={t.sidebar.newChat}
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            setFabMenu({ x: r.left - 150, y: r.top - 150 });
+            setFabMenu({ x: r.left - 150, y: r.top - 196 });
           }}
         >
           <Pencil size={22} />
         </button>
       )}
+      {callLink && <NewCallLinkModal onClose={() => setCallLink(false)} />}
       {fabMenu && (
         <ContextMenu
           x={fabMenu.x}
@@ -335,6 +339,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
           items={[
             { label: t.sidebar.newGroup, icon: <Users size={18} />, onClick: () => ui.setSidebar('newGroup') },
             { label: t.sidebar.newChannel, icon: <Megaphone size={18} />, onClick: () => ui.setSidebar('newChannel') },
+            { label: t.sidebar.newCall, icon: <Phone size={18} />, onClick: () => setCallLink(true) },
             {
               label: t.sidebar.newMessage,
               icon: <Search size={18} />,

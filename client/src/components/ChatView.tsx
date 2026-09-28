@@ -13,6 +13,7 @@ import {
   Forward,
   Info,
   Pencil,
+  Phone,
   Pin,
   PinOff,
   Reply,
@@ -28,6 +29,7 @@ import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview } from '../lib/format';
+import { joinGroupCall } from '../lib/groupCall';
 import { watchChat } from '../lib/socket';
 import {
   consumeMention,
@@ -50,6 +52,7 @@ import {
 } from '../store';
 import Composer, { type ComposerHandle } from './Composer';
 import ForwardDialog from './ForwardDialog';
+import { GroupCallBanner } from './GroupCallScreen';
 import MediaViewer from './MediaViewer';
 import MessageBubble from './MessageBubble';
 import { pollVoted, retractVote, stopPoll } from './Poll';
@@ -131,6 +134,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const peer = chat.peer ? (users[chat.peer.id] ?? chat.peer) : null;
   const saved = chat.type === 'private' && peer?.id === me.id;
   const isGroup = chat.type === 'group';
+  const impersonating = useStore((s) => !!s.me?.impersonator);
   const isChannel = chat.type === 'channel';
   // comments look like a group: authors with names and avatars
   const groupView = isGroup || inThread;
@@ -533,6 +537,11 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               <div className="chat-head-sub">{subtitle}</div>
             </div>
           </div>
+          {isGroup && chat.me.isMember && !impersonating && (
+            <button className="icon-btn" onClick={() => void joinGroupCall({ chatId })} aria-label={t.gcall.start} title={t.gcall.start}>
+              <Phone size={21} />
+            </button>
+          )}
           <button className="icon-btn" onClick={() => setSearchOpen(true)} aria-label={t.search.inChat}>
             <Search size={21} />
           </button>
@@ -541,6 +550,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           </button>
         </header>
       )}
+
+      {isGroup && !inThread && !impersonating && <GroupCallBanner chatId={chatId} />}
 
       {pin && (
         <div className="pinned-bar" onClick={() => { void jumpTo(pin.id); setPinIndex((i) => (i + 1) % pins.length); }}>

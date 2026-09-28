@@ -480,7 +480,48 @@ export interface CallEndEvent {
 export type CallSignal =
   | { type: 'offer' | 'answer'; sdp: string }
   | { type: 'ice'; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } }
-  | { type: 'media'; audio: boolean; video: boolean };
+  | { type: 'media'; audio: boolean; video: boolean; screen?: boolean };
+
+/** Group calls (in a group chat or by a link): a mesh of one-to-one connections. */
+export interface GroupCallParticipant {
+  /** the participant's socket: one user may have one tab in the call */
+  peerId: string;
+  user: UserDTO;
+  mic: boolean;
+  cam: boolean;
+  screen: boolean;
+}
+
+export interface GroupCallInfo {
+  key: string;
+  chatId: number | null;
+  title: string;
+  startedAt: number;
+  count: number;
+  userIds: number[];
+}
+
+export type GroupCallJoinResult =
+  | {
+      ok: true;
+      key: string;
+      chatId: number | null;
+      title: string;
+      startedAt: number;
+      selfPeerId: string;
+      participants: GroupCallParticipant[];
+      iceServers: CallIceServer[];
+    }
+  | { ok: false; error: string };
+
+export interface CallLinkDTO {
+  token: string;
+  title: string;
+  url: string;
+  creator: UserDTO | null;
+  /** people in the call right now */
+  count: number;
+}
 
 export interface ApiErrorBody {
   error: string;

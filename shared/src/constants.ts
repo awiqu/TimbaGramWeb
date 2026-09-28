@@ -79,7 +79,15 @@ export const EV = {
   callAccepted: 'call:accepted',
   callSignal: 'call:signal',
   callEnd: 'call:end',
+  groupCallState: 'gcall:state',
+  groupCallJoined: 'gcall:joined',
+  groupCallLeft: 'gcall:left',
+  groupCallSignal: 'gcall:signal',
+  groupCallMedia: 'gcall:media',
 } as const;
 
 /** an unanswered call stops ringing after this long */
 export const CALL_RING_MS = 45_000;
+
+/** a group call is a mesh (everybody sends to everybody): more people would choke phones */
+export const GROUP_CALL_MAX = 10;

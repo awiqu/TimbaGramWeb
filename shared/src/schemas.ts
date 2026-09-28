@@ -356,3 +356,7 @@ export const checklistAddSchema = z.object({
 export const remindSchema = z.object({
   at: z.number().int().positive(),
 });
+
+export const createCallLinkSchema = z.object({
+  title: z.string().trim().max(64).optional(),
+});

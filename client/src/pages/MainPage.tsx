@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import AdminPanel from '../components/AdminPanel';
 import CallScreen from '../components/CallScreen';
+import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
 import ChatView from '../components/ChatView';
 import InfoPanel from '../components/InfoPanel';
 import Sidebar from '../components/Sidebar';
@@ -81,6 +82,7 @@ export default function MainPage() {
   }, [location.pathname, navigate]);
 
   const joinMatch = matchPath('/join/:token', location.pathname);
+  const callMatch = matchPath('/call/:token', location.pathname);
 
   return (
     <div className="app-shell">
@@ -101,8 +103,10 @@ export default function MainPage() {
       {chatId && info && <InfoPanel chatId={chatId} />}
       {adminOpen && <AdminPanel />}
       {joinMatch && <JoinModal token={joinMatch.params.token!} />}
+      {callMatch && <JoinCallModal token={callMatch.params.token!} />}
     </div>
       <CallScreen />
+      <GroupCallScreen />
     </div>
   );
 }
