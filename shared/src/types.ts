@@ -53,6 +53,13 @@ export interface MeDTO extends UserDTO {
   premiumPending: boolean;
 }
 
+/** One of the accounts signed in on this browser (the account switcher). */
+export interface AccountDTO extends UserDTO {
+  current: boolean;
+  /** unread messages in chats with notifications on */
+  unread: number;
+}
+
 export interface Prefs {
   theme?: 'light' | 'dark' | 'system';
   accent?: string;

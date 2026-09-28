@@ -14,7 +14,7 @@ import { get, post } from '../lib/api';
 import { connectSocket, disconnectSocket, setNavigation } from '../lib/socket';
 import { chatMembersLabel } from '../lib/format';
 import { onServiceWorkerNavigate, registerServiceWorker, syncPush } from '../lib/push';
-import { loadChats, loadFolders, returnToAdmin, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
+import { loadAccounts, loadChats, loadFolders, returnToAdmin, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
 import { t } from '../strings';
 
 export default function MainPage() {
@@ -39,6 +39,7 @@ export default function MainPage() {
     connectSocket();
     loadChats().catch(toastError);
     loadFolders().catch(() => {});
+    void loadAccounts();
     // the admin signed in as somebody else must not take over their push notifications
     if (!useStore.getState().me?.impersonator) void registerServiceWorker().then(() => syncPush());
     const offNav = onServiceWorkerNavigate((url) => navigate(url));
@@ -47,6 +48,17 @@ export default function MainPage() {
       disconnectSocket();
     };
   }, [navigate]);
+
+  // unread badges of the other accounts on this browser: they have no socket of their own
+  useEffect(() => {
+    const refresh = () => document.visibilityState === 'visible' && useStore.getState().accounts.length > 1 && void loadAccounts();
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
 
   // unread counter in the tab title, like "(3) TimbaGram"
   const unread = useStore((s) => unreadTotal(s.chats));
