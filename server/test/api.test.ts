@@ -1205,8 +1205,66 @@ describe('ТимбаГрам Премиум', () => {
     await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'remove' });
     expect((await u.req('GET', '/api/auth/me')).body).toMatchObject({ premium: false, premiumUntil: null });
     expect((await admin.req('GET', `/api/admin/users/${u.id}`)).body.premiumUntil).toBeNull();
+    await premiumTerms(admin, await register('prem_c'));
   });
 });
+
+/** The admin sets an exact end, cuts by days, gives it forever; promo codes give it too. */
+async function premiumTerms(admin: Awaited<ReturnType<typeof client>>, u: Awaited<ReturnType<typeof register>>) {
+  const set = (body: object) => admin.req('POST', `/api/admin/users/${u.id}/premium`, { notify: false, ...body });
+  const DAY = 86400_000;
+
+  const at = Date.now() + 10 * DAY;
+  expect((await set({ action: 'until', until: at })).body.premiumUntil).toBe(at);
+  // earlier than the current end: the term is cut
+  expect((await set({ action: 'until', until: at - 5 * DAY })).body.premiumUntil).toBe(at - 5 * DAY);
+  expect((await set({ action: 'cut', days: 2 })).body.premiumUntil).toBe(at - 7 * DAY);
+  // cutting past now takes it away
+  expect((await set({ action: 'cut', days: 30 })).body.premiumUntil).toBeNull();
+  expect((await u.req('GET', '/api/auth/me')).body.premium).toBe(false);
+
+  const forever = (await set({ action: 'forever' })).body.premiumUntil;
+  expect(forever).toBeGreaterThan(Date.now() + 900 * 365 * DAY);
+  // extending an endless one keeps it endless, cutting by days is refused
+  expect((await set({ action: 'give', days: 30 })).body.premiumUntil).toBe(forever);
+  expect((await set({ action: 'cut', days: 1 })).status).toBe(400);
+  expect((await set({ action: 'until', until: at })).body.premiumUntil).toBe(at);
+  expect((await u.req('GET', '/api/auth/me')).body.premium).toBe(true);
+
+  // promo codes: days on top, forever, limits and expiry
+  const a = await register('promo_a');
+  const b = await register('promo_b');
+
+  expect((await a.req('POST', '/api/admin/promos', { days: 7 })).status).toBe(403);
+  const week = (await admin.req('POST', '/api/admin/promos', { code: 'week7', days: 7, maxUses: 1 })).body;
+  expect(week).toMatchObject({ code: 'WEEK7', days: 7, maxUses: 1, uses: 0 });
+  expect((await admin.req('POST', '/api/admin/promos', { code: 'WEEK7', days: 1 })).status).toBe(400);
+  const random = (await admin.req('POST', '/api/admin/promos', { days: null })).body;
+  expect(random.code).toMatch(/^[A-Z0-9]{8}$/);
+  expect(random.days).toBeNull();
+
+  const got = await a.req('POST', '/api/premium/redeem', { code: ' week7 ' });
+  expect(got.status).toBe(200);
+  expect(got.body.premiumUntil).toBeGreaterThan(Date.now() + 6.9 * DAY);
+  expect((await a.req('GET', '/api/auth/me')).body.premium).toBe(true);
+  // one per user, and the limit of uses
+  expect((await a.req('POST', '/api/premium/redeem', { code: 'WEEK7' })).status).toBe(400);
+  expect((await b.req('POST', '/api/premium/redeem', { code: 'WEEK7' })).status).toBe(400);
+  expect((await b.req('POST', '/api/premium/redeem', { code: 'NOPE' })).status).toBe(400);
+
+  // forever
+  const f = await a.req('POST', '/api/premium/redeem', { code: random.code });
+  expect(f.body.premiumUntil).toBeGreaterThan(Date.now() + 900 * 365 * DAY);
+
+  // expired codes do not work
+  const old = (await admin.req('POST', '/api/admin/promos', { days: 3, expiresAt: Date.now() - 1000 })).body;
+  expect((await b.req('POST', '/api/premium/redeem', { code: old.code })).status).toBe(400);
+
+  const list = (await admin.req('GET', '/api/admin/promos')).body as { id: number; code: string; uses: number }[];
+  expect(list.find((p) => p.code === 'WEEK7')!.uses).toBe(1);
+  expect((await admin.req('DELETE', `/api/admin/promos/${week.id}`)).status).toBe(200);
+  expect(((await admin.req('GET', '/api/admin/promos')).body as { code: string }[]).some((p) => p.code === 'WEEK7')).toBe(false);
+}
 
 describe('Казино', () => {
   it('is for premium users only and moves exactly win minus bet', async () => {

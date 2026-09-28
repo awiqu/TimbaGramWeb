@@ -1,5 +1,5 @@
 import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/shared';
-import { APP_NAME, APP_VERSION } from '@timba/shared';
+import { APP_NAME, APP_VERSION, PREMIUM_UPLOAD_FACTOR } from '@timba/shared';
 import {
   ArrowLeft,
   Coins,
@@ -707,6 +707,8 @@ const ABOUT_KEY = 'settings.aboutText';
 function About() {
   const status = useStore((s) => s.status);
   const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const premium = useIsPremium();
+  const baseMb = status?.maxUploadMb ?? 100;
   const [editing, setEditing] = useState<string | null>(null);
   const [, rerender] = useState(0);
   const builtIn = clientLabelDefaults.find((d) => d.key === ABOUT_KEY)?.text ?? '';
@@ -748,6 +750,19 @@ function About() {
           </div>
         </div>
       )}
+      <div className="about-table">
+        <div>
+          <span>{t.settings.maxFileSize}</span>
+          <b>{t.settings.megabytes(premium ? baseMb * PREMIUM_UPLOAD_FACTOR : baseMb)}</b>
+        </div>
+        {premium ? (
+          <small className="about-limit-note">{t.settings.uploadLimitPremium(baseMb)}</small>
+        ) : (
+          <button className="about-limit-note link" onClick={() => ui.setSidebar('premium')}>
+            {t.settings.uploadLimitUpsell(baseMb * PREMIUM_UPLOAD_FACTOR)}
+          </button>
+        )}
+      </div>
       {isAdmin && editing === null && (
         <div className="about-admin row gap">
           <button className="btn small" onClick={() => setEditing(t.settings.aboutText)}>

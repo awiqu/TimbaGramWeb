@@ -1,5 +1,5 @@
-import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR } from '@timba/shared';
-import { CloudUpload, CreditCard, Gamepad2, Sparkles } from 'lucide-react';
+import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR, isPremiumForever } from '@timba/shared';
+import { CloudUpload, CreditCard, Gamepad2, Sparkles, Ticket } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
@@ -43,6 +43,9 @@ export function PremiumBadge({ user, size = 16 }: { user: { premium?: boolean } 
 /** "28 октября 2026 г" (without the dot: the sentence adds its own) */
 const until = (ts: number) =>
   new Date(ts).toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\.$/, '');
+
+/** "до 28 октября 2026 г" or "бессрочно" */
+export const premiumUntilText = (ts: number) => (isPremiumForever(ts) ? t.premium.forever : t.common.until(until(ts)));
 
 /** Settings → ТимбаГрам Премиум: the star, what it gives, pay and ask the admin to check. */
 export function PremiumScreen() {
@@ -112,7 +115,11 @@ export function PremiumScreen() {
       </div>
       <h2 className="prem-title">{t.premium.title}</h2>
       <p className="prem-sub muted-text">
-        {premium && me.premiumUntil ? t.premium.activeUntil(until(me.premiumUntil)) : t.premium.subtitle}
+        {premium && me.premiumUntil
+          ? isPremiumForever(me.premiumUntil)
+            ? t.premium.activeForever
+            : t.premium.activeUntil(until(me.premiumUntil))
+          : t.premium.subtitle}
       </p>
 
       <div className="prem-features">
@@ -129,31 +136,86 @@ export function PremiumScreen() {
         ))}
       </div>
 
-      <div className="prem-pay">
-        {payUrl ? (
-          <a className="btn block prem-pay-btn" href={payUrl} target="_blank" rel="noopener noreferrer" onClick={() => setPaid(true)}>
-            <CreditCard size={18} /> {premium ? t.premium.extend(price) : t.premium.pay(price)}
-          </a>
-        ) : (
-          <>
-            <button className="btn block prem-pay-btn" onClick={() => void copyPhone()}>
-              <Sparkles size={18} /> {premium ? t.premium.extend(price) : t.premium.pay(price)}
+      {!(premium && isPremiumForever(me.premiumUntil)) && (
+        <div className="prem-pay">
+          {payUrl ? (
+            <a className="btn block prem-pay-btn" href={payUrl} target="_blank" rel="noopener noreferrer" onClick={() => setPaid(true)}>
+              <CreditCard size={18} /> {premium ? t.premium.extend(price) : t.premium.pay(price)}
+            </a>
+          ) : (
+            <>
+              <button className="btn block prem-pay-btn" onClick={() => void copyPhone()}>
+                <Sparkles size={18} /> {premium ? t.premium.extend(price) : t.premium.pay(price)}
+              </button>
+              <p className="muted-text prem-hint">{t.premium.phoneHint(price)}</p>
+              <button className="topup-phone" onClick={() => void copyPhone()}>
+                +{BANK_TOPUP_PHONE}
+              </button>
+            </>
+          )}
+          {me.premiumPending ? (
+            <div className="prem-pending">{t.premium.pending}</div>
+          ) : (
+            <button className={`btn block${paid ? ' primary' : ''}`} disabled={busy} onClick={() => void check()}>
+              {t.premium.check}
             </button>
-            <p className="muted-text prem-hint">{t.premium.phoneHint(price)}</p>
-            <button className="topup-phone" onClick={() => void copyPhone()}>
-              +{BANK_TOPUP_PHONE}
-            </button>
-          </>
-        )}
-        {me.premiumPending ? (
-          <div className="prem-pending">{t.premium.pending}</div>
-        ) : (
-          <button className={`btn block${paid ? ' primary' : ''}`} disabled={busy} onClick={() => void check()}>
-            {t.premium.check}
-          </button>
-        )}
-        <p className="muted-text prem-hint">{t.premium.checkHint}</p>
-      </div>
+          )}
+          <p className="muted-text prem-hint">{t.premium.checkHint}</p>
+        </div>
+      )}
+      <PromoBox />
     </div>
+  );
+}
+
+/** "Есть промокод?" under the payment: a code from the admin turns premium on without paying. */
+function PromoBox() {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function redeem() {
+    setBusy(true);
+    try {
+      const r = await post<{ premiumUntil: number }>('/api/premium/redeem', { code });
+      toast(t.premium.promoDone(premiumUntilText(r.premiumUntil)));
+      setCode('');
+      setOpen(false);
+      await refreshMe();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button className="btn text block prem-promo-open" onClick={() => setOpen(true)}>
+        <Ticket size={16} /> {t.premium.promoRow}
+      </button>
+    );
+  }
+  return (
+    <form
+      className="prem-promo"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (code.trim()) void redeem();
+      }}
+    >
+      <input
+        autoFocus
+        value={code}
+        placeholder={t.premium.promoPlaceholder}
+        maxLength={64}
+        autoCapitalize="characters"
+        spellCheck={false}
+        onChange={(e) => setCode(e.target.value.toUpperCase())}
+      />
+      <button className="btn primary" disabled={busy || !code.trim()}>
+        {t.premium.promoApply}
+      </button>
+    </form>
   );
 }
