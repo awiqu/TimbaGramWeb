@@ -474,6 +474,34 @@ const migrations: string[] = [
   `
   ALTER TABLE chats ADD COLUMN boost_subscribers INTEGER NOT NULL DEFAULT 0;
   `,
+  // v18: sticker packs (Премиум makes them, anybody adds them by a link); messages of kind "sticker"
+  // keep "tg:<key>" or the image's file id in messages.sticker and the pack in extra_id
+  `
+  ALTER TABLE messages ADD COLUMN sticker TEXT;
+  CREATE TABLE sticker_packs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_sticker_packs_owner ON sticker_packs(owner_id);
+  CREATE TABLE stickers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pack_id INTEGER NOT NULL REFERENCES sticker_packs(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL REFERENCES files(id),
+    emoji TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_stickers_pack ON stickers(pack_id, position);
+  CREATE TABLE user_sticker_packs (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pack_id INTEGER NOT NULL REFERENCES sticker_packs(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, pack_id)
+  );
+  `,
 ];
 
 export function initDb(file: string): DB {

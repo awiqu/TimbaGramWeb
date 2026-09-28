@@ -87,6 +87,7 @@ export default async function messageRoutes(app: FastifyInstance) {
   app.post<IdParams>('/api/chats/:id/scheduled', async (req) => {
     const body = parse(sendMessageSchema, req.body);
     if (!body.sendAt) throw badRequest(txt.errors.scheduleTime);
+    if (body.stickerId) throw badRequest(txt.stickers.noSchedule);
     return scheduleMessage(intParam(req.params.id), req.auth.user, { ...body, sendAt: body.sendAt });
   });
 

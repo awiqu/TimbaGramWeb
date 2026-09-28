@@ -58,6 +58,7 @@ export const txt = {
     voice: '🎤 Голосовое сообщение',
     round: '📹 Видеосообщение',
     pollPreview: (question: string) => `📊 ${question}`,
+    sticker: (emoji: string) => `${emoji} Стикер`,
     transferPreview: (amount: number) => `💸 Перевод ${amount} ТК`,
     fundPreview: (title: string) => `💰 Сбор: ${title}`,
     checklistPreview: (title: string) => `☑️ ${title}`,
@@ -149,6 +150,18 @@ export const txt = {
     promoAlready: 'Вы уже активировали этот промокод',
     promoIsCoins: 'Это промокод на ТимбаКоины: введите его в разделе «ТимбаКоины» → «Активировать промокод»',
     removed: 'ТимбаГрам Премиум отключён администратором.',
+  },
+
+  stickers: {
+    premiumOnly: 'Свои стикерпаки можно создавать только с ТимбаГрам Премиум',
+    tooManyPacks: (max: number) => `Можно создать не больше ${max} стикерпаков`,
+    packFull: (max: number) => `В паке уже ${max} стикеров — больше добавить нельзя`,
+    packNotFound: 'Стикерпак не найден или удалён',
+    stickerNotFound: 'Стикер не найден',
+    notOwner: 'Изменять пак может только его автор',
+    imageRequired: 'Для стикера нужна картинка',
+    noSchedule: 'Стикер нельзя запланировать',
+    notEditable: 'Стикер нельзя изменить',
   },
 
   bank: {

@@ -1845,3 +1845,87 @@ describe('interface labels', () => {
     expect(JSON.parse(after.body).buildId).toBe(before + 1);
   });
 });
+
+describe('стикеры', () => {
+  async function uploadPng(c: Client) {
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 50, g: 120, b: 230, alpha: 1 } } })
+      .png()
+      .toBuffer();
+    const boundary = '----s';
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="s.png"\r\nContent-Type: image/png\r\n\r\n`),
+      png,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/files',
+      payload,
+      headers: { cookie: c.cookie, 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+    expect(r.statusCode).toBe(200);
+    return JSON.parse(r.body).id as string;
+  }
+
+  it('sends built-in stickers without Премиум, makes packs only with it and shares them by a link', async () => {
+    const admin = await sharedAdmin();
+    const a = await register('stick_a');
+    const b = await register('stick_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+
+    const sent = await a.req('POST', `/api/chats/${chat.id}/messages`, { stickerId: 'tg:lol' });
+    expect(sent.status).toBe(200);
+    expect(sent.body).toMatchObject({ kind: 'sticker', text: '😂', sticker: { id: 'tg:lol', fileId: null, packId: null } });
+    expect((await a.req('PATCH', `/api/messages/${sent.body.id}`, { text: 'x' })).status).toBe(403);
+    expect((await a.req('POST', `/api/chats/${chat.id}/messages`, { stickerId: 'tg:nope' })).status).toBe(404);
+
+    // no Премиум: no own packs
+    expect((await a.req('POST', '/api/stickers/packs', { title: 'Мой пак' })).status).toBe(403);
+    await admin.req('POST', `/api/admin/users/${a.id}/premium`, { action: 'give', days: 30 });
+
+    const pack = (await a.req('POST', '/api/stickers/packs', { title: 'Мой пак' })).body;
+    expect(pack).toMatchObject({ title: 'Мой пак', mine: true, added: true, stickers: [] });
+    const f1 = await uploadPng(a);
+    const f2 = await uploadPng(a);
+    await a.req('POST', `/api/stickers/packs/${pack.id}/stickers`, { fileId: f1, emoji: '😀' });
+    const two = (await a.req('POST', `/api/stickers/packs/${pack.id}/stickers`, { fileId: f2, emoji: '🔥' })).body;
+    expect(two.stickers.map((s: { emoji: string }) => s.emoji)).toEqual(['😀', '🔥']);
+    // somebody else's picture does not become a sticker
+    const foreign = await uploadPng(b);
+    expect((await a.req('POST', `/api/stickers/packs/${pack.id}/stickers`, { fileId: foreign, emoji: '😀' })).status).toBe(400);
+
+    const moved = (await a.req('PATCH', `/api/stickers/${two.stickers[1].id}`, { position: 0, emoji: '💯' })).body;
+    expect(moved.stickers.map((s: { emoji: string }) => s.emoji)).toEqual(['💯', '😀']);
+    expect((await a.req('PATCH', `/api/stickers/packs/${pack.id}`, { title: 'Новое имя' })).body.title).toBe('Новое имя');
+
+    // b opens the link, adds the pack, sends a sticker from it, but cannot edit it
+    const shared = (await b.req('GET', `/api/stickers/share/${pack.token}`)).body;
+    expect(shared).toMatchObject({ id: pack.id, mine: false, added: false });
+    expect((await b.req('POST', `/api/stickers/packs/${pack.id}/add`)).body.added).toBe(true);
+    expect((await b.req('GET', '/api/stickers')).body.packs.map((p: { id: number }) => p.id)).toEqual([pack.id]);
+    expect((await b.req('PATCH', `/api/stickers/packs/${pack.id}`, { title: 'чужой' })).status).toBe(403);
+    const custom = await b.req('POST', `/api/chats/${chat.id}/messages`, { stickerId: moved.stickers[0].id });
+    expect(custom.body.sticker).toMatchObject({ fileId: f2, emoji: '💯', packId: pack.id });
+
+    // a new link replaces the old one
+    const relinked = (await a.req('POST', `/api/stickers/packs/${pack.id}/link`)).body;
+    expect((await b.req('GET', `/api/stickers/share/${pack.token}`)).status).toBe(404);
+    expect(relinked.token).not.toBe(pack.token);
+
+    // deleting a sticker and the pack; the sent sticker stays, without its pack
+    expect((await a.req('DELETE', `/api/stickers/${moved.stickers[1].id}`)).body.stickers).toHaveLength(1);
+    expect((await a.req('DELETE', `/api/stickers/packs/${pack.id}`)).status).toBe(200);
+    expect((await b.req('GET', '/api/stickers')).body.packs).toEqual([]);
+    const after = (await b.req('GET', `/api/messages/${custom.body.id}`)).body;
+    expect(after.sticker).toMatchObject({ fileId: f2, packId: null });
+  });
+
+  it('allows at most 10 own packs', async () => {
+    const admin = await sharedAdmin();
+    const u = await register('stick_c');
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 30 });
+    for (let i = 0; i < 10; i++) expect((await u.req('POST', '/api/stickers/packs', { title: `П${i}` })).status).toBe(200);
+    expect((await u.req('POST', '/api/stickers/packs', { title: 'лишний' })).status).toBe(400);
+  });
+});
