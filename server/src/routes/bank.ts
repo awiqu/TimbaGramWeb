@@ -34,7 +34,7 @@ import {
   createTopup,
   decideTopup,
   history,
-  payPremiumBonus,
+  claimPremiumBonus,
   pendingTopups,
   transfer,
   updateBankSettings,
@@ -100,9 +100,11 @@ export default async function bankRoutes(app: FastifyInstance) {
     rateLimit(`promo:${req.auth.user.id}`, 10, 10 * 60_000);
     const premiumUntil = redeemPromo(req.auth.user.id, parse(redeemPromoSchema, req.body).code);
     announcePremium(req.auth.user.id);
-    payPremiumBonus(req.auth.user.id);
     return { premiumUntil };
   });
+
+  /** The weekly bonus of Премиум, taken by a button. */
+  app.post('/api/premium/bonus', { preHandler: requireAuth }, async (req) => claimPremiumBonus(req.auth.user));
 
   // ---------- Казино (ТимбаГрам Премиум) ----------
   app.post('/api/casino/slots', { preHandler: requireAuth }, async (req) => {
@@ -167,10 +169,7 @@ export default async function bankRoutes(app: FastifyInstance) {
       if (user && topup.kind === 'premium') {
         const fresh = getUserRow(user.id)!;
         notify('bank', fresh.id, approve ? txt.premium.approved(txt.premium.until(fresh.premium_until!)) : txt.premium.rejected(topup.amount));
-        if (approve) {
-          announcePremium(user.id);
-          payPremiumBonus(user.id);
-        }
+        if (approve) announcePremium(user.id);
       } else if (user) {
         notify('bank', user.id, approve ? txt.bank.topupApproved(topup.amount, balance) : txt.bank.topupRejected(topup.amount));
       }

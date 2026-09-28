@@ -169,6 +169,7 @@ function Row({
   onClick,
   danger,
   badge,
+  valueClass,
 }: {
   icon: React.ReactNode;
   color: string;
@@ -177,6 +178,7 @@ function Row({
   onClick: () => void;
   danger?: boolean;
   badge?: number;
+  valueClass?: string;
 }) {
   return (
     <button className={`ios-row${danger ? ' danger' : ''}`} onClick={onClick}>
@@ -185,7 +187,7 @@ function Row({
       </span>
       <span className="ios-label">{label}</span>
       {badge ? <span className="badge">{badge}</span> : null}
-      {value && <span className="ios-value">{value}</span>}
+      {value && <span className={`ios-value${valueClass ? ` ${valueClass}` : ''}`}>{value}</span>}
       {!danger && <ChevronRight size={18} className="ios-chevron" />}
     </button>
   );
@@ -198,6 +200,8 @@ function SettingsHome() {
   const adminBadge = useSupport((s) => s.adminBadge);
   const bankUnread = useBankUnread();
   const premium = useIsPremium();
+  const bonusAt = useStore((s) => s.me?.premiumBonusAt ?? null);
+  const bonusReady = premium && bonusAt !== null && bonusAt <= Date.now();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
@@ -240,7 +244,8 @@ function SettingsHome() {
           icon={<PremiumStar size={20} className="on-white" />}
           color="linear-gradient(135deg, #7b5cff, #e056fd 60%, #ff9a3c)"
           label={t.premium.row}
-          value={premium ? t.premium.active : undefined}
+          value={bonusReady ? t.premium.bonusRow : premium ? t.premium.active : undefined}
+          valueClass={bonusReady ? 'prem-bonus-row' : undefined}
           onClick={() => ui.setSidebar('premium')}
         />
       </Group>

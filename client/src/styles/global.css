@@ -8052,3 +8052,186 @@ button.sticker-cell:active:not(:disabled) {
 .cropper-modal.square .cropper-frame {
   background: repeating-conic-gradient(#d9d9d9 0 25%, #ffffff 0 50%) 0 0 / 20px 20px;
 }
+
+/* the weekly bonus of Премиум */
+.prem-bonus {
+  position: relative;
+  margin: 18px 0 4px;
+}
+.prem-bonus-btn {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 20px;
+  text-align: left;
+  color: #5a3b00;
+  background: linear-gradient(135deg, #fff1b8, #ffd66b 45%, #ffb238);
+  overflow: hidden;
+  cursor: pointer;
+  font: inherit;
+}
+.prem-bonus-btn:disabled {
+  opacity: 1;
+  cursor: default;
+  color: var(--text);
+  background: color-mix(in srgb, #ffc53d 12%, var(--bg-2));
+}
+.prem-bonus-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.prem-bonus-text b {
+  font-size: 18px;
+}
+.prem-bonus-text small {
+  font-size: 13px;
+  opacity: 0.85;
+}
+.prem-bonus-gift {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(135deg, #ff9a3c, #e056fd);
+  box-shadow: 0 4px 12px rgba(224, 86, 253, 0.35);
+}
+.prem-bonus-btn:disabled .prem-bonus-gift {
+  background: linear-gradient(135deg, #ffd66b, #ffb238);
+  box-shadow: none;
+}
+.prem-bonus.ready .prem-bonus-btn {
+  box-shadow: 0 8px 26px rgba(255, 178, 56, 0.55);
+  animation: bonus-pulse 1.8s ease-in-out infinite;
+}
+.prem-bonus.ready .prem-bonus-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.75) 48%, transparent 66%);
+  transform: translateX(-100%);
+  animation: bonus-sweep 2.6s ease-in-out infinite;
+  pointer-events: none;
+}
+.prem-bonus.ready .prem-bonus-gift {
+  animation: bonus-wobble 1.8s ease-in-out infinite;
+}
+.prem-bonus.ready .prem-bonus-btn:active {
+  transform: scale(0.97);
+}
+.prem-bonus-float {
+  position: absolute;
+  z-index: 2;
+  left: var(--x);
+  bottom: 50%;
+  font-style: normal;
+  font-size: 16px;
+  opacity: 0;
+  pointer-events: none;
+  animation: bonus-float 2.8s ease-out var(--d) infinite;
+}
+.prem-bonus-burst {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+}
+.prem-bonus-burst i {
+  position: absolute;
+  font-style: normal;
+  font-size: 22px;
+  animation: bonus-burst 1.1s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+.prem-bonus-bar {
+  height: 6px;
+  margin: 10px 6px 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, #ffb238 18%, var(--bg-2));
+  overflow: hidden;
+}
+.prem-bonus-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ffd66b, #ff9a3c);
+  transition: width 1s linear;
+}
+.ios-value.prem-bonus-row {
+  color: #e08a00;
+  font-weight: 600;
+  animation: bonus-blink 1.6s ease-in-out infinite;
+}
+@keyframes bonus-pulse {
+  50% {
+    transform: scale(1.025);
+    box-shadow: 0 10px 34px rgba(255, 178, 56, 0.8);
+  }
+}
+@keyframes bonus-sweep {
+  60%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes bonus-wobble {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0);
+  }
+  70% {
+    transform: rotate(-12deg) scale(1.08);
+  }
+  80% {
+    transform: rotate(10deg) scale(1.08);
+  }
+  90% {
+    transform: rotate(-6deg);
+  }
+}
+@keyframes bonus-float {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-70px) scale(1.1) rotate(25deg);
+  }
+}
+@keyframes bonus-burst {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(-1 * var(--r))) scale(1.2);
+  }
+}
+@keyframes bonus-blink {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prem-bonus-btn,
+  .prem-bonus-btn::after,
+  .prem-bonus-gift,
+  .prem-bonus-float,
+  .ios-value.prem-bonus-row {
+    animation: none !important;
+  }
+}

@@ -41,7 +41,7 @@ import { premiumPending } from '../premium.js';
 import { isUsernameTaken } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { appStatus, getSettings } from '../settings.js';
-import { bankSettings, ensureAccount } from '../bank/bank.js';
+import { bankSettings, ensureAccount, premiumBonusAt } from '../bank/bank.js';
 import { notify } from '../notifications.js';
 import { parse } from '../util.js';
 import { labelsDTO } from '../labels.js';
@@ -62,6 +62,7 @@ export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>)
     phone: u.phone,
     premiumUntil: isPremium(u) ? u.premium_until : null,
     premiumPending: premiumPending(u.id),
+    premiumBonusAt: premiumBonusAt(u),
   };
 }
 

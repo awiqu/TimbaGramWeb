@@ -47,6 +47,8 @@ export interface MeDTO extends UserDTO {
   premiumUntil: number | null;
   /** a premium payment waits for the admin's check */
   premiumPending: boolean;
+  /** when the weekly premium bonus can be taken (0 or past = now); null without premium */
+  premiumBonusAt: number | null;
 }
 
 /** One of the accounts signed in on this browser (the account switcher). */
