@@ -26,6 +26,7 @@ import {
   Wallet,
   Gamepad2,
   Dices,
+  Pencil,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -44,6 +45,7 @@ import {
 } from '../lib/push';
 import { ACCENTS, COLOR_THEMES, WALLPAPERS, resolvedTheme } from '../lib/theme';
 import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useIsPremium, useStore } from '../store';
+import { AccountsGroup } from './Accounts';
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { GamesHome } from './games/Games';
@@ -54,6 +56,8 @@ import { refreshSupportBadge, useSupport } from '../lib/support';
 import { useBankUnread } from './Tabs';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { logoUrl } from '../lib/branding';
+import { applyLabels, clientLabelDefaults, currentLabels } from '../lib/labels';
+import type { LabelsDTO } from '@timba/shared';
 import { t } from '../strings';
 
 export default function Settings() {
@@ -200,6 +204,7 @@ function SettingsHome() {
           {me.phone ? `${formatPhone(me.phone)} · ` : ''}@{me.username}
         </div>
       </div>
+      <AccountsGroup />
       <Group>
         <Row
           icon={<Wallet size={19} />}
@@ -723,14 +728,62 @@ function SessionRow({ s, onEnd }: { s: SessionDTO; onEnd?: () => void }) {
   );
 }
 
+const ABOUT_KEY = 'settings.aboutText';
+
 function About() {
   const status = useStore((s) => s.status);
+  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [, rerender] = useState(0);
+  const builtIn = clientLabelDefaults.find((d) => d.key === ABOUT_KEY)?.text ?? '';
+
+  async function saveAbout(text: string | null) {
+    try {
+      const dto = await put<LabelsDTO>('/api/admin/labels', { set: { [ABOUT_KEY]: text === builtIn ? null : text } });
+      applyLabels(dto);
+      setEditing(null);
+      rerender((n) => n + 1);
+      toast(t.admin.labelsSaved);
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   return (
     <div className="form-pad about">
       <img src={logoUrl(useStore.getState().status)} alt="" width={96} height={96} />
       <h2>{status?.appName ?? APP_NAME}</h2>
       <div className="muted-text">{t.settings.version(status?.version ?? APP_VERSION)}</div>
-      <p>{t.settings.aboutText}</p>
+      {editing === null ? (
+        <p>{t.settings.aboutText}</p>
+      ) : (
+        <div className="about-editor">
+          <textarea value={editing} onChange={(e) => setEditing(e.target.value)} rows={5} maxLength={2000} autoFocus />
+          <div className="row gap">
+            <button className="btn small primary" disabled={!editing.trim()} onClick={() => void saveAbout(editing.trim())}>
+              {t.common.save}
+            </button>
+            <button className="btn small" onClick={() => setEditing(null)}>
+              {t.common.cancel}
+            </button>
+            {ABOUT_KEY in currentLabels().labels && (
+              <button className="btn small text" onClick={() => void saveAbout(null)}>
+                {t.settings.aboutEditReset}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {isAdmin && editing === null && (
+        <div className="about-admin row gap">
+          <button className="btn small" onClick={() => setEditing(t.settings.aboutText)}>
+            <Pencil size={14} /> {t.settings.aboutEdit}
+          </button>
+          <button className="btn small text" onClick={() => ui.openAdmin({ tab: 'labels' })}>
+            {t.settings.aboutAllLabels}
+          </button>
+        </div>
+      )}
       {status?.donateUrl && (
         <div className="donate-box">
           <a className="btn primary donate-btn" href={status.donateUrl} target="_blank" rel="noopener noreferrer">

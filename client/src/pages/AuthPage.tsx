@@ -6,6 +6,7 @@ import { ApiError, post } from '../lib/api';
 import { setMe, useStore } from '../store';
 import { logoUrl } from '../lib/branding';
 import { t } from '../strings';
+import { AuthAccounts } from '../components/Accounts';
 
 export default function AuthPage() {
   const status = useStore((s) => s.status);
@@ -62,6 +63,7 @@ export default function AuthPage() {
         <p className="muted-text center">
           {mode === 'login' ? t.auth.loginSubtitle : t.auth.registerSubtitle}
         </p>
+        <AuthAccounts />
 
         <label className="field">
           <span>{t.auth.username}</span>

@@ -24,6 +24,9 @@ export const REACTIONS = [
 export const QUICK_REACTIONS = 7;
 export const MAX_PINNED_CHATS = 5;
 export const MAX_FOLDERS = 10;
+/** accounts signed in on one browser at the same time (Telegram: 3, 4 with Premium) */
+export const MAX_ACCOUNTS = 3;
+export const MAX_ACCOUNTS_PREMIUM = 5;
 /** "who read" is shown in groups up to this size, for messages up to READERS_DAYS old */
 export const READERS_MAX_MEMBERS = 100;
 export const READERS_DAYS = 7;

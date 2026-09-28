@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LABEL_MAX } from './labels.js';
 import {
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
@@ -434,3 +435,11 @@ export const casinoRouletteSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('dozen'), value: z.union([z.literal(1), z.literal(2), z.literal(3)]), amount: casinoAmount }),
   z.object({ type: z.enum(['red', 'black', 'even', 'odd', 'low', 'high']), amount: casinoAmount }),
 ]);
+/** Надписи из админ-панели: новый текст или null — вернуть исходный */
+export const adminLabelsSchema = z.object({
+  set: z
+    .record(z.string().max(200).regex(/^[\w.]+$/), z.string().max(LABEL_MAX).nullable())
+    .refine((r) => Object.keys(r).length <= 5000),
+  /** сразу перезагрузить все открытые вкладки, чтобы новые надписи применились */
+  reload: z.boolean().optional(),
+});

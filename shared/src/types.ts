@@ -53,6 +53,13 @@ export interface MeDTO extends UserDTO {
   premiumPending: boolean;
 }
 
+/** One of the accounts signed in on this browser (the account switcher). */
+export interface AccountDTO extends UserDTO {
+  current: boolean;
+  /** unread messages in chats with notifications on */
+  unread: number;
+}
+
 export interface Prefs {
   theme?: 'light' | 'dark' | 'system';
   accent?: string;
@@ -363,6 +370,8 @@ export interface AppStatus {
   premiumPrice: number;
   /** automatic answers in support tickets */
   supportBot: boolean;
+  /** bumped when the admin changes interface texts (/api/app/labels) */
+  labelsVersion: number;
   /** https address of the site (PUBLIC_URL), if configured */
   publicUrl: string | null;
   /** voice messages can be turned into text */
