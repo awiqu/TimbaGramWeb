@@ -6,6 +6,8 @@ import {
   AI_QUESTION_MAX,
   BANK_MESSAGE_MAX,
   BANK_TOPUP_MAX,
+  CASINO_MAX_BET,
+  CASINO_MIN_BET,
   CHECKLIST_MAX_ITEMS,
   AUTO_DELETE_OPTIONS,
   SLOW_MODE_OPTIONS,
@@ -424,6 +426,15 @@ export const adminPremiumSchema = z.object({
   notify: z.boolean().optional(),
 });
 
+const casinoAmount = z.number().int('Только целое число').min(CASINO_MIN_BET, 'Ставка слишком маленькая').max(CASINO_MAX_BET, 'Ставка слишком большая');
+
+export const casinoSlotsSchema = z.object({ amount: casinoAmount });
+
+export const casinoRouletteSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('number'), value: z.number().int().min(0).max(36), amount: casinoAmount }),
+  z.object({ type: z.literal('dozen'), value: z.union([z.literal(1), z.literal(2), z.literal(3)]), amount: casinoAmount }),
+  z.object({ type: z.enum(['red', 'black', 'even', 'odd', 'low', 'high']), amount: casinoAmount }),
+]);
 /** Надписи из админ-панели: новый текст или null — вернуть исходный */
 export const adminLabelsSchema = z.object({
   set: z

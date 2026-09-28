@@ -169,6 +169,20 @@ function pay(u: UserRow, kind: 'joke' | 'ai', price: number, message = '') {
   addOp(u.id, kind, -price, null, message);
 }
 
+/**
+ * One round of a casino game: the bet goes, the win (bet included) comes, one history row with
+ * the difference. Coins are minted and burned like the other fees. Returns the new balance.
+ */
+export function playRound(u: UserRow, bet: number, win: number, message: string): number {
+  requireActive(u);
+  db.transaction(() => {
+    if (spendable(u.id) < bet) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
+    move(u.id, win - bet);
+    addOp(u.id, 'casino', win - bet, null, message);
+  })();
+  return balanceOfUser(u);
+}
+
 export function buyJoke(u: UserRow) {
   requireActive(u);
   const price = bankSettings().jokePrice;

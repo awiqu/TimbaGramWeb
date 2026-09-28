@@ -644,7 +644,24 @@ export type BankOpKind =
   /** the cash (@admin): fees for jokes and УмныйТим */
   | 'income'
   /** the cash (@admin): a promo code paid out */
-  | 'promo_payout';
+  | 'promo_payout'
+  /** a round in the Казино: the win minus the bet */
+  | 'casino';
+
+export type RouletteBet =
+  | { type: 'number'; value: number; amount: number }
+  | { type: 'dozen'; value: 1 | 2 | 3; amount: number }
+  | { type: 'red' | 'black' | 'even' | 'odd' | 'low' | 'high'; amount: number };
+
+export interface CasinoResult {
+  /** paid back, bet included (0 = lost) */
+  win: number;
+  balance: number;
+  /** slots: symbol indexes of the three reels */
+  reels?: number[];
+  /** roulette: 0…36 */
+  number?: number;
+}
 
 export interface BankOperation {
   id: number;

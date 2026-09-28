@@ -39,6 +39,7 @@ export type SidebarView =
   | 'bankHistory'
   | 'premium'
   | 'games'
+  | 'casino'
   | 'support'
   | 'supportNew'
   | 'supportTicket';

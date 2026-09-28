@@ -273,10 +273,10 @@ export function Snake() {
 function Pad({ onDir }: { onDir: (d: Dir) => void }) {
   return (
     <div className="game-pad">
-      <button onClick={() => onDir('up')}>▲</button>
-      <button onClick={() => onDir('left')}>◀</button>
-      <button onClick={() => onDir('down')}>▼</button>
-      <button onClick={() => onDir('right')}>▶</button>
+      <button onPointerDown={() => onDir('up')}>▲</button>
+      <button onPointerDown={() => onDir('left')}>◀</button>
+      <button onPointerDown={() => onDir('down')}>▼</button>
+      <button onPointerDown={() => onDir('right')}>▶</button>
     </div>
   );
 }

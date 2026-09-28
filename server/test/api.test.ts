@@ -1208,6 +1208,54 @@ describe('ТимбаГрам Премиум', () => {
   });
 });
 
+describe('Казино', () => {
+  it('is for premium users only and moves exactly win minus bet', async () => {
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    const u = await register('casino_a');
+    expect((await u.req('POST', '/api/casino/slots', { amount: 1 })).status).toBe(403);
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 1, notify: false });
+    expect((await u.req('POST', '/api/casino/slots', { amount: 0 })).status).toBe(400);
+    expect((await u.req('POST', '/api/casino/slots', { amount: 11 })).status).toBe(400);
+    expect((await u.req('POST', '/api/casino/roulette', { type: 'number', value: 37, amount: 1 })).status).toBe(400);
+
+    let balance = (await u.req('GET', '/api/bank')).body.balance as number;
+    for (let i = 0; i < 5; i++) {
+      const s = await u.req('POST', '/api/casino/slots', { amount: 1 });
+      expect(s.status).toBe(200);
+      expect(s.body.reels).toHaveLength(3);
+      expect(s.body.balance).toBe(balance - 1 + s.body.win);
+      balance = s.body.balance;
+      const rr = await u.req('POST', '/api/casino/roulette', { type: 'red', amount: 1 });
+      if (rr.status === 400) break; // spent everything
+      expect(rr.body.number).toBeGreaterThanOrEqual(0);
+      expect(rr.body.win === 0 || rr.body.win === 2).toBe(true);
+      expect(rr.body.balance).toBe(balance - 1 + rr.body.win);
+      balance = rr.body.balance;
+    }
+    const hist = (await u.req('GET', '/api/bank/history')).body.items as { kind: string }[];
+    expect(hist[0]!.kind).toBe('casino');
+  });
+
+  it('pays the roulette by the rules and keeps the slots below 100%', async () => {
+    const { rouletteWins, slotsMultiplier } = await import('../src/bank/casino.js');
+    expect(rouletteWins({ type: 'number', value: 0, amount: 1 }, 0)).toBe(35);
+    expect(rouletteWins({ type: 'red', amount: 1 }, 0)).toBeNull();
+    expect(rouletteWins({ type: 'red', amount: 1 }, 1)).toBe(1);
+    expect(rouletteWins({ type: 'black', amount: 1 }, 2)).toBe(1);
+    expect(rouletteWins({ type: 'dozen', value: 3, amount: 1 }, 36)).toBe(2);
+    expect(rouletteWins({ type: 'high', amount: 1 }, 18)).toBeNull();
+    const w = [30, 25, 20, 12, 8, 4, 1];
+    const total = 100;
+    let rtp = 0;
+    for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) for (let c = 0; c < 7; c++) {
+      rtp += ((w[a]! * w[b]! * w[c]!) / total ** 3) * slotsMultiplier([a, b, c]);
+    }
+    expect(rtp).toBeGreaterThan(0.85);
+    expect(rtp).toBeLessThan(0.95);
+  });
+});
+
 describe('Telegram-like extras', () => {
   it('schedules messages, sends them on time or right away', async () => {
     const { db } = await import('../src/db.js');

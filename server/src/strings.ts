@@ -148,6 +148,12 @@ export const txt = {
       `На вопросы не о ${appName} отвечай коротко, что поддержка помогает только с мессенджером.\n\nСПРАВОЧНИК\n${supportGuide(appName)}`,
   },
 
+  casino: {
+    premiumOnly: 'Казино доступно только с ТимбаГрам Премиум',
+    slotsOp: (reels: string) => `Слоты ${reels}`,
+    rouletteOp: (n: number) => `Рулетка: выпало ${n}`,
+  },
+
   premium: {
     pending: 'Предыдущая оплата Премиума ещё проверяется',
     check: (name: string, username: string, price: number, phone: string | null) =>

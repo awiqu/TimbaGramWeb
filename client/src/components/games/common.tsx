@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../strings';
 
 /** Game progress lives in this browser only; storage may be unavailable (private mode). */
@@ -116,3 +116,33 @@ export const shuffle = <T,>(a: T[]): T[] => {
 };
 
 export const rand = (n: number) => Math.floor(Math.random() * n);
+
+/** A button that fires once on press and keeps firing while held (moving pieces, steering). */
+export function HoldButton({ onFire, children }: { onFire: () => void; children: React.ReactNode }) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const fire = useRef(onFire);
+  fire.current = onFire;
+  const stop = () => clearTimeout(timer.current);
+  useEffect(() => stop, []);
+  return (
+    <button
+      onPointerDown={(e) => {
+        e.preventDefault();
+        fire.current();
+        const loop = (delay: number) => {
+          timer.current = setTimeout(() => {
+            fire.current();
+            loop(60);
+          }, delay);
+        };
+        loop(220);
+      }}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {children}
+    </button>
+  );
+}

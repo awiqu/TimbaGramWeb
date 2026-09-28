@@ -6226,6 +6226,565 @@ button.contact-row:hover {
   padding: 0;
 }
 
+/* ================= Казино ================= */
+.casino {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.casino-balance {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 22px;
+  color: #d99a12;
+}
+.casino-balance b {
+  color: var(--text);
+}
+.casino-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+.casino-tabs button {
+  padding: 8px;
+  border-radius: 9px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.casino-tabs button.on {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.casino-result {
+  min-height: 22px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.casino-result.win {
+  color: #1f9d55;
+  animation: pop 0.3s;
+}
+.casino-spin {
+  color: #3b2300 !important;
+  font-weight: 700;
+  border: 0;
+  background: linear-gradient(180deg, #ffd66b, #f0a019);
+  box-shadow: 0 6px 16px rgba(240, 160, 25, 0.35);
+}
+.casino-bet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg);
+}
+.casino-bet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.casino-bet-head input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 17px;
+  text-align: right;
+}
+.casino-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.casino-chip {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 13px;
+  color: #fff;
+  background: radial-gradient(circle, #3a7bd5 45%, #fff 46% 52%, #3a7bd5 53%);
+  border: 2px dashed rgba(255, 255, 255, 0.7);
+}
+.casino-chip:nth-child(2) { background: radial-gradient(circle, #d32f2f 45%, #fff 46% 52%, #d32f2f 53%); }
+.casino-chip:nth-child(3) { background: radial-gradient(circle, #1f9d55 45%, #fff 46% 52%, #1f9d55 53%); }
+.casino-chip:nth-child(4) { background: radial-gradient(circle, #7b5cff 45%, #fff 46% 52%, #7b5cff 53%); }
+.casino-chip:nth-child(5) { background: radial-gradient(circle, #1d1d1f 45%, #fff 46% 52%, #1d1d1f 53%); }
+.casino-chip:nth-child(6) { background: radial-gradient(circle, #e0a82e 45%, #fff 46% 52%, #e0a82e 53%); }
+.casino-chip.on {
+  transform: translateY(-3px);
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.casino-note {
+  font-size: 12.5px;
+  text-align: center;
+  margin: 0;
+}
+.casino-odds {
+  text-align: center;
+  font-size: 13px;
+}
+/* slots */
+.slots {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.slots-machine {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 14px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #8b1e3f, #4a0d24);
+  box-shadow: inset 0 0 0 3px #e0a82e, 0 8px 24px rgba(74, 13, 36, 0.35);
+}
+.slots-machine.won {
+  animation: slots-glow 0.6s ease-in-out 3;
+}
+@keyframes slots-glow {
+  50% {
+    box-shadow: inset 0 0 0 3px #ffe08a, 0 0 30px 6px rgba(255, 214, 107, 0.8);
+  }
+}
+.slots-window {
+  height: 86px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ddd, #fff 30% 70%, #ddd);
+}
+.slots-strip {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  animation: slots-roll var(--dur) cubic-bezier(0.2, 0.7, 0.2, 1.02) forwards;
+}
+.slots-strip span {
+  flex: none;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 46px;
+}
+@keyframes slots-roll {
+  to {
+    transform: translateY(var(--shift));
+  }
+}
+.slots-line {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 2px;
+  background: rgba(224, 168, 46, 0.6);
+  pointer-events: none;
+}
+.slots-paytable {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+/* roulette */
+.roulette {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.roulette-wheel-wrap {
+  position: relative;
+  align-self: center;
+  width: min(100%, 260px);
+  aspect-ratio: 1;
+}
+.roulette-wheel {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.3));
+}
+.roulette-pointer {
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  z-index: 1;
+  width: 0;
+  height: 0;
+  margin-left: -10px;
+  border-left: 10px solid transparent;
+  border-right: 10px solid transparent;
+  border-top: 20px solid #e0a82e;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
+}
+.roulette-history {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.roulette-history span {
+  min-width: 26px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.roulette-history span.red,
+.roulette-grid .red,
+.roulette-simple .red { background: #d32f2f; color: #fff; }
+.roulette-history span.black,
+.roulette-grid .black,
+.roulette-simple .black { background: #1d1d1f; color: #fff; }
+.roulette-history span.green,
+.roulette-grid .green { background: #1f9d55; color: #fff; }
+.roulette-simple {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.roulette-simple button {
+  padding: 9px 4px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 14px;
+}
+.roulette-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+}
+.roulette-grid button {
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.roulette-grid button:first-child {
+  grid-column: span 10;
+  aspect-ratio: auto;
+  height: 30px;
+}
+.roulette-simple button.on,
+.roulette-grid button.on {
+  box-shadow: 0 0 0 3px #e0a82e;
+  transform: scale(1.04);
+}
+
+/* ================= игры: новые и телефон ================= */
+.game-canvas {
+  max-height: calc(100dvh - 250px);
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+.tetris-wrap {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.tetris-canvas {
+  align-self: flex-start;
+  max-height: calc(100dvh - 300px);
+}
+.tetris-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.tetris-side canvas {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  background: #121a26;
+}
+.tetris-pad {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.tetris-pad button {
+  height: 52px;
+  border-radius: 14px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 22px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.helix-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.helix-level {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #fff;
+  background: #ff5f9e;
+}
+.helix-level.next {
+  background: var(--fill);
+  color: var(--text);
+}
+.helix-progress {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--fill);
+  overflow: hidden;
+}
+.helix-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #ff5f9e, #ffc83d);
+  transition: width 0.2s;
+}
+.helix-stage,
+.paper-stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.helix-host {
+  width: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  line-height: 0;
+}
+.helix-host canvas {
+  display: block;
+  margin: 0 auto;
+}
+.helix-overlay {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  width: calc(100% - 40px);
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-weight: 600;
+  font-size: 15px;
+  backdrop-filter: blur(6px);
+}
+.paper-board {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #222;
+  font-size: 11.5px;
+  pointer-events: none;
+}
+.paper-board div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.paper-board i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.sudoku {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  align-self: center;
+  width: min(100%, 360px);
+  border: 2px solid var(--text);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.sudoku-cell {
+  aspect-ratio: 1;
+  padding: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 19px;
+  color: var(--accent);
+  background: var(--bg);
+}
+.sudoku-cell.given {
+  color: var(--text);
+  font-weight: 700;
+}
+.sudoku-cell.br {
+  border-right: 2px solid var(--text);
+}
+.sudoku-cell.bb {
+  border-bottom: 2px solid var(--text);
+}
+.sudoku-cell.rel {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+}
+.sudoku-cell.same {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg));
+}
+.sudoku-cell.sel {
+  background: color-mix(in srgb, var(--accent) 35%, var(--bg));
+}
+.sudoku-cell.wrong {
+  color: var(--danger);
+}
+.sudoku-keys {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.sudoku-keys button {
+  height: 44px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+}
+.sea {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  align-self: center;
+  width: min(100%, 320px);
+}
+.sea.mine {
+  width: min(70%, 220px);
+}
+.sea > * {
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, #1e88e5 22%, var(--bg));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 14px;
+  color: #1e88e5;
+}
+.sea > .ship {
+  background: #7d8a99;
+}
+.sea > .hit {
+  background: #ff9f0a;
+  color: #fff;
+}
+.sea > .sunk {
+  background: #e53935;
+  color: #fff;
+}
+.sea > .miss {
+  color: var(--text-2);
+}
+.clicker {
+  position: relative;
+}
+.clicker-golden {
+  position: absolute;
+  z-index: 2;
+  font-size: 40px;
+  animation: golden 1.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 10px gold);
+}
+@keyframes golden {
+  50% {
+    transform: scale(1.25) rotate(20deg);
+  }
+}
+.game button,
+.game canvas {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.game canvas {
+  touch-action: none;
+}
+/* телефон: игра на весь экран */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 900px) {
+  .modal-backdrop:has(.modal.game-modal) {
+    padding: 0;
+    align-items: stretch;
+  }
+  .modal.game-modal {
+    max-width: none;
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: var(--safe-bottom);
+    animation: none;
+  }
+  .modal.game-modal .modal-body {
+    flex: 1;
+    padding: 4px 12px 10px;
+    overscroll-behavior: contain;
+  }
+  .game {
+    gap: 8px;
+  }
+  .game-pad {
+    grid-template-columns: repeat(3, 64px);
+    grid-template-rows: repeat(2, 52px);
+  }
+}
+@media (pointer: coarse) {
+  .game-pad {
+    display: grid;
+  }
+}
+.casino-chip,
+.roulette-grid button,
+.roulette-simple button,
+.sudoku-cell,
+.sudoku-keys button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.casino-chip {
+  padding: 0;
+}
+.tetris-pad button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 /* ================= several accounts ================= */
 .account-row .ios-label {
   display: flex;
