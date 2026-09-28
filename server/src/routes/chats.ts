@@ -4,6 +4,8 @@ import {
   MUTE_FOREVER,
   autoDeleteSchema,
   createGroupSchema,
+  createInviteSchema,
+  decideRequestSchema,
   notificationsSchema,
   updateGroupSchema,
   updateMemberSchema,
@@ -50,12 +52,27 @@ import {
 } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { markRead, setPinned, sharedMedia } from '../services/messages.js';
+import {
+  MAX_INVITE_LINKS,
+  cancelRequest,
+  createInvite,
+  createRequest,
+  decideRequest,
+  findInvite,
+  hasRequest,
+  inviteActive,
+  inviteDTOs,
+  joinByLink,
+  listRequests,
+} from '../services/invites.js';
+import { chatStats } from '../services/stats.js';
 import { intParam, optInt, parse } from '../util.js';
 import { getSettings } from '../settings.js';
 import { txt } from '../strings.js';
 
 type IdParams = { Params: { id: string } };
 type MemberParams = { Params: { id: string; userId: string } };
+type TokenParams = { Params: { id: string; token: string } };
 
 /** A group or a channel. */
 function requireGroup(id: number): ChatRow {
@@ -178,7 +195,8 @@ export default async function chatRoutes(app: FastifyInstance) {
 
     db.prepare(
       `UPDATE chats SET title = ?, description = ?, avatar_file_id = ?, is_public = ?, public_username = ?,
-       default_permissions = ?, sign_messages = ?, reactions_enabled = ?, comments_enabled = ?, slow_mode = ? WHERE id = ?`,
+       default_permissions = ?, sign_messages = ?, reactions_enabled = ?, comments_enabled = ?, slow_mode = ?,
+       join_approval = ? WHERE id = ?`,
     ).run(
       body.title ?? chat.title,
       body.description ?? chat.description,
@@ -190,6 +208,7 @@ export default async function chatRoutes(app: FastifyInstance) {
       body.reactionsEnabled !== undefined ? (body.reactionsEnabled ? 1 : 0) : chat.reactions_enabled,
       isChannel(chat) && body.commentsEnabled !== undefined ? (body.commentsEnabled ? 1 : 0) : chat.comments_enabled,
       chat.type === 'group' && body.slowMode !== undefined ? body.slowMode : chat.slow_mode,
+      body.joinApproval !== undefined ? (body.joinApproval ? 1 : 0) : chat.join_approval,
       chat.id,
     );
     const channel = isChannel(chat);
@@ -242,6 +261,11 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (!chat.is_public) throw forbidden(channel ? txt.errors.privateChannel : txt.errors.privateGroup);
     if (isChatBanned(chat.id, user.id)) throw forbidden(channel ? txt.errors.bannedInChannel : txt.errors.bannedInGroup);
     if (!getMember(chat.id, user.id)) {
+      // "approve new members": the button sends a request instead
+      if (chat.join_approval && !isAdmin(user)) {
+        createRequest(chat, user, null);
+        return { requested: true };
+      }
       addMember(chat.id, user.id);
       memberEvent(chat, user.id, txt.service.joined(displayName(user)));
       membersChanged(chat.id);
@@ -249,9 +273,19 @@ export default async function chatRoutes(app: FastifyInstance) {
     return chatDTO(chat, user);
   });
 
+  /** Take back one's own request to join. */
+  app.delete<IdParams>('/api/chats/:id/request', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    cancelRequest(chat.id, req.auth.user.id);
+    broadcastChat(chat.id, [req.auth.user.id]);
+    return { ok: true };
+  });
+
   app.get<{ Params: { token: string } }>('/api/invite/:token', async (req) => {
-    const chat = db.prepare('SELECT * FROM chats WHERE invite_token = ?').get(req.params.token) as ChatRow | undefined;
-    if (!chat) throw notFound(txt.errors.invalidInvite);
+    const user = req.auth.user;
+    const { chat, invite } = findInvite(req.params.token);
+    const isMember = !!getMember(chat.id, user.id);
+    if (invite && !isMember && !inviteActive(invite)) throw notFound(txt.errors.inviteExpired);
     return {
       id: chat.id,
       type: chat.type,
@@ -259,23 +293,89 @@ export default async function chatRoutes(app: FastifyInstance) {
       description: chat.description,
       avatarFileId: chat.avatar_file_id,
       memberCount: shownMemberCount(chat, memberIds(chat.id).length),
-      isMember: !!getMember(chat.id, req.auth.user.id),
+      isMember,
+      approval: !!invite?.approval,
+      requested: hasRequest(chat.id, user.id),
     };
   });
 
   app.post<{ Params: { token: string } }>('/api/invite/:token', async (req) => {
     const user = req.auth.user;
-    const chat = db.prepare('SELECT * FROM chats WHERE invite_token = ?').get(req.params.token) as ChatRow | undefined;
-    if (!chat) throw notFound(txt.errors.invalidInvite);
+    const { chat, invite } = findInvite(req.params.token);
+    if (getMember(chat.id, user.id)) return chatDTO(chat, user);
+    if (invite && !inviteActive(invite)) throw notFound(txt.errors.inviteExpired);
     if (isChatBanned(chat.id, user.id)) {
       throw forbidden(isChannel(chat) ? txt.errors.bannedInChannel : txt.errors.bannedInGroup);
     }
-    if (!getMember(chat.id, user.id)) {
-      addMember(chat.id, user.id);
-      memberEvent(chat, user.id, txt.service.joinedByLink(displayName(user)));
-      membersChanged(chat.id);
+    if (invite?.approval && !isAdmin(user)) {
+      createRequest(chat, user, invite.token);
+      return { requested: true };
     }
+    joinByLink(chat, user, invite);
+    membersChanged(chat.id);
     return chatDTO(chat, user);
+  });
+
+  // ---------- extra invite links: a name, a deadline, a limit of people, approval ----------
+
+  app.get<IdParams>('/api/chats/:id/invites', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'inviteUsers');
+    return inviteDTOs(chat.id);
+  });
+
+  app.post<IdParams>('/api/chats/:id/invites', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'inviteUsers');
+    const body = parse(createInviteSchema, req.body);
+    const count = (db.prepare('SELECT COUNT(*) c FROM chat_invites WHERE chat_id = ?').get(chat.id) as { c: number }).c;
+    if (count >= MAX_INVITE_LINKS) throw badRequest(txt.errors.tooManyInvites(MAX_INVITE_LINKS));
+    if (body.expiresAt !== null && body.expiresAt <= now()) throw badRequest(txt.errors.inviteExpired);
+    return createInvite(chat, req.auth.user, body);
+  });
+
+  app.post<TokenParams>('/api/chats/:id/invites/:token/revoke', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'inviteUsers');
+    const res = db.prepare('UPDATE chat_invites SET revoked = 1 WHERE chat_id = ? AND token = ?').run(chat.id, req.params.token);
+    if (!res.changes) throw notFound(txt.errors.invalidInvite);
+    return inviteDTOs(chat.id);
+  });
+
+  app.delete<TokenParams>('/api/chats/:id/invites/:token', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'inviteUsers');
+    // requests that came by the link stay: they only lose the link's name
+    db.prepare('DELETE FROM chat_invites WHERE chat_id = ? AND token = ?').run(chat.id, req.params.token);
+    return inviteDTOs(chat.id);
+  });
+
+  // ---------- join requests ----------
+
+  app.get<IdParams>('/api/chats/:id/requests', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'inviteUsers');
+    return listRequests(chat.id);
+  });
+
+  app.post<MemberParams>('/api/chats/:id/requests/:userId', async (req) => {
+    const chat = requireGroup(intParam(req.params.id));
+    requireRight(chat, req.auth.user, 'inviteUsers');
+    const { approve } = parse(decideRequestSchema, req.body);
+    decideRequest(chat, req.auth.user, intParam(req.params.userId), approve);
+    if (approve) toChat(chat.id, EV.membersChanged, { chatId: chat.id });
+    return listRequests(chat.id);
+  });
+
+  // ---------- statistics ----------
+
+  app.get<IdParams & { Querystring: { tz?: string } }>('/api/chats/:id/stats', async (req) => {
+    const user = req.auth.user;
+    const chat = requireGroup(intParam(req.params.id));
+    const m = getMember(chat.id, user.id);
+    if (!isAdmin(user) && m?.role !== 'owner' && m?.role !== 'admin') throw forbidden(txt.errors.statsForbidden);
+    const tz = Math.max(-840, Math.min(840, Number(req.query.tz) || 0));
+    return chatStats(chat, user, tz);
   });
 
   app.post<IdParams>('/api/chats/:id/invite/reset', async (req) => {

@@ -11,3 +11,9 @@ export function stripFormatting(text: string): string {
     return pre ?? code ?? stripFormatting(b ?? i ?? s ?? '');
   });
 }
+
+/** #hashtags: a letter must be in the tag, and "C#" or "page/#part" are not tags. */
+export const HASHTAG_RE = /(?<![\p{L}\p{N}_#&/])#(?=[\p{N}_]*\p{L})[\p{L}\p{N}_]{1,64}/gu;
+
+/** Lower-case hashtags of a search query, like ["#новости"]. */
+export const queryHashtags = (q: string) => [...new Set(q.toLowerCase().match(HASHTAG_RE) ?? [])];

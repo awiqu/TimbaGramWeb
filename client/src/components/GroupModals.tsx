@@ -137,6 +137,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
   const [reactionsEnabled, setReactionsEnabled] = useState(chat.reactionsEnabled);
   const [commentsEnabled, setCommentsEnabled] = useState(chat.commentsEnabled);
   const [slowMode, setSlowMode] = useState(chat.slowMode);
+  const [joinApproval, setJoinApproval] = useState(chat.joinApproval);
   const [busy, setBusy] = useState(false);
   const [boosting, setBoosting] = useState(false);
   const isChannel = chat.type === 'channel';
@@ -152,6 +153,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
         isPublic,
         publicUsername: isPublic ? publicUsername : null,
         reactionsEnabled,
+        joinApproval,
         ...(isChannel ? { signMessages, commentsEnabled } : { defaultPermissions: perms, slowMode }),
       });
       upsertChat(c);
@@ -234,6 +236,15 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
               <input value={publicUsername} onChange={(e) => setPublicUsername(e.target.value.replace(/\s/g, ''))} placeholder="groupname" />
             </div>
           </label>
+        )}
+        {isPublic && (
+          <div className="settings-row">
+            <div>
+              <div>{t.group.joinApproval}</div>
+              <small className="muted-text">{t.group.joinApprovalHint}</small>
+            </div>
+            <Toggle checked={joinApproval} onChange={setJoinApproval} />
+          </div>
         )}
       </div>
 

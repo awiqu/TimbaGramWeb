@@ -5,6 +5,7 @@ import {
   AtSign,
   Ban,
   Banknote,
+  BarChart3,
   Bell,
   Crown,
   Info,
@@ -43,6 +44,8 @@ import {
   GroupEditModal,
 } from './GroupModals';
 import MediaViewer from './MediaViewer';
+import { InviteLinksModal, RequestsModal } from './Invites';
+import { StatsModal } from './Stats';
 import { FileRow } from './MessageBubble';
 import { AdminUserModal } from './AdminUser';
 import { RoundPlayer, VoicePlayer } from './Voice';
@@ -388,7 +391,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
   const users = useStore((s) => s.users);
   const [members, setMembers] = useState<MemberDTO[] | null>(null);
   const [modal, setModal] = useState<
-    | { kind: 'edit' | 'add' | 'bans' | 'leave' | 'delete' | 'takeOwner' }
+    | { kind: 'edit' | 'add' | 'bans' | 'leave' | 'delete' | 'takeOwner' | 'invites' | 'requests' | 'stats' }
     | { kind: 'rights' | 'mute' | 'ban' | 'kick' | 'transfer'; member: MemberDTO }
     | null
   >(null);
@@ -568,6 +571,27 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
               )}
             </div>
           )}
+          {r.inviteUsers && (chat.me.isMember || me.isAdmin) && (
+            <button className="info-row" onClick={() => setModal({ kind: 'invites' })}>
+              <Link2 size={22} />
+              <div>
+                <div>{t.invites.manage}</div>
+                <small>{t.invites.manageHint}</small>
+              </div>
+            </button>
+          )}
+          {chat.pendingRequests > 0 && (
+            <button className="info-row" onClick={() => setModal({ kind: 'requests' })}>
+              <UserPlus size={22} />
+              <div>{t.invites.requestsBar(chat.pendingRequests)}</div>
+            </button>
+          )}
+          {(chat.me.role === 'owner' || chat.me.role === 'admin' || me.isAdmin) && (
+            <button className="info-row" onClick={() => setModal({ kind: 'stats' })}>
+              <BarChart3 size={22} />
+              <div>{t.stats.menu}</div>
+            </button>
+          )}
           <NotificationsRow chat={chat} />
           <AutoDeleteRow chat={chat} />
           {me.isAdmin && chat.me.role !== 'owner' && (
@@ -611,6 +635,9 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
         <AddMembersModal chat={chat} exclude={members?.map((m) => m.user.id) ?? []} onClose={() => setModal(null)} />
       )}
       {modal?.kind === 'bans' && <BansModal chat={chat} onClose={() => setModal(null)} />}
+      {modal?.kind === 'invites' && <InviteLinksModal chat={chat} onClose={() => setModal(null)} />}
+      {modal?.kind === 'requests' && <RequestsModal chat={chat} onClose={() => setModal(null)} />}
+      {modal?.kind === 'stats' && <StatsModal chat={chat} onClose={() => setModal(null)} />}
       {modal?.kind === 'rights' && <AdminRightsModal chat={chat} member={modal.member} onClose={() => setModal(null)} />}
       {modal?.kind === 'mute' && (
         <DurationModal

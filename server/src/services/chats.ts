@@ -141,6 +141,12 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     unreadMentions,
     peerBlocked,
     autoDelete: chat.auto_delete ?? null,
+    joinApproval: !!chat.join_approval,
+    joinRequested: !member && !!db.prepare('SELECT 1 FROM join_requests WHERE chat_id = ? AND user_id = ?').get(chat.id, viewer.id),
+    pendingRequests:
+      member && me.rights.inviteUsers
+        ? (db.prepare('SELECT COUNT(*) c FROM join_requests WHERE chat_id = ?').get(chat.id) as { c: number }).c
+        : 0,
     slowMode: chat.slow_mode ?? 0,
     boostSubscribers: isAdmin(viewer) && chat.type === 'channel' ? chat.boost_subscribers ?? 0 : 0,
     scheduledCount: (
@@ -191,16 +197,31 @@ export function membersDTO(chatId: number): MemberDTO[] {
     }));
 }
 
-export function addMember(chatId: number, userId: number, role: MemberRow['role'] = 'member', rights = {}) {
+/** Joins and leaves of groups and channels, for their statistics. */
+function logMember(chatId: number, userId: number, delta: 1 | -1) {
   db.prepare(
-    `INSERT OR IGNORE INTO chat_members (chat_id, user_id, role, admin_rights, joined_at, last_read_id)
-     VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM messages WHERE chat_id = ?))`,
-  ).run(chatId, userId, role, JSON.stringify(rights), now(), chatId);
+    `INSERT INTO chat_member_log (chat_id, user_id, delta, at)
+     SELECT id, ?, ?, ? FROM chats WHERE id = ? AND type != 'private'`,
+  ).run(userId, delta, now(), chatId);
+}
+
+export function addMember(chatId: number, userId: number, role: MemberRow['role'] = 'member', rights = {}) {
+  const res = db
+    .prepare(
+      `INSERT OR IGNORE INTO chat_members (chat_id, user_id, role, admin_rights, joined_at, last_read_id)
+       VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM messages WHERE chat_id = ?))`,
+    )
+    .run(chatId, userId, role, JSON.stringify(rights), now(), chatId);
+  if (res.changes) {
+    logMember(chatId, userId, 1);
+    db.prepare('DELETE FROM join_requests WHERE chat_id = ? AND user_id = ?').run(chatId, userId);
+  }
   joinChat(userId, chatId);
 }
 
 export function removeMember(chatId: number, userId: number) {
-  db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?').run(chatId, userId);
+  const res = db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?').run(chatId, userId);
+  if (res.changes) logMember(chatId, userId, -1);
   leaveChat(userId, chatId);
   toUser(userId, EV.chatRemoved, { chatId });
 }

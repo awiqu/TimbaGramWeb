@@ -12,18 +12,20 @@ import { t } from '../strings';
  */
 export default function ChatSearch({
   chatId,
+  initialQuery = '',
   onClose,
   onJump,
   onQuery,
   onDate,
 }: {
   chatId: number;
+  initialQuery?: string;
   onClose: () => void;
   onJump: (messageId: number) => void;
   onQuery: (q: string) => void;
   onDate: (ts: number) => void;
 }) {
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialQuery);
   const [ids, setIds] = useState<number[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [index, setIndex] = useState(0);

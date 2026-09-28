@@ -1,4 +1,4 @@
-import type { ChatDTO, InvitePreview, UserDTO } from '@timba/shared';
+import type { ChatDTO, InvitePreview, JoinResult, UserDTO } from '@timba/shared';
 import { APP_NAME } from '@timba/shared';
 import { LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -17,7 +17,20 @@ import { get, post } from '../lib/api';
 import { connectSocket, disconnectSocket, setNavigation } from '../lib/socket';
 import { chatMembersLabel } from '../lib/format';
 import { onServiceWorkerNavigate, registerServiceWorker, syncPush } from '../lib/push';
-import { loadAccounts, loadChats, loadFolders, returnToAdmin, setActiveChatGetter, toastError, ui, unreadTotal, upsertChat, useStore } from '../store';
+import {
+  loadAccounts,
+  loadChats,
+  loadFolders,
+  returnToAdmin,
+  setActiveChatGetter,
+  setPendingJump,
+  toast,
+  toastError,
+  ui,
+  unreadTotal,
+  upsertChat,
+  useStore,
+} from '../store';
 import { t } from '../strings';
 
 export default function MainPage() {
@@ -101,10 +114,21 @@ export default function MainPage() {
     navigate('/', { replace: true });
   }, [location.pathname, navigate]);
 
-  // /u/:username deep links
+  // /c/:chatId/m/:messageId: a link to a message of a group or channel
   useEffect(() => {
-    const m = matchPath('/u/:username', location.pathname);
+    const m = matchPath('/c/:chatId/m/:messageId', location.pathname);
     if (!m) return;
+    const id = Number(m.params.chatId);
+    const messageId = Number(m.params.messageId);
+    if (id && messageId) setPendingJump({ chatId: id, messageId });
+    navigate(id ? `/c/${id}` : '/', { replace: true });
+  }, [location.pathname, navigate]);
+
+  // /u/:username deep links, /u/:username/:messageId for a post of a public chat
+  useEffect(() => {
+    const m = matchPath('/u/:username/:messageId?', location.pathname);
+    if (!m) return;
+    const messageId = Number(m.params.messageId) || 0;
     get<{ type: 'user'; user: UserDTO } | { type: 'group'; chat: ChatDTO }>(`/api/resolve/${m.params.username}`)
       .then(async (r) => {
         if (r.type === 'user') {
@@ -113,6 +137,7 @@ export default function MainPage() {
           navigate(`/c/${c.id}`, { replace: true });
         } else {
           upsertChat(r.chat);
+          if (messageId) setPendingJump({ chatId: r.chat.id, messageId });
           navigate(`/c/${r.chat.id}`, { replace: true });
         }
       })
@@ -248,24 +273,34 @@ function JoinModal({ token }: { token: string }) {
         <h2>{preview.title}</h2>
         <div className="muted-text">{chatMembersLabel({ type: preview.type, memberCount: preview.memberCount })}</div>
         {preview.description && <p className="join-desc">{preview.description}</p>}
+        {(preview.approval || preview.requested) && (
+          <div className="muted-text">{preview.requested ? t.invites.requestPending : t.invites.approvalNotice}</div>
+        )}
         <div className="row gap">
           <button className="btn text" onClick={close}>
             {t.common.cancel}
           </button>
-          <button
-            className="btn primary"
-            onClick={async () => {
-              try {
-                const c = await post<ChatDTO>(`/api/invite/${token}`);
-                upsertChat(c);
-                navigate(`/c/${c.id}`, { replace: true });
-              } catch (e) {
-                toastError(e);
-              }
-            }}
-          >
-            {preview.type === 'channel' ? t.main.joinChannel : t.main.joinGroup}
-          </button>
+          {!preview.requested && (
+            <button
+              className="btn primary"
+              onClick={async () => {
+                try {
+                  const r = await post<JoinResult>(`/api/invite/${token}`);
+                  if ('requested' in r) {
+                    toast(t.invites.requestSent);
+                    close();
+                    return;
+                  }
+                  upsertChat(r);
+                  navigate(`/c/${r.id}`, { replace: true });
+                } catch (e) {
+                  toastError(e);
+                }
+              }}
+            >
+              {preview.approval ? t.invites.sendRequest : preview.type === 'channel' ? t.main.joinChannel : t.main.joinGroup}
+            </button>
+          )}
         </div>
       </div>
     </Modal>

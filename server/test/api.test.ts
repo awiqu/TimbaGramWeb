@@ -2068,3 +2068,95 @@ describe('стикеры', () => {
     expect((await u.req('POST', '/api/stickers/packs', { title: 'лишний' })).status).toBe(400);
   });
 });
+
+describe('ссылки-приглашения, заявки, статистика и хэштеги', () => {
+  it('limits a link by people and time, and joins through approval', async () => {
+    const owner = await register('invowner');
+    const a = await register('inva');
+    const b = await register('invb');
+    const c = await register('invc');
+    const g = (await owner.req('POST', '/api/chats/group', { title: 'Inv', memberIds: [] })).body;
+
+    // a link for one person
+    const one = await owner.req('POST', `/api/chats/${g.id}/invites`, { title: 'Один', usageLimit: 1 });
+    expect(one.status).toBe(200);
+    expect(one.body.active).toBe(true);
+    expect((await a.req('POST', `/api/invite/${one.body.token}`)).body.id).toBe(g.id);
+    const used = await b.req('POST', `/api/invite/${one.body.token}`);
+    expect(used.status).toBe(404);
+    expect((await b.req('GET', `/api/invite/${one.body.token}`)).status).toBe(404);
+
+    // outsiders cannot manage links
+    expect((await b.req('GET', `/api/chats/${g.id}/invites`)).status).toBe(403);
+    // an expired date is refused
+    expect((await owner.req('POST', `/api/chats/${g.id}/invites`, { expiresAt: Date.now() - 1000 })).status).toBe(400);
+
+    // approval: the link sends a request, the admin sees it and lets them in
+    const appr = (await owner.req('POST', `/api/chats/${g.id}/invites`, { title: 'Заявки', approval: true })).body;
+    const preview = (await b.req('GET', `/api/invite/${appr.token}`)).body;
+    expect(preview.approval).toBe(true);
+    expect((await b.req('POST', `/api/invite/${appr.token}`)).body).toEqual({ requested: true });
+    expect((await c.req('POST', `/api/invite/${appr.token}`)).body).toEqual({ requested: true });
+    expect((await b.req('GET', `/api/invite/${appr.token}`)).body.requested).toBe(true);
+    expect((await owner.req('GET', `/api/chats/${g.id}`)).body.pendingRequests).toBe(2);
+    const reqs = (await owner.req('GET', `/api/chats/${g.id}/requests`)).body as { user: { id: number }; via: string }[];
+    expect(reqs.map((r) => r.user.id).sort()).toEqual([b.id, c.id].sort());
+    expect(reqs[0]!.via).toBe('Заявки');
+    await owner.req('POST', `/api/chats/${g.id}/requests/${b.id}`, { approve: true });
+    await owner.req('POST', `/api/chats/${g.id}/requests/${c.id}`, { approve: false });
+    expect((await b.req('GET', `/api/chats/${g.id}`)).body.me.isMember).toBe(true);
+    expect((await c.req('GET', `/api/chats/${g.id}`)).status).toBe(403);
+    const links = (await owner.req('GET', `/api/chats/${g.id}/invites`)).body as { token: string; uses: number }[];
+    expect(links.find((l) => l.token === appr.token)!.uses).toBe(1);
+
+    // revoked links stop working
+    await owner.req('POST', `/api/chats/${g.id}/invites/${appr.token}/revoke`);
+    expect((await c.req('POST', `/api/invite/${appr.token}`)).status).toBe(404);
+    expect((await owner.req('DELETE', `/api/chats/${g.id}/invites/${appr.token}`)).status).toBe(200);
+  });
+
+  it('public chats with approval turn the join button into a request', async () => {
+    const owner = await register('pubapprowner');
+    const d = await register('pubapprd');
+    const ch = (await owner.req('POST', '/api/chats/channel', { title: 'Approve', isPublic: true, publicUsername: 'approvechan' })).body;
+    await owner.req('PATCH', `/api/chats/${ch.id}`, { joinApproval: true });
+    expect((await d.req('POST', `/api/chats/${ch.id}/join`)).body).toEqual({ requested: true });
+    expect((await d.req('GET', `/api/chats/${ch.id}`)).body.joinRequested).toBe(true);
+    await d.req('DELETE', `/api/chats/${ch.id}/request`);
+    expect((await d.req('GET', `/api/chats/${ch.id}`)).body.joinRequested).toBe(false);
+  });
+
+  it('counts subscribers, views and shares for admins only', async () => {
+    const owner = await register('statowner');
+    const s1 = await register('stats1');
+    const s2 = await register('stats2');
+    const ch = (await owner.req('POST', '/api/chats/channel', { title: 'Stat', isPublic: true, publicUsername: 'statchan' })).body;
+    await s1.req('POST', `/api/chats/${ch.id}/join`);
+    await s2.req('POST', `/api/chats/${ch.id}/join`);
+    await s2.req('POST', `/api/chats/${ch.id}/leave`);
+    const post = (await owner.req('POST', `/api/chats/${ch.id}/messages`, { text: 'Новость #важное' })).body;
+    await s1.req('POST', `/api/chats/${ch.id}/read`, { messageId: post.id });
+    const pm = (await s1.req('POST', '/api/chats/private', { userId: owner.id })).body;
+    await s1.req('POST', '/api/messages/forward', { ids: [post.id], fromChatId: ch.id, toChatId: pm.id });
+
+    expect((await s1.req('GET', `/api/chats/${ch.id}/stats`)).status).toBe(403);
+    const st = (await owner.req('GET', `/api/chats/${ch.id}/stats?tz=-180`)).body;
+    expect(st.members).toBe(2);
+    expect(st.days).toHaveLength(30);
+    expect(st.days.at(-1).members).toBe(2);
+    expect(st.joins30).toBe(3);
+    expect(st.leaves30).toBe(1);
+    expect(st.growth7).toBe(2);
+    expect(st.days.at(-1).messages).toBe(1);
+    const p = st.posts.find((x: { message: { id: number } }) => x.message.id === post.id);
+    expect(p.views).toBe(2);
+    expect(p.shares).toBe(1);
+
+    // hashtags: "#важное" finds the tag, the plain word does not need a "#"
+    await owner.req('POST', `/api/chats/${ch.id}/messages`, { text: 'просто важное без тега' });
+    const found = (await owner.req('GET', `/api/chats/${ch.id}/search?q=${encodeURIComponent('#Важное')}`)).body;
+    expect(found.messages.map((m: { id: number }) => m.id)).toEqual([post.id]);
+    const plain = (await owner.req('GET', `/api/chats/${ch.id}/search?q=${encodeURIComponent('важное')}`)).body;
+    expect(plain.messages).toHaveLength(2);
+  });
+});
