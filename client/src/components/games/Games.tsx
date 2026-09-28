@@ -1,14 +1,23 @@
 import { Lock } from 'lucide-react';
-import { type ComponentType, useState } from 'react';
+import { type ComponentType, Suspense, lazy, useState } from 'react';
 import { ui, useIsPremium } from '../../store';
 import { t } from '../../strings';
 import { PremiumStar } from '../Premium';
-import { Modal } from '../ui';
+import { Modal, Spinner } from '../ui';
 import { Flappy, Game2048, Snake } from './Arcade';
 import { Connect4, Fifteen, Memory, Minesweeper, TicTacToe } from './Board';
 import { Clicker, Guess, Hangman, Reaction, Rps } from './Casual';
+import { Battleship, Breakout, Stack, Sudoku } from './Extra';
+import { PaperIo } from './Paper';
+import { Tetris } from './Tetris';
+
+// three.js is big: Helix Jump loads it only when opened
+const HelixJump = lazy(() => import('./Helix'));
 
 const GAMES: { id: string; icon: string; color: string; C: ComponentType }[] = [
+  { id: 'helix', icon: '🌀', color: '#ff5f9e', C: HelixJump },
+  { id: 'tetris', icon: '🧱', color: '#3478f6', C: Tetris },
+  { id: 'paper', icon: '🟦', color: '#00c7be', C: PaperIo },
   { id: 'tictactoe', icon: '❌', color: '#5b8def', C: TicTacToe },
   { id: 'hangman', icon: '🔤', color: '#8e6cf1', C: Hangman },
   { id: 'clicker', icon: '⭐', color: '#f5a524', C: Clicker },
@@ -22,6 +31,10 @@ const GAMES: { id: string; icon: string; color: string; C: ComponentType }[] = [
   { id: 'fifteen', icon: '🧩', color: '#7d64d8', C: Fifteen },
   { id: 'guess', icon: '🎯', color: '#ff7a45', C: Guess },
   { id: 'reaction', icon: '⚡', color: '#2fbf71', C: Reaction },
+  { id: 'breakout', icon: '🏓', color: '#ef7d3c', C: Breakout },
+  { id: 'sudoku', icon: '9️⃣', color: '#5856d6', C: Sudoku },
+  { id: 'battleship', icon: '🚢', color: '#1e88e5', C: Battleship },
+  { id: 'stack', icon: '🏗️', color: '#f5a524', C: Stack },
 ];
 
 /** Profile → Игры: the list of mini-games; they are part of ТимбаГрам Премиум. */
@@ -58,7 +71,9 @@ export function GamesHome() {
       </div>
       {game && premium && (
         <Modal title={t.games.list[game.id]![0]} onClose={() => setOpen(null)} className="game-modal">
-          <game.C />
+          <Suspense fallback={<Spinner />}>
+            <game.C />
+          </Suspense>
         </Modal>
       )}
     </div>

@@ -25,6 +25,7 @@ import {
   Phone,
   Wallet,
   Gamepad2,
+  Dices,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -46,6 +47,7 @@ import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastErro
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { GamesHome } from './games/Games';
+import { CasinoHome } from './Casino';
 import { PremiumBadge, PremiumScreen, PremiumStar } from './Premium';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
 import { refreshSupportBadge, useSupport } from '../lib/support';
@@ -80,6 +82,7 @@ export default function Settings() {
     bankHistory: t.bank.history,
     premium: t.premium.title,
     games: t.games.title,
+    casino: t.casino.title,
     support: t.support.button,
     supportNew: t.tickets.new,
     supportTicket: t.tickets.ticketTitle(ticketId ?? 0),
@@ -118,6 +121,7 @@ export default function Settings() {
         {view === 'bankHistory' && <BankHistoryView />}
         {view === 'premium' && <PremiumScreen />}
         {view === 'games' && <GamesHome />}
+        {view === 'casino' && <CasinoHome />}
         {view === 'support' && <SupportHome />}
         {view === 'supportNew' && <SupportNew />}
         {view === 'supportTicket' && <SupportTicket />}
@@ -244,6 +248,7 @@ function SettingsHome() {
       </Group>
       <Group>
         <Row icon={<Gamepad2 size={18} />} color="#7b5cff" label={t.games.title} onClick={() => ui.setSidebar('games')} />
+        <Row icon={<Dices size={18} />} color="#e0a82e" label={t.casino.title} onClick={() => ui.setSidebar('casino')} />
       </Group>
       <Group>
         <Row icon={<LogOut size={18} />} color="#ff3b30" label={t.settings.logout} danger onClick={() => setConfirmLogout(true)} />

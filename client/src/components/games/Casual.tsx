@@ -89,8 +89,31 @@ const UPGRADES: { id: string; price: number; click?: number; sec?: number; icon:
   { id: 'glove', price: 800, click: 10, icon: '🧤' },
   { id: 'farm', price: 1500, sec: 25, icon: '🌾' },
   { id: 'factory', price: 9000, sec: 120, icon: '🏭' },
+  { id: 'lucky', price: 25000, click: 60, icon: '🍀' },
   { id: 'rocket', price: 50000, sec: 600, icon: '🚀' },
+  { id: 'robot', price: 250_000, sec: 3000, icon: '🤖' },
+  { id: 'magnet', price: 600_000, click: 400, icon: '🧲' },
+  { id: 'portal', price: 1_500_000, sec: 16_000, icon: '🌀' },
+  { id: 'bank', price: 9_000_000, sec: 90_000, icon: '🏦' },
+  { id: 'hand', price: 25_000_000, click: 5000, icon: '🦾' },
+  { id: 'galaxy', price: 80_000_000, sec: 600_000, icon: '🌌' },
+  { id: 'timba', price: 750_000_000, sec: 5_000_000, icon: '👑' },
 ];
+
+/** 1 234, 12,3 тыс., 4,5 млн, 7,8 млрд */
+const big = (n: number) => {
+  const v = Math.floor(n);
+  if (v < 100_000) return v.toLocaleString('ru-RU');
+  for (const [d, s] of [
+    [1e12, 'трлн'],
+    [1e9, 'млрд'],
+    [1e6, 'млн'],
+    [1e3, 'тыс.'],
+  ] as const) {
+    if (v >= d) return `${(v / d).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ${s}`;
+  }
+  return String(v);
+};
 const priceOf = (base: number, owned: number) => Math.round(base * 1.15 ** owned);
 
 interface ClickerState {
@@ -128,25 +151,48 @@ export function Clicker() {
     setPops((p) => [...p.slice(-12), pop]);
     setTimeout(() => setPops((p) => p.filter((q) => q.id !== pop.id)), 800);
   };
+  // a golden star shows up now and then: catch it for a minute of income (or a pile of clicks)
+  const [golden, setGolden] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (Math.random() < 0.35) {
+        setGolden({ x: 10 + Math.random() * 75, y: 10 + Math.random() * 60 });
+        setTimeout(() => setGolden(null), 6000);
+      }
+    }, 20_000);
+    return () => clearInterval(id);
+  }, []);
+  const catchGolden = () => {
+    const bonus = Math.max(perSec * 60, perClick * 50);
+    setSt((s) => ({ ...s, points: s.points + bonus }));
+    setGolden(null);
+    setPops((p) => [...p, { id: Math.random(), x: 75, y: 20, n: bonus }]);
+  };
+
   const buy = (id: string, price: number) =>
     setSt((s) => (s.points < price ? s : { ...s, points: s.points - price, owned: { ...s.owned, [id]: (s.owned[id] ?? 0) + 1 } }));
 
   return (
-    <div className="game">
+    <div className="game clicker">
       <div className="clicker-score">
-        <b>{Math.floor(st.points).toLocaleString('ru-RU')}</b>
+        <b>{big(st.points)}</b>
         <span className="muted-text">
-          {t.games.clickerPoints} · {t.games.clickerPerClick(perClick)} · {t.games.clickerPerSec(perSec)}
+          {t.games.clickerPoints} · {t.games.clickerPerClick(big(perClick))} · {t.games.clickerPerSec(big(perSec))}
         </span>
       </div>
       <button className="clicker-button" onPointerDown={click}>
         <span>⭐</span>
         {pops.map((p) => (
           <i key={p.id} className="clicker-pop" style={{ left: p.x, top: p.y }}>
-            +{p.n}
+            +{big(p.n)}
           </i>
         ))}
       </button>
+      {golden && (
+        <button className="clicker-golden" style={{ left: `${golden.x}%`, top: `${golden.y}%` }} onClick={catchGolden}>
+          🌟
+        </button>
+      )}
       <div className="clicker-shop">
         {UPGRADES.map((u) => {
           const owned = st.owned[u.id] ?? 0;
@@ -161,7 +207,7 @@ export function Clicker() {
                   {desc} · {t.games.clickerOwned(owned)}
                 </small>
               </span>
-              <span className="clicker-price">⭐ {t.games.clickerBuy(price)}</span>
+              <span className="clicker-price">⭐ {big(price)}</span>
             </button>
           );
         })}
