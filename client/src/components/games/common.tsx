@@ -65,6 +65,8 @@ export function useDirections(ref: RefObject<HTMLElement | null>, onDir: (d: Dir
     const el = ref.current;
     let start: { x: number; y: number } | null = null;
     const onStart = (e: TouchEvent) => {
+      // the joystick steers by itself; its drags are not swipes
+      if ((e.target as Element | null)?.closest?.('.joystick')) return;
       const p = e.touches[0]!;
       start = { x: p.clientX, y: p.clientY };
     };
@@ -144,5 +146,67 @@ export function HoldButton({ onFire, children }: { onFire: () => void; children:
     >
       {children}
     </button>
+  );
+}
+
+export interface Stick {
+  x: number; // -1…1, right is positive
+  y: number; // -1…1, down is positive
+}
+
+const KNOB = 52;
+
+/**
+ * An on-screen joystick for touch screens: `onMove` gets the knob position on every move (and 0,0 on
+ * release), `onDir` gets the four-way direction when it changes. `horizontal` makes it a left/right slider.
+ */
+export function Joystick({ onMove, onDir, horizontal }: { onMove?: (v: Stick) => void; onDir?: (d: Dir) => void; horizontal?: boolean }) {
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const cb = useRef({ onMove, onDir });
+  cb.current = { onMove, onDir };
+  const last = useRef<Dir | null>(null);
+  const update = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const rx = (r.width - KNOB) / 2;
+    const ry = (r.height - KNOB) / 2;
+    let x = (e.clientX - r.left - r.width / 2) / rx;
+    let y = horizontal ? 0 : (e.clientY - r.top - r.height / 2) / ry;
+    const len = Math.hypot(x, y);
+    if (len > 1) {
+      x /= len;
+      y /= len;
+    }
+    setKnob({ x: x * rx, y: y * ry });
+    cb.current.onMove?.({ x, y });
+    if (Math.hypot(x, y) > 0.35) {
+      const d: Dir = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : y > 0 ? 'down' : 'up';
+      if (d !== last.current) {
+        last.current = d;
+        cb.current.onDir?.(d);
+      }
+    } else last.current = null;
+  };
+  const release = () => {
+    setKnob({ x: 0, y: 0 });
+    last.current = null;
+    cb.current.onMove?.({ x: 0, y: 0 });
+  };
+  return (
+    <div
+      className={`joystick${horizontal ? ' horizontal' : ''}`}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        update(e);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) update(e);
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <i style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
+    </div>
   );
 }
