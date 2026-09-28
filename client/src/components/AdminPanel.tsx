@@ -640,6 +640,7 @@ function SystemTab() {
   const [appName, setAppName] = useState('');
   const [version, setVersion] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  const [donateUrl, setDonateUrl] = useState('');
   const [broadcast, setBroadcast] = useState('');
   const [confirm, setConfirm] = useState<'maintenance' | 'reload' | 'broadcast' | null>(null);
 
@@ -652,6 +653,7 @@ function SystemTab() {
         setAppName(st.appName);
         setVersion(st.version);
         setAnnouncement(st.announcement);
+        setDonateUrl(st.donateUrl);
       })
       .catch(toastError);
   }, []);
@@ -761,6 +763,19 @@ function SystemTab() {
             if (f) void uploadLogo(f);
           }}
         />
+      </div>
+
+      <div className="settings-caption">{t.admin.sectionDonate}</div>
+      <div className="settings-group">
+        <label className="field">
+          <input value={donateUrl} onChange={(e) => setDonateUrl(e.target.value)} placeholder="https://yoomoney.ru/to/4100…" maxLength={300} inputMode="url" />
+        </label>
+        <small className="muted-text">{t.admin.donateHint}</small>
+        <div className="row gap">
+          <button className="btn small" disabled={donateUrl.trim() === s.donateUrl} onClick={() => save({ donateUrl: donateUrl.trim() })}>
+            {t.common.save}
+          </button>
+        </div>
       </div>
 
       <div className="settings-caption">{t.admin.sectionAnnouncement}</div>

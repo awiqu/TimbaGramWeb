@@ -265,6 +265,12 @@ export const adminSettingsSchema = z.object({
   groupCreation: z.boolean().optional(),
   channelCreation: z.boolean().optional(),
   uploadsEnabled: z.boolean().optional(),
+  donateUrl: z
+    .string()
+    .trim()
+    .max(300)
+    .refine((v) => !v || /^https:\/\/[^\s]+$/.test(v), 'Ссылка должна начинаться с https://')
+    .optional(),
   /** make every open client reload */
   forceReload: z.boolean().optional(),
 });

@@ -347,6 +347,8 @@ export interface AppStatus {
   groupCreation: boolean;
   channelCreation: boolean;
   uploadsEnabled: boolean;
+  /** «Поддержать проект» link; empty = no button */
+  donateUrl: string;
   /** https address of the site (PUBLIC_URL), if configured */
   publicUrl: string | null;
   /** voice messages can be turned into text */

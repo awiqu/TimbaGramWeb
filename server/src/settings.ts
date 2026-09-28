@@ -17,6 +17,8 @@ interface Settings {
   groupCreation: boolean;
   channelCreation: boolean;
   uploadsEnabled: boolean;
+  /** «Поддержать проект» in About: a donation page (ЮMoney, CloudTips…); empty = no button */
+  donateUrl: string;
 }
 
 const defaults: Settings = {
@@ -32,6 +34,7 @@ const defaults: Settings = {
   groupCreation: true,
   channelCreation: true,
   uploadsEnabled: true,
+  donateUrl: '',
 };
 
 let cache: Settings | null = null;

@@ -244,7 +244,7 @@ export function SupportTicket() {
   return (
     <div className="ticket-view">
       <div className="ticket-head">
-        <div>
+        <div className="ticket-head-text">
           <b>{ticket.subject}</b>
           <small className="muted-text">
             {t.tickets.types[ticket.type]} · <StatusBadge status={ticket.status} />
@@ -326,7 +326,7 @@ export function AdminSupport() {
         </div>
         <div className="ticket-head">
           {open.user && <Avatar id={open.user.id} name={fullName(open.user)} fileId={open.user.avatarFileId} size={40} />}
-          <div>
+          <div className="ticket-head-text">
             <b>
               №{open.id} · {open.subject}
             </b>

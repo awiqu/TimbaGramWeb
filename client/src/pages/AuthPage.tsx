@@ -93,22 +93,6 @@ export default function AuthPage() {
           </div>
         )}
 
-        <label className="field">
-          <span>{t.auth.password}</span>
-          <div className="input-suffix">
-            <input
-              type={show ? 'text' : 'password'}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <button type="button" className="icon-btn" onClick={() => setShow(!show)} tabIndex={-1}>
-              {show ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
-          </div>
-        </label>
-
         {mode === 'register' && (
           <label className="field">
             <span>{t.auth.phone}</span>
@@ -127,6 +111,22 @@ export default function AuthPage() {
             </small>
           </label>
         )}
+
+        <label className="field">
+          <span>{t.auth.password}</span>
+          <div className="input-suffix">
+            <input
+              type={show ? 'text' : 'password'}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+            <button type="button" className="icon-btn" onClick={() => setShow(!show)} tabIndex={-1}>
+              {show ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </div>
+        </label>
 
         {mode === 'register' && (
           <label className="field">

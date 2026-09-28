@@ -3,6 +3,7 @@ import { APP_NAME, APP_VERSION } from '@timba/shared';
 import {
   ArrowLeft,
   Coins,
+  Heart,
   Bell,
   LifeBuoy,
   FolderOpen,
@@ -590,17 +591,14 @@ function About() {
       <h2>{status?.appName ?? APP_NAME}</h2>
       <div className="muted-text">{t.settings.version(status?.version ?? APP_VERSION)}</div>
       <p>{t.settings.aboutText}</p>
-      <div className="about-table">
-        <div>
-          <span>{t.settings.maxFileSize}</span>
-          <b>{status?.maxUploadMb ?? 100} {t.common.mb}</b>
+      {status?.donateUrl && (
+        <div className="donate-box">
+          <a className="btn primary donate-btn" href={status.donateUrl} target="_blank" rel="noopener noreferrer">
+            <Heart size={18} /> {t.settings.donate}
+          </a>
+          <small className="muted-text">{t.settings.donateHint}</small>
         </div>
-        <div>
-          <span>{t.settings.server}</span>
-          <b>{location.host}</b>
-        </div>
-      </div>
-      <p className="muted-text small">{t.settings.aboutFuture}</p>
+      )}
     </div>
   );
 }
