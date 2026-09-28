@@ -419,11 +419,33 @@ export const ticketMessageSchema = z.object({
   text: z.string().trim().min(1, 'Введите сообщение').max(4000),
 });
 
-/** the admin gives or extends premium by `days`, or takes it away */
+/**
+ * The admin changes premium: give = extend by `days`, forever = without an end, until = end exactly at
+ * `until` (later or earlier than now's end), cut = shorten by `days`, remove = take away.
+ */
 export const adminPremiumSchema = z.object({
-  action: z.enum(['give', 'remove']),
+  action: z.enum(['give', 'forever', 'until', 'cut', 'remove']),
   days: z.number().int().min(1).max(3650).optional(),
+  until: z.number().int().positive().optional(),
   notify: z.boolean().optional(),
+});
+
+const promoCode = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9А-ЯЁ_-]{3,32}$/, 'Код: от 3 до 32 букв, цифр, «-» или «_»');
+
+/** a promo code for Премиум: `days` null = forever; no code = a random one */
+export const adminPromoSchema = z.object({
+  code: promoCode.optional(),
+  days: z.number().int().min(1).max(3650).nullable(),
+  maxUses: z.number().int().min(1).max(1_000_000).nullable().optional(),
+  expiresAt: z.number().int().positive().nullable().optional(),
+});
+
+export const redeemPromoSchema = z.object({
+  code: z.string().trim().toUpperCase().min(1, 'Введите промокод').max(64),
 });
 
 const casinoAmount = z.number().int('Только целое число').min(CASINO_MIN_BET, 'Ставка слишком маленькая').max(CASINO_MAX_BET, 'Ставка слишком большая');

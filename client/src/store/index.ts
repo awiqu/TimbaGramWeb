@@ -44,7 +44,7 @@ export type SidebarView =
   | 'supportNew'
   | 'supportTicket';
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
-export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'bank' | 'support' | 'labels' | 'system';
+export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'bank' | 'premium' | 'support' | 'labels' | 'system';
 /** where the admin panel opens: a tab, optionally the chats of one user */
 export interface AdminTarget {
   tab: AdminTab;

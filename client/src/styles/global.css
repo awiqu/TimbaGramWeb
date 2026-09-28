@@ -924,6 +924,21 @@ a.btn.primary {
 .about-table span {
   color: var(--text-2);
 }
+.about-table .about-limit-note {
+  display: block;
+  width: 100%;
+  padding: 0 14px 12px;
+  margin-top: -6px;
+  font-size: 13px;
+  color: var(--text-2);
+  text-align: left;
+  background: none;
+  border: 0;
+}
+.about-table button.about-limit-note {
+  color: var(--accent);
+  cursor: pointer;
+}
 
 /* ================= chat view ================= */
 .chat-view {
@@ -5672,6 +5687,33 @@ button.contact-row:hover {
   width: 90px;
   margin: 0;
 }
+.admin-premium > .btn {
+  align-self: flex-start;
+}
+.admin-premium > .field {
+  margin: 0;
+}
+.admin-premium-modes .pill {
+  font-size: 13px;
+}
+.promo-form .promo-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 100%;
+}
+.promo-form .promo-days input {
+  flex: 0 1 90px;
+}
+.promo-form label.promo-date {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 160px;
+  font-size: 12px;
+  color: var(--text-2);
+}
 
 /* ================= Игры ================= */
 .games-locked {
@@ -7000,4 +7042,29 @@ button.contact-row:hover {
   .labels-tools {
     top: -12px;
   }
+}
+
+/* ТимбаГрам Премиум: promo code */
+.prem-promo-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+.prem-promo {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.prem-promo input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  letter-spacing: 0.08em;
 }

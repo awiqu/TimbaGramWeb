@@ -1,4 +1,5 @@
 import type { AdminUserDetail, AdminUserDTO, ChatDTO } from '@timba/shared';
+import { isPremiumForever } from '@timba/shared';
 import { Ban, Banknote, KeyRound, LogIn, LogOut, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -328,23 +329,43 @@ function PasswordModal({ user, onClose }: { user: AdminUserDTO; onClose: () => v
   );
 }
 
-/** ТимбаГрам Премиум of the user: give, extend by N days or take away. */
+type PremiumMode = 'add' | 'date' | 'cut' | 'forever';
+
+/** "YYYY-MM-DD" of a moment in local time, for <input type="date"> */
+const dayValue = (ts: number) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** ТимбаГрам Премиум of the user: add days, end on an exact date, cut by N days, endless, or take away. */
 function PremiumAdmin({ user, onChanged }: { user: AdminUserDetail; onChanged: () => void }) {
+  const active = !!user.premiumUntil && user.premiumUntil > Date.now();
+  const forever = active && isPremiumForever(user.premiumUntil);
+  const [mode, setMode] = useState<PremiumMode>('add');
   const [days, setDays] = useState('30');
+  const [cutDays, setCutDays] = useState('7');
+  const [day, setDay] = useState(() => dayValue(active && !forever ? user.premiumUntil! : Date.now() + 30 * 86400_000));
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState(false);
-  const active = !!user.premiumUntil && user.premiumUntil > Date.now();
   const date = (ts: number) => new Date(ts).toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' });
+  // the end of the chosen day
+  const dayEnd = () => {
+    const [y, m, d] = day.split('-').map(Number);
+    return new Date(y!, m! - 1, d!, 23, 59, 59).getTime();
+  };
 
-  async function send(action: 'give' | 'remove') {
+  async function send(action: 'give' | 'forever' | 'until' | 'cut' | 'remove') {
     setBusy(true);
     try {
       const r = await post<{ premiumUntil: number | null }>(`/api/admin/users/${user.id}/premium`, {
         action,
-        days: Number(days) || 30,
+        days: action === 'cut' ? Number(cutDays) || 1 : Number(days) || 30,
+        until: action === 'until' ? dayEnd() : undefined,
         notify,
       });
-      toast(r.premiumUntil ? t.premium.adminGiven(date(r.premiumUntil)) : t.premium.adminRemoved);
+      toast(
+        !r.premiumUntil ? t.premium.adminRemoved : isPremiumForever(r.premiumUntil) ? t.premium.adminGivenForever : t.premium.adminGiven(date(r.premiumUntil)),
+      );
       onChanged();
     } catch (e) {
       toastError(e);
@@ -353,41 +374,109 @@ function PremiumAdmin({ user, onChanged }: { user: AdminUserDetail; onChanged: (
     }
   }
 
+  const modes: [PremiumMode, string][] = [
+    ['add', active ? t.premium.adminExtend : t.premium.adminModeAdd],
+    ['date', t.premium.adminModeDate],
+    ...(active ? ([['cut', t.premium.adminModeCut]] as [PremiumMode, string][]) : []),
+    ['forever', t.premium.adminModeForever],
+  ];
+  const shown = modes.some(([m]) => m === mode) ? mode : 'add';
+
   return (
     <div className="admin-premium">
       <div className="admin-premium-head">
         <PremiumStar size={26} />
         <div>
           <b>{t.premium.adminTitle}</b>
-          <small className="muted-text">{active ? t.premium.adminActive(date(user.premiumUntil!)) : t.premium.adminNone}</small>
+          <small className="muted-text">
+            {!active ? t.premium.adminNone : forever ? t.premium.adminActiveForever : t.premium.adminActive(date(user.premiumUntil!))}
+          </small>
         </div>
       </div>
-      <div className="admin-premium-row">
-        <label className="field">
-          <span>{t.premium.adminDays}</span>
-          <input value={days} inputMode="numeric" onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 4))} />
-        </label>
-        <div className="pill-row">
-          {[7, 30, 90, 365].map((d) => (
-            <button key={d} className={`pill${Number(days) === d ? ' on' : ''}`} onClick={() => setDays(String(d))}>
-              {d}
+      <div className="pill-row admin-premium-modes">
+        {modes.map(([m, label]) => (
+          <button key={m} className={`pill${shown === m ? ' on' : ''}`} onClick={() => setMode(m)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {shown === 'add' && (
+        <>
+          <div className="admin-premium-row">
+            <label className="field">
+              <span>{t.premium.adminDays}</span>
+              <input value={days} inputMode="numeric" onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+            </label>
+            <div className="pill-row">
+              {[7, 30, 90, 365].map((d) => (
+                <button key={d} className={`pill${Number(days) === d ? ' on' : ''}`} onClick={() => setDays(String(d))}>
+                  {d}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button className="btn small primary" disabled={busy || !Number(days)} onClick={() => void send('give')}>
+            {active ? t.premium.adminExtend : t.premium.adminGive}
+          </button>
+        </>
+      )}
+
+      {shown === 'date' && (
+        <>
+          <label className="field">
+            <span>{t.premium.adminEndDate}</span>
+            <input type="date" value={day} min={dayValue(Date.now())} onChange={(e) => setDay(e.target.value)} />
+          </label>
+          <small className="muted-text">{t.premium.adminDateHint}</small>
+          <button className="btn small primary" disabled={busy || !day} onClick={() => void send('until')}>
+            {t.premium.adminSetDate}
+          </button>
+        </>
+      )}
+
+      {shown === 'cut' &&
+        (forever ? (
+          <small className="muted-text">{t.premium.adminCutForever}</small>
+        ) : (
+          <>
+            <div className="admin-premium-row">
+              <label className="field">
+                <span>{t.premium.adminCutDays}</span>
+                <input value={cutDays} inputMode="numeric" onChange={(e) => setCutDays(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+              </label>
+              <div className="pill-row">
+                {[1, 7, 14, 30].map((d) => (
+                  <button key={d} className={`pill${Number(cutDays) === d ? ' on' : ''}`} onClick={() => setCutDays(String(d))}>
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <small className="muted-text">{t.premium.adminCutHint}</small>
+            <button className="btn small danger-outline" disabled={busy || !Number(cutDays)} onClick={() => void send('cut')}>
+              {t.premium.adminCut}
             </button>
-          ))}
-        </div>
-      </div>
+          </>
+        ))}
+
+      {shown === 'forever' && (
+        <>
+          <small className="muted-text">{t.premium.adminForeverHint}</small>
+          <button className="btn small primary" disabled={busy || forever} onClick={() => void send('forever')}>
+            {t.premium.adminGiveForever}
+          </button>
+        </>
+      )}
+
       <label className="check-row">
         <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> {t.premium.adminNotify}
       </label>
-      <div className="row gap">
-        <button className="btn small primary" disabled={busy || !Number(days)} onClick={() => void send('give')}>
-          {active ? t.premium.adminExtend : t.premium.adminGive}
+      {active && (
+        <button className="btn small danger-outline" disabled={busy} onClick={() => void send('remove')}>
+          {t.premium.adminRemove}
         </button>
-        {active && (
-          <button className="btn small danger-outline" disabled={busy} onClick={() => void send('remove')}>
-            {t.premium.adminRemove}
-          </button>
-        )}
-      </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   adminDeleteUserSchema,
   adminPasswordSchema,
   adminPremiumSchema,
+  adminPromoSchema,
   PREMIUM_DAYS,
   adminSendSchema,
   adminSettingsSchema,
@@ -46,7 +47,7 @@ import {
 } from '../serialize.js';
 import { broadcastChat, deleteChat, getOrCreatePrivate } from '../services/chats.js';
 import { closeAccount } from '../bank/bank.js';
-import { announcePremium, extendPremium, removePremium } from '../premium.js';
+import { announcePremium, createPromo, cutPremium, deletePromo, extendPremium, listPromos, removePremium, setPremiumUntil } from '../premium.js';
 import { botSay } from '../services/support.js';
 import { uploadsBytes } from '../services/files.js';
 import { insertMessage, listMessages, publishMessage, sendMessage } from '../services/messages.js';
@@ -280,19 +281,36 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  /** ТимбаГрам Премиум: give or extend by `days` (a month by default), or take it away. */
+  /** ТимбаГрам Премиум: give, extend, make it endless, set or cut its end, or take it away. */
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/premium', async (req) => {
     const u = requireUser(req.params.id);
     if (u.bot) throw forbidden(txt.errors.botAccount);
-    const { action, days, notify } = parse(adminPremiumSchema, req.body);
+    const { action, days, until: at, notify } = parse(adminPremiumSchema, req.body);
+    const had = isPremium(u);
     let until: number | null = null;
     if (action === 'give') until = extendPremium(u.id, days ?? PREMIUM_DAYS);
+    else if (action === 'forever') until = extendPremium(u.id, null);
+    else if (action === 'until') {
+      if (!at) throw badRequest(txt.premium.noDate);
+      until = setPremiumUntil(u.id, at);
+    } else if (action === 'cut') until = cutPremium(u.id, days ?? 1);
     else removePremium(u.id);
     announcePremium(u.id);
     if (notify !== false && u.id !== req.auth.user.id) {
-      botSay('bank', u, until ? txt.premium.given(txt.premium.until(until)) : txt.premium.removed);
+      const when = until && txt.premium.until(until);
+      botSay('bank', u, !when ? txt.premium.removed : had ? txt.premium.changed(when) : txt.premium.given(when));
     }
     return { premiumUntil: until };
+  });
+
+  // ---------- Премиум promo codes ----------
+  app.get('/api/admin/promos', async () => listPromos());
+
+  app.post('/api/admin/promos', async (req) => createPromo(parse(adminPromoSchema, req.body)));
+
+  app.delete<{ Params: { id: string } }>('/api/admin/promos/:id', async (req) => {
+    deletePromo(intParam(req.params.id));
+    return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/logout', async (req) => {

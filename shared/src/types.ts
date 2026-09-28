@@ -404,6 +404,20 @@ export interface AdminUserDTO extends UserDTO {
   premiumUntil: number | null;
 }
 
+/** a Премиум promo code in the admin panel */
+export interface PremiumPromoDTO {
+  id: number;
+  code: string;
+  /** null = premium without an end */
+  days: number | null;
+  /** null = no limit */
+  maxUses: number | null;
+  uses: number;
+  /** after this moment the code no longer works; null = never */
+  expiresAt: number | null;
+  createdAt: number;
+}
+
 export interface AdminUserDetail extends AdminUserDTO {
   /** real values, without privacy applied */
   realLastSeenAt: number | null;

@@ -9,6 +9,7 @@ import {
   bankTransferSchema,
   casinoRouletteSchema,
   casinoSlotsSchema,
+  redeemPromoSchema,
   type RouletteBet,
   BANK_TOPUP_PHONE,
   EV,
@@ -43,7 +44,7 @@ import { badRequest, notFound } from '../errors.js';
 import { displayName, getMessageRow, getUserRow, messageDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
 import { spinRoulette, spinSlots } from '../bank/casino.js';
-import { announcePremium } from '../premium.js';
+import { announcePremium, redeemPromo } from '../premium.js';
 import { toChat } from '../realtime.js';
 import { chatDTO } from '../services/chats.js';
 import { botSay, openSupport } from '../services/support.js';
@@ -104,6 +105,14 @@ export default async function bankRoutes(app: FastifyInstance) {
     setTopupMessage(topup.id, msg.id);
     toChat(msg.chat_id, EV.messageEdit, messageDTO(getMessageRow(msg.id)!));
     return { id: topup.id };
+  });
+
+  /** ТимбаГрам Премиум by a promo code from the admin. */
+  app.post('/api/premium/redeem', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`promo:${req.auth.user.id}`, 10, 10 * 60_000);
+    const premiumUntil = redeemPromo(req.auth.user.id, parse(redeemPromoSchema, req.body).code);
+    announcePremium(req.auth.user.id);
+    return { premiumUntil };
   });
 
   // ---------- Казино (ТимбаГрам Премиум) ----------
