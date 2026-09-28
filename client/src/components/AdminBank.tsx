@@ -1,5 +1,5 @@
 import type { AdminBankAccount, AdminBankOp, AdminBankOverview, BankSettings, TopupDTO } from '@timba/shared';
-import { Coins, Landmark, RefreshCw, Search, Snowflake, Ticket, Trash2 } from 'lucide-react';
+import { Coins, Infinity as InfinityIcon, RefreshCw, Search, Snowflake, Ticket, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { get, patch, post, put } from '../lib/api';
 import { dayLabel, fullName, timeHM } from '../lib/format';
@@ -63,10 +63,6 @@ export default function AdminBank() {
       </div>
       <div className="stat-grid">
         <div className="stat-card">
-          <b>{t.bank.coins(data.cashBalance)}</b>
-          <span>{t.admin.bankCash}</span>
-        </div>
-        <div className="stat-card">
           <b>{t.bank.coins(data.totalBalance)}</b>
           <span>{t.admin.bankTotal}</span>
         </div>
@@ -97,20 +93,16 @@ export default function AdminBank() {
               <b>{fullName(a.user)}</b>
               <small>
                 @{a.user.username}
-                {a.cash ? ` · ${t.admin.bankCashLabel}` : ''}
                 {a.banned ? ` · ${t.admin.bankFrozen}` : ''}
               </small>
             </div>
-            <span className="bank-amount">
-              {a.cash && <Landmark size={14} />} {t.bank.coins(a.balance)}
-            </span>
+            <span className="bank-amount">{t.bank.coins(a.balance)}</span>
           </button>
         ))}
       </div>
 
       <div className="admin-card">
         <div className="settings-caption">{t.admin.bankPromos}</div>
-        <p className="muted-text small">{t.admin.bankPromoFromCash}</p>
         <div className="promo-form">
           <input placeholder={t.admin.bankPromoCode} value={code} maxLength={64} onChange={(e) => setCode(e.target.value.toUpperCase())} />
           <input placeholder={t.admin.bankPromoTk} inputMode="numeric" value={tcoins} onChange={(e) => setTcoins(digits(e.target.value))} />
@@ -318,13 +310,13 @@ export function BankAccountModal({ userId, onClose, onChanged }: { userId: numbe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  async function apply(mode: 'add' | 'take' | 'set') {
+  async function apply(mode: 'add' | 'take' | 'set' | 'infinite') {
     const n = Number(amount);
     try {
       const r = await post<{ balance: number }>('/api/admin/bank/give', {
         userId,
-        amount: mode === 'take' ? -n : n,
-        set: mode === 'set',
+        amount: mode === 'infinite' ? -1 : mode === 'take' ? -n : n,
+        set: mode === 'set' || mode === 'infinite',
         reason,
         notify,
       });
@@ -357,7 +349,6 @@ export function BankAccountModal({ userId, onClose, onChanged }: { userId: numbe
         <>
           <div className="bank-mini">
             {t.admin.bankBalanceLabel}: <b>{t.bank.coins(acc.balance)}</b>
-            {acc.cash ? ` · ${t.admin.bankCashLabel}` : ''}
           </div>
           <div className="field-row">
             <label className="field">
@@ -383,7 +374,11 @@ export function BankAccountModal({ userId, onClose, onChanged }: { userId: numbe
             <button className="btn small" disabled={amount === ''} onClick={() => void apply('set')}>
               {t.admin.bankSet}
             </button>
+            <button className="btn small" disabled={acc.balance === -1} onClick={() => void apply('infinite')}>
+              <InfinityIcon size={14} /> {t.admin.bankInfinite}
+            </button>
           </div>
+          <small className="muted-text">{t.admin.bankInfiniteHint}</small>
           <div className="settings-row">
             <div>
               <div>

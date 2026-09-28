@@ -21,6 +21,7 @@ import {
   Trash2,
   Undo2,
   Upload,
+  Video,
   X,
   AlarmClock,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview } from '../lib/format';
+import { startCall } from '../lib/call';
 import { joinGroupCall } from '../lib/groupCall';
 import { watchChat } from '../lib/socket';
 import {
@@ -141,6 +143,13 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const channelView = isChannel && !inThread;
   const canWrite = inThread ? chat.commentsEnabled && (chat.me.isMember || me.isAdmin) : chat.me.canSend;
   const readChat = () => !inThread && markRead(chatId);
+  // the header's call buttons: a person (not a bot or "Избранное") or a group we are in
+  const canCall =
+    !impersonating && ((chat.type === 'private' && !!peer && !saved && !peer.bot) || (isGroup && chat.me.isMember));
+  const call = (video: boolean) => {
+    if (isGroup) void joinGroupCall({ chatId }, { video });
+    else if (peer) void startCall(peer, video);
+  };
 
   // the post the comments belong to
   const [fetchedPost, setFetchedPost] = useState<MessageDTO | null>(null);
@@ -537,17 +546,23 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               <div className="chat-head-sub">{subtitle}</div>
             </div>
           </div>
-          {isGroup && chat.me.isMember && !impersonating && (
-            <button className="icon-btn" onClick={() => void joinGroupCall({ chatId })} aria-label={t.gcall.start} title={t.gcall.start}>
-              <Phone size={21} />
-            </button>
-          )}
           <button className="icon-btn" onClick={() => setSearchOpen(true)} aria-label={t.search.inChat}>
             <Search size={21} />
           </button>
-          <button className="icon-btn" onClick={() => ui.openInfo({ kind: 'chat' })} aria-label={t.chat.info}>
-            <Info size={22} />
-          </button>
+          {canCall ? (
+            <>
+              <button className="icon-btn" onClick={() => call(true)} aria-label={t.call.video} title={t.call.video}>
+                <Video size={22} />
+              </button>
+              <button className="icon-btn" onClick={() => call(false)} aria-label={t.call.call} title={t.call.call}>
+                <Phone size={21} />
+              </button>
+            </>
+          ) : (
+            <button className="icon-btn" onClick={() => ui.openInfo({ kind: 'chat' })} aria-label={t.chat.info}>
+              <Info size={22} />
+            </button>
+          )}
         </header>
       )}
 

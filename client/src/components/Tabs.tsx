@@ -23,6 +23,7 @@ import { startCall, useCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
 import { fullName, lastSeen, timeHM } from '../lib/format';
 import { joinGroupCall, useGroupCall } from '../lib/groupCall';
+import { useSupport } from '../lib/support';
 import { type SidebarView, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { t } from '../strings';
 import { NewCallLinkModal } from './GroupCallScreen';
@@ -31,9 +32,23 @@ import { Avatar, Confirm, Modal, Spinner } from './ui';
 /** The four sections at the bottom of the sidebar, like Telegram on iPhone. */
 export const ROOT_VIEWS: SidebarView[] = ['contacts', 'calls', 'chats', 'settings'];
 
+/** Unread notifications of the ТимбаКоины account (its chat with transfers and top-ups). */
+export const useBankUnread = () =>
+  useStore((s) => Object.values(s.chats).find((c) => c.type === 'private' && c.peer?.bot === 'bank')?.unreadCount ?? 0);
+
+/** The badge on "Настройки": support answers, ТимбаКоины news and, for the admin, what waits for them. */
+export function useSettingsBadge() {
+  const bank = useBankUnread();
+  const support = useSupport((s) => s.unread);
+  const admin = useSupport((s) => s.adminBadge);
+  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  return bank + support + (isAdmin ? admin : 0);
+}
+
 export function TabBar() {
   const view = useStore((s) => s.sidebar);
   const unread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && c.unreadCount > 0 && !c.me.notificationsMuted).length);
+  const settingsBadge = useSettingsBadge();
   const tabs: [SidebarView, string, React.ReactNode][] = [
     ['contacts', t.tabs.contacts, <UserRound size={26} key="c" />],
     ['calls', t.tabs.calls, <Phone size={25} key="p" />],
@@ -47,6 +62,7 @@ export function TabBar() {
           <span className="tab-icon">
             {icon}
             {id === 'chats' && unread > 0 && <span className="tab-badge">{unread > 99 ? '99+' : unread}</span>}
+            {id === 'settings' && settingsBadge > 0 && <span className="tab-badge">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
           </span>
           <span>{label}</span>
         </button>

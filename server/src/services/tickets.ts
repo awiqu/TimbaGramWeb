@@ -97,8 +97,20 @@ function addMessage(ticketId: number, author: TicketMessageDTO['author'], author
   db.prepare(`UPDATE support_tickets SET updated_at = ?${col ? `, ${col} = ${col} + 1` : ''} WHERE id = ?`).run(t, ticketId);
   const row = db.prepare('SELECT * FROM support_ticket_messages WHERE id = ?').get(res.lastInsertRowid) as TicketMessageRow;
   publish(ticketId, row);
+  // a new message for the operator while the admin's app is closed
+  const ticket = getTicket(ticketId);
+  const a = author === 'user' && ticket?.status === 'operator' ? admin() : undefined;
+  if (a && ticket && a.id !== ticket.user_id && !isUserActive(a.id)) {
+    notifyUser(a.id, {
+      title: txt.tickets.pushAdmin(ticket.id),
+      body: text.length > 180 ? `${text.slice(0, 177)}…` : text,
+      chatId: 0,
+      url: '/',
+      tag: `ticket-admin-${ticket.id}`,
+    });
+  }
   // an answer while the app is closed or in the background
-  const owner = author === 'support' || author === 'operator' ? getTicket(ticketId)?.user_id : undefined;
+  const owner = author === 'support' || author === 'operator' ? ticket?.user_id : undefined;
   if (owner && !isUserActive(owner)) {
     notifyUser(owner, {
       title: author === 'operator' ? txt.tickets.pushOperator : txt.tickets.pushSupport,
@@ -144,8 +156,29 @@ export function createTicket(user: UserRow, type: TicketType, text: string): Tic
     .run(user.id, type, subject, t, t);
   const id = Number(res.lastInsertRowid);
   addMessage(id, 'user', user.id, text);
-  scheduleAnswer(id);
+  const bot = getSettings().supportBot;
+  if (!bot) {
+    // automatic answers are off: straight to the operator
+    db.prepare("UPDATE support_tickets SET status = 'operator', operator_requested_at = ? WHERE id = ?").run(now(), id);
+    addMessage(id, 'system', null, txt.tickets.operatorAuto);
+  }
+  // the admin hears about every new ticket in their support chat (with a push)
+  const a = admin();
+  if (a && a.id !== user.id) {
+    botSay('support', a, txt.tickets.adminNewTicket(id, txt.tickets.types[type], displayName(user), user.username, subject, !bot));
+  }
+  if (bot) scheduleAnswer(id);
   return detail(getTicket(id)!, false);
+}
+
+/** The admin removes a ticket with its messages; both sides' lists drop it. */
+export function deleteTicket(id: number) {
+  const r = getTicket(id);
+  if (!r) throw notFound(txt.tickets.notFound);
+  db.prepare('DELETE FROM support_tickets WHERE id = ?').run(id);
+  toUser(r.user_id, EV.supportTicket, { deleted: id });
+  const a = admin();
+  if (a && a.id !== r.user_id) toUser(a.id, EV.supportTicket, { deleted: id, admin: true });
 }
 
 export function userReply(user: UserRow, id: number, text: string): TicketMessageDTO {
@@ -154,6 +187,7 @@ export function userReply(user: UserRow, id: number, text: string): TicketMessag
     setStatus(r.id, 'open');
     addMessage(r.id, 'system', null, txt.tickets.reopened);
   }
+  if (getTicket(r.id)!.status === 'open' && !getSettings().supportBot) setStatus(r.id, 'operator');
   const row = addMessage(r.id, 'user', user.id, text);
   if (getTicket(r.id)!.status === 'open') scheduleAnswer(r.id);
   return messageDTO(row);
@@ -277,7 +311,7 @@ function conversation(r: TicketRow, user: UserRow): ChatMessage[] {
 async function answer(ticketId: number) {
   const r = getTicket(ticketId);
   const user = r ? getUserRow(r.user_id) : undefined;
-  if (!r || !user || r.status !== 'open') return;
+  if (!r || !user || r.status !== 'open' || !getSettings().supportBot) return;
 
   let text: string;
   if (gigachatAvailable()) {

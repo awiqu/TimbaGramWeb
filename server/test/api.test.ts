@@ -949,7 +949,7 @@ describe('PupsoBank', () => {
     expect(chats.find((c) => c.peer?.bot === 'bank')!.lastMessage.text).toContain('4 ТК от @bank_b');
   });
 
-  it('sells jokes, pays promo codes from the bank and lets the admin give coins', async () => {
+  it('sells jokes, mints promo codes, lets the admin give coins and set an infinite balance', async () => {
     const admin = await adminClient();
     const u = await register('bank_d');
     const joke = await u.req('POST', '/api/bank/joke');
@@ -961,31 +961,42 @@ describe('PupsoBank', () => {
     expect(broke.status).toBe(400);
     expect(broke.body.message).toContain('Недостаточно ТимбаКоинов');
 
-    const bankBefore = (await admin.req('GET', '/api/admin/bank')).body.cashBalance;
-    // joke fees went to the cash (@admin)
-    const cashOps = (await admin.req('GET', `/api/admin/bank/ops?userId=${admin.id}`)).body.items;
-    expect(cashOps[0]).toMatchObject({ kind: 'income', amount: 5, peer: 'bank_d' });
+    // there is no cash: fees do not go to @admin
+    const adminBefore = (await admin.req('GET', '/api/bank')).body.balance;
+    expect((await admin.req('GET', `/api/admin/bank/ops?userId=${admin.id}`)).body.items.some((o: { kind: string }) => o.kind === 'income')).toBe(false);
     expect((await admin.req('POST', '/api/admin/bank/promos', { code: 'pups', tcoins: 3, maxUses: 1 })).status).toBe(200);
     const p = await u.req('POST', '/api/bank/promo', { code: 'PUPS' });
     expect(p.body).toEqual({ tcoins: 3, balance: 3 });
     expect((await u.req('POST', '/api/bank/promo', { code: 'pups' })).status).toBe(400);
-    expect((await admin.req('GET', '/api/admin/bank')).body.cashBalance).toBe(bankBefore - 3);
 
-    // a promo code is paid from the bank's cash: not more than it has
+    // promo codes create new coins, however big
     await admin.req('POST', '/api/admin/bank/promos', { code: 'HUGE', tcoins: 1_000_000 });
-    const huge = await u.req('POST', '/api/bank/promo', { code: 'huge' });
-    expect(huge.status).toBe(400);
-    expect(huge.body.message).toContain('недостаточно средств');
+    expect((await u.req('POST', '/api/bank/promo', { code: 'huge' })).body.balance).toBe(1_000_003);
+    expect((await admin.req('GET', '/api/bank')).body.balance).toBe(adminBefore);
     expect((await u.req('POST', '/api/bank/promo', { code: 'NOPE' })).status).toBe(400);
-    expect((await u.req('GET', '/api/bank')).body.balance).toBe(3);
 
+    expect((await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 3, set: true })).body.balance).toBe(3);
     expect((await admin.req('POST', '/api/admin/bank/give', { userId: u.id, amount: 100, reason: 'бонус' })).body.balance).toBe(103);
     const ov = (await admin.req('GET', '/api/admin/bank')).body;
     expect(ov.accounts.find((x: { user: { id: number } }) => x.user.id === u.id).balance).toBe(103);
-    expect(ov.accounts.find((x: { cash: boolean }) => x.cash).user.username).toBe('admin');
+    expect(ov.cashBalance).toBeUndefined();
+
+    // -1 is an infinite balance: spending never lowers it
+    const rich = await register('bank_inf');
+    expect((await admin.req('POST', '/api/admin/bank/give', { userId: rich.id, amount: -1, set: true })).body.balance).toBe(-1);
+    expect((await admin.req('POST', '/api/admin/bank/give', { userId: rich.id, amount: -2, set: true })).status).toBe(400);
+    const sent = await rich.req('POST', '/api/bank/transfer', { userId: u.id, amount: 500 });
+    expect(sent.body.balance).toBe(-1);
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(603);
+    expect((await rich.req('POST', '/api/bank/joke')).status).toBe(200);
+    expect((await rich.req('GET', '/api/bank')).body.balance).toBe(-1);
+    const notice = ((await rich.req('GET', '/api/chats')).body as any[]).find((c) => c.peer?.bot === 'bank').lastMessage.text;
+    expect(notice).toContain('бесконечным');
+    // setting a normal balance ends it
+    expect((await admin.req('POST', '/api/admin/bank/give', { userId: rich.id, amount: 7, set: true })).body.balance).toBe(7);
     // УмныйТим needs a polza.ai key; without it nothing is charged
     expect((await u.req('POST', '/api/bank/ai', { question: 'привет' })).status).toBe(503);
-    expect((await u.req('GET', '/api/bank')).body.balance).toBe(103);
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(603);
     expect((await u.req('GET', '/api/admin/bank')).status).toBe(403);
   });
 
@@ -1466,5 +1477,37 @@ describe('support tickets', () => {
     // regular users no longer see the support chat in the list
     await u.req('POST', '/api/support');
     expect(((await u.req('GET', '/api/chats')).body as any[]).some((c) => c.peer?.bot === 'support')).toBe(false);
+    // …and the admin's own chats are not among "Переписки"
+    expect(((await admin.req('GET', '/api/admin/chats')).body as any[]).some((c) => c.members.some((m: any) => m.id === admin.id))).toBe(false);
+  });
+
+  it('tells the admin about new tickets, goes straight to the operator when support is off, deletes tickets', async () => {
+    const { ticketsIdle } = await import('../src/services/tickets.js');
+    const u = await register('ticket_user2');
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    const supportChat = () => ((admin.req('GET', '/api/chats') as Promise<any>).then((x) => x.body.find((c: any) => c.peer?.bot === 'support')));
+
+    const t1 = (await u.req('POST', '/api/support/tickets', { type: 'question', text: 'Как сменить фото?' })).body;
+    await ticketsIdle();
+    const note = (await admin.req('GET', `/api/chats/${(await supportChat()).id}/messages`)).body.at(-1).text;
+    expect(note).toContain(`Новое обращение №${t1.id}`);
+    expect((await admin.req('GET', '/api/support/badge')).body.admin).toBeGreaterThan(0);
+    expect((await u.req('GET', '/api/support/badge')).body).toEqual({ unread: 1, admin: 0 });
+
+    // automatic answers off: the ticket waits for the operator at once
+    await admin.req('PUT', '/api/admin/settings', { supportBot: false });
+    const t2 = (await u.req('POST', '/api/support/tickets', { type: 'problem', text: 'Не могу войти' })).body;
+    await ticketsIdle();
+    const d2 = (await u.req('GET', `/api/support/tickets/${t2.id}`)).body;
+    expect(d2.status).toBe('operator');
+    expect(d2.messages.map((m: any) => m.author)).toEqual(['user', 'system']);
+    await admin.req('PUT', '/api/admin/settings', { supportBot: true });
+
+    // the admin deletes a ticket
+    expect((await u.req('DELETE', `/api/admin/support/tickets/${t2.id}`)).status).toBe(403);
+    expect((await admin.req('DELETE', `/api/admin/support/tickets/${t2.id}`)).status).toBe(200);
+    expect((await u.req('GET', `/api/support/tickets/${t2.id}`)).status).toBe(404);
+    expect(((await u.req('GET', '/api/support/tickets')).body as any[]).map((x) => x.id)).toEqual([t1.id]);
   });
 });

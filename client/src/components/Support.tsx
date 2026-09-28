@@ -1,12 +1,13 @@
 import type { TicketDTO, TicketDetailDTO, TicketMessageDTO, TicketType } from '@timba/shared';
 import { TICKET_TYPES } from '@timba/shared';
-import { Headset, LifeBuoy, Plus, Send, X } from 'lucide-react';
+import { Headset, LifeBuoy, Plus, Send, Trash2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { get, post } from '../lib/api';
+import { del, get, post } from '../lib/api';
 import { chatListTime, dayLabel, fullName, timeHM } from '../lib/format';
-import { useSupport } from '../lib/support';
-import { toastError, ui, useStore } from '../store';
+import { refreshSupportBadge, useSupport } from '../lib/support';
+import { toast, toastError, ui, useStore } from '../store';
 import { t } from '../strings';
+import { AdminUserModal } from './AdminUser';
 import { Avatar, Confirm, Spinner } from './ui';
 
 const statusLabel = (s: TicketDTO['status']) => t.tickets.status[s];
@@ -223,6 +224,7 @@ export function SupportTicket() {
       .then((tk) => {
         const st = useSupport.getState();
         useSupport.setState({ open: tk, tickets: st.tickets?.map((x) => (x.id === tk.id ? { ...x, unread: 0 } : x)) ?? null });
+        refreshSupportBadge();
       })
       .catch((e) => {
         toastError(e);
@@ -288,13 +290,46 @@ export function AdminSupport() {
   const open = useSupport((s) => s.adminOpen);
   const [filter, setFilter] = useState<'active' | 'closed'>('active');
   const [openId, setOpenId] = useState<number | null>(null);
+  const [profileId, setProfileId] = useState<number | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
 
   useEffect(() => {
     useSupport.setState({ adminTickets: null });
     get<{ tickets: TicketDTO[]; badge: number }>(`/api/admin/support/tickets?status=${filter}`)
-      .then((r) => useSupport.setState({ adminTickets: r.tickets, adminBadge: r.badge }))
+      .then((r) => useSupport.setState({ adminTickets: r.tickets }))
       .catch(toastError);
   }, [filter]);
+
+  // a ticket deleted elsewhere (or here) closes
+  useEffect(() => {
+    if (openId && tickets && !tickets.some((x) => x.id === openId) && !open) setOpenId(null);
+  }, [openId, tickets, open]);
+
+  const remove = async (id: number) => {
+    try {
+      await del(`/api/admin/support/tickets/${id}`);
+      setOpenId(null);
+      toast(t.tickets.deleted);
+    } catch (e) {
+      toastError(e);
+    }
+  };
+
+  const dialogs = (
+    <>
+      {profileId && <AdminUserModal userId={profileId} onClose={() => setProfileId(null)} />}
+      {confirmDelete && (
+        <Confirm
+          title={t.tickets.deleteTitle}
+          text={t.tickets.deleteText}
+          confirmLabel={t.common.delete}
+          danger
+          onClose={() => setConfirmDelete(null)}
+          onConfirm={() => void remove(confirmDelete)}
+        />
+      )}
+    </>
+  );
 
   useEffect(() => {
     if (!openId) return;
@@ -305,6 +340,7 @@ export function AdminSupport() {
           adminOpen: tk,
           adminTickets: st.adminTickets?.map((x) => (x.id === tk.id ? { ...x, unread: 0 } : x)) ?? null,
         });
+        refreshSupportBadge();
       })
       .catch(toastError);
     return () => useSupport.setState({ adminOpen: null });
@@ -318,13 +354,18 @@ export function AdminSupport() {
           <button className="btn text small" onClick={() => setOpenId(null)}>
             ← {t.tickets.backToList}
           </button>
-          {open.status !== 'closed' && (
-            <button className="btn text small danger" onClick={() => void post(`/api/admin/support/tickets/${open.id}/close`).catch(toastError)}>
-              {t.tickets.close}
+          <div className="row gap">
+            {open.status !== 'closed' && (
+              <button className="btn text small" onClick={() => void post(`/api/admin/support/tickets/${open.id}/close`).catch(toastError)}>
+                {t.tickets.close}
+              </button>
+            )}
+            <button className="icon-btn danger" onClick={() => setConfirmDelete(open.id)} title={t.common.delete} aria-label={t.common.delete}>
+              <Trash2 size={18} />
             </button>
-          )}
+          </div>
         </div>
-        <div className="ticket-head">
+        <div className="ticket-head clickable" onClick={() => open.user && setProfileId(open.user.id)} title={t.tickets.openProfile}>
           {open.user && <Avatar id={open.user.id} name={fullName(open.user)} fileId={open.user.avatarFileId} size={40} />}
           <div className="ticket-head-text">
             <b>
@@ -339,6 +380,7 @@ export function AdminSupport() {
         <Thread ticket={open} asOperator />
         <ReplyBox onSend={async (text) => void (await post(`/api/admin/support/tickets/${open.id}/messages`, { text }))} />
         <small className="muted-text ticket-operator">{t.tickets.operatorHint}</small>
+        {dialogs}
       </div>
     );
   }
@@ -363,6 +405,7 @@ export function AdminSupport() {
           ))}
         </div>
       )}
+      {dialogs}
     </div>
   );
 }

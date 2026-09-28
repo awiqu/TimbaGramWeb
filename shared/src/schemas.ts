@@ -271,6 +271,13 @@ export const adminSettingsSchema = z.object({
     .max(300)
     .refine((v) => !v || /^https:\/\/[^\s]+$/.test(v), 'Ссылка должна начинаться с https://')
     .optional(),
+  topupUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => !v || /^https?:\/\/[^\s]+$/.test(v), 'Ссылка должна начинаться с https://')
+    .optional(),
+  supportBot: z.boolean().optional(),
   /** make every open client reload */
   forceReload: z.boolean().optional(),
 });

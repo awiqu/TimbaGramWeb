@@ -1,7 +1,8 @@
 import { createTicketSchema, ticketMessageSchema } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { rateLimit, requireAdmin, requireAuth } from '../auth.js';
+import { isAdmin, rateLimit, requireAdmin, requireAuth } from '../auth.js';
+import { pendingTopups } from '../bank/bank.js';
 import {
   adminOpenTicket,
   adminTicketBadge,
@@ -9,6 +10,7 @@ import {
   callOperator,
   closeTicket,
   createTicket,
+  deleteTicket,
   listTickets,
   openTicket,
   operatorReply,
@@ -21,6 +23,13 @@ type IdParams = { Params: { id: string } };
 /** Support tickets: the user's side and the operator's (admin) side. */
 export default async function supportRoutes(app: FastifyInstance) {
   app.get('/api/support/tickets', { preHandler: requireAuth }, async (req) => listTickets(req.auth.user));
+
+  /** Counters for the badges on "Настройки": answers in own tickets, and for the admin what waits for them. */
+  app.get('/api/support/badge', { preHandler: requireAuth }, async (req) => {
+    const unread = listTickets(req.auth.user).reduce((n, x) => n + x.unread, 0);
+    if (!isAdmin(req.auth.user)) return { unread, admin: 0 };
+    return { unread, admin: adminTicketBadge() + pendingTopups().length };
+  });
 
   app.post('/api/support/tickets', { preHandler: requireAuth }, async (req) => {
     rateLimit(`ticket:${req.auth.user.id}`, 10, 60 * 60_000);
@@ -58,4 +67,9 @@ export default async function supportRoutes(app: FastifyInstance) {
   app.post<IdParams>('/api/admin/support/tickets/:id/close', { preHandler: requireAdmin }, async (req) =>
     closeTicket(req.auth.user, intParam(req.params.id), true),
   );
+
+  app.delete<IdParams>('/api/admin/support/tickets/:id', { preHandler: requireAdmin }, async (req) => {
+    deleteTicket(intParam(req.params.id));
+    return { ok: true };
+  });
 }

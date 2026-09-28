@@ -1,4 +1,7 @@
 import { supportGuide } from './supportGuide.js';
+
+/** -1 is an infinite balance */
+const coins = (n: number) => (n === -1 ? '∞' : String(n));
 /**
  * Тексты, которые формирует сервер: служебные сообщения в группах и сообщения об ошибках
  * (их пользователь видит во всплывающих уведомлениях).
@@ -127,6 +130,10 @@ export const txt = {
       `Спасибо! Обращение №${id} зарегистрировано, мы ответим здесь же. Если вопрос срочный, нажмите «Позвать оператора» внизу.`,
     adminOperatorCall: (id: number, type: string, name: string, username: string, subject: string) =>
       `🙋 Обращение №${id} ждёт оператора\n${type} · ${name} (@${username})\n«${subject}»\n\nОтветить: Админ-панель → Поддержка.`,
+    adminNewTicket: (id: number, type: string, name: string, username: string, subject: string, operator: boolean) =>
+      `📩 Новое обращение №${id}${operator ? ' — ждёт оператора' : ''}\n${type} · ${name} (@${username})\n«${subject}»\n\nОткрыть: Админ-панель → Поддержка.`,
+    operatorAuto: 'Обращение передано оператору. Он ответит здесь же — обычно в течение дня. Когда придёт ответ, вы получите уведомление.',
+    pushAdmin: (id: number) => `Новое сообщение в обращении №${id}`,
     /** системный промпт поддержки; справочник — server/src/supportGuide.ts */
     prompt: (appName: string, name: string, type: string) =>
       `Ты — сотрудник службы поддержки мессенджера ${appName}. Ты живой человек из команды ${appName}. ` +
@@ -164,7 +171,9 @@ export const txt = {
     topupDecided: 'Заявка уже рассмотрена',
     topupCheck: (name: string, username: string, amount: number, phone: string) =>
       `💳 Проверка пополнения\n\n${name} (@${username}) перевёл ${amount} ₽ на номер +${phone}.\nЗачислить ${amount} ТК?`,
-    topupApproved: (amount: number, balance: number) => `✅ Пополнение подтверждено: +${amount} ТК.\n\n💰 Ваш новый баланс: ${balance} ТК.`,
+    topupCheckLink: (name: string, username: string, amount: number) =>
+      `💳 Проверка пополнения\n\n${name} (@${username}) оплатил ${amount} ₽ по ссылке для пополнения.\nЗачислить ${amount} ТК?`,
+    topupApproved: (amount: number, balance: number) => `✅ Пополнение подтверждено: +${amount} ТК.\n\n💰 Ваш новый баланс: ${coins(balance)} ТК.`,
     topupRejected: (amount: number) => `❌ Перевод на ${amount} ₽ не найден. Пополнение отклонено.`,
     incomeJoke: 'Анекдот',
     incomeAi: 'ЧатБот',
@@ -175,9 +184,17 @@ export const txt = {
     received: (amount: number, from: string, message: string, balance: number) =>
       `🎁 Вы получили ТимбаКоины!\n\n📥 Перевод ${amount} ТК от @${from}.` +
       (message ? `\n💬 Сообщение: «${message}»` : '') +
-      `\n\n💰 Ваш новый баланс: ${balance} ТК.`,
-    adminChange: (amount: number, reason: string, balance: number) =>
-      `⚡ Начисление администратора: ${amount > 0 ? '+' : ''}${amount} ТК` + (reason ? `\n💬 ${reason}` : '') + `\n\n💰 Баланс: ${balance} ТК.`,
+      `\n\n💰 Ваш новый баланс: ${coins(balance)} ТК.`,
+    adminChange: (amount: number, reason: string, balance: number, set: boolean) =>
+      (balance === -1
+        ? '♾ Администратор сделал ваш баланс бесконечным'
+        : set
+          ? `⚡ Администратор установил баланс: ${balance} ТК`
+          : `⚡ Начисление администратора: ${amount > 0 ? '+' : ''}${amount} ТК`) +
+      (reason ? `\n💬 ${reason}` : '') +
+      (balance === -1 || set ? '' : `\n\n💰 Баланс: ${balance} ТК.`),
+    badBalance: 'Баланс не может быть меньше -1 (-1 — бесконечный)',
+    infiniteOn: 'Бесконечный баланс',
     /** системный промпт платного ЧатБота */
     aiPrompt:
       'Ты — ЧатБот, помощник в мессенджере. Отвечай на вопросы пользователя по-русски (или на языке вопроса), ' +

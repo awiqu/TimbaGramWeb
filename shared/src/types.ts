@@ -349,6 +349,10 @@ export interface AppStatus {
   uploadsEnabled: boolean;
   /** «Поддержать проект» link; empty = no button */
   donateUrl: string;
+  /** top-up payment page; empty = pay by the phone number */
+  topupUrl: string;
+  /** automatic answers in support tickets */
+  supportBot: boolean;
   /** https address of the site (PUBLIC_URL), if configured */
   publicUrl: string | null;
   /** voice messages can be turned into text */
@@ -675,10 +679,9 @@ export interface BankSettings {
 
 export interface AdminBankAccount {
   user: UserDTO;
+  /** -1 = infinite */
   balance: number;
   banned: boolean;
-  /** the bank's cash (@admin) */
-  cash: boolean;
   createdAt: number;
 }
 
@@ -696,8 +699,7 @@ export interface AdminBankOp extends BankOperation {
 }
 
 export interface AdminBankOverview {
-  /** the cash: @admin's account, fees go in, promo codes are paid from it */
-  cashBalance: number;
+  /** all the coins on accounts (infinite ones not counted) */
   totalBalance: number;
   accountCount: number;
   opsToday: number;

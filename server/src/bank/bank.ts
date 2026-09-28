@@ -22,10 +22,13 @@ import { txt } from '../strings.js';
 import { JOKES } from './jokes.js';
 
 /**
- * PupsoBank (moved over from the PupsoBankVK bot). Every TimbaGram user has an account keyed by
- * their user id; the cash of the bank is @admin's account: joke and УмныйТим fees go there,
- * promo codes are paid from it. Every change of a balance is one row in bank_ops.
+ * ТимбаКоины. Every user has an account keyed by their user id. There is no common cash: bought
+ * coins (top-ups) and promo codes create new coins, ЧатБот fees simply disappear. A balance of
+ * -1 (INFINITE) never runs out. Every change of a balance is one row in bank_ops.
  */
+
+/** the balance the admin sets for an account that never runs out */
+export const INFINITE = -1;
 
 interface AccountRow {
   user_id: number;
@@ -93,7 +96,11 @@ function addOp(userId: number, kind: BankOpKind, amount: number, peer?: UserRow 
   ).run(userId, kind, amount, peer?.id ?? null, peerName ?? peer?.username ?? null, message, now());
 }
 
-const move = (userId: number, delta: number) => db.prepare('UPDATE bank_accounts SET balance = balance + ? WHERE user_id = ?').run(delta, userId);
+/** Change a balance; an infinite one stays infinite. */
+const move = (userId: number, delta: number) =>
+  db.prepare('UPDATE bank_accounts SET balance = balance + ? WHERE user_id = ? AND balance != ?').run(delta, userId, INFINITE);
+
+const infinite = (userId: number) => getAccount(userId)?.balance === INFINITE;
 
 /** Open the account with the starting balance; returns true when it was just opened. */
 export function ensureAccount(u: UserRow): boolean {
@@ -104,12 +111,6 @@ export function ensureAccount(u: UserRow): boolean {
     if (res.changes && start) addOp(u.id, 'start', start);
     return res.changes > 0;
   })();
-}
-
-function ensureCash(): UserRow {
-  const cash = cashUser();
-  ensureAccount(cash);
-  return cash;
 }
 
 function requireActive(u: UserRow): AccountRow {
@@ -124,7 +125,8 @@ export const balanceOfUser = (u: UserRow) => getAccount(u.id)?.balance ?? 0;
 /** ТК held while УмныйТим writes an answer: they may be needed to pay for it. */
 const reserved = new Map<number, number>();
 /** What the user may spend right now. */
-const spendable = (userId: number) => (getAccount(userId)?.balance ?? 0) - (reserved.get(userId) ?? 0);
+const spendable = (userId: number) =>
+  infinite(userId) ? Number.POSITIVE_INFINITY : (getAccount(userId)?.balance ?? 0) - (reserved.get(userId) ?? 0);
 
 export function bankInfo(u: UserRow): BankInfo {
   ensureAccount(u);
@@ -159,22 +161,19 @@ export function transfer(from: UserRow, to: UserRow, amount: number, message: st
   return { balance: balanceOfUser(from) };
 }
 
-/** Pay `price` from the user to the cash; call inside a transaction after checking the balance. */
-function payToCash(u: UserRow, cash: UserRow, kind: 'joke' | 'ai', price: number, message = '') {
+/** Pay `price` (the coins are gone); call inside a transaction after checking the balance. */
+function pay(u: UserRow, kind: 'joke' | 'ai', price: number, message = '') {
   move(u.id, -price);
-  move(cash.id, price);
   addOp(u.id, kind, -price, null, message);
-  if (cash.id !== u.id) addOp(cash.id, 'income', price, u, kind === 'joke' ? txt.bank.incomeJoke : txt.bank.incomeAi);
 }
 
 export function buyJoke(u: UserRow) {
   requireActive(u);
-  const cash = ensureCash();
   const price = bankSettings().jokePrice;
   if (price > 0) {
     db.transaction(() => {
       if (spendable(u.id) < price) throw new HttpError(400, 'insufficient_funds', txt.bank.jokeNoMoney);
-      payToCash(u, cash, 'joke', price);
+      pay(u, 'joke', price);
     })();
   }
   const joke = JOKES[Math.floor(Math.random() * JOKES.length)]!;
@@ -185,20 +184,20 @@ export function buyJoke(u: UserRow) {
  * Bring the paid tokens up to `target` (a whole number of blocks), as far as the money allows.
  * Returns false when the balance does not cover it.
  */
-function payBlocks(u: UserRow, cash: UserRow, target: number, price: number, allowPartial: boolean): boolean {
+function payBlocks(u: UserRow, target: number, price: number, allowPartial: boolean): boolean {
   return db.transaction(() => {
     const acc = getAccount(u.id)!;
     let blocks = Math.ceil((target - acc.ai_tokens_paid) / BANK_AI_BLOCK);
     if (blocks <= 0) return true;
     if (price > 0) {
-      const affordable = Math.floor(Math.max(0, acc.balance) / price);
+      const affordable = acc.balance === INFINITE ? blocks : Math.floor(Math.max(0, acc.balance) / price);
       if (affordable < blocks) {
         if (!allowPartial) return false;
         blocks = affordable;
       }
       if (blocks > 0) {
         const upTo = acc.ai_tokens_paid + blocks * BANK_AI_BLOCK;
-        payToCash(u, cash, 'ai', blocks * price, txt.bank.aiBlocks(blocks * BANK_AI_BLOCK, upTo));
+        pay(u, 'ai', blocks * price, txt.bank.aiBlocks(blocks * BANK_AI_BLOCK, upTo));
       }
     }
     if (blocks > 0) db.prepare('UPDATE bank_accounts SET ai_tokens_paid = ai_tokens_paid + ? WHERE user_id = ?').run(blocks * BANK_AI_BLOCK, u.id);
@@ -218,19 +217,18 @@ export async function askSmartTim(u: UserRow, question: string, history: { role:
   if (!polzaAvailable()) throw new HttpError(503, 'ai_unavailable', txt.bank.aiUnavailable);
   requireActive(u);
   if (reserved.has(u.id)) throw new HttpError(429, 'ai_busy', txt.bank.aiBusy);
-  const cash = ensureCash();
   const price = bankSettings().aiPrice;
 
   // the block being written must be paid before the first token
   let acc = getAccount(u.id)!;
   if (acc.ai_tokens_paid <= acc.ai_tokens_used) {
-    if (!payBlocks(u, cash, paidTargetFor(acc.ai_tokens_used), price, false)) {
+    if (!payBlocks(u, paidTargetFor(acc.ai_tokens_used), price, false)) {
       throw new HttpError(400, 'insufficient_funds', txt.bank.aiNoMoney(price, BANK_AI_BLOCK));
     }
     acc = getAccount(u.id)!;
   }
   const prepaid = acc.ai_tokens_paid - acc.ai_tokens_used;
-  const extraBlocks = price > 0 ? Math.floor(Math.max(0, acc.balance) / price) : Number.MAX_SAFE_INTEGER;
+  const extraBlocks = price > 0 && acc.balance !== INFINITE ? Math.floor(Math.max(0, acc.balance) / price) : Number.MAX_SAFE_INTEGER;
   const maxTokens = Math.max(1, Math.min(config.aiMaxTokens, prepaid + extraBlocks * BANK_AI_BLOCK));
   const hold = price * Math.ceil(Math.max(0, maxTokens - prepaid) / BANK_AI_BLOCK);
   reserved.set(u.id, hold);
@@ -250,7 +248,7 @@ export async function askSmartTim(u: UserRow, question: string, history: { role:
   db.prepare('UPDATE bank_accounts SET ai_tokens_used = ai_tokens_used + ? WHERE user_id = ?').run(tokens, u.id);
   acc = getAccount(u.id)!;
   // a debt left by an over-long answer blocks the next question until it is paid
-  payBlocks(u, cash, paidTargetFor(acc.ai_tokens_used), price, true);
+  payBlocks(u, paidTargetFor(acc.ai_tokens_used), price, true);
   acc = getAccount(u.id)!;
   return {
     answer: result.truncated && maxTokens < config.aiMaxTokens ? `${result.text}\n\n${txt.bank.aiCut}` : result.text,
@@ -264,7 +262,6 @@ export async function askSmartTim(u: UserRow, question: string, history: { role:
 
 export function activatePromo(u: UserRow, rawCode: string): { tcoins: number; balance: number } {
   requireActive(u);
-  const cash = ensureCash();
   const code = rawCode.trim();
   let tcoins = 0;
   db.transaction(() => {
@@ -276,13 +273,11 @@ export function activatePromo(u: UserRow, rawCode: string): { tcoins: number; ba
     if (db.prepare('SELECT 1 FROM bank_promo_uses WHERE code = ? AND user_id = ?').get(promo.code, u.id)) {
       throw badRequest(txt.bank.promoUsed);
     }
-    if (u.id !== cash.id && getAccount(cash.id)!.balance < promo.tcoins) throw badRequest(txt.bank.promoBankEmpty);
+    // new coins: nobody pays for a promo code
     move(u.id, promo.tcoins);
-    move(cash.id, -promo.tcoins);
     db.prepare('UPDATE bank_promos SET used = used + 1 WHERE code = ?').run(promo.code);
     db.prepare('INSERT INTO bank_promo_uses (code, user_id, created_at) VALUES (?, ?, ?)').run(promo.code, u.id, now());
     addOp(u.id, 'promo', promo.tcoins, null, '', promo.code);
-    if (u.id !== cash.id) addOp(cash.id, 'promo_payout', -promo.tcoins, u, promo.code);
     tcoins = promo.tcoins;
   })();
   return { tcoins, balance: balanceOfUser(u) };
@@ -305,25 +300,14 @@ export function history(u: UserRow, offset = 0, limit = 30): BankHistory {
   return { items: rows.slice(0, limit).map(opDTO), hasMore: rows.length > limit };
 }
 
-/** A deleted user's coins go back to the cash (like /delacc of the bot). */
+/** A deleted user's account (and coins) is gone. */
 export function closeAccount(u: UserRow) {
-  const acc = getAccount(u.id);
-  const cash = cashUser();
-  if (!acc || u.id === cash.id) return;
-  ensureCash();
-  db.transaction(() => {
-    if (acc.balance > 0) {
-      move(cash.id, acc.balance);
-      addOp(cash.id, 'admin', acc.balance, null, txt.bank.closedAccount(u.username));
-    }
-    db.prepare('DELETE FROM bank_accounts WHERE user_id = ?').run(u.id);
-  })();
+  db.prepare('DELETE FROM bank_accounts WHERE user_id = ?').run(u.id);
 }
 
 // ---------- admin ----------
 
 export function adminOverview(): AdminBankOverview {
-  const cash = ensureCash();
   const rows = db
     .prepare(`SELECT a.* FROM bank_accounts a JOIN users u ON u.id = a.user_id WHERE u.bot IS NULL ORDER BY a.balance DESC`)
     .all() as AccountRow[];
@@ -339,8 +323,7 @@ export function adminOverview(): AdminBankOverview {
   const dayStart = new Date();
   dayStart.setHours(0, 0, 0, 0);
   return {
-    cashBalance: getAccount(cash.id)!.balance,
-    totalBalance: rows.reduce((s, r) => s + r.balance, 0),
+    totalBalance: rows.reduce((s, r) => s + (r.balance === INFINITE ? 0 : r.balance), 0),
     accountCount: rows.length,
     opsToday: (db.prepare('SELECT COUNT(*) c FROM bank_ops WHERE created_at >= ?').get(dayStart.getTime()) as { c: number }).c,
     settings: bankSettings(),
@@ -350,7 +333,6 @@ export function adminOverview(): AdminBankOverview {
         user: userDTO(users.get(r.user_id)!, { self: true }),
         balance: r.balance,
         banned: !!r.banned,
-        cash: r.user_id === cash.id,
         createdAt: r.created_at,
       })),
     promos: promos.map((p) => ({
@@ -371,7 +353,7 @@ export function adminAccount(userId: number): AdminBankAccount {
   if (u.bot) throw badRequest(txt.errors.botAccount);
   ensureAccount(u);
   const a = getAccount(u.id)!;
-  return { user: userDTO(u, { self: true }), balance: a.balance, banned: !!a.banned, cash: u.id === cashUser().id, createdAt: a.created_at };
+  return { user: userDTO(u, { self: true }), balance: a.balance, banned: !!a.banned, createdAt: a.created_at };
 }
 
 /** Recent operations of one user or of everybody. */
@@ -391,19 +373,32 @@ export function adminOps(userId: number | null, offset = 0, limit = 50): { items
   };
 }
 
-/** Add to (or set) a balance; the cash is not touched — the admin prints and burns coins. */
+/** Add to (or set) a balance — the admin prints and burns coins. Setting -1 makes it infinite. */
 export function adminGive(userId: number, amount: number, set: boolean, reason: string) {
   const u = getUserRow(userId);
   if (!u) throw notFound(txt.errors.userNotFound);
   ensureAccount(u);
-  const delta = set ? amount - getAccount(u.id)!.balance : amount;
-  if (delta !== 0) {
+  const before = getAccount(u.id)!.balance;
+  if (set) {
+    if (amount < INFINITE) throw badRequest(txt.bank.badBalance);
+    if (amount !== before) {
+      const delta = amount === INFINITE || before === INFINITE ? 0 : amount - before;
+      db.transaction(() => {
+        db.prepare('UPDATE bank_accounts SET balance = ? WHERE user_id = ?').run(amount, u.id);
+        addOp(u.id, 'admin', delta, null, reason || (amount === INFINITE ? txt.bank.infiniteOn : ''));
+      })();
+    }
+  } else if (amount !== 0 && before !== INFINITE) {
+    // an infinite balance stays infinite
+    if (before + amount < 0) throw badRequest(txt.bank.insufficient);
     db.transaction(() => {
-      move(u.id, delta);
-      addOp(u.id, 'admin', delta, null, reason);
+      move(u.id, amount);
+      addOp(u.id, 'admin', amount, null, reason);
     })();
   }
-  return { user: u, delta, balance: balanceOfUser(u) };
+  const balance = balanceOfUser(u);
+  const changed = balance !== before;
+  return { user: u, delta: !changed ? 0 : balance === INFINITE || before === INFINITE ? 1 : balance - before, balance };
 }
 
 export function adminSetBanned(userId: number, banned: boolean) {

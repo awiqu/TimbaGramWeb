@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
   Bot,
   Coins,
+  CreditCard,
   Gift,
   History,
   Laugh,
@@ -43,6 +44,9 @@ export function BankHome() {
   const [dialog, setDialog] = useState<'promo' | 'topup' | null>(null);
   useEffect(() => {
     void loadBank();
+    // the notifications of the account are seen here: the badge on "Настройки" goes away
+    const chat = Object.values(useStore.getState().chats).find((c) => c.type === 'private' && c.peer?.bot === 'bank');
+    if (chat?.unreadCount && chat.lastMessage) post(`/api/chats/${chat.id}/read`, { messageId: chat.lastMessage.id }).catch(() => {});
   }, []);
   if (!bank) return <Spinner />;
   const off = bank.banned;
@@ -52,7 +56,7 @@ export function BankHome() {
         <div className="coins-icon">
           <Coins size={44} />
         </div>
-        <div className="coins-balance">{bank.balance.toLocaleString('ru-RU')}</div>
+        <div className="coins-balance">{bank.balance === -1 ? '∞' : bank.balance.toLocaleString('ru-RU')}</div>
         <div className="muted-text">{off ? t.bank.blocked : t.bank.balanceCaption}</div>
       </div>
       <button className="btn primary block" disabled={off} onClick={() => setDialog('topup')}>
@@ -132,6 +136,8 @@ function TopUpModal({ onClose }: { onClose: () => void }) {
   const [amount, setAmount] = useState('');
   const [step, setStep] = useState<'amount' | 'pay'>('amount');
   const [busy, setBusy] = useState(false);
+  const [paid, setPaid] = useState(false);
+  const payUrl = useStore((s) => s.status?.topupUrl ?? '');
   const n = Number(amount);
   const valid = Number.isInteger(n) && n >= 1 && n <= BANK_TOPUP_MAX;
 
@@ -146,6 +152,30 @@ function TopUpModal({ onClose }: { onClose: () => void }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  // the admin's payment page: "Оплатить" opens it, then "Проверить перевод"
+  if (step === 'pay' && payUrl) {
+    return (
+      <Modal title={t.bank.topUpTitle} onClose={onClose} className="topup-modal">
+        <div className="topup-pay">
+          <div className="topup-sum">{n} ₽</div>
+          <p className="muted-text">{t.bank.topupLinkHint}</p>
+          <a
+            className="btn primary block"
+            href={payUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setPaid(true)}
+          >
+            <CreditCard size={18} /> {t.bank.topupPay}
+          </a>
+          <button className={`btn block${paid ? ' primary' : ''}`} disabled={busy || !paid} onClick={() => void check()}>
+            {t.bank.topupCheck}
+          </button>
+        </div>
+      </Modal>
+    );
   }
 
   if (step === 'pay') {
@@ -335,7 +365,7 @@ export function BankTransfer() {
 
   const n = Number(amount);
   const valid = !!to && Number.isInteger(n) && n > 0;
-  const tooMuch = !!bank && valid && n > bank.balance;
+  const tooMuch = !!bank && valid && bank.balance !== -1 && n > bank.balance;
 
   async function send() {
     if (!to) return;

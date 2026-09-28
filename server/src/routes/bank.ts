@@ -38,6 +38,7 @@ import {
 } from '../bank/bank.js';
 import { badRequest, notFound } from '../errors.js';
 import { displayName, getMessageRow, getUserRow, messageDTO } from '../serialize.js';
+import { getSettings } from '../settings.js';
 import { toChat } from '../realtime.js';
 import { chatDTO } from '../services/chats.js';
 import { botSay, openSupport } from '../services/support.js';
@@ -78,7 +79,10 @@ export default async function bankRoutes(app: FastifyInstance) {
     const { amount } = parse(bankTopupSchema, req.body);
     const u = req.auth.user;
     const topup = createTopup(u, amount);
-    const msg = botSay('support', cashUser(), txt.bank.topupCheck(displayName(u), u.username, amount, BANK_TOPUP_PHONE));
+    const text = getSettings().topupUrl
+      ? txt.bank.topupCheckLink(displayName(u), u.username, amount)
+      : txt.bank.topupCheck(displayName(u), u.username, amount, BANK_TOPUP_PHONE);
+    const msg = botSay('support', cashUser(), text);
     setTopupMessage(topup.id, msg.id);
     // show the buttons on the message that is already out
     toChat(msg.chat_id, EV.messageEdit, messageDTO(getMessageRow(msg.id)!));
@@ -112,7 +116,7 @@ export default async function bankRoutes(app: FastifyInstance) {
     const { userId, amount, set, reason, notify } = parse(adminBankGiveSchema, req.body);
     const res = adminGive(userId, amount, set, reason);
     if (notify && res.delta && !res.user.bot && res.user.id !== req.auth.user.id) {
-      botSay('bank', res.user, txt.bank.adminChange(res.delta, reason, res.balance));
+      botSay('bank', res.user, txt.bank.adminChange(res.delta, reason, res.balance, set));
     }
     return { balance: res.balance };
   });

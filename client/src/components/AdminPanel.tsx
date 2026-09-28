@@ -641,6 +641,7 @@ function SystemTab() {
   const [version, setVersion] = useState('');
   const [announcement, setAnnouncement] = useState('');
   const [donateUrl, setDonateUrl] = useState('');
+  const [topupUrl, setTopupUrl] = useState('');
   const [broadcast, setBroadcast] = useState('');
   const [confirm, setConfirm] = useState<'maintenance' | 'reload' | 'broadcast' | null>(null);
 
@@ -654,6 +655,7 @@ function SystemTab() {
         setVersion(st.version);
         setAnnouncement(st.announcement);
         setDonateUrl(st.donateUrl);
+        setTopupUrl(st.topupUrl);
       })
       .catch(toastError);
   }, []);
@@ -775,6 +777,30 @@ function SystemTab() {
           <button className="btn small" disabled={donateUrl.trim() === s.donateUrl} onClick={() => save({ donateUrl: donateUrl.trim() })}>
             {t.common.save}
           </button>
+        </div>
+      </div>
+
+      <div className="settings-caption">{t.admin.sectionTopup}</div>
+      <div className="settings-group">
+        <label className="field">
+          <input value={topupUrl} onChange={(e) => setTopupUrl(e.target.value)} placeholder="https://…" maxLength={500} inputMode="url" />
+        </label>
+        <small className="muted-text">{t.admin.topupHint}</small>
+        <div className="row gap">
+          <button className="btn small" disabled={topupUrl.trim() === s.topupUrl} onClick={() => save({ topupUrl: topupUrl.trim() })}>
+            {t.common.save}
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-caption">{t.admin.sectionSupport}</div>
+      <div className="settings-group">
+        <div className="settings-row">
+          <div>
+            <div>{t.admin.supportBot}</div>
+            <small className="muted-text">{t.admin.supportBotHint}</small>
+          </div>
+          <Toggle checked={s.supportBot} onChange={(v) => void save({ supportBot: v })} />
         </div>
       </div>
 

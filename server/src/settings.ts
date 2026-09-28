@@ -19,6 +19,10 @@ interface Settings {
   uploadsEnabled: boolean;
   /** «Поддержать проект» in About: a donation page (ЮMoney, CloudTips…); empty = no button */
   donateUrl: string;
+  /** "Оплатить" in the top-up dialog opens this page; empty = pay by the phone number */
+  topupUrl: string;
+  /** support answers tickets automatically; off = every ticket goes straight to the operator */
+  supportBot: boolean;
 }
 
 const defaults: Settings = {
@@ -35,6 +39,8 @@ const defaults: Settings = {
   channelCreation: true,
   uploadsEnabled: true,
   donateUrl: '',
+  topupUrl: '',
+  supportBot: true,
 };
 
 let cache: Settings | null = null;

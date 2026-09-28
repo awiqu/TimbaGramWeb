@@ -313,6 +313,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       .prepare(
         `SELECT c.id, c.last_activity_at, (SELECT COUNT(*) FROM messages x WHERE x.chat_id = c.id) AS message_count
          FROM chats c WHERE c.type = 'private'
+         AND NOT EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = @me)
          AND (@q = '' OR EXISTS (SELECT 1 FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = c.id
            AND (u.username LIKE @like ESCAPE '\\' OR (u.first_name || ' ' || u.last_name) LIKE @like ESCAPE '\\')))
          AND (@user IS NULL OR EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = @user))
@@ -323,6 +324,8 @@ export default async function adminRoutes(app: FastifyInstance) {
         like: `%${q}%`,
         user: optInt(req.query.userId) ?? null,
         offset: Math.max(0, Number(req.query.offset) || 0),
+        // the admin's own chats are in their chat list, not here
+        me: req.auth.user.id,
       }) as { id: number; last_activity_at: number; message_count: number }[];
     return rows.map(adminChatDTO);
   });

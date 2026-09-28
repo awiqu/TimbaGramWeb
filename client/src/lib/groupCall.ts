@@ -185,7 +185,7 @@ function toPeer(p: GroupCallParticipant): GroupPeer {
 // ---------- actions ----------
 
 /** Join the call of a group chat (starting it if nobody is talking) or a call by link. */
-export async function joinGroupCall(target: { chatId: number } | { token: string }) {
+export async function joinGroupCall(target: { chatId: number } | { token: string }, opts: { video?: boolean } = {}) {
   if (get().status !== 'idle') {
     set({ minimized: false });
     return;
@@ -221,6 +221,8 @@ export async function joinGroupCall(target: { chatId: number } | { token: string
       peers: Object.fromEntries(r.participants.map((p) => [p.peerId, toPeer(p)])),
     });
     void detectDevices();
+    // "Видео" in the group's header: the camera starts on
+    if (opts.video) void toggleGroupCamera();
     for (const p of r.participants) void offerTo(p.peerId).catch(() => {});
   });
 }

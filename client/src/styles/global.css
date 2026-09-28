@@ -4662,6 +4662,12 @@ button.info-row:hover,
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
+.ticket-head.clickable {
+  cursor: pointer;
+}
+.ticket-head.clickable:hover {
+  background: var(--hover);
+}
 .ticket-head-text {
   flex: 1;
   min-width: 0;

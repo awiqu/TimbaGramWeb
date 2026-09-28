@@ -2,6 +2,8 @@ import type { TicketDTO, TicketDetailDTO, TicketMessageDTO } from '@timba/shared
 import { EV } from '@timba/shared';
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
+import { useStore } from '../store';
+import { get } from './api';
 
 /**
  * Support tickets: the user's list and the open ticket, and the same for the admin's
@@ -13,10 +15,20 @@ interface SupportState {
   /** the admin panel */
   adminTickets: TicketDTO[] | null;
   adminOpen: TicketDetailDTO | null;
+  /** new answers in the user's own tickets (badge on "Настройки" and "Поддержка") */
+  unread: number;
+  /** the admin: tickets and top-ups waiting for them */
   adminBadge: number;
 }
 
-export const useSupport = create<SupportState>(() => ({ tickets: null, open: null, adminTickets: null, adminOpen: null, adminBadge: 0 }));
+export const useSupport = create<SupportState>(() => ({
+  tickets: null,
+  open: null,
+  adminTickets: null,
+  adminOpen: null,
+  unread: 0,
+  adminBadge: 0,
+}));
 
 function merge(list: TicketDTO[] | null, ticket: TicketDTO) {
   if (!list) return list;
@@ -30,23 +42,48 @@ function withMessage(open: TicketDetailDTO | null, ticket: TicketDTO, message?: 
   return { ...open, ...ticket, unread: 0, messages };
 }
 
+let badgeTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Ask the server for the counters again (a moment later, so a burst of events costs one request). */
+export function refreshSupportBadge() {
+  if (badgeTimer) clearTimeout(badgeTimer);
+  badgeTimer = setTimeout(() => {
+    get<{ unread: number; admin: number }>('/api/support/badge')
+      .then((b) => useSupport.setState({ unread: b.unread, adminBadge: b.admin }))
+      .catch(() => {});
+  }, 400);
+}
+
 export function bindSupportEvents(s: Socket) {
-  s.on(EV.supportTicket, (d: { ticket: TicketDTO; message?: TicketMessageDTO; admin?: boolean }) => {
+  s.on('connect', refreshSupportBadge);
+  s.on(EV.supportTicket, (d: { ticket?: TicketDTO; message?: TicketMessageDTO; admin?: boolean; deleted?: number }) => {
     const st = useSupport.getState();
+    if (d.deleted) {
+      const drop = (list: TicketDTO[] | null) => list?.filter((x) => x.id !== d.deleted) ?? null;
+      if (d.admin) {
+        useSupport.setState({ adminTickets: drop(st.adminTickets), adminOpen: st.adminOpen?.id === d.deleted ? null : st.adminOpen });
+      } else {
+        useSupport.setState({ tickets: drop(st.tickets), open: st.open?.id === d.deleted ? null : st.open });
+      }
+      refreshSupportBadge();
+      return;
+    }
+    if (!d.ticket) return;
     if (d.admin) {
       const seen = st.adminOpen?.id === d.ticket.id;
       const ticket = seen ? { ...d.ticket, unread: 0 } : d.ticket;
-      useSupport.setState({
-        adminTickets: merge(st.adminTickets, ticket),
-        adminOpen: withMessage(st.adminOpen, ticket, d.message),
-        adminBadge: st.adminBadge + (!seen && d.message?.author === 'user' ? 1 : 0),
-      });
-      return;
+      useSupport.setState({ adminTickets: merge(st.adminTickets, ticket), adminOpen: withMessage(st.adminOpen, ticket, d.message) });
+    } else {
+      const seen = st.open?.id === d.ticket.id;
+      const ticket = seen ? { ...d.ticket, unread: 0 } : d.ticket;
+      useSupport.setState({ tickets: merge(st.tickets, ticket), open: withMessage(st.open, ticket, d.message) });
     }
-    const seen = st.open?.id === d.ticket.id;
-    const ticket = seen ? { ...d.ticket, unread: 0 } : d.ticket;
-    useSupport.setState({ tickets: merge(st.tickets, ticket), open: withMessage(st.open, ticket, d.message) });
+    refreshSupportBadge();
   });
+  // the admin: top-up checks arrive (and get decided) as messages in the support chat
+  const forAdmin = () => useStore.getState().me?.isAdmin && refreshSupportBadge();
+  s.on(EV.messageNew, forAdmin);
+  s.on(EV.messageEdit, forAdmin);
 }
 
 /** Unanswered tickets for the badge on "Поддержка" in the settings. */

@@ -1,4 +1,4 @@
-import type { MeDTO, Privacy, PrivacyValue, SessionDTO, TicketDTO, UserDTO } from '@timba/shared';
+import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/shared';
 import { APP_NAME, APP_VERSION } from '@timba/shared';
 import {
   ArrowLeft,
@@ -45,7 +45,8 @@ import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastErro
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
-import { supportUnread, useSupport } from '../lib/support';
+import { refreshSupportBadge, useSupport } from '../lib/support';
+import { useBankUnread } from './Tabs';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { logoUrl } from '../lib/branding';
 import { t } from '../strings';
@@ -156,14 +157,14 @@ function Row({
 function SettingsHome() {
   const me = useStore((s) => s.me)!;
   const balance = useStore((s) => s.bank?.balance);
-  const unreadTickets = useSupport((s) => supportUnread(s.tickets));
+  const unreadTickets = useSupport((s) => s.unread);
+  const adminBadge = useSupport((s) => s.adminBadge);
+  const bankUnread = useBankUnread();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
     void loadBank();
-    get<TicketDTO[]>('/api/support/tickets')
-      .then((tickets) => useSupport.setState({ tickets }))
-      .catch(() => {});
+    refreshSupportBadge();
   }, []);
   const openSaved = async () => {
     try {
@@ -190,6 +191,7 @@ function SettingsHome() {
           color="#2f7cf6"
           label={t.bank.title}
           value={balance !== undefined ? t.bank.coins(balance) : undefined}
+          badge={bankUnread}
           onClick={() => ui.setSidebar('pupsobank')}
         />
       </Group>
@@ -218,7 +220,9 @@ function SettingsHome() {
           onClick={() => ui.setSidebar('support')}
         />
         <Row icon={<Info size={18} />} color="#5856d6" label={t.settings.about} onClick={() => ui.setSidebar('about')} />
-        {me.isAdmin && <Row icon={<ShieldAlert size={18} />} color="#af52de" label={t.settings.adminPanel} onClick={() => ui.openAdmin()} />}
+        {me.isAdmin && (
+          <Row icon={<ShieldAlert size={18} />} color="#af52de" label={t.settings.adminPanel} badge={adminBadge} onClick={() => ui.openAdmin()} />
+        )}
       </Group>
       <Group>
         <Row icon={<LogOut size={18} />} color="#ff3b30" label={t.settings.logout} danger onClick={() => setConfirmLogout(true)} />

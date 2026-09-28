@@ -93,7 +93,7 @@ function ChipInModal({ fundId, title, onClose }: { fundId: number; title: string
     if (!bank) void loadBank();
   }, [bank]);
   const n = Number(amount);
-  const tooMuch = !!bank && n > bank.balance;
+  const tooMuch = !!bank && bank.balance !== -1 && n > bank.balance;
   return (
     <Modal
       title={t.cards.chipInTitle(title)}
@@ -263,7 +263,7 @@ export function CoinsModal({ chat, onClose, onSent }: { chat: ChatDTO; onClose: 
   }, [chat.id]);
 
   const n = Number(amount);
-  const tooMuch = !!bank && n > bank.balance;
+  const tooMuch = !!bank && bank.balance !== -1 && n > bank.balance;
 
   async function send() {
     if (!to) return;
