@@ -452,7 +452,25 @@ const migrations: string[] = [
   ALTER TABLE users ADD COLUMN premium_until INTEGER;
   ALTER TABLE bank_topups ADD COLUMN kind TEXT NOT NULL DEFAULT 'coins';
   `,
-  // v16: subscribers the admin added to a channel on top of the real ones
+  // v16: promo codes for ТимбаГрам Премиум (days NULL = forever)
+  `
+  CREATE TABLE premium_promos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    days INTEGER,
+    max_uses INTEGER,
+    uses INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE premium_promo_uses (
+    promo_id INTEGER NOT NULL REFERENCES premium_promos(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    used_at INTEGER NOT NULL,
+    PRIMARY KEY (promo_id, user_id)
+  );
+  `,
+  // v17: subscribers the admin added to a channel on top of the real ones
   `
   ALTER TABLE chats ADD COLUMN boost_subscribers INTEGER NOT NULL DEFAULT 0;
   `,

@@ -29,7 +29,6 @@ import {
   usersByIds,
 } from '../serialize.js';
 import { serviceMessage, touchChat } from './chats.js';
-import { onPrivateMessage } from './support.js';
 import { txt } from '../strings.js';
 
 export interface ListOptions {
@@ -277,9 +276,7 @@ export function sendMessage(
     files,
     silent: input.silent,
   });
-  const own = publishMessage(chat, user, row, input.clientId);
-  onPrivateMessage(chat, user);
-  return own;
+  return publishMessage(chat, user, row, input.clientId);
 }
 
 /** The channel post whose comments are requested; throws unless comments are open. */
@@ -417,7 +414,6 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
     const row = insertMessage(target, user, { text: r.text, files, fwdId, fwdName, pollId: r.poll_id });
     out.push(publishMessage(target, user, row));
   }
-  if (out.length) onPrivateMessage(target, user);
   return out;
 }
 

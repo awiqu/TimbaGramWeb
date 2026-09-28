@@ -90,7 +90,7 @@ function start(uid: number, socket: Socket, data: { userId?: unknown; video?: un
   const fail = (error: string): CallStartResult => ({ ok: false, error });
   const me = getUserRow(uid);
   const peer = getUserRow(Number(data?.userId));
-  if (!me || !peer || peer.id === uid || peer.bot || peer.is_banned || socket.data.stealth) {
+  if (!me || !peer || peer.id === uid || peer.is_banned || socket.data.stealth) {
     return fail(txt.errors.callUnavailable);
   }
   if (isBlockedBy(uid, peer.id)) return fail(txt.errors.youBlocked);

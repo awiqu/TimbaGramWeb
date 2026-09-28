@@ -80,10 +80,8 @@ export function bindSupportEvents(s: Socket) {
     }
     refreshSupportBadge();
   });
-  // the admin: top-up checks arrive (and get decided) as messages in the support chat
-  const forAdmin = () => useStore.getState().me?.isAdmin && refreshSupportBadge();
-  s.on(EV.messageNew, forAdmin);
-  s.on(EV.messageEdit, forAdmin);
+  // the admin: payment checks arrive (and get decided) as support notifications
+  s.on(EV.notification, () => useStore.getState().me?.isAdmin && refreshSupportBadge());
 }
 
 /** Unanswered tickets for the badge on "Поддержка" in the settings. */

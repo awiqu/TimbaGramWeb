@@ -53,7 +53,6 @@ export function sendChatTransfer(
   const chat = requireWriter(chatId, user);
   const to = getUserRow(input.toUserId);
   if (!to || !getMember(chat.id, to.id)) throw notFound(txt.errors.memberNotFound);
-  if (to.bot) throw badRequest(txt.errors.botAccount);
   // balance, freezes and self-transfers are checked by the bank
   transfer(user, to, input.amount, input.comment);
   const res = db

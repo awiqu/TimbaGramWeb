@@ -34,6 +34,8 @@ import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../s
 import AdminBank from './AdminBank';
 import AdminLabels from './AdminLabels';
 import { BoostModal } from './GroupModals';
+import AdminPremium from './AdminPremium';
+import { PremiumStar } from './Premium';
 import { AdminSupport } from './Support';
 import { AdminUserModal } from './AdminUser';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
@@ -144,6 +146,15 @@ const sections = (): Section[] => [
       { label: t.admin.bankFreeze },
       { label: t.admin.bankJournal },
     ],
+  },
+  {
+    id: 'premium',
+    group: 'money',
+    label: t.admin.tabPremium,
+    hint: t.admin.hintPremium,
+    icon: <PremiumStar size={18} />,
+    color: '#ff9f0a',
+    items: [{ label: t.premium.promosTitle }, { label: t.premium.promoForever }, { label: t.premium.promoCreate }],
   },
   {
     id: 'payments',
@@ -419,6 +430,7 @@ export default function AdminPanel() {
               )}
               {shown === 'groups' && <GroupsTab />}
               {shown === 'bank' && <AdminBank />}
+              {shown === 'premium' && <AdminPremium />}
               {shown === 'support' && <AdminSupport />}
               {shown === 'labels' && <AdminLabels />}
               {(shown === 'payments' || shown === 'brand' || shown === 'access' || shown === 'features' || shown === 'messages') && (

@@ -107,7 +107,7 @@ const infinite = (userId: number) => getAccount(userId)?.balance === INFINITE;
 /** Open the account with the starting balance; returns true when it was just opened. */
 export function ensureAccount(u: UserRow): boolean {
   if (getAccount(u.id)) return false;
-  const start = u.bot ? 0 : bankSettings().startBalance;
+  const start = bankSettings().startBalance;
   return db.transaction(() => {
     const res = db.prepare('INSERT OR IGNORE INTO bank_accounts (user_id, balance, created_at) VALUES (?, ?, ?)').run(u.id, start, now());
     if (res.changes && start) addOp(u.id, 'start', start);
@@ -284,7 +284,10 @@ export function activatePromo(u: UserRow, rawCode: string): { tcoins: number; ba
     const promo = db.prepare('SELECT * FROM bank_promos WHERE code = ? AND active = 1').get(code) as
       | { code: string; tcoins: number; max_uses: number | null; used: number }
       | undefined;
-    if (!promo) throw badRequest(txt.bank.promoNotFound);
+    if (!promo) {
+      const premium = db.prepare('SELECT 1 FROM premium_promos WHERE code = ?').get(code.toUpperCase());
+      throw badRequest(premium ? txt.bank.promoIsPremium : txt.bank.promoNotFound);
+    }
     if (promo.max_uses && promo.used >= promo.max_uses) throw badRequest(txt.bank.promoExhausted);
     if (db.prepare('SELECT 1 FROM bank_promo_uses WHERE code = ? AND user_id = ?').get(promo.code, u.id)) {
       throw badRequest(txt.bank.promoUsed);
@@ -325,7 +328,7 @@ export function closeAccount(u: UserRow) {
 
 export function adminOverview(): AdminBankOverview {
   const rows = db
-    .prepare(`SELECT a.* FROM bank_accounts a JOIN users u ON u.id = a.user_id WHERE u.bot IS NULL ORDER BY a.balance DESC`)
+    .prepare(`SELECT a.* FROM bank_accounts a JOIN users u ON u.id = a.user_id ORDER BY a.balance DESC`)
     .all() as AccountRow[];
   const users = usersByIds(rows.map((r) => r.user_id));
   const promos = db.prepare('SELECT * FROM bank_promos ORDER BY created_at DESC').all() as {
@@ -366,7 +369,6 @@ export function adminOverview(): AdminBankOverview {
 export function adminAccount(userId: number): AdminBankAccount {
   const u = getUserRow(userId);
   if (!u) throw notFound(txt.errors.userNotFound);
-  if (u.bot) throw badRequest(txt.errors.botAccount);
   ensureAccount(u);
   const a = getAccount(u.id)!;
   return { user: userDTO(u, { self: true }), balance: a.balance, banned: !!a.banned, createdAt: a.created_at };
@@ -425,6 +427,7 @@ export function adminSetBanned(userId: number, banned: boolean) {
 }
 
 export function adminCreatePromo(code: string, tcoins: number, maxUses: number | null) {
+  if (db.prepare('SELECT 1 FROM premium_promos WHERE code = ?').get(code.toUpperCase())) throw badRequest(txt.bank.promoExists);
   const res = db
     .prepare('INSERT OR IGNORE INTO bank_promos (code, tcoins, max_uses, created_at) VALUES (?, ?, ?, ?)')
     .run(code.toUpperCase(), tcoins, maxUses, now());
@@ -524,10 +527,6 @@ export function createTopup(u: UserRow, amount: number, kind: TopupKind = 'coins
     .prepare('INSERT INTO bank_topups (user_id, kind, amount, created_at) VALUES (?, ?, ?, ?)')
     .run(u.id, kind, amount, now());
   return getTopup(Number(res.lastInsertRowid))!;
-}
-
-export function setTopupMessage(id: number, messageId: number) {
-  db.prepare('UPDATE bank_topups SET message_id = ? WHERE id = ?').run(messageId, id);
 }
 
 /** Confirm (the coins are credited, 1 ТК = 1 ₽; a premium payment adds a month) or reject a pending top-up. */

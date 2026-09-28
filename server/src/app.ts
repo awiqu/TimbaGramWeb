@@ -6,15 +6,16 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { seedAdmin } from './auth.js';
 import { importLegacyBank } from './bank/bank.js';
-import { seedBots } from './bots.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
+import { initNotifications } from './notifications.js';
 import { applyServerLabels } from './labels.js';
 import { HttpError } from './errors.js';
 import adminRoutes from './routes/admin.js';
 import bankRoutes from './routes/bank.js';
 import callRoutes from './routes/calls.js';
 import supportRoutes from './routes/support.js';
+import notificationRoutes from './routes/notifications.js';
 import cardRoutes from './routes/cards.js';
 import authRoutes from './routes/auth.js';
 import chatRoutes from './routes/chats.js';
@@ -36,7 +37,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   resetPushCache();
   applyServerLabels();
   await seedAdmin();
-  seedBots();
+  initNotifications();
   importLegacyBank();
 
   const app = Fastify({
@@ -75,6 +76,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(cardRoutes);
   await app.register(callRoutes);
   await app.register(supportRoutes);
+  await app.register(notificationRoutes);
 
   // Landing page lives in client/public/site; relative links there need the trailing slash
   app.get('/site', (_req, reply) => reply.redirect('/site/'));

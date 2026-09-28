@@ -14,13 +14,9 @@ export interface UserDTO {
   online: boolean;
   /** set when the user hides their last seen time */
   lastSeenApprox: LastSeenApprox | null;
-  /** built-in accounts: the support chat and the PupsoBank notifications */
-  bot: BotKind | null;
   /** ТимбаГрам Премиум is active: the badge next to the name */
   premium: boolean;
 }
-
-export type BotKind = 'support' | 'bank';
 
 export interface UserProfileDTO extends UserDTO {
   /** the viewer blocked this user */
@@ -62,6 +58,9 @@ export interface AccountDTO extends UserDTO {
 
 export interface Prefs {
   theme?: 'light' | 'dark' | 'system';
+  /** id of a ready-made theme (accent color + chat background) */
+  colorTheme?: string;
+  /** legacy: accent color and chat background picked separately, mapped to the closest theme */
   accent?: string;
   wallpaper?: string;
   fontSize?: number;
@@ -174,8 +173,6 @@ export interface MessageDTO {
   editedAt: number | null;
   createdAt: number;
   clientId?: string;
-  /** a top-up to check: the admin confirms or rejects it right in the message */
-  topup?: TopupDTO;
   /** sent without sound */
   silent?: boolean;
   /** auto-delete: disappears at this time (ms) */
@@ -404,6 +401,20 @@ export interface AdminUserDTO extends UserDTO {
   banReason: string;
   createdAt: number;
   premiumUntil: number | null;
+}
+
+/** a Премиум promo code in the admin panel */
+export interface PremiumPromoDTO {
+  id: number;
+  code: string;
+  /** null = premium without an end */
+  days: number | null;
+  /** null = no limit */
+  maxUses: number | null;
+  uses: number;
+  /** after this moment the code no longer works; null = never */
+  expiresAt: number | null;
+  createdAt: number;
 }
 
 export interface AdminUserDetail extends AdminUserDTO {
@@ -714,6 +725,27 @@ export interface TopupDTO {
   status: TopupStatus;
   user: UserDTO | null;
   createdAt: number;
+}
+
+/** bank = ТимбаКоины and Премиум; support = for the admin: tickets and payment checks */
+export type NotificationKind = 'bank' | 'support';
+
+export interface NotificationDTO {
+  id: number;
+  kind: NotificationKind;
+  text: string;
+  createdAt: number;
+  read: boolean;
+  /** a payment check for the admin: the buttons "Подтвердить" / "Отклонить" */
+  topup?: TopupDTO;
+}
+
+export type NotificationUnread = Record<NotificationKind, number>;
+
+/** socket EV.notification: a new or changed notification and/or fresh unread counters */
+export interface NotificationEvent {
+  notification?: NotificationDTO;
+  unread?: NotificationUnread;
 }
 
 export interface BankSettings {

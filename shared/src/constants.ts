@@ -63,6 +63,11 @@ export const PREMIUM_DAYS = 30;
 export const BOOST_MAX = 10_000_000;
 /** premium users may upload files this many times larger than the admin's limit */
 export const PREMIUM_UPLOAD_FACTOR = 4;
+/** premium_until of a premium without an end (1 January 3000) */
+export const PREMIUM_FOREVER = 32_503_680_000_000;
+export const isPremiumForever = (until: number | null | undefined) => !!until && until >= PREMIUM_FOREVER;
+/** promo codes for Премиум: letters, digits and dashes */
+export const PROMO_CODE_MAX = 32;
 
 /** Казино (ТимбаГрам Премиум): bets in ТК */
 export const CASINO_MIN_BET = 1;
@@ -99,6 +104,7 @@ export const EV = {
   callSignal: 'call:signal',
   callEnd: 'call:end',
   supportTicket: 'support:ticket',
+  notification: 'notification',
   groupCallState: 'gcall:state',
   groupCallJoined: 'gcall:joined',
   groupCallLeft: 'gcall:left',
