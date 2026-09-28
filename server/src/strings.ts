@@ -148,6 +148,19 @@ export const txt = {
       `На вопросы не о ${appName} отвечай коротко, что поддержка помогает только с мессенджером.\n\nСПРАВОЧНИК\n${supportGuide(appName)}`,
   },
 
+  premium: {
+    pending: 'Предыдущая оплата Премиума ещё проверяется',
+    check: (name: string, username: string, price: number, phone: string | null) =>
+      `⭐ Проверка оплаты ТимбаГрам Премиум\n\n${name} (@${username}) оплатил ${price} ₽ ` +
+      `${phone ? `переводом на номер +${phone}` : 'по ссылке для оплаты Премиума'}.\nВыдать Премиум на месяц?`,
+    until: (ts: number) => new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\.$/, ''),
+    approved: (until: string) =>
+      `⭐ Оплата подтверждена! ТимбаГрам Премиум активен до ${until}.\n\nТеперь у вас есть значок Премиума, игры в Настройках → «Игры» и увеличенный лимит загрузки файлов.`,
+    rejected: (price: number) => `❌ Оплата Премиума на ${price} ₽ не найдена. Заявка отклонена.`,
+    given: (until: string) => `⭐ Администратор выдал вам ТимбаГрам Премиум до ${until}.`,
+    removed: 'ТимбаГрам Премиум отключён администратором.',
+  },
+
   bank: {
     banned: 'Ваш счёт ТимбаКоинов заблокирован',
     selfTransfer: 'Нельзя отправить ТимбаКоины самому себе',

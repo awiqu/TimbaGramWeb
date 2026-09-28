@@ -5,6 +5,7 @@ import {
   addMessage,
   applyReactionsEvent,
   bootstrap,
+  refreshMe,
   bumpMembers,
   clearTyping,
   loadChats,
@@ -101,7 +102,11 @@ export function connectSocket() {
     if (d.userId === useStore.getState().me?.id) return;
     patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt, lastSeenApprox: d.lastSeenApprox ?? null });
   });
-  s.on(EV.userUpdate, (u: UserDTO) => u.id !== useStore.getState().me?.id && patchUser(u.id, u));
+  s.on(EV.userUpdate, (u: UserDTO) => {
+    // the own profile comes as seen by others; premium is the part that changes from outside
+    if (u.id === useStore.getState().me?.id) void refreshMe();
+    else patchUser(u.id, u);
+  });
   s.on(EV.accountBanned, (d: { reason: string }) => {
     disconnectSocket();
     useStore.setState({ phase: 'banned', banReason: d.reason });

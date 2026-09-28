@@ -52,6 +52,12 @@ export const BANK_TOPUP_PHONE = '79214822402';
 export const BANK_TOPUP_MAX = 100_000;
 export const BANK_TOPUP_PRESETS = [50, 100, 200, 500];
 export const BANK_MESSAGE_MAX = 200;
+
+/** ТимбаГрам Премиум: a month for PREMIUM_PRICE ₽ (the admin can change the price), paid like a top-up */
+export const PREMIUM_PRICE = 399;
+export const PREMIUM_DAYS = 30;
+/** premium users may upload files this many times larger than the admin's limit */
+export const PREMIUM_UPLOAD_FACTOR = 4;
 export const AI_QUESTION_MAX = 1000;
 
 

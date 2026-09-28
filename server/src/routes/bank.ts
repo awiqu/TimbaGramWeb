@@ -39,6 +39,7 @@ import {
 import { badRequest, notFound } from '../errors.js';
 import { displayName, getMessageRow, getUserRow, messageDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
+import { announcePremium } from '../premium.js';
 import { toChat } from '../realtime.js';
 import { chatDTO } from '../services/chats.js';
 import { botSay, openSupport } from '../services/support.js';
@@ -85,6 +86,18 @@ export default async function bankRoutes(app: FastifyInstance) {
     const msg = botSay('support', cashUser(), text);
     setTopupMessage(topup.id, msg.id);
     // show the buttons on the message that is already out
+    toChat(msg.chat_id, EV.messageEdit, messageDTO(getMessageRow(msg.id)!));
+    return { id: topup.id };
+  });
+
+  /** ТимбаГрам Премиум: "Проверить оплату" sends the admin the same check as a top-up. */
+  app.post('/api/premium/check', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`premium:${req.auth.user.id}`, 10, 60 * 60_000);
+    const u = req.auth.user;
+    const { premiumUrl, premiumPrice } = getSettings();
+    const topup = createTopup(u, premiumPrice, 'premium');
+    const msg = botSay('support', cashUser(), txt.premium.check(displayName(u), u.username, premiumPrice, premiumUrl ? null : BANK_TOPUP_PHONE));
+    setTopupMessage(topup.id, msg.id);
     toChat(msg.chat_id, EV.messageEdit, messageDTO(getMessageRow(msg.id)!));
     return { id: topup.id };
   });
@@ -140,7 +153,13 @@ export default async function bankRoutes(app: FastifyInstance) {
         const row = getMessageRow(topup.message_id);
         if (row) toChat(row.chat_id, EV.messageEdit, messageDTO(row));
       }
-      if (user) botSay('bank', user, approve ? txt.bank.topupApproved(topup.amount, balance) : txt.bank.topupRejected(topup.amount));
+      if (user && topup.kind === 'premium') {
+        const fresh = getUserRow(user.id)!;
+        botSay('bank', fresh, approve ? txt.premium.approved(txt.premium.until(fresh.premium_until!)) : txt.premium.rejected(topup.amount));
+        if (approve) announcePremium(user.id);
+      } else if (user) {
+        botSay('bank', user, approve ? txt.bank.topupApproved(topup.amount, balance) : txt.bank.topupRejected(topup.amount));
+      }
       return { status: topup.status };
     },
   );

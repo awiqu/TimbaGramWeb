@@ -175,7 +175,10 @@ function TopupsCard({ onChanged }: { onChanged: () => void }) {
         <div key={x.id} className="admin-row">
           {x.user && <Avatar id={x.user.id} name={fullName(x.user)} fileId={x.user.avatarFileId} size={38} />}
           <div className="admin-row-body">
-            <b>{x.user ? `@${x.user.username}` : '—'}</b>
+            <b>
+              {x.user ? `@${x.user.username}` : '—'}
+              {x.kind === 'premium' && <span className="admin-badge premium">⭐ {t.premium.checkKind}</span>}
+            </b>
             <small>{when(x.createdAt)}</small>
           </div>
           <span className="bank-amount">{x.amount} ₽</span>

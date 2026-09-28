@@ -5,6 +5,8 @@ import {
   adminBroadcastSchema,
   adminDeleteUserSchema,
   adminPasswordSchema,
+  adminPremiumSchema,
+  PREMIUM_DAYS,
   adminSendSchema,
   adminSettingsSchema,
   banUserSchema,
@@ -36,12 +38,15 @@ import {
   type MessageRow,
   type UserRow,
   getUserRow,
+  isPremium,
   messagesDTO,
   userDTO,
   usersByIds,
 } from '../serialize.js';
 import { broadcastChat, deleteChat, getOrCreatePrivate } from '../services/chats.js';
 import { closeAccount } from '../bank/bank.js';
+import { announcePremium, extendPremium, removePremium } from '../premium.js';
+import { botSay } from '../services/support.js';
 import { uploadsBytes } from '../services/files.js';
 import { insertMessage, listMessages, publishMessage, sendMessage } from '../services/messages.js';
 import { appStatus, getSettings, updateSettings } from '../settings.js';
@@ -59,7 +64,13 @@ const DAY = 86400_000;
 
 function adminUserDTO(r: UserRow): AdminUserDTO {
   // the admin sees the real profile, privacy settings do not apply
-  return { ...userDTO(r, { self: true }), isBanned: !!r.is_banned, banReason: r.ban_reason, createdAt: r.created_at };
+  return {
+    ...userDTO(r, { self: true }),
+    isBanned: !!r.is_banned,
+    banReason: r.ban_reason,
+    createdAt: r.created_at,
+    premiumUntil: isPremium(r) ? r.premium_until : null,
+  };
 }
 
 function requireUser(id: unknown): UserRow {
@@ -265,6 +276,21 @@ export default async function adminRoutes(app: FastifyInstance) {
     const u = requireUser(req.params.id);
     db.prepare(`UPDATE users SET is_banned = 0, ban_reason = '' WHERE id = ?`).run(u.id);
     return { ok: true };
+  });
+
+  /** ТимбаГрам Премиум: give or extend by `days` (a month by default), or take it away. */
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/premium', async (req) => {
+    const u = requireUser(req.params.id);
+    if (u.bot) throw forbidden(txt.errors.botAccount);
+    const { action, days, notify } = parse(adminPremiumSchema, req.body);
+    let until: number | null = null;
+    if (action === 'give') until = extendPremium(u.id, days ?? PREMIUM_DAYS);
+    else removePremium(u.id);
+    announcePremium(u.id);
+    if (notify !== false && u.id !== req.auth.user.id) {
+      botSay('bank', u, until ? txt.premium.given(txt.premium.until(until)) : txt.premium.removed);
+    }
+    return { premiumUntil: until };
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/logout', async (req) => {

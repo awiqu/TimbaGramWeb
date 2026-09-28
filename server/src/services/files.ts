@@ -12,6 +12,7 @@ import { isAdmin } from '../auth.js';
 import { HttpError, badRequest, forbidden } from '../errors.js';
 import { type FileRow, type UserRow, fileDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
+import { uploadLimitMb } from '../premium.js';
 import { txt } from '../strings.js';
 
 const PHOTO_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
@@ -27,7 +28,8 @@ function fieldValue(fields: Record<string, unknown>, name: string): string | und
 
 export async function saveUpload(req: FastifyRequest, user: UserRow) {
   if (!getSettings().uploadsEnabled && !isAdmin(user)) throw forbidden(txt.errors.uploadsOff);
-  const maxBytes = getSettings().maxUploadMb * 1024 * 1024;
+  const maxMb = uploadLimitMb(user);
+  const maxBytes = maxMb * 1024 * 1024;
   const part = await req.file({ limits: { fileSize: maxBytes, files: 1 } });
   if (!part) throw badRequest(txt.errors.noFile);
 
@@ -46,7 +48,7 @@ export async function saveUpload(req: FastifyRequest, user: UserRow) {
   await pipeline(part.file, fs.createWriteStream(abs));
   if (part.file.truncated) {
     fs.rmSync(abs, { force: true });
-    throw new HttpError(413, 'too_large', txt.errors.fileLargerThan(getSettings().maxUploadMb));
+    throw new HttpError(413, 'too_large', txt.errors.fileLargerThan(maxMb));
   }
   const size = fs.statSync(abs).size;
   const asFile = fieldValue(part.fields, 'asFile') === '1';

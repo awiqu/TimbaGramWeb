@@ -11,6 +11,7 @@ import type {
   PollDTO,
   Privacy,
   ReactionDTO,
+  TopupKind,
   TopupStatus,
   UserDTO,
 } from '@timba/shared';
@@ -35,6 +36,7 @@ export interface UserRow {
   last_seen_at: number | null;
   bot: BotKind | null;
   phone: string | null;
+  premium_until: number | null;
 }
 
 export interface FileRow {
@@ -134,8 +136,11 @@ export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean } 
     online: hideSeen ? false : online,
     lastSeenApprox: hideSeen ? (opts.blocked ? 'long' : lastSeenApprox(online, r.last_seen_at ?? r.created_at)) : null,
     bot: r.bot ?? null,
+    premium: isPremium(r),
   };
 }
+
+export const isPremium = (r: Pick<UserRow, 'premium_until'>) => !!r.premium_until && r.premium_until > Date.now();
 
 /** Did `ownerId` block `viewerId`? */
 export function isBlockedBy(ownerId: number, viewerId: number): boolean {
@@ -403,13 +408,22 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
   // top-up checks sent to the admin
   const topupRows = db
     .prepare(`SELECT * FROM bank_topups WHERE message_id IN (${ph(ids.length)})`)
-    .all(...ids) as { id: number; user_id: number; amount: number; status: TopupStatus; message_id: number; created_at: number }[];
+    .all(...ids) as {
+    id: number;
+    user_id: number;
+    kind: TopupKind;
+    amount: number;
+    status: TopupStatus;
+    message_id: number;
+    created_at: number;
+  }[];
   const topupUsers = usersByIds(topupRows.map((t) => t.user_id));
   const topups = new Map(
     topupRows.map((t) => [
       t.message_id,
       {
         id: t.id,
+        kind: t.kind,
         amount: t.amount,
         status: t.status,
         user: topupUsers.has(t.user_id) ? userDTO(topupUsers.get(t.user_id)!, { self: true }) : null,

@@ -642,6 +642,8 @@ function SystemTab() {
   const [announcement, setAnnouncement] = useState('');
   const [donateUrl, setDonateUrl] = useState('');
   const [topupUrl, setTopupUrl] = useState('');
+  const [premiumUrl, setPremiumUrl] = useState('');
+  const [premiumPrice, setPremiumPrice] = useState('');
   const [broadcast, setBroadcast] = useState('');
   const [confirm, setConfirm] = useState<'maintenance' | 'reload' | 'broadcast' | null>(null);
 
@@ -656,6 +658,8 @@ function SystemTab() {
         setAnnouncement(st.announcement);
         setDonateUrl(st.donateUrl);
         setTopupUrl(st.topupUrl);
+        setPremiumUrl(st.premiumUrl);
+        setPremiumPrice(String(st.premiumPrice));
       })
       .catch(toastError);
   }, []);
@@ -788,6 +792,32 @@ function SystemTab() {
         <small className="muted-text">{t.admin.topupHint}</small>
         <div className="row gap">
           <button className="btn small" disabled={topupUrl.trim() === s.topupUrl} onClick={() => save({ topupUrl: topupUrl.trim() })}>
+            {t.common.save}
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-caption">{t.premium.title}</div>
+      <div className="settings-group">
+        <label className="field">
+          <span>{t.admin.premiumUrl}</span>
+          <input value={premiumUrl} onChange={(e) => setPremiumUrl(e.target.value)} placeholder="https://…" maxLength={500} inputMode="url" />
+        </label>
+        <label className="field">
+          <span>{t.admin.premiumPrice}</span>
+          <input
+            value={premiumPrice}
+            onChange={(e) => setPremiumPrice(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            inputMode="numeric"
+          />
+        </label>
+        <small className="muted-text">{t.admin.premiumHint}</small>
+        <div className="row gap">
+          <button
+            className="btn small"
+            disabled={(premiumUrl.trim() === s.premiumUrl && Number(premiumPrice) === s.premiumPrice) || !Number(premiumPrice)}
+            onClick={() => save({ premiumUrl: premiumUrl.trim(), premiumPrice: Number(premiumPrice) })}
+          >
             {t.common.save}
           </button>
         </div>

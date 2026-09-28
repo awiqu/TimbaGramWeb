@@ -24,6 +24,7 @@ import {
   MonitorSmartphone,
   Phone,
   Wallet,
+  Gamepad2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -41,9 +42,11 @@ import {
   secureUrl,
 } from '../lib/push';
 import { ACCENTS, COLOR_THEMES, WALLPAPERS, resolvedTheme } from '../lib/theme';
-import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
+import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useIsPremium, useStore } from '../store';
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
+import { GamesHome } from './games/Games';
+import { PremiumBadge, PremiumScreen, PremiumStar } from './Premium';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
 import { refreshSupportBadge, useSupport } from '../lib/support';
 import { useBankUnread } from './Tabs';
@@ -75,6 +78,8 @@ export default function Settings() {
     bankTransfer: t.bank.transferTitle,
     bankAi: t.bank.aiTitle,
     bankHistory: t.bank.history,
+    premium: t.premium.title,
+    games: t.games.title,
     support: t.support.button,
     supportNew: t.tickets.new,
     supportTicket: t.tickets.ticketTitle(ticketId ?? 0),
@@ -111,6 +116,8 @@ export default function Settings() {
         {view === 'bankTransfer' && <BankTransfer />}
         {view === 'bankAi' && <BankAi />}
         {view === 'bankHistory' && <BankHistoryView />}
+        {view === 'premium' && <PremiumScreen />}
+        {view === 'games' && <GamesHome />}
         {view === 'support' && <SupportHome />}
         {view === 'supportNew' && <SupportNew />}
         {view === 'supportTicket' && <SupportTicket />}
@@ -160,6 +167,7 @@ function SettingsHome() {
   const unreadTickets = useSupport((s) => s.unread);
   const adminBadge = useSupport((s) => s.adminBadge);
   const bankUnread = useBankUnread();
+  const premium = useIsPremium();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
@@ -180,7 +188,10 @@ function SettingsHome() {
     <>
       <div className="profile-hero ios">
         <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={96} />
-        <h2>{fullName(me)}</h2>
+        <h2>
+          {fullName(me)}
+          <PremiumBadge user={me} size={22} />
+        </h2>
         <div className="muted-text">
           {me.phone ? `${formatPhone(me.phone)} · ` : ''}@{me.username}
         </div>
@@ -193,6 +204,13 @@ function SettingsHome() {
           value={balance !== undefined ? t.bank.coins(balance) : undefined}
           badge={bankUnread}
           onClick={() => ui.setSidebar('pupsobank')}
+        />
+        <Row
+          icon={<PremiumStar size={20} className="on-white" />}
+          color="linear-gradient(135deg, #7b5cff, #e056fd 60%, #ff9a3c)"
+          label={t.premium.row}
+          value={premium ? t.premium.active : undefined}
+          onClick={() => ui.setSidebar('premium')}
         />
       </Group>
       <Group>
@@ -223,6 +241,9 @@ function SettingsHome() {
         {me.isAdmin && (
           <Row icon={<ShieldAlert size={18} />} color="#af52de" label={t.settings.adminPanel} badge={adminBadge} onClick={() => ui.openAdmin()} />
         )}
+      </Group>
+      <Group>
+        <Row icon={<Gamepad2 size={18} />} color="#7b5cff" label={t.games.title} onClick={() => ui.setSidebar('games')} />
       </Group>
       <Group>
         <Row icon={<LogOut size={18} />} color="#ff3b30" label={t.settings.logout} danger onClick={() => setConfirmLogout(true)} />

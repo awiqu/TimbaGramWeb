@@ -28,7 +28,8 @@ import {
 import { db, now } from '../db.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
 import { disconnectSessions, toAll } from '../realtime.js';
-import { type UserRow, getUserByUsername, getUserRow, parsePrivacy, userDTO } from '../serialize.js';
+import { type UserRow, getUserByUsername, getUserRow, isPremium, parsePrivacy, userDTO } from '../serialize.js';
+import { premiumPending } from '../premium.js';
 import { isUsernameTaken } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { appStatus, getSettings } from '../settings.js';
@@ -50,6 +51,8 @@ export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>)
     prefs: JSON.parse(u.prefs || '{}'),
     privacy: parsePrivacy(u),
     phone: u.phone,
+    premiumUntil: isPremium(u) ? u.premium_until : null,
+    premiumPending: premiumPending(u.id),
   };
 }
 
