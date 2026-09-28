@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LABEL_MAX } from './labels.js';
 import {
+  BOOST_MAX,
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
   AI_QUESTION_MAX,
@@ -419,6 +420,12 @@ export const createTicketSchema = z.object({
 
 export const ticketMessageSchema = z.object({
   text: z.string().trim().min(1, 'Введите сообщение').max(4000),
+});
+
+/** Channel subscriber boost: add to (negative = remove) or replace the admin's extra subscribers. */
+export const adminBoostSchema = z.object({
+  mode: z.enum(['add', 'set']),
+  count: z.number().int('Только целое число').min(-BOOST_MAX).max(BOOST_MAX),
 });
 
 /**

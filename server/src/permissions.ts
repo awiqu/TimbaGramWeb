@@ -22,6 +22,8 @@ export interface ChatRow {
   comments_enabled: number;
   auto_delete: number | null;
   slow_mode: number;
+  /** channels: extra subscribers added by the admin */
+  boost_subscribers: number;
   created_at: number;
   last_activity_at: number;
 }

@@ -59,6 +59,8 @@ export const BANK_MESSAGE_MAX = 200;
 /** ТимбаГрам Премиум: a month for PREMIUM_PRICE ₽ (the admin can change the price), paid like a top-up */
 export const PREMIUM_PRICE = 399;
 export const PREMIUM_DAYS = 30;
+/** most fake subscribers a channel can have */
+export const BOOST_MAX = 10_000_000;
 /** premium users may upload files this many times larger than the admin's limit */
 export const PREMIUM_UPLOAD_FACTOR = 4;
 /** premium_until of a premium without an end (1 January 3000) */

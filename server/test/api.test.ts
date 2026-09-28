@@ -251,6 +251,27 @@ describe('channels', () => {
     other = await register('chother');
   });
 
+  it('the site admin boosts channel subscribers, only they see the boost', async () => {
+    const c = await owner.req('POST', '/api/chats/channel', { title: 'Boosted', isPublic: true, publicUsername: 'boostchan' });
+    const id = c.body.id;
+    const admin = await sharedAdmin();
+    expect((await owner.req('POST', `/api/admin/groups/${id}/boost`, { mode: 'add', count: 5 })).status).toBe(403);
+    expect((await admin.req('POST', `/api/admin/groups/${id}/boost`, { mode: 'add', count: 500 })).body.boostSubscribers).toBe(500);
+    expect((await admin.req('POST', `/api/admin/groups/${id}/boost`, { mode: 'add', count: -100 })).body.boostSubscribers).toBe(400);
+    const seen = (await owner.req('GET', `/api/chats/${id}`)).body;
+    expect(seen.memberCount).toBe(401);
+    expect(seen.boostSubscribers).toBe(0);
+    expect((await admin.req('GET', `/api/chats/${id}`)).body.boostSubscribers).toBe(400);
+    const listed = (await admin.req('GET', '/api/admin/groups?q=Boosted')).body[0];
+    expect(listed).toMatchObject({ memberCount: 401, boostSubscribers: 400 });
+    // cannot go below zero; "set" replaces
+    expect((await admin.req('POST', `/api/admin/groups/${id}/boost`, { mode: 'add', count: -1000 })).body.boostSubscribers).toBe(0);
+    expect((await admin.req('POST', `/api/admin/groups/${id}/boost`, { mode: 'set', count: 42 })).body.boostSubscribers).toBe(42);
+    // groups cannot be boosted
+    const g = await owner.req('POST', '/api/chats/group', { title: 'NoBoost', memberIds: [] });
+    expect((await admin.req('POST', `/api/admin/groups/${g.body.id}/boost`, { mode: 'add', count: 5 })).status).toBe(400);
+  });
+
   it('only admins post, authors are hidden, subscribers are hidden', async () => {
     const c = await owner.req('POST', '/api/chats/channel', {
       title: 'News',

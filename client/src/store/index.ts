@@ -46,10 +46,23 @@ export type SidebarView =
   | 'supportNew'
   | 'supportTicket';
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
-export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'bank' | 'premium' | 'support' | 'labels' | 'system';
-/** where the admin panel opens: a tab, optionally the chats of one user */
+export type AdminTab =
+  | 'stats'
+  | 'users'
+  | 'chats'
+  | 'groups'
+  | 'bank'
+  | 'premium'
+  | 'support'
+  | 'payments'
+  | 'brand'
+  | 'access'
+  | 'features'
+  | 'messages'
+  | 'labels';
+/** where the admin panel opens: a section (none = the section list), optionally the chats of one user */
 export interface AdminTarget {
-  tab: AdminTab;
+  tab?: AdminTab;
   userId?: number;
   username?: string;
 }
@@ -132,7 +145,7 @@ export const useStore = create<State>(() => ({
   supportTicketId: null,
   info: null,
   adminOpen: false,
-  adminTarget: { tab: 'stats' },
+  adminTarget: {},
   bank: null,
   drafts: loadDrafts(),
   bankTransferTo: null,
@@ -801,5 +814,5 @@ export const ui = {
   openInfo: (info: InfoTarget) => set({ info }),
   closeInfo: () => set({ info: null }),
   setAdminOpen: (adminOpen: boolean) => set({ adminOpen }),
-  openAdmin: (adminTarget: AdminTarget = { tab: 'stats' }) => set({ adminOpen: true, adminTarget }),
+  openAdmin: (adminTarget: AdminTarget = {}) => set({ adminOpen: true, adminTarget }),
 };

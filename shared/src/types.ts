@@ -305,6 +305,8 @@ export interface ChatDTO {
   autoDelete: number | null;
   /** groups: members may send one message per this many seconds; 0 = off */
   slowMode: number;
+  /** channels: subscribers added by the admin, included in memberCount; only the admin sees it, 0 for others */
+  boostSubscribers: number;
   /** the viewer's scheduled messages waiting in this chat */
   scheduledCount: number;
   me: MyMembership;
@@ -441,7 +443,9 @@ export interface AdminGroupDTO {
   avatarFileId: string | null;
   isPublic: boolean;
   publicUsername: string | null;
+  /** real members plus boostSubscribers */
   memberCount: number;
+  boostSubscribers: number;
   messageCount: number;
   owner: UserDTO | null;
   createdAt: number;

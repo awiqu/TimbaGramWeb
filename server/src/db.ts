@@ -470,6 +470,10 @@ const migrations: string[] = [
     PRIMARY KEY (promo_id, user_id)
   );
   `,
+  // v17: subscribers the admin added to a channel on top of the real ones
+  `
+  ALTER TABLE chats ADD COLUMN boost_subscribers INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function initDb(file: string): DB {
