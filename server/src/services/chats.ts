@@ -38,6 +38,10 @@ export function memberIds(chatId: number): number[] {
   );
 }
 
+/** Shown subscriber count: channels add the admin's boost to real members. */
+export const shownMemberCount = (chat: Pick<ChatRow, 'type' | 'boost_subscribers'>, real: number) =>
+  real + (chat.type === 'channel' ? chat.boost_subscribers ?? 0 : 0);
+
 export function isUsernameTaken(name: string, exceptChatId?: number, exceptUserId?: number): boolean {
   const u = db.prepare('SELECT id FROM users WHERE username = ?').get(name) as { id: number } | undefined;
   if (u && u.id !== exceptUserId) return true;
@@ -121,7 +125,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     publicUsername: chat.public_username,
     inviteToken: canSeeInvite ? chat.invite_token : null,
     ownerId: chat.owner_id,
-    memberCount: members.length,
+    memberCount: shownMemberCount(chat, members.length),
     onlineCount: me.canSeeMembers ? members.filter((m) => isOnline(m.user_id)).length : 0,
     peer,
     lastMessage: last ? messageDTO(last, viewer.id) : null,
@@ -139,6 +143,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     peerBlocked,
     autoDelete: chat.auto_delete ?? null,
     slowMode: chat.slow_mode ?? 0,
+    boostSubscribers: isAdmin(viewer) && chat.type === 'channel' ? chat.boost_subscribers ?? 0 : 0,
     scheduledCount: (
       db.prepare('SELECT COUNT(*) c FROM scheduled_messages WHERE chat_id = ? AND user_id = ?').get(chat.id, viewer.id) as { c: number }
     ).c,

@@ -1,6 +1,6 @@
 import type { AdminRights, BanDTO, ChatDTO, GroupPermissions, MemberDTO, SearchResult, UserDTO } from '@timba/shared';
-import { SLOW_MODE_OPTIONS } from '@timba/shared';
-import { Camera, Check, Search } from 'lucide-react';
+import { BOOST_MAX, SLOW_MODE_OPTIONS } from '@timba/shared';
+import { Camera, Check, Search, TrendingUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { del, get, patch, post } from '../lib/api';
 import { fullName, lastSeen } from '../lib/format';
@@ -138,7 +138,9 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
   const [commentsEnabled, setCommentsEnabled] = useState(chat.commentsEnabled);
   const [slowMode, setSlowMode] = useState(chat.slowMode);
   const [busy, setBusy] = useState(false);
+  const [boosting, setBoosting] = useState(false);
   const isChannel = chat.type === 'channel';
+  const siteAdmin = useStore((s) => !!s.me?.isAdmin);
 
   async function save() {
     setBusy(true);
@@ -282,6 +284,129 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
           <small className="muted-text">{t.extras.slowModeHint}</small>
         </div>
       )}
+
+      {isChannel && siteAdmin && (
+        <div className="settings-group">
+          <div className="settings-row">
+            <div>
+              <div>{t.admin.boostTitle}</div>
+              <small className="muted-text">{t.admin.boostStats(chat.memberCount - chat.boostSubscribers, chat.boostSubscribers)}</small>
+            </div>
+            <button type="button" className="btn small" onClick={() => setBoosting(true)}>
+              <TrendingUp size={14} /> {t.admin.boostButton}
+            </button>
+          </div>
+        </div>
+      )}
+      {boosting && (
+        <BoostModal
+          chatId={chat.id}
+          memberCount={chat.memberCount}
+          boost={chat.boostSubscribers}
+          onClose={() => setBoosting(false)}
+        />
+      )}
+    </Modal>
+  );
+}
+
+// ---------- channel subscriber boost (site admin) ----------
+type BoostMode = 'add' | 'remove' | 'set';
+const BOOST_QUICK = [100, 1000, 10000, 100000];
+
+export function BoostModal({
+  chatId,
+  memberCount,
+  boost,
+  onClose,
+  onDone,
+}: {
+  chatId: number;
+  /** what everybody sees: real subscribers + boost */
+  memberCount: number;
+  boost: number;
+  onClose: () => void;
+  onDone?: (boost: number) => void;
+}) {
+  const [mode, setMode] = useState<BoostMode>('add');
+  const [count, setCount] = useState('');
+  const [busy, setBusy] = useState(false);
+  const real = memberCount - boost;
+  const n = Number(count) || 0;
+  const next = Math.min(BOOST_MAX, Math.max(0, mode === 'set' ? n : mode === 'add' ? boost + n : boost - n));
+
+  async function apply(body: { mode: 'add' | 'set'; count: number }) {
+    setBusy(true);
+    try {
+      const r = await post<{ boostSubscribers: number }>(`/api/admin/groups/${chatId}/boost`, body);
+      toast(t.admin.boostDone(r.boostSubscribers));
+      onDone?.(r.boostSubscribers);
+      onClose();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const modes: [BoostMode, string][] = [
+    ['add', t.admin.boostAdd],
+    ['remove', t.admin.boostRemove],
+    ['set', t.admin.boostSet],
+  ];
+  return (
+    <Modal
+      title={t.admin.boostTitle}
+      onClose={onClose}
+      footer={
+        <>
+          {boost > 0 && (
+            <button className="btn text danger" disabled={busy} onClick={() => void apply({ mode: 'set', count: 0 })}>
+              {t.admin.boostReset}
+            </button>
+          )}
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button
+            className="btn text"
+            disabled={busy || (mode !== 'set' && !n) || next === boost}
+            onClick={() => void apply(mode === 'set' ? { mode, count: n } : { mode: 'add', count: mode === 'add' ? n : -n })}
+          >
+            {t.admin.boostApply}
+          </button>
+        </>
+      }
+    >
+      <div className="boost-stats">
+        <b>{t.admin.boostTotal(real + next)}</b>
+        <small className="muted-text">{t.admin.boostStats(real, next)}</small>
+      </div>
+      <div className="pill-row">
+        {modes.map(([id, label]) => (
+          <button key={id} type="button" className={`pill${mode === id ? ' on' : ''}`} onClick={() => setMode(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <label className="field">
+        <span>{t.admin.boostCount}</span>
+        <input
+          value={count}
+          onChange={(e) => setCount(e.target.value.replace(/\D/g, '').slice(0, 8))}
+          inputMode="numeric"
+          placeholder="0"
+          autoFocus
+        />
+      </label>
+      <div className="pill-row">
+        {BOOST_QUICK.map((v) => (
+          <button key={v} type="button" className="pill" onClick={() => setCount(String(v))}>
+            {v.toLocaleString('ru-RU')}
+          </button>
+        ))}
+      </div>
+      <small className="muted-text">{t.admin.boostHint}</small>
     </Modal>
   );
 }

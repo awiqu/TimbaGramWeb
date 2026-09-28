@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LABEL_MAX } from './labels.js';
 import {
+  BOOST_MAX,
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
   AI_QUESTION_MAX,
@@ -420,6 +421,12 @@ export const ticketMessageSchema = z.object({
 });
 
 /** the admin gives or extends premium by `days`, or takes it away */
+/** Channel subscriber boost: add to (negative = remove) or replace the admin's extra subscribers. */
+export const adminBoostSchema = z.object({
+  mode: z.enum(['add', 'set']),
+  count: z.number().int('Только целое число').min(-BOOST_MAX).max(BOOST_MAX),
+});
+
 export const adminPremiumSchema = z.object({
   action: z.enum(['give', 'remove']),
   days: z.number().int().min(1).max(3650).optional(),

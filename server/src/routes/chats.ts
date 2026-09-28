@@ -46,6 +46,7 @@ import {
   newInviteToken,
   removeMember,
   serviceMessage,
+  shownMemberCount,
 } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { markRead, setPinned, sharedMedia } from '../services/messages.js';
@@ -257,7 +258,7 @@ export default async function chatRoutes(app: FastifyInstance) {
       title: chat.title,
       description: chat.description,
       avatarFileId: chat.avatar_file_id,
-      memberCount: memberIds(chat.id).length,
+      memberCount: shownMemberCount(chat, memberIds(chat.id).length),
       isMember: !!getMember(chat.id, req.auth.user.id),
     };
   });

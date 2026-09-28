@@ -452,6 +452,10 @@ const migrations: string[] = [
   ALTER TABLE users ADD COLUMN premium_until INTEGER;
   ALTER TABLE bank_topups ADD COLUMN kind TEXT NOT NULL DEFAULT 'coins';
   `,
+  // v16: subscribers the admin added to a channel on top of the real ones
+  `
+  ALTER TABLE chats ADD COLUMN boost_subscribers INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function initDb(file: string): DB {

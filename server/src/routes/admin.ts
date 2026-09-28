@@ -2,7 +2,9 @@ import type { AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, SessionDT
 import {
   ADMIN_USERNAME,
   EV,
+  adminBoostSchema,
   adminBroadcastSchema,
+  BOOST_MAX,
   adminDeleteUserSchema,
   adminPasswordSchema,
   adminPremiumSchema,
@@ -44,7 +46,7 @@ import {
   userDTO,
   usersByIds,
 } from '../serialize.js';
-import { broadcastChat, deleteChat, getOrCreatePrivate } from '../services/chats.js';
+import { broadcastChat, deleteChat, getOrCreatePrivate, shownMemberCount } from '../services/chats.js';
 import { closeAccount } from '../bank/bank.js';
 import { announcePremium, extendPremium, removePremium } from '../premium.js';
 import { botSay } from '../services/support.js';
@@ -418,7 +420,8 @@ export default async function adminRoutes(app: FastifyInstance) {
       avatarFileId: r.avatar_file_id,
       isPublic: !!r.is_public,
       publicUsername: r.public_username,
-      memberCount: r.member_count,
+      memberCount: shownMemberCount(r, r.member_count),
+      boostSubscribers: r.type === 'channel' ? r.boost_subscribers : 0,
       messageCount: r.message_count,
       owner: r.owner_id && owners.has(r.owner_id) ? userDTO(owners.get(r.owner_id)!) : null,
       createdAt: r.created_at,
@@ -430,6 +433,17 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (!isGroupLike(chat)) throw badRequest(txt.errors.notAGroup);
     deleteChat(chat.id);
     return { ok: true };
+  });
+
+  /** Fake subscribers on top of the real ones; everybody sees the sum. */
+  app.post<{ Params: { id: string } }>('/api/admin/groups/:id/boost', async (req) => {
+    const chat = requireChat(intParam(req.params.id));
+    if (chat.type !== 'channel') throw badRequest(txt.errors.notAChannel);
+    const { mode, count } = parse(adminBoostSchema, req.body);
+    const boost = Math.min(BOOST_MAX, Math.max(0, mode === 'set' ? count : (chat.boost_subscribers ?? 0) + count));
+    db.prepare('UPDATE chats SET boost_subscribers = ? WHERE id = ?').run(boost, chat.id);
+    broadcastChat(chat.id, [req.auth.user.id]);
+    return { boostSubscribers: boost };
   });
 
   // ---------- messenger ----------
