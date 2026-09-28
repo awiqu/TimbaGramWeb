@@ -48,7 +48,7 @@ import {
   usersByIds,
 } from '../serialize.js';
 import { broadcastChat, deleteChat, getOrCreatePrivate, shownMemberCount } from '../services/chats.js';
-import { closeAccount } from '../bank/bank.js';
+import { closeAccount, payPremiumBonus } from '../bank/bank.js';
 import { announcePremium, createPromo, cutPremium, deletePromo, extendPremium, listPromos, removePremium, setPremiumUntil } from '../premium.js';
 import { notify as sendNotification } from '../notifications.js';
 import { uploadsBytes } from '../services/files.js';
@@ -299,6 +299,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       const when = until && txt.premium.until(until);
       sendNotification('bank', u.id, !when ? txt.premium.removed : had ? txt.premium.changed(when) : txt.premium.given(when));
     }
+    payPremiumBonus(u.id);
     return { premiumUntil: until };
   });
 
