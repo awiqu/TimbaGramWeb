@@ -74,6 +74,9 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(callRoutes);
   await app.register(supportRoutes);
 
+  // Landing page lives in client/public/site; relative links there need the trailing slash
+  app.get('/site', (_req, reply) => reply.redirect('/site/'));
+
   // SPA fallback: any non-API GET serves index.html
   app.setNotFoundHandler((req, reply) => {
     if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/socket.io')) {

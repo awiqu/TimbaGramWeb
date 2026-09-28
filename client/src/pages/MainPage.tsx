@@ -60,9 +60,9 @@ export default function MainPage() {
     ui.closeInfo();
   }, [chatId]);
 
-  // /support/:id from a push about an answer in a support ticket
+  // /support/:id from a push about an answer in a support ticket; bare /support (the landing page link) opens the list
   useEffect(() => {
-    const m = matchPath('/support/:id', location.pathname);
+    const m = matchPath('/support/:id?', location.pathname);
     if (!m) return;
     useStore.setState({ supportTicketId: Number(m.params.id) || null });
     ui.setSidebar(Number(m.params.id) ? 'supportTicket' : 'support');
