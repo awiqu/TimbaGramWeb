@@ -692,7 +692,7 @@ describe('blocking and privacy', () => {
     const a = await register('priva');
     const b = await register('privb');
     const me = (await a.req('PUT', '/api/me/privacy', { lastSeen: 'nobody', groupInvites: 'nobody', avatar: 'nobody' })).body;
-    expect(me.privacy).toEqual({ lastSeen: 'nobody', avatar: 'nobody', groupInvites: 'nobody' });
+    expect(me.privacy).toEqual({ lastSeen: 'nobody', avatar: 'nobody', groupInvites: 'nobody', phone: 'nobody' });
     // the user still sees their own data
     expect((await a.req('GET', '/api/auth/me')).body.lastSeenApprox).toBeNull();
     const seen = (await b.req('GET', `/api/users/${a.id}`)).body;
@@ -1407,5 +1407,64 @@ describe('phone numbers', () => {
     // cleared
     expect((await a.req('PATCH', '/api/me', { phone: '' })).body.phone).toBeNull();
     expect((await b.req('PATCH', '/api/me', { phone: '9211234567' })).body.phone).toBe('+79211234567');
+  });
+});
+
+describe('support tickets', () => {
+  it('creates a ticket, answers it, calls the operator and lets the admin reply and close', async () => {
+    const { ticketsIdle } = await import('../src/services/tickets.js');
+    const u = await register('ticket_user');
+    const r = await login('admin', 'adminpass');
+    const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+
+    expect((await u.req('GET', '/api/support/tickets')).body).toEqual([]);
+    expect((await u.req('POST', '/api/support/tickets', { type: 'problem', text: 'abc' })).status).toBe(400);
+    expect((await u.req('POST', '/api/support/tickets', { type: 'nope', text: 'Не приходят уведомления' })).status).toBe(400);
+
+    const created = (await u.req('POST', '/api/support/tickets', { type: 'problem', text: 'Не приходят уведомления\nНа айфоне' })).body;
+    expect(created).toMatchObject({ type: 'problem', subject: 'Не приходят уведомления', status: 'open' });
+    await ticketsIdle();
+    // no GigaChat key in tests: a single "we got it" answer
+    let t = (await u.req('GET', `/api/support/tickets/${created.id}`)).body;
+    expect(t.messages.map((m: any) => m.author)).toEqual(['user', 'support']);
+    await u.req('POST', `/api/support/tickets/${created.id}/messages`, { text: 'Ещё вопрос' });
+    await ticketsIdle();
+    t = (await u.req('GET', `/api/support/tickets/${created.id}`)).body;
+    expect(t.messages.map((m: any) => m.author)).toEqual(['user', 'support', 'user']);
+
+    // somebody else's ticket
+    const other = await register('ticket_other');
+    expect((await other.req('GET', `/api/support/tickets/${created.id}`)).status).toBe(403);
+    expect((await other.req('GET', '/api/admin/support/tickets')).status).toBe(403);
+
+    // the operator: status, a note in the admin's support chat, and the admin's list
+    expect((await u.req('POST', `/api/support/tickets/${created.id}/operator`)).body.status).toBe('operator');
+    const chats = (await admin.req('GET', '/api/chats')).body as any[];
+    const supportChat = chats.find((c) => c.peer?.bot === 'support');
+    const note = (await admin.req('GET', `/api/chats/${supportChat.id}/messages`)).body.at(-1).text;
+    expect(note).toContain(`№${created.id}`);
+    const list = (await admin.req('GET', '/api/admin/support/tickets')).body;
+    expect(list.tickets[0]).toMatchObject({ id: created.id, status: 'operator', user: { username: 'ticket_user' } });
+    expect(list.badge).toBeGreaterThan(0);
+
+    // after that support keeps quiet; the operator answers
+    await u.req('POST', `/api/support/tickets/${created.id}/messages`, { text: 'Жду' });
+    await ticketsIdle();
+    await admin.req('POST', `/api/admin/support/tickets/${created.id}/messages`, { text: 'Сбросил настройки, проверьте' });
+    const mine = (await u.req('GET', '/api/support/tickets')).body[0];
+    expect(mine.unread).toBeGreaterThan(0);
+    t = (await u.req('GET', `/api/support/tickets/${created.id}`)).body;
+    expect(t.messages.map((m: any) => m.author)).toEqual(['user', 'support', 'user', 'system', 'user', 'operator']);
+    expect((await u.req('GET', '/api/support/tickets')).body[0].unread).toBe(0);
+
+    expect((await admin.req('POST', `/api/admin/support/tickets/${created.id}/close`)).body.status).toBe('closed');
+    // writing into a closed ticket opens it again
+    await u.req('POST', `/api/support/tickets/${created.id}/messages`, { text: 'Снова не работает' });
+    await ticketsIdle();
+    expect((await u.req('GET', `/api/support/tickets/${created.id}`)).body.status).toBe('open');
+
+    // regular users no longer see the support chat in the list
+    await u.req('POST', '/api/support');
+    expect(((await u.req('GET', '/api/chats')).body as any[]).some((c) => c.peer?.bot === 'support')).toBe(false);
   });
 });

@@ -403,6 +403,32 @@ const migrations: string[] = [
   ALTER TABLE users ADD COLUMN phone TEXT;
   CREATE UNIQUE INDEX idx_users_phone ON users(phone) WHERE phone IS NOT NULL;
   `,
+  // v13: support tickets instead of a support chat
+  `
+  CREATE TABLE support_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    operator_requested_at INTEGER,
+    user_unread INTEGER NOT NULL DEFAULT 0,
+    admin_unread INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_tickets_user ON support_tickets(user_id, updated_at);
+  CREATE INDEX idx_tickets_updated ON support_tickets(updated_at);
+  CREATE TABLE support_ticket_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+    author TEXT NOT NULL,
+    author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_ticket_messages ON support_ticket_messages(ticket_id, id);
+  `,
 ];
 
 export function initDb(file: string): DB {

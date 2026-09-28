@@ -33,9 +33,12 @@ export type SidebarView =
   | 'pupsobank'
   | 'bankTransfer'
   | 'bankAi'
-  | 'bankHistory';
+  | 'bankHistory'
+  | 'support'
+  | 'supportNew'
+  | 'supportTicket';
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
-export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'bank' | 'system';
+export type AdminTab = 'stats' | 'users' | 'chats' | 'groups' | 'bank' | 'support' | 'system';
 /** where the admin panel opens: a tab, optionally the chats of one user */
 export interface AdminTarget {
   tab: AdminTab;
@@ -75,6 +78,8 @@ interface State {
   folders: FolderDTO[];
 
   sidebar: SidebarView;
+  /** the support ticket shown in the 'supportTicket' view */
+  supportTicketId: number | null;
   info: InfoTarget | null;
   adminOpen: boolean;
   adminTarget: AdminTarget;
@@ -114,6 +119,7 @@ export const useStore = create<State>(() => ({
   pendingJump: null,
   folders: [],
   sidebar: 'chats',
+  supportTicketId: null,
   info: null,
   adminOpen: false,
   adminTarget: { tab: 'stats' },
@@ -162,6 +168,7 @@ export function resetSession() {
     folders: [],
     pendingJump: null,
     sidebar: 'chats',
+    supportTicketId: null,
     info: null,
     adminOpen: false,
   });

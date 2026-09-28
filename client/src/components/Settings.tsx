@@ -38,17 +38,21 @@ import { ACCENTS, WALLPAPERS, resolvedTheme } from '../lib/theme';
 import { type SidebarView, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
+import { SupportHome, SupportNew, SupportTicket } from './Support';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { logoUrl } from '../lib/branding';
 import { t } from '../strings';
 
 export default function Settings() {
   const view = useStore((s) => s.sidebar);
+  const ticketId = useStore((s) => s.supportTicketId);
   const parent: Partial<Record<string, SidebarView>> = {
     settings: 'chats',
     bankTransfer: 'pupsobank',
     bankAi: 'pupsobank',
     bankHistory: 'pupsobank',
+    supportNew: 'support',
+    supportTicket: 'support',
   };
   const back = () => ui.setSidebar(parent[view] ?? 'settings');
   const titles: Record<string, string> = {
@@ -64,6 +68,9 @@ export default function Settings() {
     bankTransfer: t.bank.transferTitle,
     bankAi: t.bank.aiTitle,
     bankHistory: t.bank.history,
+    support: t.support.button,
+    supportNew: t.tickets.new,
+    supportTicket: t.tickets.ticketTitle(ticketId ?? 0),
   };
   return (
     <>
@@ -73,7 +80,7 @@ export default function Settings() {
         </button>
         <div className="side-title">{titles[view]}</div>
       </div>
-      <div className={`side-body${view === 'bankAi' ? ' flush' : ' scroll'}`}>
+      <div className={`side-body${view === 'bankAi' || view === 'supportTicket' ? ' flush' : ' scroll'}`}>
         {view === 'settings' && <SettingsHome />}
         {view === 'profile' && <ProfileEdit />}
         {view === 'appearance' && <Appearance />}
@@ -86,6 +93,9 @@ export default function Settings() {
         {view === 'bankTransfer' && <BankTransfer />}
         {view === 'bankAi' && <BankAi />}
         {view === 'bankHistory' && <BankHistoryView />}
+        {view === 'support' && <SupportHome />}
+        {view === 'supportNew' && <SupportNew />}
+        {view === 'supportTicket' && <SupportTicket />}
       </div>
     </>
   );
@@ -138,18 +148,7 @@ function SettingsHome() {
         <button onClick={() => ui.setSidebar('sessions')}>
           <Monitor size={22} /> {t.settings.sessions}
         </button>
-        <button
-          onClick={async () => {
-            try {
-              const c = await post<ChatDTO>('/api/support');
-              upsertChat(c);
-              ui.setSidebar('chats');
-              navigate(`/c/${c.id}`);
-            } catch (e) {
-              toastError(e);
-            }
-          }}
-        >
+        <button onClick={() => ui.setSidebar('support')}>
           <LifeBuoy size={22} /> {t.support.button}
         </button>
         <button onClick={() => ui.setSidebar('about')}>

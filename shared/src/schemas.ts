@@ -384,3 +384,14 @@ export const remindSchema = z.object({
 export const createCallLinkSchema = z.object({
   title: z.string().trim().max(64).optional(),
 });
+
+export const TICKET_TYPES = ['problem', 'question', 'payment', 'suggestion', 'complaint', 'other'] as const;
+
+export const createTicketSchema = z.object({
+  type: z.enum(TICKET_TYPES),
+  text: z.string().trim().min(5, 'Опишите вопрос подробнее').max(4000),
+});
+
+export const ticketMessageSchema = z.object({
+  text: z.string().trim().min(1, 'Введите сообщение').max(4000),
+});

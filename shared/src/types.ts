@@ -528,6 +528,39 @@ export interface CallLinkDTO {
   count: number;
 }
 
+export type TicketType = 'problem' | 'question' | 'payment' | 'suggestion' | 'complaint' | 'other';
+/** open: support answers; operator: waiting for a person (support stays quiet); closed */
+export type TicketStatus = 'open' | 'operator' | 'closed';
+
+export interface TicketMessageDTO {
+  id: number;
+  ticketId: number;
+  /** support = the support team's automatic answers, operator = the admin, system = status notes */
+  author: 'user' | 'support' | 'operator' | 'system';
+  text: string;
+  createdAt: number;
+}
+
+export interface TicketDTO {
+  id: number;
+  type: TicketType;
+  subject: string;
+  status: TicketStatus;
+  createdAt: number;
+  updatedAt: number;
+  /** new answers the viewer has not seen */
+  unread: number;
+  lastMessage: TicketMessageDTO | null;
+  /** the admin's view only */
+  user?: UserDTO;
+  /** support is writing an answer */
+  typing?: boolean;
+}
+
+export interface TicketDetailDTO extends TicketDTO {
+  messages: TicketMessageDTO[];
+}
+
 export interface ApiErrorBody {
   error: string;
   message: string;

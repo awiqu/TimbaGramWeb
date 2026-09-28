@@ -60,6 +60,15 @@ export default function MainPage() {
     ui.closeInfo();
   }, [chatId]);
 
+  // /support/:id from a push about an answer in a support ticket
+  useEffect(() => {
+    const m = matchPath('/support/:id', location.pathname);
+    if (!m) return;
+    useStore.setState({ supportTicketId: Number(m.params.id) || null });
+    ui.setSidebar(Number(m.params.id) ? 'supportTicket' : 'support');
+    navigate('/', { replace: true });
+  }, [location.pathname, navigate]);
+
   // /u/:username deep links
   useEffect(() => {
     const m = matchPath('/u/:username', location.pathname);

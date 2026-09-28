@@ -17,6 +17,7 @@ import {
   Users,
   UsersRound,
   X,
+  LifeBuoy,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -26,6 +27,7 @@ import { logoUrl } from '../lib/branding';
 import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, nameColor, timeHM } from '../lib/format';
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
 import AdminBank from './AdminBank';
+import { AdminSupport } from './Support';
 import { AdminUserModal } from './AdminUser';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
@@ -48,6 +50,7 @@ export default function AdminPanel() {
     ['chats', t.admin.tabChats, <MessagesSquare size={20} key="c" />],
     ['groups', t.admin.tabGroups, <UsersRound size={20} key="d" />],
     ['bank', t.admin.tabBank, <Banknote size={20} key="f" />],
+    ['support', t.admin.tabSupport, <LifeBuoy size={20} key="g" />],
     ['system', t.admin.tabSystem, <Settings2 size={20} key="e" />],
   ];
   return createPortal(
@@ -69,7 +72,7 @@ export default function AdminPanel() {
               </button>
             ))}
           </nav>
-          <div className={`admin-body${tab === 'chats' ? ' flush' : ' scroll'}`}>
+          <div className={`admin-body${tab === 'chats' || tab === 'support' ? ' flush' : ' scroll'}`}>
             {tab === 'stats' && <StatsTab />}
             {tab === 'users' && <UsersTab />}
             {tab === 'chats' && (
@@ -80,6 +83,7 @@ export default function AdminPanel() {
             )}
             {tab === 'groups' && <GroupsTab />}
             {tab === 'bank' && <AdminBank />}
+            {tab === 'support' && <AdminSupport />}
             {tab === 'system' && <SystemTab />}
           </div>
         </div>

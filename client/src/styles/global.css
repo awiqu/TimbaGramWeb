@@ -4561,3 +4561,198 @@ button.info-row:hover,
   max-width: 340px;
   margin: 0 auto;
 }
+
+/* ================= support tickets ================= */
+.support-home,
+.admin-support {
+  padding: 12px 12px 24px;
+}
+.support-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 8px 8px 16px;
+}
+.support-intro p {
+  margin: 0;
+  line-height: 1.4;
+}
+.ticket-list {
+  display: flex;
+  flex-direction: column;
+}
+.ticket-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 8px;
+  border-radius: var(--radius);
+  text-align: left;
+  color: var(--text);
+}
+.ticket-item:hover {
+  background: var(--hover);
+}
+.ticket-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ticket-item-top,
+.ticket-item-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ticket-item-top b,
+.ticket-item-subject,
+.ticket-item-bottom > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ticket-item-bottom > span:first-child {
+  font-size: 14px;
+}
+.ticket-item.unread .ticket-item-top b {
+  color: var(--accent);
+}
+.ticket-status {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ticket-status.operator {
+  color: #d9822b;
+  background: color-mix(in srgb, #d9822b 14%, transparent);
+}
+.ticket-status.closed {
+  color: var(--text-2);
+  background: var(--bg-2);
+}
+.ticket-types {
+  margin-bottom: 14px;
+}
+.ticket-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-2);
+}
+.ticket-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.ticket-head > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ticket-head b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ticket-thread {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+}
+.ticket-msg {
+  max-width: 85%;
+  align-self: flex-start;
+  margin-bottom: 6px;
+  padding: 7px 10px 5px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--bubble-in);
+  box-shadow: var(--bubble-shadow);
+  line-height: 1.35;
+}
+.ticket-thread > div {
+  display: flex;
+  flex-direction: column;
+}
+.ticket-msg.mine {
+  align-self: flex-end;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--bubble-out);
+}
+.ticket-msg small {
+  display: block;
+  text-align: right;
+  font-size: 11px;
+  color: var(--bubble-in-meta);
+}
+.ticket-msg-who {
+  display: block;
+  font-size: 13px;
+  color: var(--accent);
+}
+.ticket-msg.operator .ticket-msg-who {
+  color: #d9822b;
+}
+.ticket-system,
+.ticket-typing {
+  align-self: center;
+  max-width: 90%;
+  margin: 4px auto;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--text-2);
+  background: var(--bg);
+}
+.ticket-reply {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 8px 8px 12px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.ticket-reply textarea {
+  flex: 1;
+  resize: none;
+  min-height: 38px;
+  max-height: 140px;
+  field-sizing: content;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+}
+.ticket-operator {
+  display: block;
+  padding: 0 12px calc(10px + var(--safe-bottom));
+  background: var(--bg);
+}
+.ticket-operator small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 4px;
+}
