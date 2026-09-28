@@ -9,6 +9,7 @@ import { isOnline, toSocket, toUser, toUserExcept } from './realtime.js';
 import { broadcastChat, getOrCreatePrivate, serviceMessage } from './services/chats.js';
 import { getUserRow, isBlockedBy, userDTOFor } from './serialize.js';
 import { inGroupCall } from './groupCalls.js';
+import { logPrivateCall } from './services/callLog.js';
 import { txt } from './strings.js';
 
 /**
@@ -18,6 +19,7 @@ import { txt } from './strings.js';
  */
 interface Call {
   id: string;
+  startedAt: number;
   callerId: number;
   calleeId: number;
   video: boolean;
@@ -81,6 +83,7 @@ function endCall(call: Call, reason: CallEndReason) {
   toUser(call.callerId, EV.callEnd, ev);
   toUser(call.calleeId, EV.callEnd, ev);
   logCall(call, reason);
+  logPrivateCall(call.callerId, call.calleeId, call.video, call.startedAt, call.answeredAt, reason);
 }
 
 function start(uid: number, socket: Socket, data: { userId?: unknown; video?: unknown }): CallStartResult {
@@ -99,6 +102,7 @@ function start(uid: number, socket: Socket, data: { userId?: unknown; video?: un
 
   const call: Call = {
     id: crypto.randomUUID(),
+    startedAt: now(),
     callerId: uid,
     calleeId: peer.id,
     video: !!data?.video,

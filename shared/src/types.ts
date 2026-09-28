@@ -521,6 +521,25 @@ export type GroupCallJoinResult =
     }
   | { ok: false; error: string };
 
+/** answered; missed = incoming nobody took; cancelled = the caller hung up first; noanswer / busy / declined */
+export type CallLogStatus = 'answered' | 'missed' | 'cancelled' | 'declined' | 'noanswer' | 'busy';
+
+export interface CallLogEntry {
+  id: number;
+  kind: 'private' | 'group';
+  peer: UserDTO | null;
+  /** group calls: the group, or the link */
+  chatId: number | null;
+  linkToken: string | null;
+  title: string;
+  outgoing: boolean;
+  video: boolean;
+  status: CallLogStatus;
+  startedAt: number;
+  /** seconds */
+  duration: number;
+}
+
 export interface CallLinkDTO {
   token: string;
   title: string;

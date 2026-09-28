@@ -20,6 +20,8 @@ import { t } from '../strings';
 export type Phase = 'loading' | 'auth' | 'main' | 'banned' | 'maintenance';
 export type SidebarView =
   | 'chats'
+  | 'contacts'
+  | 'calls'
   | 'settings'
   | 'profile'
   | 'appearance'

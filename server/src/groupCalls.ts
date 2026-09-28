@@ -6,6 +6,7 @@ import { busyInCall, iceServers } from './calls.js';
 import { db, now } from './db.js';
 import { getChat, getMember } from './permissions.js';
 import { toChat, toSocket } from './realtime.js';
+import { logGroupCall } from './services/callLog.js';
 import { serviceMessage } from './services/chats.js';
 import { getUserRow, userDTOFor } from './serialize.js';
 import { txt } from './strings.js';
@@ -21,6 +22,7 @@ interface Member {
   mic: boolean;
   cam: boolean;
   screen: boolean;
+  joinedAt: number;
 }
 
 interface Room {
@@ -28,6 +30,8 @@ interface Room {
   chatId: number | null;
   title: string;
   startedAt: number;
+  /** the socket that started the call: an outgoing call in its history */
+  startedBy: string;
   members: Map<string, Member>;
 }
 
@@ -72,8 +76,11 @@ function leave(socket: Socket) {
   if (!key) return;
   roomOfSocket.delete(socket.id);
   const room = rooms.get(key);
-  if (!room || !room.members.delete(socket.id)) return;
+  const member = room?.members.get(socket.id);
+  if (!room || !member) return;
+  room.members.delete(socket.id);
   socket.leave(`gcall:${key}`);
+  logGroupCall(member.userId, room.chatId, room.chatId ? null : key.slice('link:'.length), room.title, room.startedBy === socket.id, member.joinedAt);
   for (const m of room.members.values()) toSocket(m.peerId, EV.groupCallLeft, { key, peerId: socket.id });
   if (!room.members.size) {
     rooms.delete(key);
@@ -122,12 +129,12 @@ function join(uid: number, socket: Socket, data: { chatId?: unknown; token?: unk
   let room = rooms.get(key);
   if (room && room.members.size >= GROUP_CALL_MAX) return fail(txt.errors.groupCallFull(GROUP_CALL_MAX));
   if (!room) {
-    room = { key, chatId, title, startedAt: now(), members: new Map() };
+    room = { key, chatId, title, startedAt: now(), startedBy: socket.id, members: new Map() };
     rooms.set(key, room);
     if (chatId) serviceMessage(chatId, uid, txt.labels.groupCallStarted);
   }
   const participants = [...room.members.values()].map((m) => participant(m, uid)).filter((p): p is GroupCallParticipant => !!p);
-  const self: Member = { peerId: socket.id, userId: uid, mic: true, cam: false, screen: false };
+  const self: Member = { peerId: socket.id, userId: uid, mic: true, cam: false, screen: false, joinedAt: now() };
   room.members.set(socket.id, self);
   roomOfSocket.set(socket.id, key);
   socket.join(`gcall:${key}`);

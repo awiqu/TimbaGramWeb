@@ -3,7 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { rateLimit, requireAuth } from '../auth.js';
 import { HttpError } from '../errors.js';
 import { createLinkCall, linkCall, linkCallCount } from '../groupCalls.js';
-import { getUserRow, userDTOFor } from '../serialize.js';
+import { db } from '../db.js';
+import { type UserRow, getUserRow, userDTOFor } from '../serialize.js';
+import { callHistory, clearCallHistory } from '../services/callLog.js';
 import { txt } from '../strings.js';
 import { parse } from '../util.js';
 
@@ -29,6 +31,21 @@ export default async function callRoutes(app: FastifyInstance) {
     const { title } = parse(createCallLinkSchema, req.body ?? {});
     const link = createLinkCall(req.auth.user.id, title || txt.labels.callLinkTitle);
     return linkDTO(link.token, req.auth.user.id);
+  });
+
+  app.get<{ Querystring: { missed?: string } }>('/api/calls', async (req) => callHistory(req.auth.user.id, req.query.missed === '1'));
+
+  app.delete('/api/calls', async (req) => {
+    clearCallHistory(req.auth.user.id);
+    return { ok: true };
+  });
+
+  /** Everybody who can be written to or called, for the "Контакты" tab. */
+  app.get('/api/contacts', async (req) => {
+    const rows = db
+      .prepare('SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND id != ? ORDER BY first_name, last_name, username')
+      .all(req.auth.user.id) as UserRow[];
+    return rows.map((u) => userDTOFor(u, req.auth.user.id));
   });
 
   app.get<{ Params: { token: string } }>('/api/call-links/:token', async (req) => linkDTO(req.params.token, req.auth.user.id));

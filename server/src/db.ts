@@ -429,6 +429,24 @@ const migrations: string[] = [
   );
   CREATE INDEX idx_ticket_messages ON support_ticket_messages(ticket_id, id);
   `,
+  // v14: the "Звонки" tab
+  `
+  CREATE TABLE call_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    peer_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    chat_id INTEGER,
+    link_token TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    outgoing INTEGER NOT NULL DEFAULT 0,
+    video INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    duration INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX idx_call_log_user ON call_log(user_id, started_at);
+  `,
 ];
 
 export function initDb(file: string): DB {

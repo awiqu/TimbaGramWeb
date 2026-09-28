@@ -124,4 +124,35 @@ describe('group calls', () => {
     expect((await kim.req('GET', `/api/call-links/${link.token}`)).body.count).toBe(1);
     kim.socket.emit('gcall:leave');
   });
+
+  it('keeps a call history for each side and lists contacts', async () => {
+    const x = await register('log_x');
+    const y = await register('log_y');
+    // a call nobody answers, cancelled by the caller
+    const started = await emit<any>(x.socket, 'call:start', { userId: y.id, video: true });
+    expect(started.ok).toBe(true);
+    const ended = next<any>(y.socket, 'call:end');
+    x.socket.emit('call:hangup', { callId: started.callId });
+    await ended;
+    await new Promise((r) => setTimeout(r, 50));
+    const xs = (await x.req('GET', '/api/calls')).body;
+    expect(xs[0]).toMatchObject({ kind: 'private', outgoing: true, video: true, status: 'cancelled', peer: { id: y.id } });
+    const ys = (await y.req('GET', '/api/calls?missed=1')).body;
+    expect(ys).toHaveLength(1);
+    expect(ys[0]).toMatchObject({ outgoing: false, status: 'missed', peer: { id: x.id } });
+
+    // a group call by link: one row for whoever was in it
+    const link = (await x.req('POST', '/api/call-links', { title: 'Созвон' })).body;
+    await emit<any>(x.socket, 'gcall:join', { token: link.token });
+    x.socket.emit('gcall:leave');
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await x.req('GET', '/api/calls')).body[0]).toMatchObject({ kind: 'group', title: 'Созвон', linkToken: link.token, outgoing: true });
+
+    expect((await x.req('DELETE', '/api/calls')).status).toBe(200);
+    expect((await x.req('GET', '/api/calls')).body).toEqual([]);
+
+    const contacts = (await x.req('GET', '/api/contacts')).body as any[];
+    expect(contacts.some((u) => u.id === y.id)).toBe(true);
+    expect(contacts.some((u) => u.id === x.id || u.bot)).toBe(false);
+  });
 });

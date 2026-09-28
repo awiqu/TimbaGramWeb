@@ -43,17 +43,22 @@ import { NewCallLinkModal } from './GroupCallScreen';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
+import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, RoundPlus, TabBar } from './Tabs';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
 import { t } from '../strings';
 
 export default function Sidebar({ activeChatId }: { activeChatId: number | null }) {
   const view = useStore((s) => s.sidebar);
+  const own = ['chats', 'contacts', 'calls', 'newGroup', 'newChannel'];
   return (
     <aside className="sidebar">
       {view === 'chats' && <ChatsView activeChatId={activeChatId} />}
+      {view === 'contacts' && <ContactsView />}
+      {view === 'calls' && <CallsView />}
       {view === 'newGroup' && <NewGroup />}
       {view === 'newChannel' && <NewChannel />}
-      {view !== 'chats' && view !== 'newGroup' && view !== 'newChannel' && <Settings />}
+      {!own.includes(view) && <Settings />}
+      {ROOT_VIEWS.includes(view) && <TabBar />}
     </aside>
   );
 }
@@ -140,25 +145,24 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
 
   return (
     <>
-      <div className="side-head">
-        {showArchive && !searching ? (
+      {!searching && !showArchive && (
+        <LargeHead
+          title={t.tabs.chats}
+          action={
+            <RoundPlus
+              label={t.sidebar.newChat}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setFabMenu({ x: r.right - 230, y: r.bottom + 6 });
+              }}
+            />
+          }
+        />
+      )}
+      <div className="tab-search">
+        {showArchive && !searching && (
           <button className="icon-btn" onClick={() => setShowArchive(false)} aria-label={t.common.back}>
             <ArrowLeft size={22} />
-          </button>
-        ) : searching ? (
-          <button
-            className="icon-btn"
-            onClick={() => {
-              setQuery('');
-              setSearchFocused(false);
-              (document.activeElement as HTMLElement | null)?.blur();
-            }}
-          >
-            <ArrowLeft size={22} />
-          </button>
-        ) : (
-          <button className="icon-btn" onClick={() => ui.setSidebar('settings')} aria-label={t.sidebar.menu}>
-            <Menu size={22} />
           </button>
         )}
         <div className="search-box">
@@ -171,11 +175,24 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
             placeholder={t.sidebar.search}
           />
           {query && (
-            <button className="icon-btn small" onClick={() => setQuery('')}>
+            <button className="icon-btn small" onClick={() => setQuery('')} aria-label={t.common.clear}>
               <X size={16} />
             </button>
           )}
         </div>
+        {searching && (
+          <button
+            className="head-text-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setQuery('');
+              setSearchFocused(false);
+              (document.activeElement as HTMLElement | null)?.blur();
+            }}
+          >
+            {t.common.cancel}
+          </button>
+        )}
       </div>
 
       {folders.length > 0 && !searching && !showArchive && (
@@ -318,18 +335,6 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         )}
       </div>
 
-      {!searching && (
-        <button
-          className="fab"
-          aria-label={t.sidebar.newChat}
-          onClick={(e) => {
-            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            setFabMenu({ x: r.left - 150, y: r.top - 196 });
-          }}
-        >
-          <Pencil size={22} />
-        </button>
-      )}
       {callLink && <NewCallLinkModal onClose={() => setCallLink(false)} />}
       {fabMenu && (
         <ContextMenu
@@ -445,13 +450,14 @@ const ChatItem = memo(function ChatItem({
 
   return (
     <>
-      <button className={`chat-item${active ? ' active' : ''}`} onClick={onOpen} {...press}>
+      <button className={`chat-item chat-row${active ? ' active' : ''}`} onClick={onOpen} {...press}>
         <Avatar
           id={chat.type === 'private' && peer ? peer.id : chat.id}
           name={chat.title}
           fileId={chat.type === 'private' ? peer?.avatarFileId : chat.avatarFileId}
           online={chat.type === 'private' && !saved && peer?.online}
           saved={saved}
+          size={58}
         />
         <div className="chat-item-body">
           <div className="chat-item-top">
