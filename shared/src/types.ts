@@ -338,6 +338,12 @@ export interface ChatDTO {
   peerBlocked: boolean;
   /** new messages disappear after this many seconds; null = off */
   autoDelete: number | null;
+  /** public groups and channels: joining needs an admin's approval */
+  joinApproval: boolean;
+  /** the viewer asked to join and waits for an admin */
+  joinRequested: boolean;
+  /** admins who may invite: requests waiting for an answer */
+  pendingRequests: number;
   /** groups: members may send one message per this many seconds; 0 = off */
   slowMode: number;
   /** channels: subscribers added by the admin, included in memberCount; only the admin sees it, 0 for others */
@@ -522,6 +528,74 @@ export interface InvitePreview {
   avatarFileId: string | null;
   memberCount: number;
   isMember: boolean;
+  /** joining by this link needs an admin's approval */
+  approval: boolean;
+  /** the viewer already sent a request */
+  requested: boolean;
+}
+
+/** Answer of joining by a link or a public chat's button: either the chat, or a request was sent */
+export type JoinResult = ChatDTO | { requested: true };
+
+/** An extra invite link of a group or channel */
+export interface InviteLinkDTO {
+  token: string;
+  title: string;
+  expiresAt: number | null;
+  usageLimit: number | null;
+  uses: number;
+  approval: boolean;
+  revoked: boolean;
+  /** expired, used up or revoked */
+  active: boolean;
+  /** requests that came by this link and wait for an answer */
+  requests: number;
+  creator: UserDTO | null;
+  createdAt: number;
+}
+
+export interface JoinRequestDTO {
+  user: UserDTO;
+  /** the link's title, or its token when it has none; null = the public chat's button */
+  via: string | null;
+  createdAt: number;
+}
+
+export interface StatsDay {
+  /** start of the day (in the viewer's time zone), ms */
+  day: number;
+  members: number;
+  joins: number;
+  leaves: number;
+  /** groups: messages that day; channels: posts */
+  messages: number;
+}
+
+export interface StatsPost {
+  message: MessageDTO;
+  views: number;
+  reactions: number;
+  shares: number;
+  comments: number;
+}
+
+export interface ChatStatsDTO {
+  type: ChatType;
+  members: number;
+  /** change over the last 7 days, and the 7 days before them */
+  growth7: number;
+  growthPrev7: number;
+  joins30: number;
+  leaves30: number;
+  messages30: number;
+  days: StatsDay[];
+  /** channels: the latest posts */
+  posts: StatsPost[];
+  avgViews: number;
+  avgShares: number;
+  avgReactions: number;
+  /** groups: the most active members over 30 days */
+  topMembers: { user: UserDTO; messages: number }[];
 }
 
 export interface PushNotificationPayload {
