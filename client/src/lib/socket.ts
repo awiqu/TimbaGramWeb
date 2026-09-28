@@ -27,6 +27,7 @@ import { API_BASE, get } from './api';
 import { bindCallEvents } from './call';
 import { bindGroupCallEvents } from './groupCall';
 import { bindSupportEvents } from './support';
+import { prefetchLabels } from './labels';
 
 let socket: Socket | null = null;
 let navigateHome: () => void = () => {};
@@ -123,6 +124,8 @@ export function connectSocket() {
     const prev = st.status;
     // "reload everywhere" from the admin panel
     if (prev && status.buildId > prev.buildId) return location.reload();
+    // new texts from the admin panel: ready for the next start
+    void prefetchLabels(status.labelsVersion);
     useStore.setState({
       status,
       updateAvailable: prev && prev.version !== status.version ? status.version : st.updateAvailable,

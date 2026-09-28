@@ -18,6 +18,7 @@ import {
   UsersRound,
   X,
   LifeBuoy,
+  Type,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -27,6 +28,7 @@ import { logoUrl } from '../lib/branding';
 import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, nameColor, timeHM } from '../lib/format';
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
 import AdminBank from './AdminBank';
+import AdminLabels from './AdminLabels';
 import { AdminSupport } from './Support';
 import { AdminUserModal } from './AdminUser';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
@@ -51,6 +53,7 @@ export default function AdminPanel() {
     ['groups', t.admin.tabGroups, <UsersRound size={20} key="d" />],
     ['bank', t.admin.tabBank, <Coins size={20} key="f" />],
     ['support', t.admin.tabSupport, <LifeBuoy size={20} key="g" />],
+    ['labels', t.admin.tabLabels, <Type size={20} key="h" />],
     ['system', t.admin.tabSystem, <Settings2 size={20} key="e" />],
   ];
   return createPortal(
@@ -84,6 +87,7 @@ export default function AdminPanel() {
             {tab === 'groups' && <GroupsTab />}
             {tab === 'bank' && <AdminBank />}
             {tab === 'support' && <AdminSupport />}
+            {tab === 'labels' && <AdminLabels />}
             {tab === 'system' && <SystemTab />}
           </div>
         </div>

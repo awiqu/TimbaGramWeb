@@ -9,6 +9,7 @@ import {
   PREMIUM_DAYS,
   adminSendSchema,
   adminSettingsSchema,
+  adminLabelsSchema,
   banUserSchema,
   deleteMessagesSchema,
 } from '@timba/shared';
@@ -52,6 +53,7 @@ import { insertMessage, listMessages, publishMessage, sendMessage } from '../ser
 import { appStatus, getSettings, updateSettings } from '../settings.js';
 import { intParam, optInt, parse } from '../util.js';
 import { txt } from '../strings.js';
+import { labelsDTO, serverLabelDefaults, updateLabels } from '../labels.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -462,6 +464,18 @@ export default async function adminRoutes(app: FastifyInstance) {
       await disconnectAllExcept(new Set(admin ? [admin.id] : []));
     }
     return status;
+  });
+
+  // ---------- labels ----------
+  app.get('/api/admin/labels', async () => ({ ...labelsDTO(), serverDefaults: serverLabelDefaults }));
+
+  app.put('/api/admin/labels', async (req) => {
+    const { set, reload } = parse(adminLabelsSchema, req.body);
+    const dto = updateLabels(set);
+    if (reload) updateSettings({ buildId: getSettings().buildId + 1 });
+    // clients fetch the new texts on the next start; `reload` makes every open tab restart now
+    toAll(EV.appStatus, appStatus());
+    return dto;
   });
 
   // ---------- logo ----------
