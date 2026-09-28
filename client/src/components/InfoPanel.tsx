@@ -184,12 +184,8 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             {saved && isPeerOfChat ? t.common.savedMessages : fullName(u)}
             {!(saved && isPeerOfChat) && <PremiumBadge user={u} size={22} />}
           </h2>
-          {u.bot ? (
-            <span className="bot-badge">{lastSeen(u)}</span>
-          ) : (
-            !saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>
-          )}
-          {!saved && !u.bot && !impersonating && !user?.blockedByMe && (
+          {!saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>}
+          {!saved && !impersonating && !user?.blockedByMe && (
             <div className="profile-actions">
               <button onClick={() => void startCall(u, false)}>
                 <Phone size={22} />
@@ -230,7 +226,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           )}
           {isPeerOfChat && !saved && <NotificationsRow chat={chat} />}
           {isPeerOfChat && <AutoDeleteRow chat={chat} />}
-          {!saved && !u.bot && (
+          {!saved && (
             <button
               className="info-row"
               onClick={() => {
@@ -267,7 +263,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           )}
         </div>
         {isPeerOfChat && <SharedMedia chatId={chat.id} />}
-        {!saved && iAmAdmin && !u.bot && (
+        {!saved && iAmAdmin && (
           <div className="info-rows">
             <button className="info-row accent-text" onClick={() => setManage(true)}>
               <ShieldCheck size={22} />
@@ -275,7 +271,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             </button>
           </div>
         )}
-        {!saved && user && !user.bot && (
+        {!saved && user && (
           <div className="info-rows danger-rows">
             <button
               className={`info-row${user.blockedByMe ? '' : ' danger'}`}

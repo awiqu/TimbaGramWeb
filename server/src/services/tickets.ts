@@ -8,7 +8,7 @@ import { isUserActive, toUser } from '../realtime.js';
 import { type UserRow, displayName, getUserByUsername, getUserRow, userDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
 import { txt } from '../strings.js';
-import { botSay } from './support.js';
+import { notify } from '../notifications.js';
 
 /**
  * Support tickets. The user describes the problem and picks its type; the support team's
@@ -162,10 +162,10 @@ export function createTicket(user: UserRow, type: TicketType, text: string): Tic
     db.prepare("UPDATE support_tickets SET status = 'operator', operator_requested_at = ? WHERE id = ?").run(now(), id);
     addMessage(id, 'system', null, txt.tickets.operatorAuto);
   }
-  // the admin hears about every new ticket in their support chat (with a push)
+  // the admin hears about every new ticket in the support notifications (with a push)
   const a = admin();
   if (a && a.id !== user.id) {
-    botSay('support', a, txt.tickets.adminNewTicket(id, txt.tickets.types[type], displayName(user), user.username, subject, !bot));
+    notify('support', a.id, txt.tickets.adminNewTicket(id, txt.tickets.types[type], displayName(user), user.username, subject, !bot));
   }
   if (bot) scheduleAnswer(id);
   return detail(getTicket(id)!, false);
@@ -198,10 +198,10 @@ export function callOperator(user: UserRow, id: number): TicketDTO {
   if (r.status === 'operator') return ticketDTO(r, false);
   db.prepare("UPDATE support_tickets SET status = 'operator', operator_requested_at = ? WHERE id = ?").run(now(), r.id);
   addMessage(r.id, 'system', null, txt.tickets.operatorCalled);
-  // the admin hears about it in their support chat, with a push like any message
+  // the admin hears about it in the support notifications, with a push
   const a = admin();
   if (a && a.id !== user.id) {
-    botSay('support', a, txt.tickets.adminOperatorCall(r.id, txt.tickets.types[r.type], displayName(user), user.username, r.subject));
+    notify('support', a.id, txt.tickets.adminOperatorCall(r.id, txt.tickets.types[r.type], displayName(user), user.username, r.subject));
   }
   return ticketDTO(getTicket(r.id)!, false);
 }

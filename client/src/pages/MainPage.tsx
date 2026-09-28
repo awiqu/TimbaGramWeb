@@ -81,6 +81,14 @@ export default function MainPage() {
     navigate('/', { replace: true });
   }, [location.pathname, navigate]);
 
+  // /notifications/bank|support from a push of the bank or support
+  useEffect(() => {
+    const m = matchPath('/notifications/:kind', location.pathname);
+    if (!m) return;
+    ui.setSidebar(m.params.kind === 'support' ? 'supportNotifications' : 'bankNotifications');
+    navigate('/', { replace: true });
+  }, [location.pathname, navigate]);
+
   // /u/:username deep links
   useEffect(() => {
     const m = matchPath('/u/:username', location.pathname);

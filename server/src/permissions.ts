@@ -1,6 +1,5 @@
 import type { AdminRights, GroupPermissions, MyMembership, Role } from '@timba/shared';
 import { isAdmin } from './auth.js';
-import { privatePeerBot } from './bots.js';
 import { db, now } from './db.js';
 import { HttpError, forbidden, notFound } from './errors.js';
 import type { UserRow } from './serialize.js';
@@ -127,16 +126,14 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
   const rights = rightsOf(user, chat, member);
   const isMember = !!member;
   if (chat.type === 'private') {
-    // support takes text only; the bank only sends notifications
-    const bot = privatePeerBot(chat.private_key, user.id);
     return {
       isMember,
       role: member?.role ?? null,
       rights: { ...NO_RIGHTS },
       mutedUntil: null,
-      canSend: isMember && bot !== 'bank',
-      canSendMedia: isMember && !bot,
-      canSendPolls: isMember && !bot,
+      canSend: isMember,
+      canSendMedia: isMember,
+      canSendPolls: isMember,
       canInvite: false,
       canPin: isMember,
       canSeeMembers: isMember,

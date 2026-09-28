@@ -27,6 +27,8 @@ export type SidebarView =
   | 'profile'
   | 'appearance'
   | 'notifications'
+  | 'bankNotifications'
+  | 'supportNotifications'
   | 'folders'
   | 'privacy'
   | 'sessions'

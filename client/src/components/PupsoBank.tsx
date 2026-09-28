@@ -1,17 +1,18 @@
 import type {
-  MessageDTO,
   BankAiAnswer,
   BankHistory,
   BankOperation,
   BankTransferResult,
   ChatDTO,
   SearchResult,
+  TopupDTO,
   UserDTO,
 } from '@timba/shared';
 import { BANK_MESSAGE_MAX, BANK_TOPUP_MAX, BANK_TOPUP_PHONE, BANK_TOPUP_PRESETS } from '@timba/shared';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Bell,
   Bot,
   Coins,
   CreditCard,
@@ -32,6 +33,7 @@ import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { dayLabel, fullName, timeHM } from '../lib/format';
+import { useNotificationsUnread } from '../lib/notifications';
 import { loadBank, openBankTransfer, setBankBalance, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { Avatar, Confirm, Modal, Spinner } from './ui';
 import { t } from '../strings';
@@ -44,10 +46,8 @@ export function BankHome() {
   const [dialog, setDialog] = useState<'promo' | 'topup' | null>(null);
   useEffect(() => {
     void loadBank();
-    // the notifications of the account are seen here: the badge on "Настройки" goes away
-    const chat = Object.values(useStore.getState().chats).find((c) => c.type === 'private' && c.peer?.bot === 'bank');
-    if (chat?.unreadCount && chat.lastMessage) post(`/api/chats/${chat.id}/read`, { messageId: chat.lastMessage.id }).catch(() => {});
   }, []);
+  const unread = useNotificationsUnread('bank');
   if (!bank) return <Spinner />;
   const off = bank.banned;
   return (
@@ -71,6 +71,10 @@ export function BankHome() {
         </button>
         <button disabled={off} onClick={() => setDialog('promo')}>
           <Ticket size={22} /> {t.bank.promoTitle}
+        </button>
+        <button onClick={() => ui.setSidebar('bankNotifications')}>
+          <Bell size={22} /> {t.notify.title}
+          {unread > 0 && <span className="badge">{unread}</span>}
         </button>
       </div>
       <div className="settings-caption">{t.bank.history}</div>
@@ -226,11 +230,10 @@ function TopUpModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Under the admin's top-up check in the support chat: confirm or reject right there. */
-export function TopupActions({ msg }: { msg: MessageDTO }) {
+/** Under the admin's payment check in the support notifications: confirm or reject right there. */
+export function TopupActions({ topup }: { topup: TopupDTO }) {
   const isAdmin = useStore((s) => !!s.me?.isAdmin);
   const [busy, setBusy] = useState(false);
-  const topup = msg.topup!;
   if (topup.status !== 'pending') {
     return <div className={`topup-status ${topup.status}`}>{topup.status === 'approved' ? t.bank.topupApproved : t.bank.topupRejected}</div>;
   }
@@ -357,7 +360,7 @@ export function BankTransfer() {
     if (!query) return setFound(null);
     const timer = setTimeout(() => {
       get<SearchResult>(`/api/search?q=${encodeURIComponent(query)}`)
-        .then((r) => setFound(r.users.filter((u) => u.id !== meId && !u.bot)))
+        .then((r) => setFound(r.users.filter((u) => u.id !== meId)))
         .catch(toastError);
     }, 250);
     return () => clearTimeout(timer);

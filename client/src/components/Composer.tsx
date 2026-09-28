@@ -119,7 +119,7 @@ export default function Composer({
   const canPolls = !threadId && chat.me.canSendPolls;
   // ТК, fundraisers and checklists: not in comments, channels or chats with the built-in accounts
   const savedChat = chat.type === 'private' && chat.peer?.id === me.id;
-  const canCards = !threadId && chat.type !== 'channel' && !chat.peer?.bot && chat.me.canSend;
+  const canCards = !threadId && chat.type !== 'channel' && chat.me.canSend;
   const canCoins = canCards && !savedChat;
   const canFund = canCards && chat.type === 'group';
   const [cardModal, setCardModal] = useState<'coins' | 'fund' | 'checklist' | null>(null);

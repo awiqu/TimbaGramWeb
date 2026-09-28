@@ -97,6 +97,7 @@ export const EV = {
   callSignal: 'call:signal',
   callEnd: 'call:end',
   supportTicket: 'support:ticket',
+  notification: 'notification',
   groupCallState: 'gcall:state',
   groupCallJoined: 'gcall:joined',
   groupCallLeft: 'gcall:left',

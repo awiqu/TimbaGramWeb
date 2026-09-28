@@ -146,7 +146,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const readChat = () => !inThread && markRead(chatId);
   // the header's call buttons: a person (not a bot or "Избранное") or a group we are in
   const canCall =
-    !impersonating && ((chat.type === 'private' && !!peer && !saved && !peer.bot) || (isGroup && chat.me.isMember));
+    !impersonating && ((chat.type === 'private' && !!peer && !saved) || (isGroup && chat.me.isMember));
   const call = (video: boolean) => {
     if (isGroup) void joinGroupCall({ chatId }, { video });
     else if (peer) void startCall(peer, video);
@@ -426,8 +426,6 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     subtitle = chatMembersLabel(chat);
   } else if (isGroup) {
     subtitle = `${chatMembersLabel(chat)}${chat.onlineCount > 1 ? t.chat.online(chat.onlineCount) : ''}`;
-  } else if (peer?.bot) {
-    subtitle = <span className="bot-badge">{lastSeen(peer)}</span>;
   } else if (peer && !saved) {
     subtitle = <span className={peer.online ? 'accent' : ''}>{lastSeen(peer)}</span>;
   }
@@ -726,16 +724,6 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           <button className="join-btn" onClick={() => void setNotifications(chatId, !chat.me.notificationsMuted)}>
             {chat.me.notificationsMuted ? <Bell size={18} /> : <BellOff size={18} />}
             {chat.me.notificationsMuted ? t.chat.unmute : t.chat.mute}
-          </button>
-        ) : chat.peer?.bot === 'bank' ? (
-          <button
-            className="join-btn"
-            onClick={() => {
-              ui.setSidebar('pupsobank');
-              navigate('/');
-            }}
-          >
-            {t.bank.openBank}
           </button>
         ) : chat.me.mutedUntil ? (
           <div className="foot-note">

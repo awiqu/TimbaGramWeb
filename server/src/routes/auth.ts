@@ -42,7 +42,7 @@ import { isUsernameTaken } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { appStatus, getSettings } from '../settings.js';
 import { bankSettings, ensureAccount } from '../bank/bank.js';
-import { botSay } from '../services/support.js';
+import { notify } from '../notifications.js';
 import { parse } from '../util.js';
 import { labelsDTO } from '../labels.js';
 import { txt } from '../strings.js';
@@ -78,7 +78,9 @@ async function revokeOthers(userId: number, keepSessionId: string) {
 /** Every new user gets a PupsoBank account with the starting balance. */
 function openBankAccount(user: UserRow) {
   try {
-    if (ensureAccount(user)) botSay('bank', user, txt.bank.welcome(bankSettings().startBalance));
+    // no word about starting coins when the panel gives none
+    const start = bankSettings().startBalance;
+    if (ensureAccount(user) && start > 0) notify('bank', user.id, txt.bank.welcome(start));
   } catch {
     // the bank being unavailable must not break the sign-up; the account opens on first visit
   }

@@ -23,6 +23,7 @@ import { startCall, useCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
 import { fullName, lastSeen, timeHM } from '../lib/format';
 import { joinGroupCall, useGroupCall } from '../lib/groupCall';
+import { useNotificationsUnread } from '../lib/notifications';
 import { useSupport } from '../lib/support';
 import { type SidebarView, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { t } from '../strings';
@@ -33,14 +34,13 @@ import { Avatar, Confirm, Modal, Spinner, useLongPress } from './ui';
 /** The four sections at the bottom of the sidebar, like Telegram on iPhone. */
 export const ROOT_VIEWS: SidebarView[] = ['contacts', 'calls', 'chats', 'settings'];
 
-/** Unread notifications of the ТимбаКоины account (its chat with transfers and top-ups). */
-export const useBankUnread = () =>
-  useStore((s) => Object.values(s.chats).find((c) => c.type === 'private' && c.peer?.bot === 'bank')?.unreadCount ?? 0);
+/** Unread ТимбаКоины notifications (transfers, top-ups, Премиум). */
+export const useBankUnread = () => useNotificationsUnread('bank');
 
 /** The badge on "Настройки": support answers, ТимбаКоины news and, for the admin, what waits for them. */
 export function useSettingsBadge() {
   const bank = useBankUnread();
-  const support = useSupport((s) => s.unread);
+  const support = useSupport((s) => s.unread) + useNotificationsUnread('support');
   const admin = useSupport((s) => s.adminBadge);
   const isAdmin = useStore((s) => !!s.me?.isAdmin);
   const accounts = useOtherAccountsUnread();

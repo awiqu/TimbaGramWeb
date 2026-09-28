@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import type { ChatDTO, MemberDTO, MessageDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { isAdmin } from '../auth.js';
-import { privatePeerBot } from '../bots.js';
 import { db, now } from '../db.js';
 import { badRequest, conflict } from '../errors.js';
 import {
@@ -155,9 +154,7 @@ export function listChats(viewer: UserRow): ChatDTO[] {
        WHERE m.user_id = ? ORDER BY c.last_activity_at DESC`,
     )
     .all(viewer.id) as ChatRow[];
-  // support works through tickets now; only the admin keeps the chat (top-up checks, operator calls)
-  const admin = isAdmin(viewer);
-  return rows.filter((c) => admin || privatePeerBot(c.private_key, viewer.id) !== 'support').map((c) => chatDTO(c, viewer));
+  return rows.map((c) => chatDTO(c, viewer));
 }
 
 /** Push a fresh ChatDTO to each member (each gets their own view). */

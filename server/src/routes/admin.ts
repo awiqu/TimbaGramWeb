@@ -47,7 +47,7 @@ import {
 import { broadcastChat, deleteChat, getOrCreatePrivate } from '../services/chats.js';
 import { closeAccount } from '../bank/bank.js';
 import { announcePremium, extendPremium, removePremium } from '../premium.js';
-import { botSay } from '../services/support.js';
+import { notify as sendNotification } from '../notifications.js';
 import { uploadsBytes } from '../services/files.js';
 import { insertMessage, listMessages, publishMessage, sendMessage } from '../services/messages.js';
 import { appStatus, getSettings, updateSettings } from '../settings.js';
@@ -57,7 +57,6 @@ import { labelsDTO, serverLabelDefaults, updateLabels } from '../labels.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { botUser, seedBots } from '../bots.js';
 import { customLogoPath, resetIconCache } from './pwa.js';
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -85,7 +84,6 @@ function requireUser(id: unknown): UserRow {
 function requireTarget(id: unknown): UserRow {
   const u = requireUser(id);
   if (isAdmin(u)) throw forbidden(txt.errors.cannotTouchAdmin);
-  if (u.bot) throw forbidden(txt.errors.botAccount);
   return u;
 }
 
@@ -283,14 +281,13 @@ export default async function adminRoutes(app: FastifyInstance) {
   /** ТимбаГрам Премиум: give or extend by `days` (a month by default), or take it away. */
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/premium', async (req) => {
     const u = requireUser(req.params.id);
-    if (u.bot) throw forbidden(txt.errors.botAccount);
     const { action, days, notify } = parse(adminPremiumSchema, req.body);
     let until: number | null = null;
     if (action === 'give') until = extendPremium(u.id, days ?? PREMIUM_DAYS);
     else removePremium(u.id);
     announcePremium(u.id);
     if (notify !== false && u.id !== req.auth.user.id) {
-      botSay('bank', u, until ? txt.premium.given(txt.premium.until(until)) : txt.premium.removed);
+      sendNotification('bank', u.id, until ? txt.premium.given(txt.premium.until(until)) : txt.premium.removed);
     }
     return { premiumUntil: until };
   });
@@ -450,15 +447,9 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   app.put('/api/admin/settings', async (req) => {
     const { forceReload, ...patch } = parse(adminSettingsSchema, req.body);
-    const oldName = getSettings().appName;
     updateSettings({ ...patch, ...(forceReload ? { buildId: getSettings().buildId + 1 } : {}) });
     const status = appStatus();
     toAll(EV.appStatus, status);
-    // "Поддержка <name>" follows the new name
-    if (status.appName !== oldName) {
-      seedBots();
-      toAll(EV.userUpdate, userDTO(botUser('support')));
-    }
     if (status.maintenance) {
       const admin = db.prepare('SELECT id FROM users WHERE username = ?').get(ADMIN_USERNAME) as { id: number } | undefined;
       await disconnectAllExcept(new Set(admin ? [admin.id] : []));

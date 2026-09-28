@@ -1,9 +1,10 @@
 import type { TicketDTO, TicketDetailDTO, TicketMessageDTO, TicketType } from '@timba/shared';
 import { TICKET_TYPES } from '@timba/shared';
-import { Headset, LifeBuoy, Plus, Send, Trash2, X } from 'lucide-react';
+import { Bell, Headset, LifeBuoy, Plus, Send, Trash2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { del, get, post } from '../lib/api';
 import { chatListTime, dayLabel, fullName, timeHM } from '../lib/format';
+import { useNotificationsUnread } from '../lib/notifications';
 import { refreshSupportBadge, useSupport } from '../lib/support';
 import { toast, toastError, ui, useStore } from '../store';
 import { t } from '../strings';
@@ -19,12 +20,15 @@ function StatusBadge({ status }: { status: TicketDTO['status'] }) {
 /** Settings → Поддержка: the list of tickets; the very first visit goes straight to a new one. */
 export function SupportHome() {
   const tickets = useSupport((s) => s.tickets);
+  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const unreadNotes = useNotificationsUnread('support');
 
   useEffect(() => {
     get<TicketDTO[]>('/api/support/tickets')
       .then((list) => {
         useSupport.setState({ tickets: list });
-        if (!list.length) ui.setSidebar('supportNew');
+        // the admin comes here for the notifications as well
+        if (!list.length && !useStore.getState().me?.isAdmin) ui.setSidebar('supportNew');
       })
       .catch(toastError);
   }, []);
@@ -39,6 +43,14 @@ export function SupportHome() {
           <Plus size={18} /> {t.tickets.new}
         </button>
       </div>
+      {isAdmin && (
+        <div className="menu-list coins-menu">
+          <button onClick={() => ui.setSidebar('supportNotifications')}>
+            <Bell size={22} /> {t.notify.supportTitle}
+            {unreadNotes > 0 && <span className="badge">{unreadNotes}</span>}
+          </button>
+        </div>
+      )}
       <div className="settings-caption">{t.tickets.mine}</div>
       <div className="ticket-list">
         {tickets.map((x) => (

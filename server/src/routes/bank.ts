@@ -11,7 +11,6 @@ import {
   casinoSlotsSchema,
   type RouletteBet,
   BANK_TOPUP_PHONE,
-  EV,
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -35,26 +34,20 @@ import {
   decideTopup,
   history,
   pendingTopups,
-  setTopupMessage,
   transfer,
   updateBankSettings,
 } from '../bank/bank.js';
-import { badRequest, notFound } from '../errors.js';
-import { displayName, getMessageRow, getUserRow, messageDTO } from '../serialize.js';
+import { notFound } from '../errors.js';
+import { displayName, getUserRow } from '../serialize.js';
 import { getSettings } from '../settings.js';
 import { spinRoulette, spinSlots } from '../bank/casino.js';
 import { announcePremium } from '../premium.js';
-import { toChat } from '../realtime.js';
-import { chatDTO } from '../services/chats.js';
-import { botSay, openSupport } from '../services/support.js';
+import { notify, topupDecided } from '../notifications.js';
 import { rateLimit } from '../auth.js';
 import { parse } from '../util.js';
 import { txt } from '../strings.js';
 
 export default async function bankRoutes(app: FastifyInstance) {
-  // ---------- support ----------
-  app.post('/api/support', { preHandler: requireAuth }, async (req) => chatDTO(openSupport(req.auth.user), req.auth.user));
-
   // ---------- PupsoBank ----------
   app.get('/api/bank', { preHandler: requireAuth }, async (req) => bankInfo(req.auth.user));
 
@@ -66,10 +59,9 @@ export default async function bankRoutes(app: FastifyInstance) {
     const body = parse(bankTransferSchema, req.body);
     const to = getUserRow(body.userId);
     if (!to) throw notFound(txt.errors.userNotFound);
-    if (to.bot) throw badRequest(txt.errors.botAccount);
     const from = req.auth.user;
     const res = transfer(from, to, body.amount, body.message);
-    botSay('bank', to, txt.bank.received(body.amount, from.username, body.message, balanceOfUser(to)));
+    notify('bank', to.id, txt.bank.received(body.amount, from.username, body.message, balanceOfUser(to)));
     return res;
   });
 
@@ -78,7 +70,7 @@ export default async function bankRoutes(app: FastifyInstance) {
     return activatePromo(req.auth.user, parse(bankPromoSchema, req.body).code);
   });
 
-  /** "I sent the money": the admin gets a check with buttons in the support chat. */
+  /** "I sent the money": the admin gets a check with buttons in the support notifications. */
   app.post('/api/bank/topup', { preHandler: requireAuth }, async (req) => {
     rateLimit(`topup:${req.auth.user.id}`, 10, 60 * 60_000);
     const { amount } = parse(bankTopupSchema, req.body);
@@ -87,10 +79,7 @@ export default async function bankRoutes(app: FastifyInstance) {
     const text = getSettings().topupUrl
       ? txt.bank.topupCheckLink(displayName(u), u.username, amount)
       : txt.bank.topupCheck(displayName(u), u.username, amount, BANK_TOPUP_PHONE);
-    const msg = botSay('support', cashUser(), text);
-    setTopupMessage(topup.id, msg.id);
-    // show the buttons on the message that is already out
-    toChat(msg.chat_id, EV.messageEdit, messageDTO(getMessageRow(msg.id)!));
+    notify('support', cashUser().id, text, topup.id);
     return { id: topup.id };
   });
 
@@ -100,9 +89,7 @@ export default async function bankRoutes(app: FastifyInstance) {
     const u = req.auth.user;
     const { premiumUrl, premiumPrice } = getSettings();
     const topup = createTopup(u, premiumPrice, 'premium');
-    const msg = botSay('support', cashUser(), txt.premium.check(displayName(u), u.username, premiumPrice, premiumUrl ? null : BANK_TOPUP_PHONE));
-    setTopupMessage(topup.id, msg.id);
-    toChat(msg.chat_id, EV.messageEdit, messageDTO(getMessageRow(msg.id)!));
+    notify('support', cashUser().id, txt.premium.check(displayName(u), u.username, premiumPrice, premiumUrl ? null : BANK_TOPUP_PHONE), topup.id);
     return { id: topup.id };
   });
 
@@ -141,10 +128,10 @@ export default async function bankRoutes(app: FastifyInstance) {
   );
 
   app.post('/api/admin/bank/give', { preHandler: requireAdmin }, async (req) => {
-    const { userId, amount, set, reason, notify } = parse(adminBankGiveSchema, req.body);
+    const { userId, amount, set, reason, notify: tell } = parse(adminBankGiveSchema, req.body);
     const res = adminGive(userId, amount, set, reason);
-    if (notify && res.delta && !res.user.bot && res.user.id !== req.auth.user.id) {
-      botSay('bank', res.user, txt.bank.adminChange(res.delta, reason, res.balance, set));
+    if (tell && res.delta && res.user.id !== req.auth.user.id) {
+      notify('bank', res.user.id, txt.bank.adminChange(res.delta, reason, res.balance, set));
     }
     return { balance: res.balance };
   });
@@ -164,16 +151,14 @@ export default async function bankRoutes(app: FastifyInstance) {
       if (req.params.action !== 'approve' && req.params.action !== 'reject') throw notFound(txt.errors.notFound);
       const approve = req.params.action === 'approve';
       const { topup, user, balance } = decideTopup(Number(req.params.id), approve);
-      if (topup.message_id) {
-        const row = getMessageRow(topup.message_id);
-        if (row) toChat(row.chat_id, EV.messageEdit, messageDTO(row));
-      }
+      // the check in the admin's notifications shows the decision
+      topupDecided(topup.id);
       if (user && topup.kind === 'premium') {
         const fresh = getUserRow(user.id)!;
-        botSay('bank', fresh, approve ? txt.premium.approved(txt.premium.until(fresh.premium_until!)) : txt.premium.rejected(topup.amount));
+        notify('bank', fresh.id, approve ? txt.premium.approved(txt.premium.until(fresh.premium_until!)) : txt.premium.rejected(topup.amount));
         if (approve) announcePremium(user.id);
       } else if (user) {
-        botSay('bank', user, approve ? txt.bank.topupApproved(topup.amount, balance) : txt.bank.topupRejected(topup.amount));
+        notify('bank', user.id, approve ? txt.bank.topupApproved(topup.amount, balance) : txt.bank.topupRejected(topup.amount));
       }
       return { status: topup.status };
     },
