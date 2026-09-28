@@ -688,10 +688,10 @@ export const t = {
     bankTotal: 'Всего ТК у пользователей',
     bankAccounts: 'Счета',
     bankOpsToday: 'Операций сегодня',
-    bankSettings: 'Настройки банка',
+    bankSettings: 'Настройки ТимбаКоинов',
     bankStart: 'Стартовый баланс новых пользователей',
     bankJokePrice: 'Цена анекдота (пользователь её не видит)',
-    bankAiPrice: 'УмныйТим: ТК за 100 000 токенов ответа',
+    bankAiPrice: 'ЧатБот: ТК за 100 000 токенов ответа',
     bankSearch: 'Поиск по счетам',
     bankCashLabel: 'касса',
     bankTopups: 'Пополнения на проверке',
@@ -700,7 +700,7 @@ export const t = {
     bankAccount: (u: string) => `Счёт @${u}`,
     bankAmount: 'Сумма, ТК',
     bankReason: 'Комментарий (необязательно)',
-    bankNotify: 'Сообщить пользователю в чате ПупсоБанк',
+    bankNotify: 'Сообщить пользователю в чате ТимбаКоинов',
     bankAdd: 'Начислить',
     bankTake: 'Списать',
     bankSet: 'Установить баланс',
@@ -861,15 +861,17 @@ export const t = {
   },
 
   bank: {
-    title: 'ПупсоБанк',
+    title: 'ТимбаКоины',
     balance: 'Баланс',
+    balanceCaption: 'Ваш баланс ТимбаКоинов',
+    about: 'ТимбаКоины — внутренняя валюта мессенджера. Их можно переводить друзьям, собирать на общие цели в чатах и тратить на ЧатБот. При пополнении 1 ТК = 1 ₽.',
     tk: 'ТК',
     coins: (n: number) => `${n} ТК`,
     account: (username: string) => `Счёт @${username}`,
     blocked: 'Счёт заблокирован',
     transfer: 'Перевести',
     joke: 'Анекдот',
-    smartTim: 'УмныйТим',
+    smartTim: 'ЧатБот',
     promo: 'Промокод',
     topUp: 'Пополнить',
     history: 'История',
@@ -889,20 +891,20 @@ export const t = {
     notEnough: 'Не хватает ТимбаКоинов',
     // анекдоты
     jokeTitle: '😂 Анекдот',
-    jokeIntro: 'Случайный анекдот из коллекции ПупсоБанка.',
+    jokeIntro: 'Случайный анекдот.',
     jokeBuy: 'Рассказать анекдот',
     jokeMore: 'Ещё анекдот',
     // ИИ
-    aiTitle: 'УмныйТим',
+    aiTitle: 'ЧатБот',
     aiIntro: (n: number, block: number) =>
-      `УмныйТим ответит на любой вопрос. Тариф: ${n} ТК за каждые ${block.toLocaleString('ru-RU')} токенов ответа, оплата вперёд. Длина ответа ограничена балансом.`,
+      `ЧатБот ответит на любой вопрос. Тариф: ${n} ТК за каждые ${block.toLocaleString('ru-RU')} токенов ответа, оплата вперёд. Длина ответа ограничена балансом.`,
     aiTariffShort: (n: number) => `${n} ТК / 100к`,
     aiLeft: (n: number) => `Оплачено токенов: ${n.toLocaleString('ru-RU')}`,
     aiCanWrite: (n: number) => `ответ до ${n.toLocaleString('ru-RU')} ток.`,
     aiNeedMoney: (n: number) => `Чтобы спросить, нужно ${n} ТК на следующие 100 000 токенов`,
-    aiPlaceholder: 'Спросите УмногоТима…',
-    aiUnavailable: 'УмныйТим сейчас недоступен',
-    aiThinking: 'УмныйТим думает…',
+    aiPlaceholder: 'Задайте вопрос…',
+    aiUnavailable: 'ЧатБот сейчас недоступен',
+    aiThinking: 'ЧатБот печатает…',
     aiClear: 'Новый разговор',
     // промокод
     promoTitle: 'Активировать промокод',
@@ -922,7 +924,7 @@ export const t = {
     topUpText: 'Чтобы пополнить счёт, напишите администратору или активируйте промокод.',
     topUpWrite: 'Написать администратору',
     // история
-    historyEmpty: 'История ПупсоБанка пуста',
+    historyEmpty: 'Операций пока нет',
     loadMore: 'Показать ещё',
     op: {
       start: () => 'Стартовый бонус',
@@ -930,14 +932,14 @@ export const t = {
       transfer_in: (peer: string | null) => `Перевод от @${peer ?? '—'}`,
       transfer_out: (peer: string | null) => `Перевод @${peer ?? '—'}`,
       joke: () => 'Анекдот',
-      ai: () => 'УмныйТим',
+      ai: () => 'ЧатБот',
       promo: (peer: string | null) => `Промокод ${peer ?? ''}`,
       admin: () => 'Начисление администратора',
       income: (peer: string | null) => `Доход от @${peer ?? '—'}`,
       promo_payout: (peer: string | null) => `Выплата по промокоду @${peer ?? '—'}`,
     } as Record<string, (peer: string | null) => string>,
     sendTo: 'Перевести ТимбаКоины',
-    openBank: 'Открыть ПупсоБанк',
+    openBank: 'Открыть ТимбаКоины',
   },
 
   tickets: {
@@ -985,7 +987,7 @@ export const t = {
   support: {
     button: 'Поддержка',
     badge: 'Поддержка',
-    bankBadge: 'ПупсоБанк',
+    bankBadge: 'ТимбаКоины',
   },
 
   iosInstall: {

@@ -1,7 +1,7 @@
 import type { AdminChatDTO, AdminGroupDTO, AdminStats, AdminUserDTO, AppStatus, ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
 import {
   ArrowLeft,
-  Banknote,
+  Coins,
   BarChart3,
   ChevronRight,
   FileText,
@@ -49,7 +49,7 @@ export default function AdminPanel() {
     ['users', t.admin.tabUsers, <Users size={20} key="b" />],
     ['chats', t.admin.tabChats, <MessagesSquare size={20} key="c" />],
     ['groups', t.admin.tabGroups, <UsersRound size={20} key="d" />],
-    ['bank', t.admin.tabBank, <Banknote size={20} key="f" />],
+    ['bank', t.admin.tabBank, <Coins size={20} key="f" />],
     ['support', t.admin.tabSupport, <LifeBuoy size={20} key="g" />],
     ['system', t.admin.tabSystem, <Settings2 size={20} key="e" />],
   ];

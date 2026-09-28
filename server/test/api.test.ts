@@ -959,7 +959,7 @@ describe('PupsoBank', () => {
     await u.req('POST', '/api/bank/joke');
     const broke = await u.req('POST', '/api/bank/joke');
     expect(broke.status).toBe(400);
-    expect(broke.body.message).toContain('Недостаточно средств');
+    expect(broke.body.message).toContain('Недостаточно ТимбаКоинов');
 
     const bankBefore = (await admin.req('GET', '/api/admin/bank')).body.cashBalance;
     // joke fees went to the cash (@admin)

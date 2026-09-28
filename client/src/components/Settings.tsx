@@ -2,7 +2,7 @@ import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/s
 import { APP_NAME, APP_VERSION } from '@timba/shared';
 import {
   ArrowLeft,
-  Banknote,
+  Coins,
   Bell,
   LifeBuoy,
   FolderOpen,
@@ -131,7 +131,7 @@ function SettingsHome() {
           <Bookmark size={22} /> {t.common.savedMessages}
         </button>
         <button className="bank-row" onClick={() => ui.setSidebar('pupsobank')}>
-          <Banknote size={22} /> {t.bank.title}
+          <Coins size={22} /> {t.bank.title}
         </button>
         <button onClick={() => ui.setSidebar('appearance')}>
           <Palette size={22} /> {t.settings.appearance}

@@ -2,7 +2,6 @@ import type {
   MessageDTO,
   BankAiAnswer,
   BankHistory,
-  BankJoke,
   BankOperation,
   BankTransferResult,
   ChatDTO,
@@ -14,6 +13,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Bot,
+  Coins,
   Gift,
   History,
   Laugh,
@@ -37,86 +37,44 @@ import { t } from '../strings';
 
 // ---------- home ----------
 
+/** Settings → ТимбаКоины: the balance like Telegram Stars, top-up, transfers, ЧатБот, promo codes, history. */
 export function BankHome() {
   const bank = useStore((s) => s.bank);
-  const me = useStore((s) => s.me)!;
-  const [dialog, setDialog] = useState<'joke' | 'promo' | 'topup' | null>(null);
+  const [dialog, setDialog] = useState<'promo' | 'topup' | null>(null);
   useEffect(() => {
     void loadBank();
   }, []);
   if (!bank) return <Spinner />;
-  const actions: [string, React.ReactNode, string | null, () => void][] = [
-    [t.bank.transfer, <Send size={22} key="s" />, null, () => openBankTransfer()],
-    // jokes look free: the price only shows up when the money runs out (like in the bot)
-    [t.bank.joke, <Laugh size={22} key="j" />, null, () => setDialog('joke')],
-    [t.bank.smartTim, <Bot size={22} key="a" />, null, () => ui.setSidebar('bankAi')],
-    [t.bank.promo, <Ticket size={22} key="p" />, null, () => setDialog('promo')],
-    [t.bank.topUp, <Plus size={22} key="t" />, null, () => setDialog('topup')],
-    [t.bank.history, <History size={22} key="h" />, null, () => ui.setSidebar('bankHistory')],
-  ];
+  const off = bank.banned;
   return (
     <div className="form-pad bank">
-      <div className="bank-card">
-        <div className="bank-card-top">
-          <span>{t.bank.title}</span>
-          <Zap size={18} />
+      <div className="coins-hero">
+        <div className="coins-icon">
+          <Coins size={44} />
         </div>
-        <small>{t.bank.balance}</small>
-        <div className="bank-balance">
-          {bank.balance} <span>{t.bank.tk}</span>
-        </div>
-        <small>{bank.banned ? t.bank.blocked : t.bank.account(me.username)}</small>
+        <div className="coins-balance">{bank.balance.toLocaleString('ru-RU')}</div>
+        <div className="muted-text">{off ? t.bank.blocked : t.bank.balanceCaption}</div>
       </div>
-      <div className="bank-actions">
-        {actions.map(([label, icon, price, onClick]) => (
-          <button key={label} onClick={onClick} disabled={bank.banned && label !== t.bank.history}>
-            <i>{icon}</i>
-            <span>{label}</span>
-            {price && <small>{price}</small>}
-          </button>
-        ))}
+      <button className="btn primary block" disabled={off} onClick={() => setDialog('topup')}>
+        <Plus size={18} /> {t.bank.topUp}
+      </button>
+      <div className="menu-list coins-menu">
+        <button disabled={off} onClick={() => openBankTransfer()}>
+          <Send size={22} /> {t.bank.sendTo}
+        </button>
+        <button disabled={off} onClick={() => ui.setSidebar('bankAi')}>
+          <Bot size={22} /> {t.bank.smartTim}
+        </button>
+        <button disabled={off} onClick={() => setDialog('promo')}>
+          <Ticket size={22} /> {t.bank.promoTitle}
+        </button>
       </div>
       <div className="settings-caption">{t.bank.history}</div>
       <HistoryList limit={5} />
-      {dialog === 'joke' && <JokeModal onClose={() => setDialog(null)} />}
+      <p className="muted-text coins-note">{t.bank.about}</p>
       {dialog === 'promo' && <PromoModal onClose={() => setDialog(null)} />}
       {dialog === 'topup' && <TopUpModal onClose={() => setDialog(null)} />}
     </div>
-  );
-}
-
-function JokeModal({ onClose }: { onClose: () => void }) {
-  const [joke, setJoke] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function buy() {
-    setBusy(true);
-    try {
-      const r = await post<BankJoke>('/api/bank/joke');
-      setJoke(r.joke);
-      setBankBalance(r.balance);
-    } catch (e) {
-      toastError(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal
-      title={t.bank.jokeTitle}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn text" onClick={onClose}>
-            {t.common.close}
-          </button>
-          <button className="btn text" disabled={busy} onClick={() => void buy()}>
-            {joke ? t.bank.jokeMore : t.bank.jokeBuy}
-          </button>
-        </>
-      }
-    >
-      {joke ? <p className="bank-joke">{joke}</p> : <p className="muted-text">{t.bank.jokeIntro}</p>}
-    </Modal>
   );
 }
 
@@ -469,7 +427,7 @@ export function BankTransfer() {
   );
 }
 
-// ---------- УмныйТим ----------
+// ---------- ЧатБот ----------
 
 interface AiTurn {
   role: 'user' | 'assistant';
