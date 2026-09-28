@@ -8,9 +8,9 @@ export const WALLPAPERS: { id: string; name: string; light: string; dark: string
     id: 'default',
     name: t.wallpapers.default!,
     light: 'radial-gradient(circle at 20% 20%, #d6e8c6 0, transparent 40%), radial-gradient(circle at 80% 30%, #c5e0d4 0, transparent 45%), radial-gradient(circle at 40% 85%, #e2e6b8 0, transparent 45%), #cfe0bd',
-    dark: 'radial-gradient(circle at 20% 20%, #1d2a3a 0, transparent 45%), radial-gradient(circle at 80% 70%, #232640 0, transparent 45%), #0f1621',
+    dark: 'radial-gradient(circle at 20% 20%, #1b2230 0, transparent 45%), radial-gradient(circle at 80% 70%, #221d30 0, transparent 45%), #0b0b0e',
   },
-  { id: 'plain', name: t.wallpapers.plain!, light: '#e7ebf0', dark: '#0e1621' },
+  { id: 'plain', name: t.wallpapers.plain!, light: '#e7ebf0', dark: '#0b0b0d' },
   {
     id: 'ocean',
     name: t.wallpapers.ocean!,
@@ -35,6 +35,18 @@ export const WALLPAPERS: { id: string; name: string; light: string; dark: string
     light: 'linear-gradient(160deg, #e0c3fc 0%, #8ec5fc 100%)',
     dark: 'linear-gradient(160deg, #2a1f44 0%, #152a44 100%)',
   },
+];
+
+/** Ready-made combinations of an accent color and a chat background (Настройки → Оформление). */
+export const COLOR_THEMES: { id: string; name: string; accent: string; wallpaper: string }[] = [
+  { id: 'classic', name: t.themes.classic, accent: '#3390ec', wallpaper: 'default' },
+  { id: 'simple', name: t.themes.simple, accent: '#2f6bf0', wallpaper: 'plain' },
+  { id: 'ocean', name: t.themes.ocean, accent: '#2fb4ad', wallpaper: 'ocean' },
+  { id: 'sunset', name: t.themes.sunset, accent: '#e5534b', wallpaper: 'sunset' },
+  { id: 'rose', name: t.themes.rose, accent: '#e35a9a', wallpaper: 'lavender' },
+  { id: 'mint', name: t.themes.mint, accent: '#4fae4e', wallpaper: 'mint' },
+  { id: 'violet', name: t.themes.violet, accent: '#8e6cef', wallpaper: 'lavender' },
+  { id: 'amber', name: t.themes.amber, accent: '#f5883a', wallpaper: 'sunset' },
 ];
 
 const KEY = 'tg_prefs';
@@ -71,7 +83,7 @@ export function applyPrefs(p: Prefs) {
   root.style.setProperty('--font-size', `${p.fontSize ?? 15}px`);
   const wp = WALLPAPERS.find((w) => w.id === (p.wallpaper ?? 'default')) ?? WALLPAPERS[0]!;
   root.style.setProperty('--wallpaper', theme === 'dark' ? wp.dark : wp.light);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#17212b' : accent);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#1c1c1d' : '#ffffff');
 }
 
 media.addEventListener('change', () => applyPrefs(loadLocalPrefs()));

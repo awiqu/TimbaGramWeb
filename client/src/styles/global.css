@@ -4955,9 +4955,18 @@ button.info-row:hover,
   flex-direction: column;
 }
 .call-row {
+  position: relative;
   display: flex;
   align-items: center;
   padding-right: 8px;
+}
+.call-row + .call-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 70px;
+  right: 0;
+  border-top: 0.5px solid var(--border);
 }
 .call-row:hover {
   background: var(--hover);
@@ -4978,10 +4987,6 @@ button.info-row:hover,
   flex-direction: column;
   gap: 2px;
   padding: 4px 0;
-}
-.call-row + .call-row .call-row-text {
-  border-top: 0.5px solid var(--border);
-  margin-top: -1px;
 }
 .call-row-text b {
   font-size: 16.5px;
@@ -5125,4 +5130,283 @@ button.contact-row:hover {
 .chat-row .chat-item-bottom .badge,
 .chat-row .chat-item-bottom .pin-mark {
   margin-top: 4px;
+}
+
+/* ================= iOS-style settings ================= */
+.side-body.grouped {
+  background: var(--bg-2);
+  padding: 0 16px 24px;
+}
+.side-head.centered .side-title {
+  text-align: center;
+  padding: 0;
+  font-size: 17px;
+}
+.side-head.settings-top {
+  justify-content: space-between;
+  min-height: 52px;
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+}
+.sidebar:has(.side-body.grouped) {
+  background: var(--bg-2);
+}
+.head-pill {
+  padding: 7px 16px;
+  border-radius: 18px;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--bg);
+}
+.profile-hero.ios {
+  padding: 0 16px 20px;
+}
+.profile-hero.ios h2 {
+  font-size: 24px;
+  margin-top: 10px;
+}
+.ios-group {
+  margin: 0 0 22px;
+  border-radius: 14px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.ios-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px 0 14px;
+  text-align: left;
+  font-size: 16.5px;
+}
+.ios-row:hover {
+  background: var(--hover);
+}
+.ios-row + .ios-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 58px;
+  right: 0;
+  border-top: 0.5px solid var(--border);
+}
+.ios-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.ios-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ios-value {
+  color: var(--text-2);
+  font-size: 16px;
+}
+.ios-chevron {
+  flex: none;
+  color: color-mix(in srgb, var(--text-2) 70%, transparent);
+}
+.ios-row.danger {
+  color: var(--danger);
+}
+.ios-caption {
+  padding: 8px 14px 7px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--text-2);
+}
+.ios-footnote {
+  margin: -14px 0 22px;
+  padding: 0 14px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+/* appearance */
+.appearance {
+  padding-top: 6px;
+}
+.font-size-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+}
+.font-a {
+  flex: none;
+  color: var(--text);
+}
+.font-a.small {
+  font-size: 14px;
+}
+.font-a.big {
+  font-size: 24px;
+}
+.tick-slider {
+  position: relative;
+  flex: 1;
+  height: 28px;
+  display: flex;
+  align-items: center;
+}
+.tick-slider .ticks {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.tick-slider .ticks i {
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--border);
+}
+.tick-slider .ticks i.on {
+  background: var(--accent);
+}
+.tick-slider input {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  height: 28px;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.tick-slider input::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent) var(--fill), var(--border) var(--fill));
+}
+.tick-slider input::-moz-range-track {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent) var(--fill), var(--border) var(--fill));
+}
+.tick-slider input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -11.5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
+}
+.tick-slider input::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
+}
+.segmented {
+  display: flex;
+  margin: 0 0 22px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+.segmented button {
+  flex: 1;
+  padding: 9px 6px;
+  border-radius: 9px;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.segmented button.on {
+  color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.theme-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 6px;
+  background-size: cover;
+}
+.theme-preview .msg-row {
+  margin: 0;
+}
+.theme-list {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.theme-item {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 104px;
+  font-size: 14px;
+  color: var(--text-2);
+  text-align: center;
+}
+.theme-item.on {
+  color: var(--text);
+  font-weight: 600;
+}
+.theme-thumb {
+  position: relative;
+  width: 104px;
+  height: 72px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  overflow: hidden;
+}
+.theme-item.on .theme-thumb {
+  border-color: var(--accent);
+}
+.theme-thumb i {
+  position: absolute;
+  height: 18px;
+  border-radius: 9px;
+}
+.theme-thumb .in {
+  left: 10px;
+  top: 12px;
+  width: 58px;
+  background: var(--bubble-in);
+}
+.theme-thumb .out {
+  right: 10px;
+  bottom: 12px;
+  width: 64px;
+}
+.swatch-card {
+  padding: 14px;
+}
+.swatch-card .swatches,
+.swatch-card .wallpapers {
+  margin: 0;
+}
+
+:root[data-theme='dark'] .segmented {
+  background: var(--bg);
+}
+:root[data-theme='dark'] .segmented button.on {
+  background: #3a3a3c;
 }

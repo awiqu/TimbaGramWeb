@@ -1,4 +1,4 @@
-import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/shared';
+import type { MeDTO, Privacy, PrivacyValue, SessionDTO, TicketDTO, UserDTO } from '@timba/shared';
 import { APP_NAME, APP_VERSION } from '@timba/shared';
 import {
   ArrowLeft,
@@ -19,6 +19,11 @@ import {
   Sun,
   User,
   Bookmark,
+  ChevronRight,
+  Contrast,
+  MonitorSmartphone,
+  Phone,
+  Wallet,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -35,11 +40,12 @@ import {
   pushSupported,
   secureUrl,
 } from '../lib/push';
-import { ACCENTS, WALLPAPERS, resolvedTheme } from '../lib/theme';
-import { type SidebarView, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
+import { ACCENTS, COLOR_THEMES, WALLPAPERS, resolvedTheme } from '../lib/theme';
+import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useStore } from '../store';
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
+import { supportUnread, useSupport } from '../lib/support';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { logoUrl } from '../lib/branding';
 import { t } from '../strings';
@@ -48,7 +54,6 @@ export default function Settings() {
   const view = useStore((s) => s.sidebar);
   const ticketId = useStore((s) => s.supportTicketId);
   const parent: Partial<Record<string, SidebarView>> = {
-    settings: 'chats',
     bankTransfer: 'pupsobank',
     bankAi: 'pupsobank',
     bankHistory: 'pupsobank',
@@ -73,15 +78,26 @@ export default function Settings() {
     supportNew: t.tickets.new,
     supportTicket: t.tickets.ticketTitle(ticketId ?? 0),
   };
+  const grouped = view === 'settings' || view === 'appearance';
   return (
     <>
-      <div className="side-head">
-        <button className="icon-btn" onClick={back}>
-          <ArrowLeft size={22} />
-        </button>
-        <div className="side-title">{titles[view]}</div>
-      </div>
-      <div className={`side-body${view === 'bankAi' || view === 'supportTicket' ? ' flush' : ' scroll'}`}>
+      {view === 'settings' ? (
+        <div className="side-head settings-top">
+          <span />
+          <button className="head-pill" onClick={() => ui.setSidebar('profile')}>
+            {t.settings.edit}
+          </button>
+        </div>
+      ) : (
+        <div className="side-head centered">
+          <button className="icon-btn" onClick={back} aria-label={t.common.back}>
+            <ArrowLeft size={22} />
+          </button>
+          <div className="side-title">{titles[view]}</div>
+          <span className="icon-btn" />
+        </div>
+      )}
+      <div className={`side-body${view === 'bankAi' || view === 'supportTicket' ? ' flush' : ' scroll'}${grouped ? ' grouped' : ''}`}>
         {view === 'settings' && <SettingsHome />}
         {view === 'profile' && <ProfileEdit />}
         {view === 'appearance' && <Appearance />}
@@ -102,68 +118,111 @@ export default function Settings() {
   );
 }
 
+/** An iOS settings group: rows with a colored icon, a label, a value and a chevron. */
+function Group({ children }: { children: React.ReactNode }) {
+  return <div className="ios-group">{children}</div>;
+}
+
+function Row({
+  icon,
+  color,
+  label,
+  value,
+  onClick,
+  danger,
+  badge,
+}: {
+  icon: React.ReactNode;
+  color: string;
+  label: string;
+  value?: string;
+  onClick: () => void;
+  danger?: boolean;
+  badge?: number;
+}) {
+  return (
+    <button className={`ios-row${danger ? ' danger' : ''}`} onClick={onClick}>
+      <span className="ios-icon" style={{ background: color }}>
+        {icon}
+      </span>
+      <span className="ios-label">{label}</span>
+      {badge ? <span className="badge">{badge}</span> : null}
+      {value && <span className="ios-value">{value}</span>}
+      {!danger && <ChevronRight size={18} className="ios-chevron" />}
+    </button>
+  );
+}
+
 function SettingsHome() {
   const me = useStore((s) => s.me)!;
+  const balance = useStore((s) => s.bank?.balance);
+  const unreadTickets = useSupport((s) => supportUnread(s.tickets));
   const [confirmLogout, setConfirmLogout] = useState(false);
   const navigate = useNavigate();
+  useEffect(() => {
+    void loadBank();
+    get<TicketDTO[]>('/api/support/tickets')
+      .then((tickets) => useSupport.setState({ tickets }))
+      .catch(() => {});
+  }, []);
+  const openSaved = async () => {
+    try {
+      const c = await post<ChatDTO>('/api/chats/private', { userId: me.id });
+      upsertChat(c);
+      ui.setSidebar('chats');
+      navigate(`/c/${c.id}`);
+    } catch (e) {
+      toastError(e);
+    }
+  };
   return (
     <>
-      <div className="profile-hero">
-        <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={100} />
+      <div className="profile-hero ios">
+        <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={96} />
         <h2>{fullName(me)}</h2>
-        <div className="muted-text">@{me.username}</div>
+        <div className="muted-text">
+          {me.phone ? `${formatPhone(me.phone)} · ` : ''}@{me.username}
+        </div>
       </div>
-      <div className="menu-list">
-        <button onClick={() => ui.setSidebar('profile')}>
-          <User size={22} /> {t.settings.profile}
-        </button>
-        <button
-          onClick={async () => {
-            try {
-              const c = await post<ChatDTO>('/api/chats/private', { userId: me.id });
-              upsertChat(c);
-              ui.setSidebar('chats');
-              navigate(`/c/${c.id}`);
-            } catch (e) {
-              toastError(e);
-            }
-          }}
-        >
-          <Bookmark size={22} /> {t.common.savedMessages}
-        </button>
-        <button className="bank-row" onClick={() => ui.setSidebar('pupsobank')}>
-          <Coins size={22} /> {t.bank.title}
-        </button>
-        <button onClick={() => ui.setSidebar('appearance')}>
-          <Palette size={22} /> {t.settings.appearance}
-        </button>
-        <button onClick={() => ui.setSidebar('notifications')}>
-          <Bell size={22} /> {t.settings.notifications}
-        </button>
-        <button onClick={() => ui.setSidebar('privacy')}>
-          <Lock size={22} /> {t.privacy.title}
-        </button>
-        <button onClick={() => ui.setSidebar('folders')}>
-          <FolderOpen size={22} /> {t.folders.title}
-        </button>
-        <button onClick={() => ui.setSidebar('sessions')}>
-          <Monitor size={22} /> {t.settings.sessions}
-        </button>
-        <button onClick={() => ui.setSidebar('support')}>
-          <LifeBuoy size={22} /> {t.support.button}
-        </button>
-        <button onClick={() => ui.setSidebar('about')}>
-          <Info size={22} /> {t.settings.about}
-        </button>
-        {me.isAdmin && (
-          <button className="accent-row" onClick={() => ui.openAdmin()}>
-            <ShieldAlert size={22} /> {t.settings.adminPanel}
-          </button>
-        )}
-        <button className="danger" onClick={() => setConfirmLogout(true)}>
-          <LogOut size={22} /> {t.settings.logout}
-        </button>
-      </div>
+      <Group>
+        <Row
+          icon={<Wallet size={19} />}
+          color="#2f7cf6"
+          label={t.bank.title}
+          value={balance !== undefined ? t.bank.coins(balance) : undefined}
+          onClick={() => ui.setSidebar('pupsobank')}
+        />
+      </Group>
+      <Group>
+        <Row icon={<Bookmark size={18} />} color="#2f7cf6" label={t.common.savedMessages} onClick={() => void openSaved()} />
+        <Row icon={<Phone size={18} />} color="#34c759" label={t.settings.recentCalls} onClick={() => ui.setSidebar('calls')} />
+        <Row
+          icon={<MonitorSmartphone size={18} />}
+          color="#ff9500"
+          label={t.settings.sessions}
+          onClick={() => ui.setSidebar('sessions')}
+        />
+        <Row icon={<FolderOpen size={18} />} color="#32ade6" label={t.folders.title} onClick={() => ui.setSidebar('folders')} />
+      </Group>
+      <Group>
+        <Row icon={<Bell size={18} />} color="#ff3b30" label={t.settings.notifications} onClick={() => ui.setSidebar('notifications')} />
+        <Row icon={<Lock size={18} />} color="#8e8e93" label={t.privacy.title} onClick={() => ui.setSidebar('privacy')} />
+        <Row icon={<Contrast size={18} />} color="#32ade6" label={t.settings.appearance} onClick={() => ui.setSidebar('appearance')} />
+      </Group>
+      <Group>
+        <Row
+          icon={<LifeBuoy size={18} />}
+          color="#ff9f0a"
+          label={t.support.button}
+          badge={unreadTickets}
+          onClick={() => ui.setSidebar('support')}
+        />
+        <Row icon={<Info size={18} />} color="#5856d6" label={t.settings.about} onClick={() => ui.setSidebar('about')} />
+        {me.isAdmin && <Row icon={<ShieldAlert size={18} />} color="#af52de" label={t.settings.adminPanel} onClick={() => ui.openAdmin()} />}
+      </Group>
+      <Group>
+        <Row icon={<LogOut size={18} />} color="#ff3b30" label={t.settings.logout} danger onClick={() => setConfirmLogout(true)} />
+      </Group>
       {confirmLogout && (
         <Confirm
           title={t.settings.logoutTitle}
@@ -294,79 +353,130 @@ function ProfileEdit() {
   );
 }
 
+const FONT_MIN = 13;
+const FONT_MAX = 21;
+
 function Appearance() {
   const prefs = useStore((s) => s.prefs);
   const theme = prefs.theme ?? 'system';
   const dark = resolvedTheme(prefs) === 'dark';
+  const accent = prefs.accent ?? ACCENTS[0];
+  const wallpaper = prefs.wallpaper ?? 'default';
+  const size = prefs.fontSize ?? 15;
   return (
-    <div className="form-pad">
-      <div className="settings-caption">{t.settings.theme}</div>
-      <div className="theme-options">
+    <div className="appearance">
+      <div className="ios-caption">{t.settings.textSize}</div>
+      <div className="ios-group font-size-card">
+        <span className="font-a small">A</span>
+        <div className="tick-slider">
+          <div className="ticks">
+            {Array.from({ length: FONT_MAX - FONT_MIN + 1 }, (_, i) => (
+              <i key={i} className={FONT_MIN + i <= size ? 'on' : ''} />
+            ))}
+          </div>
+          <input
+            type="range"
+            min={FONT_MIN}
+            max={FONT_MAX}
+            step={1}
+            value={Math.min(FONT_MAX, Math.max(FONT_MIN, size))}
+            onChange={(e) => updatePrefs({ fontSize: Number(e.target.value) })}
+            aria-label={t.settings.textSize}
+            style={{ '--fill': `${((size - FONT_MIN) / (FONT_MAX - FONT_MIN)) * 100}%` } as React.CSSProperties}
+          />
+        </div>
+        <span className="font-a big">A</span>
+      </div>
+
+      <div className="ios-caption">{t.settings.theme}</div>
+      <div className="segmented">
         {(
           [
-            ['light', t.settings.themeLight, <Sun size={22} key="s" />],
-            ['dark', t.settings.themeDark, <Moon size={22} key="m" />],
-            ['system', t.settings.themeSystem, <Smartphone size={22} key="p" />],
+            ['system', t.settings.themeSystem],
+            ['light', t.settings.themeLight],
+            ['dark', t.settings.themeDark],
           ] as const
-        ).map(([id, label, icon]) => (
-          <button key={id} className={`theme-opt${theme === id ? ' on' : ''}`} onClick={() => updatePrefs({ theme: id })}>
-            {icon}
-            <span>{label}</span>
+        ).map(([id, label]) => (
+          <button key={id} className={theme === id ? 'on' : ''} onClick={() => updatePrefs({ theme: id })}>
+            {label}
           </button>
         ))}
       </div>
 
-      <div className="settings-caption">{t.settings.accent}</div>
-      <div className="swatches">
-        {ACCENTS.map((c) => (
-          <button
-            key={c}
-            className={`swatch${(prefs.accent ?? ACCENTS[0]) === c ? ' on' : ''}`}
-            style={{ background: c }}
-            onClick={() => updatePrefs({ accent: c })}
-            aria-label={c}
-          />
-        ))}
-      </div>
-
-      <div className="settings-caption">{t.settings.wallpaper}</div>
-      <div className="wallpapers">
-        {WALLPAPERS.map((w) => (
-          <button
-            key={w.id}
-            className={`wallpaper${(prefs.wallpaper ?? 'default') === w.id ? ' on' : ''}`}
-            style={{ background: dark ? w.dark : w.light }}
-            onClick={() => updatePrefs({ wallpaper: w.id })}
-          >
-            <span>{w.name}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="settings-caption">{t.settings.fontSize(prefs.fontSize ?? 15)}</div>
-      <input
-        type="range"
-        className="range"
-        min={12}
-        max={22}
-        value={prefs.fontSize ?? 15}
-        onChange={(e) => updatePrefs({ fontSize: Number(e.target.value) })}
-      />
-
-      <div className="preview-chat" style={{ background: 'var(--wallpaper)' }}>
-        <div className="msg-row in first last">
-          <div className="swipe-wrap">
-            <div className="bubble">
-              <div className="msg-text">{t.settings.previewIncoming}<span className="msg-time">12:00</span></div>
+      <div className="ios-caption">{t.settings.colorTheme}</div>
+      <div className="ios-group theme-card">
+        <div className="theme-preview" style={{ background: 'var(--wallpaper)' }}>
+          <div className="msg-row in first last">
+            <div className="swipe-wrap">
+              <div className="bubble">
+                <div className="msg-text">
+                  {t.settings.previewIncoming}
+                  <span className="msg-time">12:48</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="msg-row out first last">
+            <div className="swipe-wrap">
+              <div className="bubble">
+                <div className="msg-text">
+                  {t.settings.previewOutgoing}
+                  <span className="msg-time">12:51</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="msg-row in first last">
+            <div className="swipe-wrap">
+              <div className="bubble">
+                <div className="msg-text">
+                  {t.settings.previewIncoming2}
+                  <span className="msg-time">12:54</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-        <div className="msg-row out first last">
-          <div className="swipe-wrap">
-            <div className="bubble">
-              <div className="msg-text">{t.settings.previewOutgoing}<span className="msg-time">12:01</span></div>
-            </div>
-          </div>
+        <div className="theme-list">
+          {COLOR_THEMES.map((th) => {
+            const wp = WALLPAPERS.find((w) => w.id === th.wallpaper) ?? WALLPAPERS[0]!;
+            const on = th.accent === accent && th.wallpaper === wallpaper;
+            return (
+              <button key={th.id} className={`theme-item${on ? ' on' : ''}`} onClick={() => updatePrefs({ accent: th.accent, wallpaper: th.wallpaper })}>
+                <span className="theme-thumb" style={{ background: dark ? wp.dark : wp.light }}>
+                  <i className="in" />
+                  <i className="out" style={{ background: `linear-gradient(90deg, ${th.accent}, color-mix(in srgb, ${th.accent} 70%, #7a5cff))` }} />
+                </span>
+                <span>{th.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="ios-footnote">{t.settings.colorThemeHint}</div>
+
+      <div className="ios-caption">{t.settings.accent}</div>
+      <div className="ios-group swatch-card">
+        <div className="swatches">
+          {ACCENTS.map((c) => (
+            <button key={c} className={`swatch${accent === c ? ' on' : ''}`} style={{ background: c }} onClick={() => updatePrefs({ accent: c })} aria-label={c} />
+          ))}
+        </div>
+      </div>
+
+      <div className="ios-caption">{t.settings.wallpaper}</div>
+      <div className="ios-group swatch-card">
+        <div className="wallpapers">
+          {WALLPAPERS.map((w) => (
+            <button
+              key={w.id}
+              className={`wallpaper${wallpaper === w.id ? ' on' : ''}`}
+              style={{ background: dark ? w.dark : w.light }}
+              onClick={() => updatePrefs({ wallpaper: w.id })}
+            >
+              <span>{w.name}</span>
+            </button>
+          ))}
         </div>
       </div>
     </div>

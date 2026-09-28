@@ -211,7 +211,7 @@ export function CallsView() {
                     {e.kind === 'private' && e.peer ? (
                       <Avatar id={e.peer.id} name={name} fileId={e.peer.avatarFileId} size={46} />
                     ) : (
-                      <span className="avatar call-group-avatar">
+                      <span className="call-group-avatar">
                         <Phone size={22} />
                       </span>
                     )}
