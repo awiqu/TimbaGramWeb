@@ -1,5 +1,5 @@
 import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR, PREMIUM_WEEKLY_BONUS, isPremiumForever } from '@timba/shared';
-import { CloudUpload, Coins, CreditCard, Gamepad2, Sparkles, Ticket } from 'lucide-react';
+import { CloudUpload, Coins, CreditCard, Gamepad2, Smile, Sparkles, Ticket } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
@@ -94,6 +94,13 @@ export function PremiumScreen() {
       color: 'linear-gradient(135deg, #e056fd, #ff5f9e)',
       title: t.premium.featBadge,
       text: t.premium.featBadgeText,
+    },
+    {
+      icon: <Smile size={20} />,
+      color: 'linear-gradient(135deg, #3d6fe0, #6ec1ff)',
+      title: t.premium.featStickers,
+      text: t.premium.featStickersText,
+      onClick: premium ? () => ui.setSidebar('stickers') : undefined,
     },
     {
       icon: <CloudUpload size={20} />,

@@ -29,6 +29,7 @@ import {
   usersByIds,
 } from '../serialize.js';
 import { serviceMessage, touchChat } from './chats.js';
+import { resolveSticker } from './stickers.js';
 import { txt } from '../strings.js';
 
 export interface ListOptions {
@@ -141,9 +142,11 @@ export function insertMessage(
     pollId?: number | null;
     threadId?: number | null;
     silent?: boolean;
-    /** cards: transfer / fund / checklist with the id of their row */
-    kind?: 'transfer' | 'fund' | 'checklist';
-    extraId?: number;
+    /** cards: transfer / fund / checklist with the id of their row; a sticker with its pack */
+    kind?: 'transfer' | 'fund' | 'checklist' | 'sticker';
+    extraId?: number | null;
+    /** kind "sticker": "tg:<key>" or the picture's file id */
+    sticker?: string;
   },
 ): MessageRow {
   const t = now();
@@ -151,8 +154,8 @@ export function insertMessage(
     const res = db
       .prepare(
         `INSERT INTO messages (chat_id, sender_id, kind, text, reply_to_id, forwarded_from_id, forwarded_from_name,
-           signature, poll_id, thread_id, created_at, silent, expires_at, extra_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           signature, poll_id, thread_id, created_at, silent, expires_at, extra_id, sticker)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         chat.id,
@@ -170,6 +173,7 @@ export function insertMessage(
         // the chat's auto-delete timer starts when the message is sent
         chat.auto_delete ? t + chat.auto_delete * 1000 : null,
         data.extraId ?? null,
+        data.sticker ?? null,
       );
     const mid = Number(res.lastInsertRowid);
     const ins = db.prepare('INSERT INTO message_files (message_id, file_id, position) VALUES (?, ?, ?)');
@@ -260,23 +264,32 @@ export function sendMessage(
     clientId?: string;
     threadId?: number | null;
     silent?: boolean;
+    stickerId?: string | null;
   },
 ) {
   const chat = requireView(chatId, user);
   if (input.threadId) return sendComment(chat, user, input as typeof input & { threadId: number });
   const me = membership(chat, user);
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
-  if (input.fileIds.length && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
+  // a sticker is media, like in Telegram
+  if ((input.fileIds.length || input.stickerId) && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
   assertNotBlocked(chat, user);
   assertSlowMode(chat, user);
-  const files = loadOwnFiles(input.fileIds, user);
   const row = insertMessage(chat, user, {
-    text: input.text.trim(),
     replyToId: replyTarget(chat, input.replyToId),
-    files,
     silent: input.silent,
+    ...messageContent(input, user),
   });
   return publishMessage(chat, user, row, input.clientId);
+}
+
+/** Text with files, or a sticker alone (its emoji becomes the text). */
+function messageContent(input: { text: string; fileIds: string[]; stickerId?: string | null }, user: UserRow) {
+  if (input.stickerId) {
+    const s = resolveSticker(input.stickerId);
+    return { text: s.emoji, files: [], kind: 'sticker' as const, sticker: s.sticker, extraId: s.packId };
+  }
+  return { text: input.text.trim(), files: loadOwnFiles(input.fileIds, user) };
 }
 
 /** The channel post whose comments are requested; throws unless comments are open. */
@@ -293,17 +306,24 @@ export function requirePost(chat: ChatRow, postId: number): MessageRow {
 function sendComment(
   chat: ChatRow,
   user: UserRow,
-  input: { text: string; replyToId?: number | null; fileIds: string[]; clientId?: string; threadId: number },
+  input: {
+    text: string;
+    replyToId?: number | null;
+    fileIds: string[];
+    clientId?: string;
+    threadId: number;
+    stickerId?: string | null;
+  },
 ) {
   const post = requirePost(chat, input.threadId);
   if (!getMember(chat.id, user.id) && !isAdmin(user)) throw forbidden(txt.errors.subscribeToComment);
-  const files = loadOwnFiles(input.fileIds, user);
+  const content = messageContent(input, user);
   let replyToId = input.replyToId ?? null;
   if (replyToId) {
     const r = getMessageRow(replyToId);
     if (!r || (r.thread_id !== post.id && r.id !== post.id)) replyToId = null;
   }
-  const row = insertMessage(chat, user, { text: input.text.trim(), replyToId, files, threadId: post.id });
+  const row = insertMessage(chat, user, { ...content, replyToId, threadId: post.id });
   const own = publishMessage(chat, user, row, input.clientId);
   postChanged(post.id);
   return own;
@@ -326,7 +346,14 @@ export function editMessage(messageId: number, user: UserRow, text: string) {
   const m = getMessageRow(messageId);
   if (!m) throw notFound(txt.errors.messageNotFound);
   if (m.kind === 'poll') throw forbidden(txt.errors.cannotEditPoll);
-  if (m.kind === 'service' || m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist' || m.forwarded_from_name) {
+  if (
+    m.kind === 'service' ||
+    m.kind === 'transfer' ||
+    m.kind === 'fund' ||
+    m.kind === 'checklist' ||
+    m.kind === 'sticker' ||
+    m.forwarded_from_name
+  ) {
     throw forbidden(txt.errors.cannotEditMessage);
   }
   const chat = requireView(m.chat_id, user);
@@ -395,7 +422,7 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
     const files = db
       .prepare('SELECT f.* FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE mf.message_id = ? ORDER BY position')
       .all(r.id) as FileRow[];
-    if (files.length && !tm.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
+    if ((files.length || r.kind === 'sticker') && !tm.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
     if (r.poll_id && !tm.canSendPolls) throw forbidden(txt.errors.pollsForbidden);
     let fwdId = r.forwarded_from_id;
     let fwdName = r.forwarded_from_name;
@@ -411,7 +438,14 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
       }
     }
     // a forwarded poll is the same poll: votes are shared, like in Telegram
-    const row = insertMessage(target, user, { text: r.text, files, fwdId, fwdName, pollId: r.poll_id });
+    const row = insertMessage(target, user, {
+      text: r.text,
+      files,
+      fwdId,
+      fwdName,
+      pollId: r.poll_id,
+      ...(r.kind === 'sticker' && r.sticker ? { kind: 'sticker' as const, sticker: r.sticker, extraId: r.extra_id } : {}),
+    });
     out.push(publishMessage(target, user, row));
   }
   return out;

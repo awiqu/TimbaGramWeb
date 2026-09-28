@@ -107,6 +107,7 @@ export function messagePreview(m: MessageDTO | null): string {
   if (m.transfer) return `💸 ${t.cards.coinsTitle}: ${m.transfer.amount} ТК`;
   if (m.fund) return `💰 ${m.fund.title}`;
   if (m.checklist) return `☑️ ${m.checklist.title}`;
+  if (m.kind === 'sticker') return t.stickers.preview(m.sticker?.emoji ?? m.text);
   if (m.text) return stripFormatting(m.text).replace(/\s+/g, ' ');
   const a = m.attachments;
   if (!a.length) return '';

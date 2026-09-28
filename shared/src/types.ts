@@ -1,7 +1,7 @@
 export type Role = 'owner' | 'admin' | 'member';
 export type ChatType = 'private' | 'group' | 'channel';
 export type FileKind = 'photo' | 'video' | 'file' | 'voice' | 'round';
-export type MessageKind = 'text' | 'media' | 'service' | 'poll' | 'transfer' | 'fund' | 'checklist';
+export type MessageKind = 'text' | 'media' | 'service' | 'poll' | 'transfer' | 'fund' | 'checklist' | 'sticker';
 
 export interface UserDTO {
   id: number;
@@ -183,6 +183,41 @@ export interface MessageDTO {
   fund?: FundDTO;
   /** kind "checklist" */
   checklist?: ChecklistDTO;
+  /** kind "sticker"; the text holds its emoji */
+  sticker?: StickerDTO;
+}
+
+/**
+ * A sticker: one of the built-in ТимбаГрам smileys (id "tg:<key>", drawn by the client)
+ * or a picture from a user's pack (id = its number as a string, fileId = the square image).
+ */
+export interface StickerDTO {
+  id: string;
+  /** custom stickers: the image; null for the built-in ones */
+  fileId: string | null;
+  emoji: string;
+  /** the pack it came from; null for the built-in pack or when the pack is gone */
+  packId: number | null;
+}
+
+export interface StickerPackDTO {
+  id: number;
+  title: string;
+  /** the address part of the share link: /addstickers/<token> */
+  token: string;
+  owner: UserDTO | null;
+  /** the viewer made this pack and may edit it */
+  mine: boolean;
+  /** the pack is in the viewer's sticker panel */
+  added: boolean;
+  stickers: StickerDTO[];
+}
+
+/** The sticker panel: the viewer's own and added packs, in the order they were added. */
+export interface StickerPacksDTO {
+  packs: StickerPackDTO[];
+  /** how many packs the viewer made (Премиум: up to MAX_STICKER_PACKS) */
+  ownCount: number;
 }
 
 export interface ChatTransferDTO {

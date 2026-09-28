@@ -123,6 +123,8 @@ export const EV = {
   groupCallLeft: 'gcall:left',
   groupCallSignal: 'gcall:signal',
   groupCallMedia: 'gcall:media',
+  /** the user's sticker packs changed (another tab added or edited one) */
+  stickersUpdate: 'stickers:update',
   pvp: 'pvp:update',
 } as const;
 
@@ -131,3 +133,38 @@ export const CALL_RING_MS = 45_000;
 
 /** a group call is a mesh (everybody sends to everybody): more people would choke phones */
 export const GROUP_CALL_MAX = 10;
+
+/** Стикеры: packs a Премиум user may make, stickers in one pack */
+export const MAX_STICKER_PACKS = 10;
+export const MAX_STICKERS_PER_PACK = 120;
+export const STICKER_PACK_TITLE_MAX = 64;
+/** built-in ТимбаГрам smileys: the client draws them, messages store "tg:<key>" */
+export const BUILTIN_STICKER_PREFIX = 'tg:';
+export const BUILTIN_STICKERS: readonly { key: string; emoji: string }[] = [
+  { key: 'hi', emoji: '👋' },
+  { key: 'happy', emoji: '😊' },
+  { key: 'lol', emoji: '😂' },
+  { key: 'love', emoji: '😍' },
+  { key: 'wink', emoji: '😉' },
+  { key: 'cool', emoji: '😎' },
+  { key: 'kiss', emoji: '😘' },
+  { key: 'shy', emoji: '☺️' },
+  { key: 'tongue', emoji: '😜' },
+  { key: 'wow', emoji: '😮' },
+  { key: 'think', emoji: '🤔' },
+  { key: 'sad', emoji: '😢' },
+  { key: 'cry', emoji: '😭' },
+  { key: 'angry', emoji: '😡' },
+  { key: 'scared', emoji: '😱' },
+  { key: 'sleep', emoji: '😴' },
+  { key: 'party', emoji: '🥳' },
+  { key: 'like', emoji: '👍' },
+  { key: 'rich', emoji: '🤑' },
+  { key: 'star', emoji: '🤩' },
+  { key: 'facepalm', emoji: '🤦' },
+  { key: 'heart', emoji: '❤️' },
+  { key: 'dead', emoji: '😵' },
+  { key: 'ok', emoji: '👌' },
+];
+export const builtinSticker = (id: string) =>
+  id.startsWith(BUILTIN_STICKER_PREFIX) ? BUILTIN_STICKERS.find((s) => s.key === id.slice(BUILTIN_STICKER_PREFIX.length)) : undefined;

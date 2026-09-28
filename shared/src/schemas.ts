@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { LABEL_MAX } from './labels.js';
 import {
   BOOST_MAX,
+  STICKER_PACK_TITLE_MAX,
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
   AI_QUESTION_MAX,
@@ -105,8 +106,10 @@ export const sendMessageSchema = z
     silent: z.boolean().optional().default(false),
     /** schedule: send at this time (ms) instead of now */
     sendAt: z.number().int().positive().nullable().optional().default(null),
+    /** a sticker instead of text and files: "tg:<key>" or a custom sticker's number */
+    stickerId: z.string().max(64).nullable().optional().default(null),
   })
-  .refine((v) => v.text.trim().length > 0 || v.fileIds.length > 0, 'Пустое сообщение');
+  .refine((v) => v.text.trim().length > 0 || v.fileIds.length > 0 || !!v.stickerId, 'Пустое сообщение');
 
 export const editMessageSchema = z.object({
   text: z.string().max(MAX_MESSAGE_LENGTH),
@@ -481,4 +484,24 @@ export const adminLabelsSchema = z.object({
     .refine((r) => Object.keys(r).length <= 5000),
   /** сразу перезагрузить все открытые вкладки, чтобы новые надписи применились */
   reload: z.boolean().optional(),
+});
+
+export const stickerPackTitleSchema = z.object({
+  title: z.string().trim().min(1, 'Введите название пака').max(STICKER_PACK_TITLE_MAX),
+});
+
+/** one emoji (or a short emoji sequence) the sticker stands for */
+const stickerEmoji = z.string().trim().min(1, 'Выберите эмодзи').max(16);
+
+export const addStickerSchema = z.object({
+  fileId: z.string().min(1).max(64),
+  emoji: stickerEmoji,
+});
+
+export const editStickerSchema = z.object({
+  emoji: stickerEmoji.optional(),
+  /** a new picture */
+  fileId: z.string().min(1).max(64).optional(),
+  /** new place in the pack, 0-based */
+  position: z.number().int().min(0).optional(),
 });

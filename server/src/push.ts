@@ -66,6 +66,7 @@ function preview(m: MessageDTO): string {
   if (m.transfer) return txt.labels.transferPreview(m.transfer.amount);
   if (m.fund) return txt.labels.fundPreview(m.fund.title);
   if (m.checklist) return txt.labels.checklistPreview(m.checklist.title);
+  if (m.sticker) return txt.labels.sticker(m.sticker.emoji);
   if (m.text) {
     const text = stripFormatting(m.text);
     return text.length > 200 ? `${text.slice(0, 200)}…` : text;

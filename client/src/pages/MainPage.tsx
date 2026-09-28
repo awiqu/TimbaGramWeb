@@ -9,6 +9,7 @@ import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
 import ChatView from '../components/ChatView';
 import InfoPanel from '../components/InfoPanel';
 import Sidebar from '../components/Sidebar';
+import { StickerPackHost, openStickerPack } from '../components/Stickers';
 import { PvpInvitePopup } from '../components/Pvp';
 import { openMatch } from '../lib/pvp';
 import { Avatar, Modal } from '../components/ui';
@@ -121,6 +122,14 @@ export default function MainPage() {
       });
   }, [location.pathname, navigate]);
 
+  // /addstickers/<token>: a shared sticker pack
+  useEffect(() => {
+    const m = matchPath('/addstickers/:token', location.pathname);
+    if (!m) return;
+    openStickerPack({ kind: 'token', token: m.params.token! });
+    navigate('/', { replace: true });
+  }, [location.pathname, navigate]);
+
   const joinMatch = matchPath('/join/:token', location.pathname);
   const callMatch = matchPath('/call/:token', location.pathname);
 
@@ -144,6 +153,7 @@ export default function MainPage() {
       {adminOpen && <AdminPanel />}
       {joinMatch && <JoinModal token={joinMatch.params.token!} />}
       {callMatch && <JoinCallModal token={callMatch.params.token!} />}
+      <StickerPackHost chatId={chatId} threadId={threadId} />
     </div>
       <CallScreen />
       <GroupCallScreen />

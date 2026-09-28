@@ -10,9 +10,10 @@ import type {
   PollDTO,
   Privacy,
   ReactionDTO,
+  StickerDTO,
   UserDTO,
 } from '@timba/shared';
-import { ADMIN_USERNAME } from '@timba/shared';
+import { ADMIN_USERNAME, BUILTIN_STICKER_PREFIX } from '@timba/shared';
 import { db } from './db.js';
 import { isOnline } from './realtime.js';
 import { txt } from './strings.js';
@@ -68,8 +69,10 @@ export interface MessageRow {
   created_at: number;
   silent: number;
   expires_at: number | null;
-  /** transfer / fund / checklist id for those kinds */
+  /** transfer / fund / checklist id for those kinds; the pack of a custom sticker */
   extra_id: number | null;
+  /** kind "sticker": "tg:<key>" or the image's file id */
+  sticker: string | null;
 }
 
 export interface PollRow {
@@ -398,6 +401,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
   const transfers = transfersDTO(extraIds('transfer'));
   const funds = fundsDTO(extraIds('fund'));
   const checklists = checklistsDTO(extraIds('checklist'));
+  const livePacks = existingPacks(extraIds('sticker'));
 
   return rows.map((r) => {
     let replyTo: MessageDTO['replyTo'] = null;
@@ -415,7 +419,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
             : su
               ? displayName(su)
               : txt.labels.deletedAccount,
-          text: rep.text || (pollQ ? txt.labels.pollPreview(pollQ) : replyAtt.get(rep.id) ? txt.labels.media : ''),
+          text: rep.kind === 'sticker' ? txt.labels.sticker(rep.text) : rep.text || (pollQ ? txt.labels.pollPreview(pollQ) : replyAtt.get(rep.id) ? txt.labels.media : ''),
           kind: rep.kind,
           deleted: false,
         };
@@ -458,6 +462,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       ...(r.kind === 'transfer' && r.extra_id && transfers.has(r.extra_id) ? { transfer: transfers.get(r.extra_id) } : {}),
       ...(r.kind === 'fund' && r.extra_id && funds.has(r.extra_id) ? { fund: funds.get(r.extra_id) } : {}),
       ...(r.kind === 'checklist' && r.extra_id && checklists.has(r.extra_id) ? { checklist: checklists.get(r.extra_id) } : {}),
+      ...(r.kind === 'sticker' && r.sticker ? { sticker: messageSticker(r, livePacks) } : {}),
       ...(r.expires_at ? { expiresAt: r.expires_at } : {}),
     };
   });
@@ -553,4 +558,25 @@ export function checklistsDTO(ids: number[]): Map<number, ChecklistDTO> {
       },
     ]),
   );
+}
+
+// ---------- stickers ----------
+
+function existingPacks(ids: number[]): Set<number> {
+  if (!ids.length) return new Set();
+  const uniq = [...new Set(ids)];
+  return new Set(
+    (db.prepare(`SELECT id FROM sticker_packs WHERE id IN (${ph(uniq.length)})`).all(...uniq) as { id: number }[]).map((r) => r.id),
+  );
+}
+
+/** The sticker of a message; its pack is only offered while it still exists. */
+function messageSticker(r: MessageRow, livePacks: Set<number>): StickerDTO {
+  const builtin = r.sticker!.startsWith(BUILTIN_STICKER_PREFIX);
+  return {
+    id: builtin ? r.sticker! : `f:${r.sticker}`,
+    fileId: builtin ? null : r.sticker,
+    emoji: r.text,
+    packId: r.extra_id && livePacks.has(r.extra_id) ? r.extra_id : null,
+  };
 }

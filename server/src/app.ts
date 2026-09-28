@@ -26,6 +26,7 @@ import folderRoutes from './routes/folders.js';
 import messageRoutes from './routes/messages.js';
 import pushRoutes from './routes/push.js';
 import pwaRoutes from './routes/pwa.js';
+import stickerRoutes from './routes/stickers.js';
 import userRoutes from './routes/users.js';
 import { resetPushCache } from './push.js';
 import { resetSettingsCache } from './settings.js';
@@ -81,6 +82,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(callRoutes);
   await app.register(supportRoutes);
   await app.register(notificationRoutes);
+  await app.register(stickerRoutes);
   await app.register(pvpRoutes);
   startPvpTimer();
   app.addHook('onClose', async () => stopPvpTimer());

@@ -42,6 +42,8 @@ export type SidebarView =
   | 'premium'
   | 'games'
   | 'casino'
+  | 'stickers'
+  | 'stickerPack'
   | 'pvp'
   | 'pvpMatch'
   | 'support'
