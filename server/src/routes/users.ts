@@ -1,5 +1,5 @@
 import type { UserProfileDTO } from '@timba/shared';
-import { EV } from '@timba/shared';
+import { EV, normalizePhone } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { db, now } from '../db.js';
@@ -15,6 +15,7 @@ import {
   userDTO,
   userDTOFor,
   usersByIds,
+  visiblePhone,
 } from '../serialize.js';
 import { chatDTO } from '../services/chats.js';
 import { intParam } from '../util.js';
@@ -29,13 +30,17 @@ export default async function userRoutes(app: FastifyInstance) {
     const q = (req.query.q ?? '').trim().replace(/^@/, '');
     if (!q) return { users: [], groups: [] };
     const like = escapeLike(q);
-    const users = db
+    // a whole phone number finds its owner, like in Telegram (whatever the number's visibility)
+    const phone = /^[\d\s()+\-.]{7,}$/.test(q) ? normalizePhone(q) : '';
+    const byPhone = phone.length >= 11 ? (db.prepare('SELECT * FROM users WHERE phone = ? AND is_banned = 0').get(phone) as UserRow | undefined) : undefined;
+    const found = db
       .prepare(
         `SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND (
            username LIKE @prefix ESCAPE '\\' OR (first_name || ' ' || last_name) LIKE @any ESCAPE '\\')
          ORDER BY CASE WHEN username = @q THEN 0 ELSE 1 END, username LIMIT 20`,
       )
       .all({ prefix: `${like}%`, any: `%${like}%`, q }) as UserRow[];
+    const users = byPhone ? [byPhone, ...found.filter((u) => u.id !== byPhone.id)] : found;
     const groups = db
       .prepare(
         `SELECT * FROM chats WHERE type IN ('group', 'channel') AND is_public = 1 AND (
@@ -51,7 +56,7 @@ export default async function userRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/users/:id', async (req): Promise<UserProfileDTO> => {
     const u = getUserRow(intParam(req.params.id));
     if (!u) throw notFound(txt.errors.userNotFound);
-    return { ...userDTOFor(u, req.auth.user.id), blockedByMe: isBlockedBy(req.auth.user.id, u.id) };
+    return { ...userDTOFor(u, req.auth.user.id), blockedByMe: isBlockedBy(req.auth.user.id, u.id), phone: visiblePhone(u, req.auth.user) };
   });
 
   /** After (un)blocking both sides see the change live: the private chat and the other user's profile. */

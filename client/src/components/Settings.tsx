@@ -23,7 +23,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ChatDTO } from '@timba/shared';
 import { del, get, patch, post, put } from '../lib/api';
-import { fullName, userAgentLabel } from '../lib/format';
+import { formatPhone, fullName, userAgentLabel } from '../lib/format';
 import { pickAndUploadPhoto } from '../lib/pick';
 import {
   currentSubscription,
@@ -184,17 +184,20 @@ function ProfileEdit() {
   const [lastName, setLastName] = useState(me.lastName);
   const [username, setUsername] = useState(me.username);
   const [bio, setBio] = useState(me.bio);
+  const [phone, setPhone] = useState(me.phone ? formatPhone(me.phone) : '');
   const [busy, setBusy] = useState(false);
   const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
 
-  const dirty = firstName !== me.firstName || lastName !== me.lastName || username !== me.username || bio !== me.bio;
+  const phoneDirty = phone.trim() !== (me.phone ? formatPhone(me.phone) : '');
+  const dirty = firstName !== me.firstName || lastName !== me.lastName || username !== me.username || bio !== me.bio || phoneDirty;
 
   async function save(extra: Record<string, unknown> = {}) {
     setBusy(true);
     try {
-      const updated = await patch<MeDTO>('/api/me', { firstName, lastName, username, bio, ...extra });
+      const updated = await patch<MeDTO>('/api/me', { firstName, lastName, username, bio, ...(phoneDirty ? { phone: phone.trim() } : {}), ...extra });
       setMe(updated);
+      setPhone(updated.phone ? formatPhone(updated.phone) : '');
       toast(t.settings.profileSaved);
     } catch (e) {
       toastError(e);
@@ -246,6 +249,12 @@ function ProfileEdit() {
             onChange={(e) => setUsername(e.target.value.replace(/^@/, '').replace(/\s/g, ''))}
           />
         </div>
+      </label>
+      <label className="field">
+        <span>{t.settings.phone}</span>
+        <input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+7 900 000-00-00" maxLength={32} />
+        {!me.phone && <small className="phone-hint warn">{t.settings.phoneMissing}</small>}
+        <small className="muted-text">{t.settings.phoneHint}</small>
       </label>
       <label className="field">
         <span>{t.settings.bio}</span>
@@ -459,6 +468,7 @@ function PrivacySettings() {
     ['lastSeen', t.privacy.lastSeen, t.privacy.lastSeenHint],
     ['avatar', t.privacy.avatar, t.privacy.avatarHint],
     ['groupInvites', t.privacy.groupInvites, t.privacy.groupInvitesHint],
+    ['phone', t.privacy.phone, t.privacy.phoneHint],
   ];
 
   return (

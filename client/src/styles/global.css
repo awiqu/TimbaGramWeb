@@ -4505,3 +4505,11 @@ button.info-row:hover,
   color: #fff;
   background: var(--accent);
 }
+
+.phone-hint {
+  color: var(--text-2);
+  line-height: 1.35;
+}
+.phone-hint.warn {
+  color: #e8a33d;
+}

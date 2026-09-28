@@ -15,6 +15,9 @@ export default function AuthPage() {
   const [password2, setPassword2] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [phone, setPhone] = useState('');
+  /** asked once "continue without a number?" */
+  const [phoneNag, setPhoneNag] = useState(false);
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,12 +32,17 @@ export default function AuthPage() {
       setError(t.auth.passwordsMismatch);
       return;
     }
+    if (mode === 'register' && !phone.trim() && !phoneNag) {
+      setPhoneNag(true);
+      document.querySelector<HTMLInputElement>('input[name="phone"]')?.focus();
+      return;
+    }
     setBusy(true);
     try {
       const body =
         mode === 'login'
           ? { username, password }
-          : { username, password, firstName: firstName.trim(), lastName: lastName.trim() };
+          : { username, password, firstName: firstName.trim(), lastName: lastName.trim(), phone: phone.trim() };
       const me = await post<MeDTO>(mode === 'login' ? '/api/auth/login' : '/api/auth/register', body);
       setMe(me);
       useStore.setState({ phase: 'main' });
@@ -103,6 +111,25 @@ export default function AuthPage() {
 
         {mode === 'register' && (
           <label className="field">
+            <span>{t.auth.phone}</span>
+            <input
+              name="phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+7 900 000-00-00"
+              maxLength={32}
+            />
+            <small className={`phone-hint${phoneNag && !phone.trim() ? ' warn' : ''}`}>
+              {phoneNag && !phone.trim() ? t.auth.phoneNag : t.auth.phoneHint}
+            </small>
+          </label>
+        )}
+
+        {mode === 'register' && (
+          <label className="field">
             <span>{t.auth.repeatPassword}</span>
             <input
               type={show ? 'text' : 'password'}
@@ -117,7 +144,7 @@ export default function AuthPage() {
         {error && <div className="form-error">{error}</div>}
 
         <button className="btn primary block" disabled={busy}>
-          {busy ? '…' : mode === 'login' ? t.auth.login : t.auth.register}
+          {busy ? '…' : mode === 'login' ? t.auth.login : phoneNag && !phone.trim() ? t.auth.registerNoPhone : t.auth.register}
         </button>
 
         {mode === 'login' ? (

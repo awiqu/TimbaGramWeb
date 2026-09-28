@@ -398,6 +398,11 @@ const migrations: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // v12: phone numbers (optional, unverified: nobody offers free SMS without paperwork)
+  `
+  ALTER TABLE users ADD COLUMN phone TEXT;
+  CREATE UNIQUE INDEX idx_users_phone ON users(phone) WHERE phone IS NOT NULL;
+  `,
 ];
 
 export function initDb(file: string): DB {

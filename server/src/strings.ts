@@ -164,6 +164,7 @@ export const txt = {
     adminOnly: 'Только для администратора',
     registrationClosed: 'Регистрация закрыта',
     usernameTaken: 'Это имя пользователя уже занято',
+    phoneTaken: 'Этот номер телефона уже привязан к другому аккаунту',
     invalidCredentials: 'Неверное имя пользователя или пароль',
     adminUsernameLocked: 'Имя пользователя администратора изменить нельзя',
     wrongPassword: 'Неверный текущий пароль',

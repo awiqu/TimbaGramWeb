@@ -31,11 +31,33 @@ export const usernameSchema = z
 export const passwordSchema = z.string().min(6, 'Пароль минимум 6 символов').max(128);
 const nameSchema = z.string().trim().max(64);
 
+/**
+ * A phone number in any usual spelling ("8 (921) 123-45-67", "+7 921 1234567") becomes "+79211234567".
+ * An empty string means "no number".
+ */
+export function normalizePhone(input: string): string {
+  let digits = input.replace(/[^\d]/g, '');
+  if (!digits) return '';
+  // Russian numbers written with a leading 8 or without the country code
+  if (digits.length === 11 && digits.startsWith('8') && !input.trim().startsWith('+')) digits = `7${digits.slice(1)}`;
+  else if (digits.length === 10 && digits.startsWith('9')) digits = `7${digits}`;
+  return `+${digits}`;
+}
+
+export const phoneSchema = z
+  .string()
+  .trim()
+  .max(32)
+  .refine((v) => !v || /^[\d\s()+\-.]+$/.test(v), 'Номер телефона: только цифры, пробелы, скобки, дефисы и +')
+  .transform(normalizePhone)
+  .refine((v) => !v || (v.length >= 11 && v.length <= 16), 'Проверьте номер телефона: не хватает или слишком много цифр');
+
 export const registerSchema = z.object({
   username: usernameSchema,
   password: passwordSchema,
   firstName: nameSchema.optional().default(''),
   lastName: nameSchema.optional().default(''),
+  phone: phoneSchema.optional().default(''),
 });
 
 export const loginSchema = z.object({
@@ -49,6 +71,7 @@ export const updateProfileSchema = z.object({
   lastName: nameSchema.optional(),
   bio: z.string().trim().max(200).optional(),
   avatarFileId: z.string().max(64).nullable().optional(),
+  phone: phoneSchema.optional(),
 });
 
 export const changePasswordSchema = z.object({
@@ -130,6 +153,7 @@ export const privacySchema = z.object({
   lastSeen: privacyValue.optional(),
   avatar: privacyValue.optional(),
   groupInvites: privacyValue.optional(),
+  phone: privacyValue.optional(),
 });
 
 export const folderSchema = z.object({

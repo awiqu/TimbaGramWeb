@@ -152,3 +152,10 @@ export function userAgentLabel(ua: string) {
               : t.format.browser;
   return `${br}, ${os}`;
 }
+
+/** "+79211234567" → "+7 921 123-45-67"; other countries: "+" and groups of digits. */
+export function formatPhone(phone: string): string {
+  const d = phone.replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('7')) return `+7 ${d.slice(1, 4)} ${d.slice(4, 7)}-${d.slice(7, 9)}-${d.slice(9)}`;
+  return `+${d.replace(/(\d{3})(?=\d{4,})/g, '$1 ')}`;
+}

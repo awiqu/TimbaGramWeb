@@ -1373,3 +1373,39 @@ describe('branding', () => {
     await admin.req('PUT', '/api/admin/settings', { appName: 'TimbaGram' });
   });
 });
+
+describe('phone numbers', () => {
+  it('stores an optional number, hides it by privacy and finds users by it', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      remoteAddress: '10.77.0.1',
+      payload: { username: 'phone_a', password: 'secret123', phone: '8 (921) 123-45-67' },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(JSON.parse(r.body).phone).toBe('+79211234567');
+    const a = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
+    const b = await register('phone_b');
+
+    // the same number twice, garbage
+    const dup = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      remoteAddress: '10.77.0.2',
+      payload: { username: 'phone_c', password: 'secret123', phone: '+7 921 1234567' },
+    });
+    expect(dup.statusCode).toBe(409);
+    expect((await b.req('PATCH', '/api/me', { phone: '12' })).status).toBe(400);
+    expect((await b.req('PATCH', '/api/me', { phone: 'abc' })).status).toBe(400);
+
+    // hidden by default, found by the whole number
+    expect((await b.req('GET', `/api/users/${a.id}`)).body.phone).toBeNull();
+    expect((await b.req('GET', '/api/search?q=' + encodeURIComponent('+7 921 123 45 67'))).body.users[0].id).toBe(a.id);
+    await a.req('PUT', '/api/me/privacy', { phone: 'everybody' });
+    expect((await b.req('GET', `/api/users/${a.id}`)).body.phone).toBe('+79211234567');
+
+    // cleared
+    expect((await a.req('PATCH', '/api/me', { phone: '' })).body.phone).toBeNull();
+    expect((await b.req('PATCH', '/api/me', { phone: '9211234567' })).body.phone).toBe('+79211234567');
+  });
+});

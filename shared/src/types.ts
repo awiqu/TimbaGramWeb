@@ -23,6 +23,8 @@ export type BotKind = 'support' | 'bank';
 export interface UserProfileDTO extends UserDTO {
   /** the viewer blocked this user */
   blockedByMe: boolean;
+  /** "+79211234567"; null when there is none or the owner hides it */
+  phone: string | null;
 }
 
 export type LastSeenApprox = 'recently' | 'week' | 'month' | 'long';
@@ -32,6 +34,8 @@ export interface Privacy {
   lastSeen: PrivacyValue;
   avatar: PrivacyValue;
   groupInvites: PrivacyValue;
+  /** who sees the phone number in the profile */
+  phone: PrivacyValue;
 }
 
 export interface MeDTO extends UserDTO {
@@ -40,6 +44,7 @@ export interface MeDTO extends UserDTO {
   impersonator: string | null;
   prefs: Prefs;
   privacy: Privacy;
+  phone: string | null;
 }
 
 export interface Prefs {

@@ -37,6 +37,10 @@ import { botSay } from '../services/support.js';
 import { parse } from '../util.js';
 import { txt } from '../strings.js';
 
+function phoneTaken(phone: string, exceptId = 0) {
+  return !!db.prepare('SELECT 1 FROM users WHERE phone = ? AND id != ?').get(phone, exceptId);
+}
+
 export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>): MeDTO {
   const impersonator = session?.impersonator_id ? getUserRow(session.impersonator_id) : undefined;
   return {
@@ -45,6 +49,7 @@ export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>)
     impersonator: impersonator?.username ?? null,
     prefs: JSON.parse(u.prefs || '{}'),
     privacy: parsePrivacy(u),
+    phone: u.phone,
   };
 }
 
@@ -79,9 +84,10 @@ export default async function authRoutes(app: FastifyInstance) {
     if (body.username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(body.username)) {
       throw conflict(txt.errors.usernameTaken, 'username_taken');
     }
+    if (body.phone && phoneTaken(body.phone)) throw conflict(txt.errors.phoneTaken, 'phone_taken');
     const res = db
-      .prepare('INSERT INTO users (username, first_name, last_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(body.username, body.firstName, body.lastName, await hashPassword(body.password), now());
+      .prepare('INSERT INTO users (username, first_name, last_name, password_hash, created_at, phone) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(body.username, body.firstName, body.lastName, await hashPassword(body.password), now(), body.phone || null);
     const user = getUserRow(Number(res.lastInsertRowid))!;
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
     openBankAccount(user);
@@ -139,6 +145,10 @@ export default async function authRoutes(app: FastifyInstance) {
       }
     }
     if (body.avatarFileId) requireOwnPhoto(body.avatarFileId, user);
+    if (body.phone !== undefined) {
+      if (body.phone && phoneTaken(body.phone, user.id)) throw conflict(txt.errors.phoneTaken, 'phone_taken');
+      db.prepare('UPDATE users SET phone = ? WHERE id = ?').run(body.phone || null, user.id);
+    }
     db.prepare(
       `UPDATE users SET username = COALESCE(?, username), first_name = COALESCE(?, first_name),
        last_name = COALESCE(?, last_name), bio = COALESCE(?, bio),

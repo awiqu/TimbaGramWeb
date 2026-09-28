@@ -33,7 +33,7 @@ import { useNavigate } from 'react-router-dom';
 import { del, fileUrl, get, patch, post, put } from '../lib/api';
 import { startCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
-import { chatMembersLabel, duration, fullName, lastSeen } from '../lib/format';
+import { chatMembersLabel, duration, formatPhone, fullName, lastSeen } from '../lib/format';
 import { openBankTransfer, setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
 import {
   AddMembersModal,
@@ -206,6 +206,15 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               <small>{t.info.usernameLabel}</small>
             </div>
           </button>
+          {user?.phone && (
+            <button className="info-row" onClick={async () => toast((await copyText(user.phone!)) ? t.info.phoneCopied : t.common.copyFailed)}>
+              <Phone size={22} />
+              <div>
+                <div>{formatPhone(user.phone)}</div>
+                <small>{t.info.phone}</small>
+              </div>
+            </button>
+          )}
           {u.bio && (
             <div className="info-row">
               <Info size={22} />
