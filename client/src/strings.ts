@@ -1105,7 +1105,6 @@ export const t = {
       casino: () => 'Казино',
     } as Record<string, (peer: string | null) => string>,
     sendTo: 'Перевести ТимбаКоины',
-    openBank: 'Открыть ТимбаКоины',
   },
 
   premium: {
@@ -1355,8 +1354,13 @@ export const t = {
 
   support: {
     button: 'Поддержка',
-    badge: 'Поддержка',
-    bankBadge: 'ТимбаКоины',
+  },
+
+  /** уведомления банка и поддержки (раньше приходили от аккаунтов «ТимбаКоины» и «Поддержка») */
+  notify: {
+    title: 'Уведомления',
+    supportTitle: 'Уведомления поддержки',
+    empty: 'Уведомлений пока нет',
   },
 
   iosInstall: {

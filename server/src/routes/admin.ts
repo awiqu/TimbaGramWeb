@@ -48,7 +48,7 @@ import {
 import { broadcastChat, deleteChat, getOrCreatePrivate } from '../services/chats.js';
 import { closeAccount } from '../bank/bank.js';
 import { announcePremium, createPromo, cutPremium, deletePromo, extendPremium, listPromos, removePremium, setPremiumUntil } from '../premium.js';
-import { botSay } from '../services/support.js';
+import { notify as sendNotification } from '../notifications.js';
 import { uploadsBytes } from '../services/files.js';
 import { insertMessage, listMessages, publishMessage, sendMessage } from '../services/messages.js';
 import { appStatus, getSettings, updateSettings } from '../settings.js';
@@ -58,7 +58,6 @@ import { labelsDTO, serverLabelDefaults, updateLabels } from '../labels.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { botUser, seedBots } from '../bots.js';
 import { customLogoPath, resetIconCache } from './pwa.js';
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -86,7 +85,6 @@ function requireUser(id: unknown): UserRow {
 function requireTarget(id: unknown): UserRow {
   const u = requireUser(id);
   if (isAdmin(u)) throw forbidden(txt.errors.cannotTouchAdmin);
-  if (u.bot) throw forbidden(txt.errors.botAccount);
   return u;
 }
 
@@ -284,7 +282,6 @@ export default async function adminRoutes(app: FastifyInstance) {
   /** ТимбаГрам Премиум: give, extend, make it endless, set or cut its end, or take it away. */
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/premium', async (req) => {
     const u = requireUser(req.params.id);
-    if (u.bot) throw forbidden(txt.errors.botAccount);
     const { action, days, until: at, notify } = parse(adminPremiumSchema, req.body);
     const had = isPremium(u);
     let until: number | null = null;
@@ -298,7 +295,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     announcePremium(u.id);
     if (notify !== false && u.id !== req.auth.user.id) {
       const when = until && txt.premium.until(until);
-      botSay('bank', u, !when ? txt.premium.removed : had ? txt.premium.changed(when) : txt.premium.given(when));
+      sendNotification('bank', u.id, !when ? txt.premium.removed : had ? txt.premium.changed(when) : txt.premium.given(when));
     }
     return { premiumUntil: until };
   });
@@ -468,15 +465,9 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   app.put('/api/admin/settings', async (req) => {
     const { forceReload, ...patch } = parse(adminSettingsSchema, req.body);
-    const oldName = getSettings().appName;
     updateSettings({ ...patch, ...(forceReload ? { buildId: getSettings().buildId + 1 } : {}) });
     const status = appStatus();
     toAll(EV.appStatus, status);
-    // "Поддержка <name>" follows the new name
-    if (status.appName !== oldName) {
-      seedBots();
-      toAll(EV.userUpdate, userDTO(botUser('support')));
-    }
     if (status.maintenance) {
       const admin = db.prepare('SELECT id FROM users WHERE username = ?').get(ADMIN_USERNAME) as { id: number } | undefined;
       await disconnectAllExcept(new Set(admin ? [admin.id] : []));

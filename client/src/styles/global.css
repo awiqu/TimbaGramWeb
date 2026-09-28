@@ -3605,18 +3605,6 @@ button.info-row:hover,
   font: inherit;
 }
 
-/* built-in accounts: "Поддержка" instead of "в сети" */
-.bot-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 8px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
 /* ================= iOS: add to home screen ================= */
 .ios-hint-backdrop {
   position: fixed;
@@ -6967,6 +6955,40 @@ button.contact-row:hover {
   .labels-tools {
     top: -12px;
   }
+}
+
+/* ================= bank and support notifications ================= */
+.coins-menu .badge {
+  margin-left: auto;
+}
+.notify-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.notify-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--hover);
+  overflow-wrap: anywhere;
+}
+.notify-item.unread {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.notify-item > small {
+  align-self: flex-end;
+}
+.notify-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 48px 16px;
+  text-align: center;
 }
 
 /* ТимбаГрам Премиум: promo code */

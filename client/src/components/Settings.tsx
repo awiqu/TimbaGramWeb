@@ -52,7 +52,9 @@ import { GamesHome } from './games/Games';
 import { CasinoHome } from './Casino';
 import { PremiumBadge, PremiumScreen, PremiumStar } from './Premium';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
+import { useNotificationsUnread } from '../lib/notifications';
 import { refreshSupportBadge, useSupport } from '../lib/support';
+import { NotificationList } from './NotificationList';
 import { useBankUnread } from './Tabs';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { logoUrl } from '../lib/branding';
@@ -67,6 +69,8 @@ export default function Settings() {
     bankTransfer: 'pupsobank',
     bankAi: 'pupsobank',
     bankHistory: 'pupsobank',
+    bankNotifications: 'pupsobank',
+    supportNotifications: 'support',
     supportNew: 'support',
     supportTicket: 'support',
   };
@@ -84,6 +88,8 @@ export default function Settings() {
     bankTransfer: t.bank.transferTitle,
     bankAi: t.bank.aiTitle,
     bankHistory: t.bank.history,
+    bankNotifications: t.notify.title,
+    supportNotifications: t.notify.supportTitle,
     premium: t.premium.title,
     games: t.games.title,
     casino: t.casino.title,
@@ -123,12 +129,14 @@ export default function Settings() {
         {view === 'bankTransfer' && <BankTransfer />}
         {view === 'bankAi' && <BankAi />}
         {view === 'bankHistory' && <BankHistoryView />}
+        {view === 'bankNotifications' && <NotificationList kind="bank" />}
         {view === 'premium' && <PremiumScreen />}
         {view === 'games' && <GamesHome />}
         {view === 'casino' && <CasinoHome />}
         {view === 'support' && <SupportHome />}
         {view === 'supportNew' && <SupportNew />}
         {view === 'supportTicket' && <SupportTicket />}
+        {view === 'supportNotifications' && <NotificationList kind="support" />}
       </div>
     </>
   );
@@ -172,7 +180,7 @@ function Row({
 function SettingsHome() {
   const me = useStore((s) => s.me)!;
   const balance = useStore((s) => s.bank?.balance);
-  const unreadTickets = useSupport((s) => s.unread);
+  const unreadTickets = useSupport((s) => s.unread) + useNotificationsUnread('support');
   const adminBadge = useSupport((s) => s.adminBadge);
   const bankUnread = useBankUnread();
   const premium = useIsPremium();

@@ -256,7 +256,7 @@ export function CoinsModal({ chat, onClose, onSent }: { chat: ChatDTO; onClose: 
     if (!bank) void loadBank();
     if (chat.type !== 'private') {
       get<MemberDTO[]>(`/api/chats/${chat.id}/members`)
-        .then((list) => setMembers(list.map((m) => m.user).filter((u) => u.id !== meId && !u.bot)))
+        .then((list) => setMembers(list.map((m) => m.user).filter((u) => u.id !== meId)))
         .catch(toastError);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

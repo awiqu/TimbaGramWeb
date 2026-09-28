@@ -123,7 +123,7 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
             </span>
           </div>
 
-          {!u.bot && <PremiumAdmin user={u} onChanged={changed} />}
+          <PremiumAdmin user={u} onChanged={changed} />
 
           <div className="admin-action-grid">
             <button onClick={write}>
@@ -139,12 +139,10 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
               <MessagesSquare size={20} />
               <span>{t.admin.openChats}</span>
             </button>
-            {!u.bot && (
-              <button onClick={() => setDialog('bank')}>
-                <Banknote size={20} />
-                <span>{t.bank.title}</span>
-              </button>
-            )}
+            <button onClick={() => setDialog('bank')}>
+              <Banknote size={20} />
+              <span>{t.bank.title}</span>
+            </button>
             {!u.isAdmin && (
               <>
                 <button onClick={() => setDialog('impersonate')}>
