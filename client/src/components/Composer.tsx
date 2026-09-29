@@ -32,6 +32,7 @@ import {
   addPending,
   draftKey,
   dropPending,
+  feedKey,
   patchChat,
   rememberOwnClientId,
   replaceMessage,
@@ -47,6 +48,7 @@ import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPrevi
 import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
 import { t } from '../strings';
 import { StickerPanel, sendSticker } from './Stickers';
+import PhotoEditor from './PhotoEditor';
 
 interface Attachment {
   key: string;
@@ -93,6 +95,7 @@ export default function Composer({
   const [text, setText] = useState('');
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null);
+  const [editingPhoto, setEditingPhoto] = useState<Attachment | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [recordMode, setRecordModeState] = useState<RecordKind>(() => {
     try {
@@ -168,6 +171,15 @@ export default function Composer({
     const timer = setTimeout(() => setDraft(dKey, text), 300);
     return () => clearTimeout(timer);
   }, [text, dKey, editing]);
+  // leaving the chat within 300 ms of the last keystroke must not lose the end of the draft
+  const latest = useRef({ text, editing: !!editing });
+  latest.current = { text, editing: !!editing };
+  useEffect(
+    () => () => {
+      if (!latest.current.editing) setDraft(dKey, latest.current.text);
+    },
+    [dKey],
+  );
 
   useEffect(() => {
     if (editing) {
@@ -248,6 +260,24 @@ export default function Composer({
   }
 
   useImperativeHandle(ref, () => ({ addFiles, focus: () => taRef.current?.focus() }));
+
+  /** The photo editor saved a new picture: it replaces the old one and uploads again. */
+  function replaceAtt(a: Attachment, file: File) {
+    a.upload?.abort();
+    if (a.preview) URL.revokeObjectURL(a.preview);
+    const next: Attachment = {
+      key: `${Date.now()}-${Math.random()}`,
+      file,
+      asFile: false,
+      preview: URL.createObjectURL(file),
+      progress: 0,
+      result: null,
+      error: null,
+      upload: null,
+    };
+    setAtts((list) => list.map((x) => (x.key === a.key ? next : x)));
+    void startUpload(next);
+  }
 
   function removeAtt(a: Attachment) {
     a.upload?.abort();
@@ -495,7 +525,7 @@ export default function Composer({
       } else if (reply) onCancelReply();
     } else if (e.key === 'ArrowUp' && !text && !editing) {
       // edit last own message like in Telegram
-      const items = useStore.getState().messages[chat.id]?.items ?? [];
+      const items = useStore.getState().messages[feedKey(chat.id, threadId)]?.items ?? [];
       const own = [...items].reverse().find((m) => m.senderId === me.id && m.kind !== 'service' && !m.forwardedFrom && m.id > 0);
       if (own) {
         e.preventDefault();
@@ -574,6 +604,11 @@ export default function Composer({
               <button className="att-remove" onClick={() => removeAtt(a)} aria-label={t.composer.remove}>
                 <X size={14} />
               </button>
+              {a.preview && /^image\/(jpeg|png|webp)$/.test(a.file.type) && (
+                <button className="att-edit" onClick={() => setEditingPhoto(a)} aria-label={t.editor.open} title={t.editor.open}>
+                  <Pencil size={13} />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -721,6 +756,9 @@ export default function Composer({
           e.target.value = '';
         }}
       />
+      {editingPhoto && (
+        <PhotoEditor file={editingPhoto.file} onClose={() => setEditingPhoto(null)} onDone={(f) => replaceAtt(editingPhoto, f)} />
+      )}
       {attachMenu && (
         <ContextMenu
           x={attachMenu.x}

@@ -241,6 +241,21 @@ export const updateGroupSchema = z.object({
   commentsEnabled: z.boolean().optional(),
   /** seconds between messages of a member; 0 = off */
   slowMode: z.number().int().refine((v) => SLOW_MODE_OPTIONS.includes(v), 'Недопустимое значение').optional(),
+  /** public groups and channels: people send a request and an admin lets them in */
+  joinApproval: z.boolean().optional(),
+});
+
+export const createInviteSchema = z.object({
+  title: z.string().trim().max(32).default(''),
+  /** ms timestamp; null = forever */
+  expiresAt: z.number().int().positive().nullable().default(null),
+  /** how many people may join by it; null = unlimited */
+  usageLimit: z.number().int().min(1).max(99999).nullable().default(null),
+  approval: z.boolean().default(false),
+});
+
+export const decideRequestSchema = z.object({
+  approve: z.boolean(),
 });
 
 export const autoDeleteSchema = z.object({

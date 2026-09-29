@@ -24,6 +24,8 @@ export interface ChatRow {
   slow_mode: number;
   /** channels: extra subscribers added by the admin */
   boost_subscribers: number;
+  /** public chats: joining needs an admin's approval */
+  join_approval: number;
   created_at: number;
   last_activity_at: number;
 }

@@ -14,6 +14,13 @@ export const txt = {
   /** Язык для дат в служебных сообщениях */
   locale: 'ru-RU',
 
+  /** Пуш-уведомления о заявках на вступление */
+  joinRequests: {
+    newRequest: (who: string) => `${who} хочет вступить`,
+    approvedTitle: 'Заявка принята',
+    approved: (title: string) => `Вас приняли в «${title}»`,
+  },
+
   /** Служебные сообщения в группах. who / whom — имена пользователей. */
   service: {
     created: (who: string, title: string) => `${who} создал(а) группу «${title}»`,
@@ -23,6 +30,7 @@ export const txt = {
     left: (who: string) => `${who} покинул(а) группу`,
     joined: (who: string) => `${who} вступил(а) в группу`,
     joinedByLink: (who: string) => `${who} вступил(а) в группу по ссылке`,
+    requestApproved: (who: string, whom: string) => `${who} принял(а) заявку ${whom}`,
     kicked: (who: string, whom: string) => `${who} исключил(а) ${whom}`,
     banned: (who: string, whom: string, period: string) => `${who} заблокировал(а) ${whom} ${period}`,
     muted: (who: string, whom: string, period: string) => `${who} запретил(а) писать ${whom} ${period}`,
@@ -314,6 +322,10 @@ export const txt = {
     privateGroup: 'Группа приватная — нужна пригласительная ссылка',
     bannedInGroup: 'Вы заблокированы в этой группе',
     invalidInvite: 'Ссылка недействительна',
+    inviteExpired: 'Срок действия ссылки истёк или на неё уже вступило максимальное число людей',
+    requestNotFound: 'Заявка не найдена: её уже рассмотрели или отозвали',
+    statsForbidden: 'Статистика доступна только администраторам',
+    tooManyInvites: (n: number) => `Можно создать не больше ${n} ссылок`,
     cannotInvite: 'Нет права добавлять участников',
     memberNotFound: 'Участник не найден',
     cannotEditRights: 'Нельзя изменить права этого участника',

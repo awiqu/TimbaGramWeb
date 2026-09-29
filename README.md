@@ -32,6 +32,25 @@ data/     база timbagram.db и загруженные файлы (созда
 - Часовой пояс для служебных сообщений задаётся в `docker-compose.yml` (`TZ`).
 - Обновление: `git pull` / скопировать новые файлы → `docker compose up -d --build`.
 
+### Слабый сервер: образ собирает GitHub Actions
+
+Сборка на VPS с 1 ядром и 1 ГБ памяти занимает минут 15, поэтому образ собирается на серверах GitHub при каждом пуше в `main`
+(`.github/workflows/docker.yml`) и публикуется в приватный реестр `ghcr.io`. На сервере остаётся только скачать его.
+
+Один раз:
+1. На GitHub: **Settings → Developer settings → Personal access tokens → Tokens (classic)** → создайте токен с правом **`read:packages`**.
+2. На сервере войдите в реестр (токен вводится вместо пароля):
+   ```bash
+   echo ТОКЕН | docker login ghcr.io -u awiqu --password-stdin
+   ```
+
+Обновление после каждого пуша (когда во вкладке Actions зелёная галочка):
+```bash
+git pull            # только чтобы обновить docker-compose.yml, если он менялся
+docker compose pull && docker compose up -d
+```
+Если пакет создан, но `pull` пишет `denied`, откройте пакет на GitHub (Packages → timbagramweb → Package settings) и убедитесь, что репозиторий подключён.
+
 ### Без Docker
 ```bash
 npm ci

@@ -89,15 +89,18 @@ export function deleteScheduled(id: number, user: UserRow) {
   chatChanged(requireView(r.chat_id, user), user);
 }
 
-function deliver(r: ScheduledRow, user: UserRow) {
-  db.prepare('DELETE FROM scheduled_messages WHERE id = ?').run(r.id);
+/** `keepOnFail`: a manual "send now" that is refused (slow mode, blocked…) leaves the message waiting. */
+function deliver(r: ScheduledRow, user: UserRow, keepOnFail = false) {
+  if (!keepOnFail) db.prepare('DELETE FROM scheduled_messages WHERE id = ?').run(r.id);
   try {
-    return sendMessage(r.chat_id, user, {
+    const sent = sendMessage(r.chat_id, user, {
       text: r.text,
       replyToId: r.reply_to_id,
       fileIds: JSON.parse(r.file_ids) as string[],
       silent: !!r.silent,
     });
+    if (keepOnFail) db.prepare('DELETE FROM scheduled_messages WHERE id = ?').run(r.id);
+    return sent;
   } finally {
     const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(r.chat_id) as ChatRow | undefined;
     if (chat) chatChanged(chat, user);
@@ -106,7 +109,7 @@ function deliver(r: ScheduledRow, user: UserRow) {
 
 /** "Отправить сейчас". */
 export function sendScheduledNow(id: number, user: UserRow) {
-  return deliver(requireOwn(id, user), user);
+  return deliver(requireOwn(id, user), user, true);
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;

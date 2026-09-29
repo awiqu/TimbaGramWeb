@@ -21,6 +21,7 @@ export default function ForwardDialog({
   const chatsMap = useStore((s) => s.chats);
   const meId = useStore((s) => s.me?.id);
   const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const chats = useMemo(
     () =>
@@ -32,6 +33,9 @@ export default function ForwardDialog({
   );
 
   async function forward(toChatId: number) {
+    // a double click must not forward everything twice
+    if (busy) return;
+    setBusy(true);
     try {
       const list = await post<MessageDTO[]>('/api/messages/forward', { ids, fromChatId, toChatId });
       list.forEach((m) => addMessage(m, { fromSelf: true }));
@@ -41,6 +45,7 @@ export default function ForwardDialog({
       if (toChatId !== fromChatId) navigate(`/c/${toChatId}`);
     } catch (e) {
       toastError(e);
+      setBusy(false);
     }
   }
 

@@ -1,5 +1,5 @@
 import type { MessageSearchResult, ReaderDTO } from '@timba/shared';
-import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/shared';
+import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS, queryHashtags } from '@timba/shared';
 import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
@@ -98,17 +98,21 @@ const SEARCH_PAGE = 40;
 export function searchMessages(viewer: UserRow, q: string, opts: { chatId?: number; before?: number }): MessageSearchResult {
   const match = ftsQuery(q);
   if (!match) return { messages: [], hasMore: false };
+  // "#новости" finds the tag itself, not every "новости"
+  const tags = queryHashtags(q);
   if (opts.chatId) requireView(opts.chatId, viewer);
   const rows = db
     .prepare(
       `SELECT m.* FROM messages_fts f JOIN messages m ON m.id = f.rowid
        WHERE messages_fts MATCH @match AND m.id < @before AND m.thread_id IS NULL
+       ${tags.length ? 'AND tg_has_tags(m.text, @tags)' : ''}
        AND ${opts.chatId ? 'm.chat_id = @chat' : 'm.chat_id IN (SELECT chat_id FROM chat_members WHERE user_id = @viewer)'}
        AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)
        ORDER BY m.id DESC LIMIT @limit`,
     )
     .all({
       match,
+      ...(tags.length ? { tags: tags.join(' ') } : {}),
       before: opts.before ?? Number.MAX_SAFE_INTEGER,
       chat: opts.chatId ?? null,
       viewer: viewer.id,
@@ -446,6 +450,8 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
       pollId: r.poll_id,
       ...(r.kind === 'sticker' && r.sticker ? { kind: 'sticker' as const, sticker: r.sticker, extraId: r.extra_id } : {}),
     });
+    // "shares" in the statistics of the source chat
+    db.prepare('INSERT INTO message_shares (message_id, chat_id, user_id, at) VALUES (?, ?, ?, ?)').run(r.id, source.id, user.id, now());
     out.push(publishMessage(target, user, row));
   }
   return out;

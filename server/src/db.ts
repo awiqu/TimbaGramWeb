@@ -1,3 +1,4 @@
+import { HASHTAG_RE } from '@timba/shared';
 import Database from 'better-sqlite3';
 
 export type DB = Database.Database;
@@ -502,6 +503,47 @@ const migrations: string[] = [
     PRIMARY KEY (user_id, pack_id)
   );
   `,
+  // v19: invite links with a limit, a deadline and approval; join requests; statistics of groups and channels
+  `
+  ALTER TABLE chats ADD COLUMN join_approval INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE chat_invites (
+    token TEXT PRIMARY KEY,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    creator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    title TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER,
+    usage_limit INTEGER,
+    uses INTEGER NOT NULL DEFAULT 0,
+    approval INTEGER NOT NULL DEFAULT 0,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_chat_invites_chat ON chat_invites(chat_id, created_at);
+  CREATE TABLE join_requests (
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    invite_token TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, user_id)
+  );
+  CREATE INDEX idx_join_requests_user ON join_requests(user_id);
+  CREATE TABLE chat_member_log (
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    user_id INTEGER,
+    delta INTEGER NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_member_log ON chat_member_log(chat_id, at);
+  INSERT INTO chat_member_log (chat_id, user_id, delta, at)
+    SELECT m.chat_id, m.user_id, 1, m.joined_at FROM chat_members m JOIN chats c ON c.id = m.chat_id WHERE c.type != 'private';
+  CREATE TABLE message_shares (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    user_id INTEGER,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_message_shares ON message_shares(chat_id, message_id);
+  `,
 ];
 
 export function initDb(file: string): DB {
@@ -516,6 +558,16 @@ export function initDb(file: string): DB {
       db.pragma(`user_version = ${v + 1}`);
     })();
   }
+  // search by #hashtags: FTS drops the "#", so the exact tags are checked on the text (case-insensitive)
+  db.function('tg_has_tags', { deterministic: true }, (text: unknown, tags: unknown) => {
+    const have = new Set(String(text ?? '').toLowerCase().match(HASHTAG_RE) ?? []);
+    return String(tags ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .every((tag) => have.has(tag))
+      ? 1
+      : 0;
+  });
   return db;
 }
 

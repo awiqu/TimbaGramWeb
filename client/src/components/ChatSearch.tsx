@@ -12,18 +12,20 @@ import { t } from '../strings';
  */
 export default function ChatSearch({
   chatId,
+  initialQuery = '',
   onClose,
   onJump,
   onQuery,
   onDate,
 }: {
   chatId: number;
+  initialQuery?: string;
   onClose: () => void;
   onJump: (messageId: number) => void;
   onQuery: (q: string) => void;
   onDate: (ts: number) => void;
 }) {
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialQuery);
   const [ids, setIds] = useState<number[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [index, setIndex] = useState(0);
@@ -35,21 +37,28 @@ export default function ChatSearch({
     onQuery(query);
     if (!query) {
       setIds(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
+    // an answer to an older query is dropped
+    let stale = false;
     const timer = setTimeout(() => {
       get<MessageSearchResult>(`/api/chats/${chatId}/search?q=${encodeURIComponent(query)}`)
         .then((r) => {
+          if (stale) return;
           setIds(r.messages.map((m) => m.id));
           setHasMore(r.hasMore);
           setIndex(0);
           if (r.messages[0]) onJump(r.messages[0].id);
         })
-        .catch(toastError)
-        .finally(() => setLoading(false));
+        .catch((e) => !stale && toastError(e))
+        .finally(() => !stale && setLoading(false));
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, chatId]);
 
