@@ -8,6 +8,9 @@ x-dns: &dns
 
 services:
   timbagram:
+    # готовый образ собирает GitHub Actions (см. .github/workflows/docker.yml);
+    # `build` остаётся на случай локальной сборки: docker compose up -d --build
+    image: ghcr.io/awiqu/timbagramweb:latest
     build: .
     container_name: timbagram
     restart: unless-stopped
