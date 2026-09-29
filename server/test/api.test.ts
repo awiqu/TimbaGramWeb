@@ -1445,8 +1445,16 @@ describe('Казино', () => {
     for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) for (let c = 0; c < 7; c++) {
       rtp += ((w[a]! * w[b]! * w[c]!) / total ** 3) * slotsMultiplier([a, b, c]);
     }
-    expect(rtp).toBeGreaterThan(0.85);
-    expect(rtp).toBeLessThan(0.95);
+    expect(rtp).toBeGreaterThan(0.87);
+    expect(rtp).toBeLessThan(0.93);
+    // a pair counts on any two reels, not only on the first two
+    expect(slotsMultiplier([6, 0, 6])).toBe(10);
+    expect(slotsMultiplier([0, 6, 6])).toBe(10);
+    expect(slotsMultiplier([6, 6, 0])).toBe(10);
+    expect(slotsMultiplier([5, 1, 5])).toBe(5);
+    expect(slotsMultiplier([0, 1, 0])).toBe(0);
+    expect(slotsMultiplier([6, 6, 6])).toBe(777);
+    expect(slotsMultiplier([1, 2, 3])).toBe(0);
   });
 });
 

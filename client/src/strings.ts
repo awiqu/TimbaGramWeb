@@ -1252,7 +1252,7 @@ export const t = {
     spinning: 'Крутится…',
     won: (n: number) => `Выигрыш ${n.toLocaleString('ru-RU')} ТК! 🎉`,
     lost: 'Не повезло, попробуйте ещё',
-    slotsHint: 'Соберите три одинаковых символа',
+    slotsHint: 'Три одинаковых символа или пара редких',
     pickBet: 'Выберите, на что ставить',
     fell: (n: number) => `Выпало ${n}`,
     red: 'Красное',

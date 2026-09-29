@@ -1,5 +1,5 @@
 import type { CasinoResult, RouletteBet } from '@timba/shared';
-import { CASINO_MAX_BET, CASINO_MIN_BET, ROULETTE_RED, SLOT_SYMBOLS } from '@timba/shared';
+import { CASINO_MAX_BET, CASINO_MIN_BET, ROULETTE_RED, SLOT_PAIR, SLOT_SYMBOLS, SLOT_THREE } from '@timba/shared';
 import { Coins } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { post } from '../lib/api';
@@ -154,12 +154,17 @@ function Slots({ bet }: { bet: number }) {
           <span key={s}>
             {s}
             {s}
-            {s} ×{[8, 12, 20, 40, 80, 200, 777][i]}
+            {s} ×{SLOT_THREE[i]}
           </span>
         ))}
-        <span>🍒🍒 ×2</span>
-        <span>🍋🍋 ×1</span>
-        <span>🔔🔔 ⭐⭐ 💎💎 7️⃣7️⃣ ×2</span>
+        {SLOT_SYMBOLS.map((s, i) =>
+          SLOT_PAIR[i] ? (
+            <span key={`p${s}`}>
+              {s}
+              {s} ×{SLOT_PAIR[i]}
+            </span>
+          ) : null,
+        )}
       </div>
     </div>
   );

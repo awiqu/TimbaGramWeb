@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { CasinoResult, RouletteBet } from '@timba/shared';
-import { ROULETTE_RED, SLOT_SYMBOLS } from '@timba/shared';
+import { ROULETTE_RED, SLOT_PAIR, SLOT_SYMBOLS, SLOT_THREE } from '@timba/shared';
 import { forbidden } from '../errors.js';
 import { isPremium, type UserRow } from '../serialize.js';
 import { txt } from '../strings.js';
@@ -8,13 +8,11 @@ import { playRound } from './bank.js';
 
 /**
  * Казино ТимбаГрам Премиум: the server decides every spin and moves the coins in one step.
- * Slots return about 90% of the bets in the long run, the roulette is European (one zero).
+ * Slots return about 90% of the bets in the long run (checked by a test), the roulette is European (one zero).
  */
 
 /** symbol weights on a reel; the rarer the symbol, the bigger the win */
 const WEIGHTS = [30, 25, 20, 12, 8, 4, 1];
-/** three in a row pays bet × this */
-const THREE = [8, 12, 20, 40, 80, 200, 777];
 const TOTAL = WEIGHTS.reduce((a, b) => a + b, 0);
 
 function reel(): number {
@@ -28,10 +26,10 @@ function reel(): number {
 
 /** Multiplier for the three symbols, left to right. */
 export function slotsMultiplier([a, b, c]: number[]): number {
-  if (a === b && b === c) return THREE[a!]!;
-  // two of the same on the first reels: cherries and lemons return a little, the rare ones double
-  if (a === b) return a === 0 ? 2 : a === 1 ? 1 : a! >= 3 ? 2 : 0;
-  return 0;
+  if (a === b && b === c) return SLOT_THREE[a!]!;
+  // two of a kind count on any two reels (1+2, 2+3 or 1+3), not only on the first two
+  const pair = a === b || a === c ? a : b === c ? b : undefined;
+  return pair === undefined ? 0 : SLOT_PAIR[pair]!;
 }
 
 function requirePremium(u: UserRow) {

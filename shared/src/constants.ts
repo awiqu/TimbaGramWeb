@@ -76,6 +76,10 @@ export const CASINO_MIN_BET = 1;
 export const CASINO_MAX_BET = 10_000;
 /** slot symbols from the most common to the rarest */
 export const SLOT_SYMBOLS = ['🍒', '🍋', '🍇', '🔔', '⭐', '💎', '7️⃣'];
+/** three of the same symbol pay the bet × this, per symbol */
+export const SLOT_THREE = [8, 12, 20, 40, 80, 200, 777];
+/** two of the same symbol on any two reels pay the bet × this (0: nothing); the common ones pay nothing to keep ~90% back */
+export const SLOT_PAIR = [0, 0, 1, 1, 3, 5, 10];
 /** red numbers of the roulette; the rest but 0 are black */
 export const ROULETTE_RED = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
 export const AI_QUESTION_MAX = 1000;
