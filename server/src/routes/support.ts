@@ -27,8 +27,11 @@ export default async function supportRoutes(app: FastifyInstance) {
   /** Counters for the badges on "Настройки": answers in own tickets, and for the admin what waits for them. */
   app.get('/api/support/badge', { preHandler: requireAuth }, async (req) => {
     const unread = listTickets(req.auth.user).reduce((n, x) => n + x.unread, 0);
-    if (!isAdmin(req.auth.user)) return { unread, admin: 0 };
-    return { unread, admin: adminTicketBadge() + pendingTopups().length };
+    if (!isAdmin(req.auth.user)) return { unread, admin: 0, adminSupport: 0, adminTopups: 0 };
+    // the panel shows both parts on their own sections
+    const adminSupport = adminTicketBadge();
+    const adminTopups = pendingTopups().length;
+    return { unread, admin: adminSupport + adminTopups, adminSupport, adminTopups };
   });
 
   app.post('/api/support/tickets', { preHandler: requireAuth }, async (req) => {

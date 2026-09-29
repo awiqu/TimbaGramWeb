@@ -1761,8 +1761,11 @@ describe('support tickets', () => {
     await ticketsIdle();
     const note = (await admin.req('GET', '/api/notifications/support')).body[0].text;
     expect(note).toContain(`Новое обращение №${t1.id}`);
-    expect((await admin.req('GET', '/api/support/badge')).body.admin).toBeGreaterThan(0);
-    expect((await u.req('GET', '/api/support/badge')).body).toEqual({ unread: 1, admin: 0 });
+    const adminBadge = (await admin.req('GET', '/api/support/badge')).body;
+    expect(adminBadge.admin).toBeGreaterThan(0);
+    // the parts add up to the total, so each admin section can show its own number
+    expect(adminBadge.adminSupport + adminBadge.adminTopups).toBe(adminBadge.admin);
+    expect((await u.req('GET', '/api/support/badge')).body).toEqual({ unread: 1, admin: 0, adminSupport: 0, adminTopups: 0 });
 
     // automatic answers off: the ticket waits for the operator at once
     await admin.req('PUT', '/api/admin/settings', { supportBot: false });

@@ -31,6 +31,7 @@ import { API_BASE, del, fileUrl, get, post, put } from '../lib/api';
 import { logoUrl } from '../lib/branding';
 import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, nameColor, timeHM } from '../lib/format';
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
+import { refreshSupportBadge, useSupport } from '../lib/support';
 import AdminBank from './AdminBank';
 import AdminLabels from './AdminLabels';
 import { BoostModal } from './GroupModals';
@@ -320,6 +321,8 @@ export default function AdminPanel() {
   const [q, setQ] = useState('');
   const [recent, setRecent] = useState(readRecent);
   const narrow = useNarrow();
+  const adminSupport = useSupport((x) => x.adminSupport);
+  const adminTopups = useSupport((x) => x.adminTopups);
   const list = useMemo(sections, []);
   useEffect(() => setTab(target.tab), [target]);
 
@@ -348,6 +351,9 @@ export default function AdminPanel() {
 
   const hits = useMemo(() => searchSections(list, q), [list, q]);
   const groups = groupLabels();
+  // what waits for the admin: tickets in "Поддержка", payment checks in "ТимбаКоины"
+  const waiting: Partial<Record<AdminTab, number>> = { support: adminSupport, bank: adminTopups };
+  useEffect(() => refreshSupportBadge(), []);
   const row = (s: Section, key: string, sub?: string, anchor?: string) => (
     <button key={key} className={`admin-nav-row${!q && s.id === shown && !home ? ' on' : ''}`} onClick={() => open(s.id, anchor)}>
       <span className="admin-nav-icon" style={{ background: s.color }}>
@@ -357,6 +363,7 @@ export default function AdminPanel() {
         <b>{sub ?? s.label}</b>
         <small>{sub ? s.label : s.hint}</small>
       </span>
+      {!sub && !!waiting[s.id] && <span className="badge">{waiting[s.id]}</span>}
       <ChevronRight size={18} className="admin-nav-chevron" />
     </button>
   );

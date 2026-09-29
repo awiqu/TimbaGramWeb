@@ -19,6 +19,9 @@ interface SupportState {
   unread: number;
   /** the admin: tickets and top-ups waiting for them */
   adminBadge: number;
+  /** the parts of it, for the sections of the admin panel */
+  adminSupport: number;
+  adminTopups: number;
 }
 
 export const useSupport = create<SupportState>(() => ({
@@ -28,6 +31,8 @@ export const useSupport = create<SupportState>(() => ({
   adminOpen: null,
   unread: 0,
   adminBadge: 0,
+  adminSupport: 0,
+  adminTopups: 0,
 }));
 
 function merge(list: TicketDTO[] | null, ticket: TicketDTO) {
@@ -48,8 +53,8 @@ let badgeTimer: ReturnType<typeof setTimeout> | null = null;
 export function refreshSupportBadge() {
   if (badgeTimer) clearTimeout(badgeTimer);
   badgeTimer = setTimeout(() => {
-    get<{ unread: number; admin: number }>('/api/support/badge')
-      .then((b) => useSupport.setState({ unread: b.unread, adminBadge: b.admin }))
+    get<{ unread: number; admin: number; adminSupport: number; adminTopups: number }>('/api/support/badge')
+      .then((b) => useSupport.setState({ unread: b.unread, adminBadge: b.admin, adminSupport: b.adminSupport, adminTopups: b.adminTopups }))
       .catch(() => {});
   }, 400);
 }

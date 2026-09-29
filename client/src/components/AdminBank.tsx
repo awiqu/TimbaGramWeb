@@ -3,6 +3,7 @@ import { Coins, Infinity as InfinityIcon, RefreshCw, Search, Snowflake, Ticket, 
 import { useEffect, useState } from 'react';
 import { get, patch, post, put } from '../lib/api';
 import { dayLabel, fullName, timeHM } from '../lib/format';
+import { refreshSupportBadge } from '../lib/support';
 import { toast, toastError } from '../store';
 import { Avatar, Confirm, Modal, Spinner, Toggle } from './ui';
 import { t } from '../strings';
@@ -164,6 +165,7 @@ function TopupsCard({ onChanged }: { onChanged: () => void }) {
       await post(`/api/admin/bank/topups/${id}/${action}`);
       void load();
       onChanged();
+      refreshSupportBadge();
     } catch (e) {
       toastError(e);
     }
