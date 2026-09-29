@@ -45,10 +45,13 @@ export default function MainPage() {
   const threadId = threadMatch ? Number(threadMatch.params.postId) || undefined : undefined;
   const chatIdRef = useRef(chatId);
   chatIdRef.current = chatId;
+  // useNavigate() returns a new function on every route change: the socket must not follow it
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   useEffect(() => {
     setNavigation(
-      () => navigate('/', { replace: true }),
+      () => navigateRef.current('/', { replace: true }),
       () => chatIdRef.current,
     );
     setActiveChatGetter(() => chatIdRef.current);
@@ -58,12 +61,12 @@ export default function MainPage() {
     void loadAccounts();
     // the admin signed in as somebody else must not take over their push notifications
     if (!useStore.getState().me?.impersonator) void registerServiceWorker().then(() => syncPush());
-    const offNav = onServiceWorkerNavigate((url) => navigate(url));
+    const offNav = onServiceWorkerNavigate((url) => navigateRef.current(url));
     return () => {
       offNav();
       disconnectSocket();
     };
-  }, [navigate]);
+  }, []);
 
   // unread badges of the other accounts on this browser: they have no socket of their own
   useEffect(() => {

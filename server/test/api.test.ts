@@ -1455,6 +1455,19 @@ describe('Telegram-like extras', () => {
     expect((await a.req('GET', `/api/chats/${chat.id}`)).body.scheduledCount).toBe(0);
   });
 
+  it('keeps a scheduled message when "send now" is refused', async () => {
+    const owner = await register('keep_a');
+    const member = await register('keep_b');
+    const g = (await owner.req('POST', '/api/chats/group', { title: 'Keep', memberIds: [member.id] })).body;
+    await owner.req('PATCH', `/api/chats/${g.id}`, { slowMode: 60 });
+    const s = (await member.req('POST', `/api/chats/${g.id}/scheduled`, { text: 'later', sendAt: Date.now() + 3600_000 })).body;
+    expect((await member.req('POST', `/api/chats/${g.id}/messages`, { text: 'first' })).status).toBe(200);
+    // slow mode refuses the second message: it must stay in the queue, not vanish
+    expect((await member.req('POST', `/api/scheduled/${s.id}/send`)).status).toBe(429);
+    expect((await member.req('GET', `/api/chats/${g.id}/scheduled`)).body).toHaveLength(1);
+    expect((await member.req('GET', `/api/chats/${g.id}`)).body.scheduledCount).toBe(1);
+  });
+
   it('auto-deletes messages after the chat timer', async () => {
     const { db } = await import('../src/db.js');
     const { deleteExpiredMessages } = await import('../src/services/messages.js');

@@ -16,7 +16,7 @@ import { StickerImage, openStickerPack } from './Stickers';
 import { toast } from '../store';
 
 const URL_RE = new RegExp(
-  `(https?:\\/\\/[^\\s<]+[^\\s<.,:;"')\\]!?])|(@[a-zA-Z][a-zA-Z0-9_]{2,31})|(${HASHTAG_RE.source})`,
+  `(https?:\\/\\/[^\\s<]+[^\\s<.,:;"')\\]!?])|((?<![a-zA-Z0-9_])@[a-zA-Z][a-zA-Z0-9_]{2,31})|(${HASHTAG_RE.source})`,
   'gu',
 );
 

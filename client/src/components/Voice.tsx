@@ -71,14 +71,20 @@ export function useRecorder(onDone: (r: Recording) => void) {
     setLevel(0);
   }
 
+  /** the button was released while the browser was still asking for the microphone */
+  const starting = useRef(false);
+  const releasedEarly = useRef(false);
+
   async function start(kind: RecordKind) {
-    if (rec.current) return;
+    if (rec.current || starting.current) return;
     if (!canRecord()) {
       const secure = useStore.getState().status?.publicUrl;
       toast(secure && !window.isSecureContext ? t.voice.needHttpsAt(secure) : t.voice.needHttps, 'error');
       return;
     }
     let media: MediaStream;
+    starting.current = true;
+    releasedEarly.current = false;
     try {
       media = await navigator.mediaDevices.getUserMedia(
         kind === 'voice'
@@ -86,7 +92,15 @@ export function useRecorder(onDone: (r: Recording) => void) {
           : { audio: true, video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 480 }, aspectRatio: 1 } },
       );
     } catch {
+      starting.current = false;
       toast(kind === 'voice' ? t.voice.noMic : t.voice.noCamera, 'error');
+      return;
+    }
+    starting.current = false;
+    if (releasedEarly.current) {
+      // let go (or cancelled) before recording began: nothing to send, and nothing may keep running
+      releasedEarly.current = false;
+      media.getTracks().forEach((tr) => tr.stop());
       return;
     }
     const mimeType =
@@ -147,7 +161,10 @@ export function useRecorder(onDone: (r: Recording) => void) {
 
   function stop(send: boolean) {
     const r = rec.current;
-    if (!r) return;
+    if (!r) {
+      if (starting.current) releasedEarly.current = true;
+      return;
+    }
     r.cancelled = !send;
     if (r.recorder.state !== 'inactive') r.recorder.stop();
     else cleanup();

@@ -15,7 +15,13 @@ function parseCookies(header: string | undefined): Record<string, string> {
   for (const part of (header ?? '').split(';')) {
     const i = part.indexOf('=');
     if (i < 0) continue;
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    const value = part.slice(i + 1).trim();
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(value);
+    } catch {
+      // a malformed cookie must not break the handshake
+      out[part.slice(0, i).trim()] = value;
+    }
   }
   return out;
 }

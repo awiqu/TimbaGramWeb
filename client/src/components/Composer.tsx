@@ -32,6 +32,7 @@ import {
   addPending,
   draftKey,
   dropPending,
+  feedKey,
   patchChat,
   rememberOwnClientId,
   replaceMessage,
@@ -170,6 +171,15 @@ export default function Composer({
     const timer = setTimeout(() => setDraft(dKey, text), 300);
     return () => clearTimeout(timer);
   }, [text, dKey, editing]);
+  // leaving the chat within 300 ms of the last keystroke must not lose the end of the draft
+  const latest = useRef({ text, editing: !!editing });
+  latest.current = { text, editing: !!editing };
+  useEffect(
+    () => () => {
+      if (!latest.current.editing) setDraft(dKey, latest.current.text);
+    },
+    [dKey],
+  );
 
   useEffect(() => {
     if (editing) {
@@ -515,7 +525,7 @@ export default function Composer({
       } else if (reply) onCancelReply();
     } else if (e.key === 'ArrowUp' && !text && !editing) {
       // edit last own message like in Telegram
-      const items = useStore.getState().messages[chat.id]?.items ?? [];
+      const items = useStore.getState().messages[feedKey(chat.id, threadId)]?.items ?? [];
       const own = [...items].reverse().find((m) => m.senderId === me.id && m.kind !== 'service' && !m.forwardedFrom && m.id > 0);
       if (own) {
         e.preventDefault();

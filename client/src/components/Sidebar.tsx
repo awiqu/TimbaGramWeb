@@ -107,15 +107,20 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
       setFound([]);
       return;
     }
+    // answers of an older query must not overwrite the newer ones
+    let stale = false;
     const timer = setTimeout(() => {
       get<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`)
-        .then(setResult)
+        .then((r) => !stale && setResult(r))
         .catch(() => {});
       get<MessageSearchResult>(`/api/search/messages?q=${encodeURIComponent(q)}`)
-        .then((r) => setFound(r.messages))
+        .then((r) => !stale && setFound(r.messages))
         .catch(() => {});
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   }, [query]);
 
   const q = query.trim().toLowerCase().replace(/^@/, '');

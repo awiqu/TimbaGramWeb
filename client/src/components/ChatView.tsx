@@ -350,7 +350,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         ? chat.me.canSend
         : isChannel && chat.me.rights.editMessages;
     const isCard = m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist';
-    if (canEdit && !m.forwardedFrom && !m.poll && !isCard)
+    if (canEdit && !m.forwardedFrom && !m.poll && !isCard && m.kind !== 'sticker')
       out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
     if (m.poll && !m.poll.closed) {
       if (pollVoted(m.poll) && !m.poll.quiz)

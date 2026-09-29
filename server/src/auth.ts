@@ -135,6 +135,8 @@ export async function seedAdmin() {
 const buckets = new Map<string, { n: number; reset: number }>();
 export function rateLimit(key: string, max: number, windowMs: number) {
   const t = now();
+  // expired buckets would otherwise pile up, one per address ever seen
+  if (buckets.size > 5000) for (const [k, v] of buckets) if (v.reset < t) buckets.delete(k);
   const b = buckets.get(key);
   if (!b || b.reset < t) {
     buckets.set(key, { n: 1, reset: t + windowMs });
