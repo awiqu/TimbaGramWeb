@@ -11,7 +11,7 @@ import type {
   BankSettings,
   TopupKind,
 } from '@timba/shared';
-import { ADMIN_USERNAME, PREMIUM_DAYS, PREMIUM_WEEKLY_BONUS, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
+import { ADMIN_USERNAME, PREMIUM_DAYS, PREMIUM_WEEKLY_BONUS, isPremiumForever, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
 import { db, now } from '../db.js';
@@ -599,59 +599,103 @@ export function pendingTopups() {
 
 // ---------- weekly bonus of ТимбаГрам Премиум ----------
 
-const WEEK = 7 * 86400_000;
+const DAY = 86400_000;
+const WEEK = 7 * DAY;
 
 /**
- * premium_bonus.last_at is when the user last got the bonus. The table lives outside the numbered
- * migrations, so it never collides with a migration added elsewhere.
+ * premium_bonus: last_at is when the user last took the bonus, reminded_at when we last reminded
+ * them of a waiting one, expiry_warned the premium_until we already warned about. The table lives
+ * outside the numbered migrations, so it never collides with a migration added elsewhere.
  */
 export function initPremiumBonus() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS premium_bonus (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      last_at INTEGER NOT NULL
+      last_at INTEGER
     );
   `);
+  const cols = (db.prepare('PRAGMA table_info(premium_bonus)').all() as { name: string; notnull: number }[]);
+  // the first version kept only last_at, NOT NULL: rebuild it with the reminders
+  if (!cols.some((c) => c.name === 'reminded_at')) {
+    db.exec(`
+      CREATE TABLE premium_bonus_new (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        last_at INTEGER,
+        reminded_at INTEGER,
+        expiry_warned INTEGER
+      );
+      INSERT INTO premium_bonus_new (user_id, last_at) SELECT user_id, last_at FROM premium_bonus;
+      DROP TABLE premium_bonus;
+      ALTER TABLE premium_bonus_new RENAME TO premium_bonus;
+    `);
+  }
+}
+
+interface BonusRow {
+  user_id: number;
+  last_at: number | null;
+  reminded_at: number | null;
+  expiry_warned: number | null;
+}
+
+const bonusRow = (userId: number) => db.prepare('SELECT * FROM premium_bonus WHERE user_id = ?').get(userId) as BonusRow | undefined;
+
+function saveBonus(userId: number, patch: Partial<Omit<BonusRow, 'user_id'>>) {
+  db.prepare('INSERT OR IGNORE INTO premium_bonus (user_id) VALUES (?)').run(userId);
+  for (const [k, v] of Object.entries(patch)) db.prepare(`UPDATE premium_bonus SET ${k} = ? WHERE user_id = ?`).run(v, userId);
+}
+
+/** When the next bonus can be taken (0 = never taken: right away); null without premium. */
+export function premiumBonusAt(u: UserRow): number | null {
+  if (!u.premium_until || u.premium_until <= now()) return null;
+  const last = bonusRow(u.id)?.last_at;
+  return last ? last + WEEK : 0;
+}
+
+/** The user presses «Забрать бонус»: PREMIUM_WEEKLY_BONUS ТК, then the next one in a week. */
+export function claimPremiumBonus(u: UserRow): { amount: number; balance: number; nextAt: number } {
+  ensureAccount(u);
+  db.transaction(() => {
+    const at = premiumBonusAt(getUserRow(u.id)!);
+    if (at === null) throw forbidden(txt.premium.bonusNoPremium, 'premium_required');
+    if (at > now()) throw badRequest(txt.premium.bonusNotYet);
+    saveBonus(u.id, { last_at: now() });
+    move(u.id, PREMIUM_WEEKLY_BONUS);
+    addOp(u.id, 'premium_bonus', PREMIUM_WEEKLY_BONUS, null, txt.premium.weeklyBonusOp);
+  })();
+  return { amount: PREMIUM_WEEKLY_BONUS, balance: balanceOfUser(u), nextAt: now() + WEEK };
 }
 
 /**
- * Pay the weekly bonus if the premium is active and a week has passed since the last one (or there
- * was none): the first one comes on the day the premium starts. Returns true when it was paid.
+ * Reminders: a bonus that is ready (once when it becomes ready, once more a day later if it still
+ * waits) and a premium that ends within a day (once per end date; a premium without an end never).
  */
-export function payPremiumBonus(userId: number): boolean {
-  const u = getUserRow(userId);
-  if (!u?.premium_until || u.premium_until <= now()) return false;
-  ensureAccount(u);
-  const paid = db.transaction(() => {
-    const last = db.prepare('SELECT last_at FROM premium_bonus WHERE user_id = ?').get(u.id) as { last_at: number } | undefined;
-    if (last && last.last_at + WEEK > now()) return false;
-    db.prepare(
-      'INSERT INTO premium_bonus (user_id, last_at) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET last_at = excluded.last_at',
-    ).run(u.id, now());
-    move(u.id, PREMIUM_WEEKLY_BONUS);
-    addOp(u.id, 'premium_bonus', PREMIUM_WEEKLY_BONUS, null, txt.premium.weeklyBonusOp);
-    return true;
-  })();
-  if (paid) notify('bank', u.id, txt.premium.weeklyBonus(PREMIUM_WEEKLY_BONUS, balanceOfUser(u)));
-  return paid;
-}
-
-/** Everybody with an active premium whose bonus is due. */
-export function payDuePremiumBonuses() {
+export function sendPremiumReminders() {
   const t = now();
-  const ids = db
+  const rows = db
     .prepare(
-      `SELECT u.id FROM users u LEFT JOIN premium_bonus b ON b.user_id = u.id
-       WHERE u.premium_until > ? AND (b.last_at IS NULL OR b.last_at <= ?)`,
+      `SELECT u.id, u.premium_until, b.last_at, b.reminded_at, b.expiry_warned FROM users u
+       LEFT JOIN premium_bonus b ON b.user_id = u.id WHERE u.premium_until > ?`,
     )
-    .all(t, t - WEEK) as { id: number }[];
-  for (const { id } of ids) payPremiumBonus(id);
+    .all(t) as (Omit<BonusRow, 'user_id'> & { id: number; premium_until: number })[];
+  for (const r of rows) {
+    const readyAt = r.last_at ? r.last_at + WEEK : 0;
+    const reminded = r.reminded_at ?? -1;
+    if (readyAt <= t && (reminded < readyAt || (reminded < t - DAY && reminded < readyAt + DAY))) {
+      saveBonus(r.id, { reminded_at: t });
+      notify('bank', r.id, reminded < readyAt ? txt.premium.bonusReady(PREMIUM_WEEKLY_BONUS) : txt.premium.bonusWaiting(PREMIUM_WEEKLY_BONUS), null, '/premium');
+    }
+    if (!isPremiumForever(r.premium_until) && r.premium_until - t <= DAY && r.expiry_warned !== r.premium_until) {
+      saveBonus(r.id, { expiry_warned: r.premium_until });
+      notify('bank', r.id, txt.premium.endsSoon(txt.premium.until(r.premium_until)), null, '/premium');
+    }
+  }
 }
 
 let bonusTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startPremiumBonusTimer() {
   if (bonusTimer) return;
-  payDuePremiumBonuses();
-  bonusTimer = setInterval(payDuePremiumBonuses, 600_000);
+  sendPremiumReminders();
+  bonusTimer = setInterval(sendPremiumReminders, 600_000);
 }

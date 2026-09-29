@@ -1,9 +1,9 @@
 import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR, PREMIUM_WEEKLY_BONUS, isPremiumForever } from '@timba/shared';
-import { CloudUpload, Coins, CreditCard, Gamepad2, Smile, Sparkles, Ticket } from 'lucide-react';
+import { CloudUpload, Coins, CreditCard, Gamepad2, Gift, Smile, Sparkles, Ticket } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
-import { refreshMe, toast, toastError, ui, useIsPremium, useStore } from '../store';
+import { refreshMe, setBankBalance, toast, toastError, ui, useIsPremium, useStore } from '../store';
 import { t } from '../strings';
 
 /**
@@ -136,6 +136,8 @@ export function PremiumScreen() {
           : t.premium.subtitle}
       </p>
 
+      {premium && <BonusButton />}
+
       <div className="prem-features">
         {features.map((f) => (
           <button key={f.title} className="prem-feature" onClick={f.onClick} disabled={!f.onClick}>
@@ -178,6 +180,86 @@ export function PremiumScreen() {
         </div>
       )}
       <PromoBox />
+    </div>
+  );
+}
+
+const WEEK = 7 * 86400_000;
+
+/** "6 д 23 ч" / "5 ч 12 мин" / "3 мин" until a moment */
+function leftText(ms: number) {
+  const m = Math.max(1, Math.ceil(ms / 60_000));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  return d ? t.premium.bonusLeftDays(d, h) : h ? t.premium.bonusLeftHours(h, m % 60) : t.premium.bonusLeftMinutes(m);
+}
+
+/**
+ * The weekly bonus of Премиум: a shining golden button while the ТК wait (coins float around it),
+ * a burst of coins when it is pressed, then a countdown and the week filling up to the next one.
+ */
+function BonusButton() {
+  const at = useStore((s) => s.me?.premiumBonusAt ?? null);
+  const [nowMs, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+  const [burst, setBurst] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  if (at === null) return null;
+  const ready = at <= nowMs;
+
+  async function claim() {
+    setBusy(true);
+    try {
+      const r = await post<{ amount: number; balance: number; nextAt: number }>('/api/premium/bonus');
+      setBurst((b) => b + 1);
+      setBankBalance(r.balance);
+      toast(t.premium.bonusTaken(r.amount));
+      useStore.setState((s) => (s.me ? { me: { ...s.me, premiumBonusAt: r.nextAt } } : {}));
+    } catch (e) {
+      toastError(e);
+      await refreshMe();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const progress = ready ? 1 : Math.min(1, Math.max(0, 1 - (at - nowMs) / WEEK));
+  return (
+    <div className={`prem-bonus${ready ? ' ready' : ''}`}>
+      {ready &&
+        Array.from({ length: 8 }, (_, i) => (
+          <i key={i} className="prem-bonus-float" style={{ '--x': `${8 + i * 12}%`, '--d': `${(i % 4) * 0.7}s` } as React.CSSProperties}>
+            🪙
+          </i>
+        ))}
+      {burst > 0 && (
+        <div key={burst} className="prem-bonus-burst" aria-hidden="true">
+          {Array.from({ length: 18 }, (_, i) => (
+            <i key={i} style={{ '--a': `${(360 / 18) * i}deg`, '--r': `${70 + (i % 3) * 30}px` } as React.CSSProperties}>
+              🪙
+            </i>
+          ))}
+        </div>
+      )}
+      <button className="prem-bonus-btn" disabled={!ready || busy} onClick={() => void claim()}>
+        <span className="prem-bonus-gift">
+          <Gift size={30} />
+        </span>
+        <span className="prem-bonus-text">
+          <b>{ready ? t.premium.bonusTake(PREMIUM_WEEKLY_BONUS) : t.premium.bonusTakenTitle}</b>
+          <small>{ready ? t.premium.bonusHint : t.premium.bonusNext(leftText(at - nowMs))}</small>
+        </span>
+      </button>
+      {!ready && (
+        <div className="prem-bonus-bar">
+          <span style={{ width: `${progress * 100}%` }} />
+        </div>
+      )}
     </div>
   );
 }

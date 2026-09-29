@@ -86,7 +86,14 @@ function removeBuiltInAccounts() {
 }
 
 /** Send a notification: it lands in the list, the open app gets it live, a closed one gets a push. */
-export function notify(kind: NotificationKind, userId: number, text: string, topupId: number | null = null): NotificationDTO {
+export function notify(
+  kind: NotificationKind,
+  userId: number,
+  text: string,
+  topupId: number | null = null,
+  /** where the push opens; the notification list by default */
+  url = `/notifications/${kind}`,
+): NotificationDTO {
   const res = db
     .prepare('INSERT INTO notifications (user_id, kind, text, topup_id, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(userId, kind, text, topupId, now());
@@ -104,7 +111,7 @@ export function notify(kind: NotificationKind, userId: number, text: string, top
       title: kind === 'bank' ? txt.notifications.bankTitle : txt.notifications.supportTitle,
       body,
       chatId: 0,
-      url: `/notifications/${kind}`,
+      url,
       tag: `notify-${kind}-${id}`,
     });
   }

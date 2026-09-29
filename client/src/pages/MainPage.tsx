@@ -108,6 +108,13 @@ export default function MainPage() {
     navigate('/', { replace: true });
   }, [location.pathname, navigate]);
 
+  // /premium from a reminder of the weekly bonus or of the premium's end
+  useEffect(() => {
+    if (location.pathname !== '/premium') return;
+    ui.setSidebar('premium');
+    navigate('/', { replace: true });
+  }, [location.pathname, navigate]);
+
   // /games/pvp/:id from a push of a multiplayer game
   useEffect(() => {
     const m = matchPath('/games/pvp/:id', location.pathname);

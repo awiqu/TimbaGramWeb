@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { PREMIUM_WEEKLY_BONUS } from '@timba/shared';
-import { payDuePremiumBonuses } from '../src/bank/bank.js';
+import { sendPremiumReminders } from '../src/bank/bank.js';
 
 let app: FastifyInstance;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-test-'));
@@ -1247,7 +1247,7 @@ describe('PupsoBank top-ups', () => {
 });
 
 describe('ТимбаГрам Премиум', () => {
-  it('is paid like a top-up: the admin confirms a month, the badge shows, the weekly bonus comes', async () => {
+  it('is paid like a top-up: the admin confirms a month, the badge shows, balance stays', async () => {
     const r = await login('admin', 'adminpass');
     const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
     const u = await register('prem_a');
@@ -1268,8 +1268,7 @@ describe('ТимбаГрам Премиум', () => {
 
     const before = (await u.req('GET', '/api/bank')).body.balance;
     expect((await admin.req('POST', `/api/admin/bank/topups/${t.body.id}/approve`)).body.status).toBe('approved');
-    // the first weekly bonus comes on the day of the purchase
-    expect((await u.req('GET', '/api/bank')).body.balance).toBe(before + PREMIUM_WEEKLY_BONUS);
+    expect((await u.req('GET', '/api/bank')).body.balance).toBe(before);
     const me = (await u.req('GET', '/api/auth/me')).body;
     expect(me.premium).toBe(true);
     expect(me.premiumUntil).toBeGreaterThan(Date.now() + 29 * 86400_000);
@@ -1285,42 +1284,63 @@ describe('ТимбаГрам Премиум', () => {
     await premiumTerms(admin, await register('prem_c'));
   });
 
-  it('pays the weekly bonus once a week while the premium is active', async () => {
+  it('gives the weekly bonus by a button, reminds of it and of the end', async () => {
     const admin = await sharedAdmin();
     const u = await register('prem_bonus');
+    const DAY = 86400_000;
     const balance = async () => (await u.req('GET', '/api/bank')).body.balance as number;
+    const me = async () => (await u.req('GET', '/api/auth/me')).body;
+    const notes = async () => ((await u.req('GET', '/api/notifications/bank')).body as { text: string }[]).map((n) => n.text);
+    const at = (ms: number, f: () => void) => {
+      const spy = vi.spyOn(Date, 'now').mockReturnValue(ms);
+      try {
+        f();
+      } finally {
+        spy.mockRestore();
+      }
+    };
     const start = await balance();
-    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 30, notify: false });
-    expect(await balance()).toBe(start + PREMIUM_WEEKLY_BONUS);
+    expect((await me()).premiumBonusAt).toBeNull();
+    expect((await u.req('POST', '/api/premium/bonus')).status).toBe(403);
+
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 10, notify: false });
+    // nothing is paid by itself: the bonus is ready on the day of the purchase
+    expect(await balance()).toBe(start);
+    expect((await me()).premiumBonusAt).toBe(0);
+    sendPremiumReminders();
+    sendPremiumReminders();
+    expect((await notes()).filter((n) => n.includes('бонус Премиума готов'))).toHaveLength(1);
+
+    const r = await u.req('POST', '/api/premium/bonus');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ amount: PREMIUM_WEEKLY_BONUS, balance: start + PREMIUM_WEEKLY_BONUS });
     expect((await u.req('GET', '/api/bank/history')).body.items[0]).toMatchObject({ kind: 'premium_bonus', amount: PREMIUM_WEEKLY_BONUS });
-    const note = (await u.req('GET', '/api/notifications/bank')).body as { text: string }[];
-    expect(note.some((n) => n.text.includes(`+${PREMIUM_WEEKLY_BONUS} ТК`))).toBe(true);
+    expect((await u.req('POST', '/api/premium/bonus')).status).toBe(400);
+    const next = (await me()).premiumBonusAt as number;
+    expect(next).toBeGreaterThan(Date.now() + 7 * DAY - 60_000);
 
-    // extending within the week pays nothing more; the timer neither
-    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 30, notify: false });
-    payDuePremiumBonuses();
-    expect(await balance()).toBe(start + PREMIUM_WEEKLY_BONUS);
-
-    // a week later the next one comes
+    // a week later: one reminder, one more a day later, then quiet
     const real = Date.now();
-    const spy = vi.spyOn(Date, 'now').mockReturnValue(real + 7 * 86400_000 + 1000);
-    try {
-      payDuePremiumBonuses();
-      payDuePremiumBonuses();
-    } finally {
-      spy.mockRestore();
-    }
-    expect(await balance()).toBe(start + 2 * PREMIUM_WEEKLY_BONUS);
+    at(real + 7 * DAY + 1000, sendPremiumReminders);
+    at(real + 7 * DAY + 2000, sendPremiumReminders);
+    at(real + 8 * DAY + 3000, sendPremiumReminders);
+    at(real + 9 * DAY + 4000, sendPremiumReminders);
+    const n = await notes();
+    expect(n.filter((x) => x.includes('бонус Премиума готов'))).toHaveLength(2);
+    expect(n.filter((x) => x.includes('Не забудьте забрать'))).toHaveLength(1);
+    // the premium ends 10 days after it started: warned once, a day before
+    expect(n.filter((x) => x.includes('меньше чем через сутки'))).toHaveLength(1);
 
-    // no premium, no bonus
+    // extended: warned again before the new end; forever: never
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 5, notify: false });
+    at(real + 14 * DAY + 5000, sendPremiumReminders);
+    expect((await notes()).filter((x) => x.includes('меньше чем через сутки'))).toHaveLength(2);
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'forever', notify: false });
+    at(real + 400 * DAY, sendPremiumReminders);
+    expect((await notes()).filter((x) => x.includes('меньше чем через сутки'))).toHaveLength(2);
+
     await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'remove', notify: false });
-    const spy2 = vi.spyOn(Date, 'now').mockReturnValue(real + 15 * 86400_000);
-    try {
-      payDuePremiumBonuses();
-    } finally {
-      spy2.mockRestore();
-    }
-    expect(await balance()).toBe(start + 2 * PREMIUM_WEEKLY_BONUS);
+    expect((await u.req('POST', '/api/premium/bonus')).status).toBe(403);
   });
 });
 
@@ -1389,7 +1409,6 @@ describe('Казино', () => {
     expect((await u.req('POST', '/api/casino/slots', { amount: 1 })).status).toBe(403);
     await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 1, notify: false });
     expect((await u.req('POST', '/api/casino/slots', { amount: 0 })).status).toBe(400);
-    // more than the balance (the start one plus the first weekly bonus)
     const rich = (await u.req('GET', '/api/bank')).body.balance as number;
     expect((await u.req('POST', '/api/casino/slots', { amount: rich + 1 })).status).toBe(400);
     expect((await u.req('POST', '/api/casino/roulette', { type: 'number', value: 37, amount: 1 })).status).toBe(400);
