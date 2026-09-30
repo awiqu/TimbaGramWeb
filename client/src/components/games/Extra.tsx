@@ -43,7 +43,7 @@ export function Breakout() {
     const s = state.current;
     s.bricks = build(1);
     const ctx = canvas.current!.getContext('2d')!;
-    const accent = css('--accent', '#3390ec');
+    const accent = css('--accent', '#18c29c');
     let raf = 0;
     let last = performance.now();
     const launch = () => {

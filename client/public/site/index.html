@@ -17,8 +17,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <style>
       :root {
-        --accent: #3390ec;
-        --accent-2: #6ec1ff;
+        --accent: #18c29c;
+        --accent-2: #5cc8ff;
         --violet: #8b5cf6;
         --pink: #ec4899;
         --green: #22c55e;
@@ -53,9 +53,9 @@
       .glow {
         position: fixed; inset: 0; z-index: -1; pointer-events: none;
         background:
-          radial-gradient(600px 420px at 12% -5%, rgba(51, 144, 236, 0.28), transparent 70%),
+          radial-gradient(600px 420px at 12% -5%, rgba(24, 194, 156, 0.28), transparent 70%),
           radial-gradient(520px 420px at 95% 10%, rgba(139, 92, 246, 0.22), transparent 70%),
-          radial-gradient(700px 500px at 50% 110%, rgba(51, 144, 236, 0.12), transparent 70%);
+          radial-gradient(700px 500px at 50% 110%, rgba(63, 167, 255, 0.14), transparent 70%);
       }
       .grid-bg {
         position: absolute; inset: 0 0 auto 0; height: 900px; z-index: -1; pointer-events: none;
@@ -92,11 +92,11 @@
       }
       .btn:hover { transform: translateY(-2px); }
       .btn-primary {
-        background: linear-gradient(135deg, var(--accent-2), var(--accent) 55%, #2b63d9);
+        background: linear-gradient(135deg, #19d3a8, #3fa7ff 55%, #9b6bff);
         color: #fff;
-        box-shadow: 0 10px 30px -8px rgba(51, 144, 236, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        box-shadow: 0 10px 30px -8px rgba(24, 194, 156, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.25);
       }
-      .btn-primary:hover { box-shadow: 0 14px 38px -8px rgba(51, 144, 236, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+      .btn-primary:hover { box-shadow: 0 14px 38px -8px rgba(24, 194, 156, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
       .btn-ghost { background: var(--card); color: var(--text); border: 1px solid var(--line); }
       .btn-ghost:hover { background: var(--card-hover); }
       .btn-sm { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
@@ -154,7 +154,7 @@
       .msgs {
         flex: 1; padding: 14px 12px; display: flex; flex-direction: column; gap: 8px; justify-content: flex-end;
         background:
-          radial-gradient(circle at 20% 30%, rgba(51, 144, 236, 0.14), transparent 40%),
+          radial-gradient(circle at 20% 30%, rgba(24, 194, 156, 0.14), transparent 40%),
           radial-gradient(circle at 80% 70%, rgba(139, 92, 246, 0.14), transparent 45%),
           #0e1621;
       }
@@ -293,7 +293,7 @@
         transition: transform 0.35s, box-shadow 0.35s;
       }
       .link-card:hover { transform: translateY(-4px); box-shadow: 0 30px 60px -30px var(--sh); }
-      .link-card.news { background: linear-gradient(145deg, rgba(51, 144, 236, 0.28), rgba(51, 144, 236, 0.05) 60%); --sh: rgba(51, 144, 236, 0.7); }
+      .link-card.news { background: linear-gradient(145deg, rgba(24, 194, 156, 0.28), rgba(24, 194, 156, 0.05) 60%); --sh: rgba(24, 194, 156, 0.7); }
       .link-card.help { background: linear-gradient(145deg, rgba(34, 197, 94, 0.24), rgba(34, 197, 94, 0.04) 60%); --sh: rgba(34, 197, 94, 0.6); }
       .link-card .big { width: 60px; height: 60px; border-radius: 18px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); }
       .link-card .big svg { width: 30px; height: 30px; }
@@ -312,7 +312,7 @@
           linear-gradient(160deg, #13223a, #0b1220);
         border: 1px solid var(--line);
       }
-      .final img { width: 72px; height: 72px; border-radius: 22px; margin: 0 auto 20px; box-shadow: 0 20px 50px -10px rgba(51, 144, 236, 0.8); }
+      .final img { width: 72px; height: 72px; border-radius: 22px; margin: 0 auto 20px; box-shadow: 0 20px 50px -10px rgba(24, 194, 156, 0.8); }
       .final .cta { justify-content: center; margin-top: 30px; }
 
       footer { padding: 48px 0 56px; color: var(--text-2); font-size: 14px; }

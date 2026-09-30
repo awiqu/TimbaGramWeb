@@ -44,7 +44,7 @@ export function Flappy() {
 
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d')!;
-    const accent = css('--accent', '#3390ec');
+    const accent = css('--accent', '#18c29c');
     let raf = 0;
     let last = performance.now();
     const step = (now: number) => {
@@ -202,7 +202,7 @@ export function Snake() {
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d')!;
     const px = canvas.current!.width / SN;
-    const accent = css('--accent', '#3390ec');
+    const accent = css('--accent', '#18c29c');
     const draw = () => {
       const g = s.current;
       ctx.fillStyle = '#17212b';
