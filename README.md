@@ -51,6 +51,23 @@ docker compose pull && docker compose up -d
 ```
 Если пакет создан, но `pull` пишет `denied`, откройте пакет на GitHub (Packages → timbagramweb → Package settings) и убедитесь, что репозиторий подключён.
 
+### Автообновление на VPS
+
+Скрипт `scripts/autoupdate.sh` раз в 2 минуты проверяет, вышел ли новый образ, при необходимости обновляет приложение, ждёт, пока оно начнёт отвечать, и присылает уведомление.
+
+1. Уведомления на iPhone: установите бесплатное приложение **ntfy** из App Store, нажмите «+» и подпишитесь на тему с длинным случайным именем (например, `timba-x7k2q9m4v8`; кто знает имя, тот может читать, поэтому имя должно быть непредсказуемым). На сервере создайте файл настроек:
+   ```bash
+   echo 'NTFY_TOPIC=timba-x7k2q9m4v8' > ~/.tgupd.env
+   ```
+   (вместо ntfy можно Telegram-бота: `TG_TOKEN=... ` и `TG_CHAT=...` в том же файле).
+2. Добавьте задание: `crontab -e` и строку (путь к проекту свой)
+   ```
+   */2 * * * * /root/TimbaGramWeb/scripts/autoupdate.sh >> /var/log/tgupd.log 2>&1
+   ```
+3. Проверка вручную: `/root/TimbaGramWeb/scripts/autoupdate.sh`. Если нового образа нет, скрипт молчит. Журнал: `tail /var/log/tgupd.log`.
+
+Если файл не исполняемый после `git pull`: `chmod +x scripts/autoupdate.sh`.
+
 ### Без Docker
 ```bash
 npm ci
