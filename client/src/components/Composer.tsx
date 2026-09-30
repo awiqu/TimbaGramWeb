@@ -136,6 +136,16 @@ export default function Composer({
   const [scheduleOpen, setScheduleOpen] = useState<{ silent: boolean } | null>(null);
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
+  // the format bar follows any selection in the field, however it was made (mouse, keys, touch handles)
+  const barTouched = useRef(0);
+  const syncSelection = () => {
+    const ta = taRef.current;
+    setHasSelection(!!ta && document.activeElement === ta && ta.selectionStart !== ta.selectionEnd);
+  };
+  useEffect(() => {
+    document.addEventListener('selectionchange', syncSelection);
+    return () => document.removeEventListener('selectionchange', syncSelection);
+  }, []);
   const [stickersOpen, setStickersOpen] = useState(false);
   const sendPress = useLongPress((x, y) => canSubmit && !editing && setSendMenu({ x: x - 200, y: y - 110 }));
 
@@ -159,6 +169,7 @@ export default function Composer({
     requestAnimationFrame(() => {
       ta.focus();
       ta.setSelectionRange(a + marker.length, b + marker.length);
+      syncSelection();
     });
   }
 
@@ -635,7 +646,7 @@ export default function Composer({
       {stickersOpen && !editing && <StickerPanel onPick={(s) => void pickSticker(s)} onClose={() => setStickersOpen(false)} />}
       {bar}
       {hasSelection && !recorder.state && (
-        <div className="format-bar" onMouseDown={(e) => e.preventDefault()}>
+        <div className="format-bar" onMouseDown={(e) => e.preventDefault()} onPointerDown={() => (barTouched.current = Date.now())}>
           <button className="icon-btn" title={t.format.bold} onClick={() => wrap('**')}>
             <Bold size={18} />
           </button>
@@ -694,8 +705,16 @@ export default function Composer({
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}
           onKeyDown={onKeyDown}
-          onSelect={(e) => setHasSelection(e.currentTarget.selectionStart !== e.currentTarget.selectionEnd)}
-          onBlur={() => setHasSelection(false)}
+          onSelect={syncSelection}
+          onKeyUp={syncSelection}
+          onMouseUp={() => setTimeout(syncSelection, 0)}
+          onTouchEnd={() => setTimeout(syncSelection, 50)}
+          onBlur={() =>
+            // tapping a button of the bar takes the focus for a moment: the bar must survive that
+            setTimeout(() => {
+              if (Date.now() - barTouched.current > 600) syncSelection();
+            }, 150)
+          }
           onPaste={onPaste}
           maxLength={MAX_MESSAGE_LENGTH}
         />

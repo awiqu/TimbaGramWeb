@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from 'react';
 import { del, fileUrl, get, patch, post, uploadFile } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { fullName } from '../lib/format';
+import { goHome } from '../lib/socket';
 import { pickFile } from '../lib/pick';
 import { BUILTIN_PACK, type PackSource, dropPack, loadStickers, rememberSticker, stickerLink, upsertPack, useStickers } from '../lib/stickers';
-import { addMessage, rememberOwnClientId, toast, toastError, ui, useIsPremium, useStore } from '../store';
+import { type SidebarView, addMessage, rememberOwnClientId, toast, toastError, ui, useIsPremium, useStore } from '../store';
 import { t } from '../strings';
 import { cropAvatar } from './AvatarCropper';
 import { PremiumStar } from './Premium';
@@ -19,6 +20,12 @@ const STICKER_EMOJI = [
   '😀', '😂', '🥰', '😍', '😘', '😎', '🤩', '🥳', '😉', '😜', '🤔', '😮', '😢', '😭', '😡', '😱',
   '😴', '🤑', '🤯', '🥺', '😇', '🤡', '💩', '👍', '👎', '👌', '👋', '🙏', '💪', '❤️', '🔥', '🎉',
 ];
+
+/** The sticker screens live in the sidebar; on a phone an open chat covers it, so the chat is left first. */
+function openSidebar(view: SidebarView) {
+  ui.setSidebar(view);
+  if (matchMedia('(max-width: 767px)').matches) goHome();
+}
 
 // ---------- one sticker ----------
 
@@ -94,7 +101,7 @@ export function StickerPanel({ onPick, onClose }: { onPick: (s: StickerDTO) => v
           title={t.stickers.manage}
           onClick={() => {
             onClose();
-            ui.setSidebar('stickers');
+            openSidebar('stickers');
           }}
         >
           <Settings2 size={20} />
@@ -255,7 +262,7 @@ async function share(pack: StickerPackDTO) {
 
 function editPack(id: number) {
   useStickers.setState({ editingId: id });
-  ui.setSidebar('stickerPack');
+  openSidebar('stickerPack');
 }
 
 // ---------- Настройки → Стикеры ----------

@@ -41,6 +41,9 @@ export function setNavigation(home: () => void, active: () => number | null) {
   activeChatId = active;
 }
 
+/** Leave the open chat (on a phone this shows the sidebar screen that was just chosen). */
+export const goHome = () => navigateHome();
+
 export function getSocket() {
   return socket;
 }

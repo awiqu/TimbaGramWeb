@@ -107,26 +107,59 @@ export function ContextMenu({
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y, ready: false });
   const openedAt = useRef(Date.now());
-  // ignore close attempts right after opening (finger still lifting after a long-press)
-  const closeFromBackdrop = () => Date.now() - openedAt.current > 400 && onClose();
-  useLayoutEffect(() => {
+  // when a finger or the mouse button was last lifted: right after a long-press the browser fires
+  // synthetic mouse events on whatever is under the finger, which is now this backdrop
+  const lastUp = useRef(0);
+  const closeFromBackdrop = () => {
+    const now = Date.now();
+    if (now - openedAt.current < 400 || now - lastUp.current < 600) return;
+    onClose();
+  };
+  const place = () => {
     const el = ref.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
+    // offset sizes: the opening animation scales the box, which would skew getBoundingClientRect
+    const r = { width: el.offsetWidth, height: el.offsetHeight };
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
     const pad = 8;
+    // the bottom edge keeps clear of the home indicator and the browser bars
+    const bottom = vh - 24;
     let left = x;
     let top = y;
-    if (left + r.width > window.innerWidth - pad) left = Math.max(pad, x - r.width);
-    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - r.height - pad);
-    setPos({ left, top, ready: true });
+    if (left + r.width > vw - pad) left = x - r.width;
+    left = Math.max(pad, Math.min(left, vw - r.width - pad));
+    if (top + r.height > bottom) {
+      // no room below the finger: open upwards, or as high as needed
+      top = y - r.height >= pad ? y - r.height : bottom - r.height;
+    }
+    top = Math.max(pad, top);
+    setPos((p) => (p.left === left && p.top === top && p.ready ? p : { left, top, ready: true }));
+  };
+  useLayoutEffect(place, [x, y]);
+  // the menu may grow after it opened (reactions, icons loading)
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [x, y]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // phones fire "resize" when the address bar hides or the keyboard moves: only a turn of the screen closes the menu
+    const width = window.innerWidth;
+    const onResize = () => window.innerWidth !== width && onClose();
+    const up = () => {
+      lastUp.current = Date.now();
+    };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onClose);
+    window.addEventListener('resize', onResize);
+    for (const ev of ['touchend', 'touchcancel', 'pointerup', 'mouseup']) window.addEventListener(ev, up, true);
     return () => {
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onClose);
+      window.removeEventListener('resize', onResize);
+      for (const ev of ['touchend', 'touchcancel', 'pointerup', 'mouseup']) window.removeEventListener(ev, up, true);
     };
   }, [onClose]);
   return createPortal(
