@@ -23,7 +23,8 @@ import {
   Strikethrough,
   X,
 } from 'lucide-react';
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { type Upload, get, patch, post, uploadFile, videoMeta } from '../lib/api';
 import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
@@ -142,6 +143,18 @@ export default function Composer({
     const ta = taRef.current;
     setHasSelection(!!ta && document.activeElement === ta && ta.selectionStart !== ta.selectionEnd);
   };
+  // where the bar floats: just above the field
+  const [barPos, setBarPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!hasSelection) return;
+    const place = () => {
+      const r = taRef.current?.getBoundingClientRect();
+      if (r) setBarPos({ left: Math.max(8, r.left), top: Math.max(8, r.top - 46) });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [hasSelection, text]);
   useEffect(() => {
     document.addEventListener('selectionchange', syncSelection);
     return () => document.removeEventListener('selectionchange', syncSelection);
@@ -645,8 +658,10 @@ export default function Composer({
       )}
       {stickersOpen && !editing && <StickerPanel onPick={(s) => void pickSticker(s)} onClose={() => setStickersOpen(false)} />}
       {bar}
-      {hasSelection && !recorder.state && (
-        <div className="format-bar" onMouseDown={(e) => e.preventDefault()} onPointerDown={() => (barTouched.current = Date.now())}>
+      {/* floats over the chat (a portal, the composer clips its content): a bar that pushed the field down made a phone drop the selection it was shown for */}
+      {hasSelection && !recorder.state && barPos &&
+        createPortal(
+        <div className="format-bar" style={{ left: barPos.left, top: barPos.top }} onMouseDown={(e) => e.preventDefault()} onPointerDown={() => (barTouched.current = Date.now())}>
           <button className="icon-btn" title={t.format.bold} onClick={() => wrap('**')}>
             <Bold size={18} />
           </button>
@@ -662,8 +677,9 @@ export default function Composer({
           <button className="icon-btn" title={t.format.spoiler} onClick={() => wrap('||')}>
             <EyeOff size={18} />
           </button>
-        </div>
-      )}
+        </div>,
+        document.body,
+        )}
       <div className={`composer${!canMedia && !canPolls && !canCards ? ' text-only' : ''}`}>
         {!editing && (canMedia || canPolls || canCards) && (
           <button

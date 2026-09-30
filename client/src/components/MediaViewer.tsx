@@ -15,7 +15,8 @@ export default function MediaViewer({
   onClose: () => void;
 }) {
   const [i, setI] = useState(index);
-  const f = files[i]!;
+  // the list may shrink while the viewer is open (a message was deleted)
+  const f = files[Math.min(i, files.length - 1)];
   const touch = useRef<{ x: number; y: number } | null>(null);
 
   const prev = () => setI((v) => Math.max(0, v - 1));
@@ -31,11 +32,13 @@ export default function MediaViewer({
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  if (!f) return null;
   return createPortal(
     <div
       className="viewer"
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      onTouchStart={(e) => (touch.current = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY })}
+      // dragging the seek bar of a video must not turn the page
+      onTouchStart={(e) => (touch.current = (e.target as HTMLElement).tagName === 'VIDEO' ? null : { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY })}
       onTouchEnd={(e) => {
         const s = touch.current;
         if (!s) return;

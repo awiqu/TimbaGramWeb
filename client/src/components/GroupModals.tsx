@@ -30,12 +30,16 @@ export function UserPicker({
       setFound(null);
       return;
     }
+    let stale = false;
     const timer = setTimeout(() => {
       get<SearchResult>(`/api/search?q=${encodeURIComponent(qq)}`)
-        .then((r) => setFound(r.users))
+        .then((r) => !stale && setFound(r.users))
         .catch(() => {});
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   }, [q]);
 
   const recent = Object.values(chats)

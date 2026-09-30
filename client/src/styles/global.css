@@ -634,10 +634,16 @@ a.btn.primary {
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
+  /* a block, not a flex row: the dots of a long title only appear on inline text */
   text-overflow: ellipsis;
-  display: flex;
-  align-items: center;
-  gap: 4px;
+}
+.chat-item-title > svg {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+.chat-item-title > .muted-icon {
+  margin: 0 0 0 4px;
 }
 .title-icon {
   flex: none;
@@ -3977,10 +3983,10 @@ button.info-row:hover,
   color: inherit;
 }
 .format-bar {
+  position: fixed;
+  z-index: 250;
   display: flex;
   gap: 2px;
-  align-self: flex-start;
-  margin: 0 0 6px 8px;
   padding: 2px;
   border-radius: 12px;
   background: var(--bg);
@@ -5816,6 +5822,7 @@ button.contact-row:hover {
 /* ================= Игры ================= */
 .games-locked {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -5827,7 +5834,7 @@ button.contact-row:hover {
   background: linear-gradient(135deg, color-mix(in srgb, #7b5cff 14%, var(--bg)), color-mix(in srgb, #ff9a3c 14%, var(--bg)));
 }
 .games-locked > span:nth-child(2) {
-  flex: 1;
+  flex: 1 1 150px;
   display: flex;
   flex-direction: column;
   gap: 2px;

@@ -59,6 +59,7 @@ import { refreshSupportBadge, useSupport } from '../lib/support';
 import { NotificationList } from './NotificationList';
 import { useBankUnread } from './Tabs';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
+import { RichText } from './MessageBubble';
 import { themedLogoUrl } from '../lib/branding';
 import { applyLabels, clientLabelDefaults, currentLabels } from '../lib/labels';
 import type { LabelsDTO } from '@timba/shared';
@@ -126,7 +127,8 @@ export default function Settings() {
           <span className="icon-btn" />
         </div>
       )}
-      <div className={`side-body${view === 'bankAi' || view === 'supportTicket' ? ' flush' : ' scroll'}${grouped ? ' grouped' : ''}`}>
+      {/* a new element per screen: the scroll position of the previous one must not carry over */}
+      <div key={view} className={`side-body${view === 'bankAi' || view === 'supportTicket' ? ' flush' : ' scroll'}${grouped ? ' grouped' : ''}`}>
         {view === 'settings' && <SettingsHome />}
         {view === 'profile' && <ProfileEdit />}
         {view === 'appearance' && <Appearance />}
@@ -759,7 +761,9 @@ function About() {
       <h2>{status?.appName ?? APP_NAME}</h2>
       <div className="muted-text">{t.settings.version(status?.version ?? APP_VERSION)}</div>
       {editing === null ? (
-        <p>{t.settings.aboutText}</p>
+        <p className="pre-wrap">
+          <RichText text={t.settings.aboutText} />
+        </p>
       ) : (
         <div className="about-editor">
           <textarea value={editing} onChange={(e) => setEditing(e.target.value)} rows={5} maxLength={2000} autoFocus />
