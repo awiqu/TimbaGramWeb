@@ -26,7 +26,11 @@ main() {
   # нет сети или реестр недоступен — просто попробуем через 2 минуты
   docker compose pull -q >/dev/null 2>&1 || exit 0
   after=$(docker image inspect "$image" --format '{{.Id}}' 2>/dev/null || echo none)
-  [ "$after" != "$before" ] || exit 0
+  # из cron тишина, а при ручном запуске понятно, что проверка прошла
+  if [ "$after" = "$before" ]; then
+    [ -t 1 ] && log "новой версии нет, уже стоит последняя"
+    exit 0
+  fi
 
   log "вышла новая версия ${after:7:12}, обновляю"
   # docker-compose.yml мог измениться в репозитории; если не получилось — не страшно
