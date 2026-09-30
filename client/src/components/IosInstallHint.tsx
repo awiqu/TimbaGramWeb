@@ -1,7 +1,7 @@
 import { Share, SquarePlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from '../store';
-import { logoUrl } from '../lib/branding';
+import { themedLogoUrl } from '../lib/branding';
 import { t } from '../strings';
 
 const KEY = 'tg_ios_hint_hidden';
@@ -46,7 +46,7 @@ export default function IosInstallHint() {
         <button className="icon-btn ios-hint-close" onClick={hide} aria-label={t.common.close}>
           <X size={20} />
         </button>
-        <img src={logoUrl(useStore.getState().status)} alt="" width={64} height={64} />
+        <img src={themedLogoUrl(useStore.getState().status)} alt="" width={64} height={64} />
         <h3>{t.iosInstall.title}</h3>
         <p className="muted-text">{t.iosInstall.text}</p>
         <ol>

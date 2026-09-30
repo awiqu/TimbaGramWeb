@@ -59,7 +59,7 @@ import { refreshSupportBadge, useSupport } from '../lib/support';
 import { NotificationList } from './NotificationList';
 import { useBankUnread } from './Tabs';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
-import { logoUrl } from '../lib/branding';
+import { themedLogoUrl } from '../lib/branding';
 import { applyLabels, clientLabelDefaults, currentLabels } from '../lib/labels';
 import type { LabelsDTO } from '@timba/shared';
 import { t } from '../strings';
@@ -755,7 +755,7 @@ function About() {
 
   return (
     <div className="form-pad about">
-      <img src={logoUrl(useStore.getState().status)} alt="" width={96} height={96} />
+      <img src={themedLogoUrl(useStore.getState().status)} alt="" width={96} height={96} />
       <h2>{status?.appName ?? APP_NAME}</h2>
       <div className="muted-text">{t.settings.version(status?.version ?? APP_VERSION)}</div>
       {editing === null ? (

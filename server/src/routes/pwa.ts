@@ -12,18 +12,17 @@ const cache = new Map<string, Buffer>();
 /** The logo the admin uploaded (data/branding/logo.png), if any. */
 export const customLogoPath = () => path.join(config.dataDir, 'branding', 'logo.png');
 
-function defaultLogoPath(): string | null {
-  const candidates = [
-    path.join(config.publicDir, 'logo.svg'),
-    path.resolve(import.meta.dirname, '../../../client/public/logo.svg'),
-  ];
+/** The built-in logo: the dark one (icons, favicon) or, for the light theme of the app, the pastel one. */
+function defaultLogoPath(light = false): string | null {
+  const name = light ? 'logo-light.svg' : 'logo.svg';
+  const candidates = [path.join(config.publicDir, name), path.resolve(import.meta.dirname, '../../../client/public', name)];
   return candidates.find((p) => fs.existsSync(p)) ?? null;
 }
 
-function logoSource(): { file: string; custom: boolean } | null {
+function logoSource(light = false): { file: string; custom: boolean } | null {
   const custom = customLogoPath();
   if (getSettings().logoVersion && fs.existsSync(custom)) return { file: custom, custom: true };
-  const def = defaultLogoPath();
+  const def = defaultLogoPath(light);
   return def ? { file: def, custom: false } : null;
 }
 
@@ -33,8 +32,9 @@ export function resetIconCache() {
 
 /** Logo, app icons and the web app manifest — all follow the name and logo set in the admin panel. */
 export default async function pwaRoutes(app: FastifyInstance) {
-  app.get('/api/logo', async (_req, reply) => {
-    const src = logoSource();
+  // ?theme=light: the built-in logo for the light theme of the app (an uploaded logo is the same for both)
+  app.get<{ Querystring: { theme?: string } }>('/api/logo', async (req, reply) => {
+    const src = logoSource(req.query.theme === 'light');
     if (!src) throw notFound();
     reply.header('Cache-Control', 'public, max-age=300');
     return reply.type(src.custom ? 'image/png' : 'image/svg+xml').send(fs.readFileSync(src.file));

@@ -1,6 +1,7 @@
 import type { AppStatus } from '@timba/shared';
 import { APP_NAME } from '@timba/shared';
 import { t } from '../strings';
+import { loadLocalPrefs, resolvedTheme } from './theme';
 
 /**
  * The name and logo set in the admin panel. Texts in strings.ts say "TimbaGram"; here that word
@@ -25,7 +26,12 @@ function rename(obj: Record<string, unknown>, name: string) {
   }
 }
 
+/** The logo for icons and the favicon: the dark one looks right on any background. */
 export const logoUrl = (status: AppStatus | null | undefined) => `/api/logo?v=${status?.logoVersion ?? 0}`;
+
+/** The logo inside the app: the pastel one in the light theme, the dark one in the dark theme. */
+export const themedLogoUrl = (status: AppStatus | null | undefined) =>
+  `${logoUrl(status)}${resolvedTheme(loadLocalPrefs()) === 'light' ? '&theme=light' : ''}`;
 
 export function applyBranding(status: AppStatus | null) {
   const name = status?.appName || APP_NAME;

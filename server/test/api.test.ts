@@ -1661,6 +1661,11 @@ describe('branding', () => {
 
     // the built-in logo is an svg; an uploaded picture becomes a png
     expect((await app.inject({ method: 'GET', url: '/api/logo' })).headers['content-type']).toContain('svg');
+    // the light theme of the app has its own built-in logo
+    const dark = (await app.inject({ method: 'GET', url: '/api/logo' })).body;
+    const light = await app.inject({ method: 'GET', url: '/api/logo?theme=light' });
+    expect(light.headers['content-type']).toContain('svg');
+    expect(light.body).not.toBe(dark);
     const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#ff0000' } }).png().toBuffer();
     const boundary = '----logo';
     const payload = Buffer.concat([

@@ -28,7 +28,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE, del, fileUrl, get, post, put } from '../lib/api';
-import { logoUrl } from '../lib/branding';
+import { themedLogoUrl } from '../lib/branding';
 import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, nameColor, timeHM } from '../lib/format';
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { refreshSupportBadge, useSupport } from '../lib/support';
@@ -1124,7 +1124,7 @@ function SystemTab({ part }: { part: SystemPart }) {
           <div className="settings-caption" data-anchor="logo">{t.admin.sectionLogo}</div>
           <div className="settings-group logo-group">
             <div className="logo-row">
-              <img src={logoUrl(s)} alt="" className="logo-preview" />
+              <img src={themedLogoUrl(s)} alt="" className="logo-preview" />
               <div className="logo-actions">
                 <button className="btn small" onClick={() => logoInput.current?.click()}>
                   {t.admin.logoUpload}
