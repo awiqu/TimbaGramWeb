@@ -1,6 +1,6 @@
 import type { ChatDTO, InvitePreview, JoinResult, UserDTO } from '@timba/shared';
 import { APP_NAME } from '@timba/shared';
-import { LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
+import { Bell, LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import AdminPanel from '../components/AdminPanel';
@@ -16,7 +16,16 @@ import { Avatar, Modal } from '../components/ui';
 import { get, post } from '../lib/api';
 import { connectSocket, disconnectSocket, setNavigation, useSocketOffline } from '../lib/socket';
 import { chatMembersLabel } from '../lib/format';
-import { onServiceWorkerNavigate, registerServiceWorker, syncPush } from '../lib/push';
+import {
+  currentSubscription,
+  enablePush,
+  notificationPermission,
+  onServiceWorkerNavigate,
+  pushSupported,
+  registerServiceWorker,
+  secureUrl,
+  syncPush,
+} from '../lib/push';
 import {
   loadAccounts,
   loadChats,
@@ -199,6 +208,50 @@ export default function MainPage() {
 
 const DISMISSED_KEY = 'tg_announcement_dismissed';
 
+/**
+ * Push notifications are off: offer to turn them on at every visit (closing the strip only hides it until the
+ * next page load). A refusal in the browser settings cannot be undone from a page, so nothing is offered then.
+ */
+function useNotifyPrompt() {
+  const me = useStore((s) => s.me);
+  const publicUrl = useStore((s) => s.status?.publicUrl);
+  const [off, setOff] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const secure = secureUrl(publicUrl);
+  const supported = pushSupported();
+
+  useEffect(() => {
+    if (!supported) return;
+    let cancelled = false;
+    currentSubscription()
+      .then((sub) => !cancelled && setOff(!sub || Notification.permission !== 'granted'))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [supported]);
+
+  const canAsk = supported ? off && notificationPermission() !== 'denied' : !!secure;
+  return {
+    visible: !!me && !me.impersonator && !closed && canAsk,
+    secure: supported ? null : secure,
+    dismiss: () => setClosed(true),
+    async enable() {
+      try {
+        if (await enablePush()) {
+          toast(t.settings.pushEnabled);
+          setOff(false);
+        } else {
+          toast(notificationPermission() === 'denied' ? t.settings.pushDenied : t.settings.pushFailed);
+          setClosed(true);
+        }
+      } catch (e) {
+        toastError(e);
+      }
+    },
+  };
+}
+
 /** Strips above the app: admin signed in as a user, the admin's announcement, a new version. */
 function Banners() {
   const me = useStore((s) => s.me);
@@ -212,6 +265,7 @@ function Banners() {
     }
   });
   const showAnnouncement = !!announcement && announcement !== dismissed;
+  const notify = useNotifyPrompt();
   const down = useSocketOffline();
   // a short drop (switching networks, a page coming back to life) is not worth a flash of red
   const [offline, setOffline] = useState(false);
@@ -220,13 +274,31 @@ function Banners() {
     const timer = setTimeout(() => setOffline(true), 3000);
     return () => clearTimeout(timer);
   }, [down]);
-  if (!me?.impersonator && !showAnnouncement && !update && !offline) return null;
+  if (!me?.impersonator && !showAnnouncement && !update && !offline && !notify.visible) return null;
   return (
     <div className="banners">
       {offline && (
         <div className="banner offline" role="status">
           <WifiOff size={18} />
           <span>{t.banner.offline}</span>
+        </div>
+      )}
+      {notify.visible && (
+        <div className="banner">
+          <Bell size={18} />
+          <span>{notify.secure ? t.banner.enablePushSecure : t.banner.enablePush}</span>
+          {notify.secure ? (
+            <a className="btn small primary" href={notify.secure}>
+              {t.settings.openSecure}
+            </a>
+          ) : (
+            <button className="btn small primary" onClick={() => void notify.enable()}>
+              {t.banner.enablePushButton}
+            </button>
+          )}
+          <button className="icon-btn" aria-label={t.banner.dismiss} onClick={notify.dismiss}>
+            <X size={16} />
+          </button>
         </div>
       )}
       {me?.impersonator && (
