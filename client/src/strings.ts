@@ -1557,6 +1557,7 @@ export const t = {
     update: (v: string) => `Доступна новая версия ${v}`,
     updateButton: 'Обновить',
     dismiss: 'Скрыть',
+    offline: 'Нет связи. Пытаемся подключиться…',
   },
 
   format: {

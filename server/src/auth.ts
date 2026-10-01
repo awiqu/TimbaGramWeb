@@ -108,6 +108,8 @@ export function setSessionCookie(reply: FastifyReply, token: string, name = SESS
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
+    // behind a TLS proxy (trustProxy) the cookie must never travel over plain http
+    secure: reply.request.protocol === 'https',
     maxAge: config.sessionDays * 86400,
   });
 }

@@ -84,6 +84,51 @@ describe('auth', () => {
   });
 });
 
+describe('hardening', () => {
+  it('sends security headers and marks the cookie secure behind a TLS proxy', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/app/status' });
+    expect(r.headers['x-content-type-options']).toBe('nosniff');
+    expect(r.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(r.headers['referrer-policy']).toBeTruthy();
+    expect(String(r.headers['content-security-policy'])).toContain("frame-ancestors 'self'");
+
+    const over = (proto: string, username: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/register',
+        remoteAddress: `10.9.${Math.floor(++ipSeq / 250)}.${ipSeq % 250}`,
+        headers: { 'x-forwarded-proto': proto },
+        payload: { username, password: 'secret123', firstName: username },
+      });
+    expect(String((await over('https', 'secure_one')).headers['set-cookie'])).toContain('Secure');
+    expect(String((await over('http', 'secure_two')).headers['set-cookie'])).not.toContain('Secure');
+  });
+
+  it('slows down guessing one password and message floods', async () => {
+    await register('victim1');
+    const guess = (i: number) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        remoteAddress: `10.8.0.${i}`,
+        payload: { username: 'victim1', password: 'wrong-password' },
+      });
+    let limited = 0;
+    for (let i = 1; i <= 35; i++) if ((await guess(i)).statusCode === 429) limited++;
+    expect(limited).toBeGreaterThan(0);
+
+    const a = await register('flood_a');
+    const b = await register('flood_b');
+    const chat = await a.req('POST', '/api/chats/private', { userId: b.id });
+    const statuses: number[] = [];
+    for (let i = 0; i < 70; i++) statuses.push((await a.req('POST', `/api/chats/${chat.body.id}/messages`, { text: `m${i}` })).status);
+    expect(statuses.slice(0, 60).every((x) => x === 200)).toBe(true);
+    expect(statuses.slice(60).every((x) => x === 429)).toBe(true);
+    // an honest user is not affected
+    expect((await b.req('POST', `/api/chats/${chat.body.id}/messages`, { text: 'hi' })).status).toBe(200);
+  });
+});
+
 describe('messaging & groups', () => {
   let owner: Client;
   let bob: Client;

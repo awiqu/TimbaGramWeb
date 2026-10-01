@@ -154,6 +154,8 @@ export default async function authRoutes(app: FastifyInstance) {
   app.post('/api/auth/login', async (req, reply) => {
     rateLimit(`login:${req.ip}`, 20, 5 * 60_000);
     const body = parse(loginSchema, req.body);
+    // guessing one account's password from many addresses is slowed down too
+    rateLimit(`login-user:${body.username.toLowerCase()}`, 30, 10 * 60_000);
     const user = getUserByUsername(body.username);
     if (!user || !(await verifyPassword(user.password_hash, body.password))) {
       throw new HttpError(401, 'invalid_credentials', txt.errors.invalidCredentials);

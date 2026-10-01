@@ -8,7 +8,7 @@ import {
   votePollSchema,
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
-import { requireAuth } from '../auth.js';
+import { rateLimit, requireAuth } from '../auth.js';
 import { requireView } from '../permissions.js';
 import {
   deleteMessages,
@@ -78,6 +78,7 @@ export default async function messageRoutes(app: FastifyInstance) {
   );
 
   app.post<IdParams>('/api/chats/:id/messages', async (req) => {
+    rateLimit(`send:${req.auth.user.id}`, 60, 10_000);
     const body = parse(sendMessageSchema, req.body);
     return sendMessage(intParam(req.params.id), req.auth.user, body);
   });

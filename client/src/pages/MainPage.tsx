@@ -1,6 +1,6 @@
 import type { ChatDTO, InvitePreview, JoinResult, UserDTO } from '@timba/shared';
 import { APP_NAME } from '@timba/shared';
-import { LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import AdminPanel from '../components/AdminPanel';
@@ -14,7 +14,7 @@ import { PvpInvitePopup } from '../components/Pvp';
 import { openMatch } from '../lib/pvp';
 import { Avatar, Modal } from '../components/ui';
 import { get, post } from '../lib/api';
-import { connectSocket, disconnectSocket, setNavigation } from '../lib/socket';
+import { connectSocket, disconnectSocket, setNavigation, useSocketOffline } from '../lib/socket';
 import { chatMembersLabel } from '../lib/format';
 import { onServiceWorkerNavigate, registerServiceWorker, syncPush } from '../lib/push';
 import {
@@ -212,9 +212,23 @@ function Banners() {
     }
   });
   const showAnnouncement = !!announcement && announcement !== dismissed;
-  if (!me?.impersonator && !showAnnouncement && !update) return null;
+  const down = useSocketOffline();
+  // a short drop (switching networks, a page coming back to life) is not worth a flash of red
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    if (!down) return setOffline(false);
+    const timer = setTimeout(() => setOffline(true), 3000);
+    return () => clearTimeout(timer);
+  }, [down]);
+  if (!me?.impersonator && !showAnnouncement && !update && !offline) return null;
   return (
     <div className="banners">
+      {offline && (
+        <div className="banner offline" role="status">
+          <WifiOff size={18} />
+          <span>{t.banner.offline}</span>
+        </div>
+      )}
       {me?.impersonator && (
         <div className="banner impersonation">
           <ShieldCheck size={18} />

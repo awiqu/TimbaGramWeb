@@ -56,6 +56,16 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(fastifyMultipart);
   await app.register(fastifyStatic, { root: config.publicDir, wildcard: false });
 
+  // the app is never meant to be framed or to leak its addresses to other sites;
+  // calls need the camera and the microphone, nothing else is asked for
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'SAMEORIGIN');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()');
+    reply.header('Content-Security-Policy', "base-uri 'self'; object-src 'none'; frame-ancestors 'self'");
+  });
+
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof HttpError) {
       return reply.status(err.status).send({ error: err.code, message: err.message, ...err.extra });

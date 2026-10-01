@@ -2629,6 +2629,12 @@ button.info-row:hover,
 .banner.impersonation > svg {
   color: var(--danger);
 }
+.banner.offline {
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg));
+}
+.banner.offline > svg {
+  color: var(--danger);
+}
 .banner .btn.small {
   flex: none;
 }

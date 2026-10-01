@@ -1,5 +1,6 @@
 import type { AppStatus, ChatDTO, FolderDTO, MessageDTO, PollDTO, ReactionsEvent, UserDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
+import { useSyncExternalStore } from 'react';
 import { type Socket, io } from 'socket.io-client';
 import {
   addMessage,
@@ -33,6 +34,24 @@ import { bindPvpEvents } from './pvp';
 import { prefetchLabels } from './labels';
 
 let socket: Socket | null = null;
+
+/** Whether the live connection is down; the banner reads it (messages still queue as pending until it is back). */
+let offline = false;
+const offlineListeners = new Set<() => void>();
+function setOffline(value: boolean) {
+  if (offline === value) return;
+  offline = value;
+  offlineListeners.forEach((fn) => fn());
+}
+export function useSocketOffline(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      offlineListeners.add(fn);
+      return () => void offlineListeners.delete(fn);
+    },
+    () => offline,
+  );
+}
 let navigateHome: () => void = () => {};
 let activeChatId: () => number | null = () => null;
 
@@ -55,6 +74,7 @@ export function connectSocket() {
   let connectedOnce = false;
 
   s.on('connect', () => {
+    setOffline(false);
     reportActive();
     if (connectedOnce) {
       // resync after reconnect
@@ -68,7 +88,10 @@ export function connectSocket() {
     connectedOnce = true;
   });
 
+  s.on('disconnect', () => setOffline(true));
+
   s.on('connect_error', (err) => {
+    setOffline(true);
     if (err.message === 'banned' || err.message === 'maintenance' || err.message === 'unauthorized') {
       disconnectSocket();
       if (err.message === 'unauthorized') resetSession();
@@ -157,11 +180,18 @@ function reportActive(force = true) {
   lastActive = active;
   socket?.emit('client:active', { active });
 }
-const onVisibility = () => reportActive(false);
+// phones freeze background tabs: do not wait for the next automatic attempt once the user is back
+const kick = () => socket && !socket.connected && socket.connect();
+const onVisibility = () => {
+  reportActive(false);
+  if (isActive()) kick();
+};
 document.addEventListener('visibilitychange', onVisibility);
+window.addEventListener('online', kick);
 window.addEventListener('pagehide', () => socket?.emit('client:active', { active: false }));
 
 export function disconnectSocket() {
+  setOffline(false);
   socket?.removeAllListeners();
   socket?.disconnect();
   socket = null;

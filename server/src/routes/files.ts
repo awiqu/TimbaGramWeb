@@ -1,12 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import { requireAuth } from '../auth.js';
+import { rateLimit, requireAuth } from '../auth.js';
 import { uploadsDir } from '../config.js';
 import { notFound } from '../errors.js';
 import { getFile, saveUpload } from '../services/files.js';
 import { txt } from '../strings.js';
 
 export default async function fileRoutes(app: FastifyInstance) {
-  app.post('/api/files', { preHandler: requireAuth }, async (req) => saveUpload(req, req.auth.user));
+  app.post('/api/files', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`upload:${req.auth.user.id}`, 40, 60_000);
+    return saveUpload(req, req.auth.user);
+  });
 
   app.get<{ Params: { id: string }; Querystring: { thumb?: string; download?: string } }>(
     '/api/files/:id',
