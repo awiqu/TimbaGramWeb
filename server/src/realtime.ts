@@ -1,3 +1,4 @@
+import { EV } from '@timba/shared';
 import type { Server } from 'socket.io';
 
 let io: Server | null = null;
@@ -52,6 +53,17 @@ export function leaveChat(userId: number, chatId: number) {
 
 export function disconnectUser(userId: number) {
   io?.in(userRoom(userId)).disconnectSockets(true);
+}
+
+/** Throws every socket of a device out; the page shows the "banned" screen. */
+export async function disconnectDevice(deviceId: string, payload: object) {
+  if (!io) return;
+  for (const s of await io.fetchSockets()) {
+    if (s.data.deviceId === deviceId) {
+      s.emit(EV.accountBanned, payload);
+      s.disconnect(true);
+    }
+  }
 }
 
 /** Disconnect every socket except those belonging to the given user ids. */

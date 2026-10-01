@@ -544,6 +544,31 @@ const migrations: string[] = [
   );
   CREATE INDEX idx_message_shares ON message_shares(chat_id, message_id);
   `,
+  // v20: "mark as unread" in the chat list
+  `
+  ALTER TABLE chat_members ADD COLUMN marked_unread INTEGER NOT NULL DEFAULT 0;
+  `,
+  // v21: device bans — which accounts were used on which device, and the banned devices
+  `
+  CREATE TABLE user_devices (
+    device_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_agent TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT '',
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    PRIMARY KEY (device_id, user_id)
+  );
+  CREATE INDEX idx_user_devices_user ON user_devices(user_id);
+  CREATE TABLE banned_devices (
+    device_id TEXT PRIMARY KEY,
+    reason TEXT NOT NULL DEFAULT '',
+    banned_at INTEGER NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    username TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_banned_devices_user ON banned_devices(user_id);
+  `,
 ];
 
 export function initDb(file: string): DB {

@@ -91,6 +91,8 @@ interface State {
   me: MeDTO | null;
   status: AppStatus | null;
   banReason: string;
+  /** the ban is on the device, not on the account */
+  banDevice: boolean;
   prefs: Prefs;
 
   chats: Record<number, ChatDTO>;
@@ -136,6 +138,7 @@ export const useStore = create<State>(() => ({
   me: null,
   status: null,
   banReason: '',
+  banDevice: false,
   prefs: loadLocalPrefs(),
   chats: {},
   chatsLoaded: false,
@@ -164,7 +167,7 @@ const st = useStore.getState;
 // ---------- global error routing ----------
 setApiErrorHook((e: ApiError) => {
   if (e.status === 401 && st().phase === 'main') resetSession();
-  else if (e.code === 'banned') set({ phase: 'banned', banReason: String(e.data?.reason ?? '') });
+  else if (e.code === 'banned') set({ phase: 'banned', banReason: String(e.data?.reason ?? ''), banDevice: !!e.data?.device });
   else if (e.code === 'maintenance') set({ phase: 'maintenance' });
 });
 
@@ -641,7 +644,7 @@ function notifyIncoming(m: MessageDTO) {
 /** Total unread in chats with notifications on — shown in the tab title. */
 export function unreadTotal(chats: Record<number, ChatDTO>) {
   let n = 0;
-  for (const c of Object.values(chats)) if (c.me.isMember && !c.me.notificationsMuted) n += c.unreadCount;
+  for (const c of Object.values(chats)) if (c.me.isMember && !c.me.notificationsMuted) n += c.unreadCount || (c.markedUnread ? 1 : 0);
   return n;
 }
 
@@ -669,6 +672,31 @@ export async function archiveChat(chatId: number, archived: boolean) {
   try {
     upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/archive`, { archived }));
     toast(archived ? t.folders.archived : t.folders.unarchived);
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+/** "Mark as unread" / "mark as read" by hand, for the chat list. */
+export async function setMarkedUnread(chatId: number, unread: boolean) {
+  const chat = st().chats[chatId];
+  if (chat) set((s) => ({ chats: { ...s.chats, [chatId]: { ...chat, markedUnread: unread } } }));
+  try {
+    upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/unread`, { unread }));
+  } catch (e) {
+    if (chat) set((s) => ({ chats: { ...s.chats, [chatId]: { ...chat, markedUnread: !unread } } }));
+    toastError(e);
+  }
+}
+
+/** Reads every chat at once ("Прочитать все чаты"). */
+export async function readAllChats() {
+  try {
+    const { count } = await post<{ count: number }>('/api/chats/read-all');
+    toast(t.sidebar.readAllDone(count));
+    // the server fills in the rest through "message read" events; refresh the list to be sure
+    const list = await get<ChatDTO[]>('/api/chats');
+    for (const c of list) upsertChat(c);
   } catch (e) {
     toastError(e);
   }
@@ -778,6 +806,8 @@ const readTimers: Record<number, ReturnType<typeof setTimeout>> = {};
 export function markRead(chatId: number) {
   const s = st();
   const chat = s.chats[chatId];
+  // opening a chat taken for "unread" by hand removes the mark
+  if (chat?.markedUnread) void setMarkedUnread(chatId, false);
   const items = s.messages[chatId]?.items ?? [];
   const last = [...items].reverse().find((m) => m.id > 0);
   if (!chat || !chat.me.isMember || !last || last.id <= chat.lastReadId) return;

@@ -4,6 +4,7 @@ import { ADMIN_USERNAME } from '@timba/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { config } from './config.js';
 import { db, now } from './db.js';
+import { assertDevice, touchDevice } from './devices.js';
 import { HttpError, unauthorized } from './errors.js';
 import type { UserRow } from './serialize.js';
 import { getSettings } from './settings.js';
@@ -95,6 +96,10 @@ export async function requireAuth(req: FastifyRequest) {
   const auth = resolveToken(req.cookies[SESSION_COOKIE]);
   if (!auth) throw unauthorized();
   assertAccess(auth.user, auth.session);
+  assertDevice(req.deviceId, auth.user, auth.session);
+  if (!req.deviceFresh && !auth.session.impersonator_id) {
+    touchDevice(req.deviceId, auth.user.id, req.headers['user-agent'] ?? '', req.ip);
+  }
   req.auth = auth;
 }
 

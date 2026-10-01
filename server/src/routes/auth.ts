@@ -34,6 +34,7 @@ import {
   writeAccounts,
 } from '../auth.js';
 import { db, now } from '../db.js';
+import { assertDevice, touchDevice } from '../devices.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
 import { disconnectSessions, toAll } from '../realtime.js';
 import { type UserRow, getUserByUsername, getUserRow, isPremium, parsePrivacy, userDTO } from '../serialize.js';
@@ -133,6 +134,8 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.post('/api/auth/register', async (req, reply) => {
     rateLimit(`reg:${req.ip}`, 10, 10 * 60_000);
+    // a banned device cannot open new accounts
+    assertDevice(req.deviceId);
     const s = getSettings();
     if (!s.registrationOpen) throw forbidden(txt.errors.registrationClosed, 'registration_closed');
     if (s.maintenance) throw new HttpError(503, 'maintenance', s.maintenanceMessage);
@@ -145,6 +148,7 @@ export default async function authRoutes(app: FastifyInstance) {
       .prepare('INSERT INTO users (username, first_name, last_name, password_hash, created_at, phone) VALUES (?, ?, ?, ?, ?, ?)')
       .run(body.username, body.firstName, body.lastName, await hashPassword(body.password), now(), body.phone || null);
     const user = getUserRow(Number(res.lastInsertRowid))!;
+    touchDevice(req.deviceId, user.id, req.headers['user-agent'] ?? '', req.ip, true);
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
     settleAccounts(req, reply, user.id);
     openBankAccount(user);
@@ -161,6 +165,9 @@ export default async function authRoutes(app: FastifyInstance) {
       throw new HttpError(401, 'invalid_credentials', txt.errors.invalidCredentials);
     }
     assertAccess(user);
+    // no signing in to other accounts from a banned device (the admin is exempt)
+    assertDevice(req.deviceId, user);
+    touchDevice(req.deviceId, user.id, req.headers['user-agent'] ?? '', req.ip, true);
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
     settleAccounts(req, reply, user.id);
     return meDTO(user);
@@ -229,6 +236,10 @@ export default async function authRoutes(app: FastifyInstance) {
     const auth = resolveToken(req.cookies[SESSION_COOKIE]);
     if (!auth) throw unauthorized();
     assertAccess(auth.user, auth.session);
+    assertDevice(req.deviceId, auth.user, auth.session);
+    if (!req.deviceFresh && !auth.session.impersonator_id) {
+      touchDevice(req.deviceId, auth.user.id, req.headers['user-agent'] ?? '', req.ip);
+    }
     return meDTO(auth.user, auth.session);
   });
 

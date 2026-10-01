@@ -334,6 +334,8 @@ export interface ChatDTO {
   /** personal: pinned in the chat list */
   pinnedAt: number | null;
   archived: boolean;
+  /** the viewer marked the chat as unread by hand (a dot in the list until they open it) */
+  markedUnread: boolean;
   /** ids of unread messages that mention the viewer or reply to them */
   unreadMentions: number[];
   /** private chats: the viewer blocked the peer */
@@ -460,6 +462,28 @@ export interface PremiumPromoDTO {
   createdAt: number;
 }
 
+/** a device (browser) an account was used on; the id is a cookie, see server/src/devices.ts */
+export interface AdminDeviceDTO {
+  id: string;
+  userAgent: string;
+  ip: string;
+  firstSeen: number;
+  lastSeen: number;
+  banned: boolean;
+  banReason: string;
+  /** other accounts used on the same device */
+  otherUsers: { id: number; username: string }[];
+}
+
+export interface BannedDeviceDTO {
+  id: string;
+  reason: string;
+  bannedAt: number;
+  /** the account the device was banned through; null if it was deleted since */
+  userId: number | null;
+  username: string;
+}
+
 export interface AdminUserDetail extends AdminUserDTO {
   /** real values, without privacy applied */
   realLastSeenAt: number | null;
@@ -468,6 +492,7 @@ export interface AdminUserDetail extends AdminUserDTO {
   chatCount: number;
   ownedGroups: number;
   sessions: SessionDTO[];
+  devices: AdminDeviceDTO[];
 }
 
 export interface AdminChatDTO {

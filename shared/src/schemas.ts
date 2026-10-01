@@ -334,6 +334,12 @@ export const adminDeleteUserSchema = z.object({
 
 export const banUserSchema = z.object({
   reason: z.string().trim().max(200).optional().default(''),
+  /** also ban every device the account was used on */
+  devices: z.boolean().optional().default(false),
+});
+
+export const banDeviceSchema = z.object({
+  reason: z.string().trim().max(200).optional().default(''),
 });
 
 export const bankTransferSchema = z.object({

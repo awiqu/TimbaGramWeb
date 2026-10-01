@@ -49,7 +49,7 @@ export function useSettingsBadge() {
 
 export function TabBar() {
   const view = useStore((s) => s.sidebar);
-  const unread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && c.unreadCount > 0 && !c.me.notificationsMuted).length);
+  const unread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length);
   const settingsBadge = useSettingsBadge();
   const impersonating = useStore((s) => !!s.me?.impersonator);
   const [accountsMenu, setAccountsMenu] = useState<{ x: number; y: number } | null>(null);

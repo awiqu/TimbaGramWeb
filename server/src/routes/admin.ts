@@ -1,4 +1,4 @@
-import type { AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, SessionDTO } from '@timba/shared';
+import type { AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
 import {
   ADMIN_USERNAME,
   EV,
@@ -13,6 +13,7 @@ import {
   adminSendSchema,
   adminSettingsSchema,
   adminLabelsSchema,
+  banDeviceSchema,
   banUserSchema,
   deleteMessagesSchema,
 } from '@timba/shared';
@@ -27,10 +28,12 @@ import {
   setSessionCookie,
 } from '../auth.js';
 import { db, now } from '../db.js';
+import { banDevice, devicesOf, listBannedDevices, unbanDevice } from '../devices.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { type ChatRow, isGroupLike, requireChat } from '../permissions.js';
 import {
   disconnectAllExcept,
+  disconnectDevice,
   disconnectSessions,
   disconnectUser,
   onlineCount,
@@ -262,24 +265,61 @@ export default async function adminRoutes(app: FastifyInstance) {
       chatCount: count('SELECT COUNT(*) c FROM chat_members WHERE user_id = ?', u.id),
       ownedGroups: count(`SELECT COUNT(*) c FROM chats WHERE owner_id = ? AND type IN ('group', 'channel')`, u.id),
       sessions: sessionsOf(u.id),
+      devices: devicesOf(u.id),
     };
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/ban', async (req) => {
     const u = requireUser(req.params.id);
     if (isAdmin(u)) throw forbidden(txt.errors.cannotBanAdmin);
-    const { reason } = parse(banUserSchema, req.body);
+    const { reason, devices } = parse(banUserSchema, req.body);
     db.prepare('UPDATE users SET is_banned = 1, ban_reason = ? WHERE id = ?').run(reason, u.id);
     toUser(u.id, EV.accountBanned, { reason });
     disconnectUser(u.id);
-    return { ok: true };
+    let banned = 0;
+    if (devices) {
+      for (const d of devicesOf(u.id)) {
+        if (banDevice(d.id, reason, u)) banned++;
+        void disconnectDevice(d.id, { reason, device: true });
+      }
+    }
+    return { ok: true, devices: banned };
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/unban', async (req) => {
     const u = requireUser(req.params.id);
     db.prepare(`UPDATE users SET is_banned = 0, ban_reason = '' WHERE id = ?`).run(u.id);
+    // the devices that were banned through this account are let in again
+    const freed = db.prepare('DELETE FROM banned_devices WHERE user_id = ?').run(u.id).changes;
+    return { ok: true, devices: freed };
+  });
+
+  // ---------- device bans ----------
+  const requireDeviceId = (id: string) => {
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) throw badRequest(txt.errors.invalidId);
+    return id;
+  };
+
+  /** Ban one device: nobody can open an account or sign in on it (the admin excepted). */
+  app.post<{ Params: { deviceId: string }; Querystring: { userId?: string } }>('/api/admin/devices/:deviceId/ban', async (req) => {
+    const id = requireDeviceId(req.params.deviceId);
+    const { reason } = parse(banDeviceSchema, req.body ?? {});
+    const via = req.query.userId ? requireTarget(req.query.userId) : null;
+    const known = db.prepare('SELECT 1 FROM user_devices WHERE device_id = ?').get(id);
+    if (!known) throw notFound(txt.errors.deviceNotFound);
+    banDevice(id, reason, via);
+    void disconnectDevice(id, { reason, device: true });
     return { ok: true };
   });
+
+  app.post<{ Params: { deviceId: string } }>('/api/admin/devices/:deviceId/unban', async (req) => {
+    if (!unbanDevice(requireDeviceId(req.params.deviceId))) throw notFound(txt.errors.deviceNotFound);
+    return { ok: true };
+  });
+
+  app.get('/api/admin/devices/banned', async (): Promise<BannedDeviceDTO[]> =>
+    listBannedDevices().map((r) => ({ id: r.device_id, reason: r.reason, bannedAt: r.banned_at, userId: r.user_id, username: r.username })),
+  );
 
   /** ТимбаГрам Премиум: give, extend, make it endless, set or cut its end, or take it away. */
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/premium', async (req) => {

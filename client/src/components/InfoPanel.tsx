@@ -8,6 +8,7 @@ import {
   BarChart3,
   Bell,
   Crown,
+  Download,
   Info,
   Link2,
   LogOut,
@@ -31,7 +32,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { del, fileUrl, get, patch, post, put } from '../lib/api';
+import { API_BASE, del, fileUrl, get, patch, post, put } from '../lib/api';
 import { startCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, duration, formatPhone, fullName, lastSeen } from '../lib/format';
@@ -100,6 +101,20 @@ function NotificationsRow({ chat }: { chat: ChatDTO }) {
       </div>
       <Toggle checked={on} onChange={(v) => void setNotifications(chat.id, !v)} />
     </div>
+  );
+}
+
+/** Downloads the chat history as a text file (the server builds it in the viewer's time zone). */
+function ExportRow({ chat }: { chat: ChatDTO }) {
+  if (!chat.me.isMember) return null;
+  return (
+    <a className="info-row" href={`${API_BASE}/api/chats/${chat.id}/export?tz=${new Date().getTimezoneOffset()}`} download>
+      <Download size={22} />
+      <div>
+        <div>{t.sidebar.exportChat}</div>
+        <small>{t.sidebar.exportChatHint}</small>
+      </div>
+    </a>
   );
 }
 
@@ -229,6 +244,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           )}
           {isPeerOfChat && !saved && <NotificationsRow chat={chat} />}
           {isPeerOfChat && <AutoDeleteRow chat={chat} />}
+          {isPeerOfChat && <ExportRow chat={chat} />}
           {!saved && (
             <button
               className="info-row"
@@ -594,6 +610,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
           )}
           <NotificationsRow chat={chat} />
           <AutoDeleteRow chat={chat} />
+          <ExportRow chat={chat} />
           {me.isAdmin && chat.me.role !== 'owner' && (
             <button className="info-row accent-row" onClick={() => setModal({ kind: 'takeOwner' })}>
               <Crown size={22} />

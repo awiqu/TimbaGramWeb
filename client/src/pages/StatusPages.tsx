@@ -8,13 +8,14 @@ import { t } from '../strings';
 
 export function BlockedPage() {
   const reason = useStore((s) => s.banReason);
+  const device = useStore((s) => s.banDevice);
   useEffect(() => disconnectSocket(), []);
   return (
     <div className="status-page">
       <div className="status-card">
         <Ban size={56} className="status-icon danger" />
-        <h2>{t.status.bannedTitle}</h2>
-        <p className="muted-text">{t.status.bannedText}</p>
+        <h2>{device ? t.status.deviceBannedTitle : t.status.bannedTitle}</h2>
+        <p className="muted-text">{device ? t.status.deviceBannedText : t.status.bannedText}</p>
         {reason && (
           <p className="status-reason">
             {t.status.reason} <b>{reason}</b>

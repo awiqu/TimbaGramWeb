@@ -38,7 +38,7 @@ import { BoostModal } from './GroupModals';
 import AdminPremium from './AdminPremium';
 import { PremiumStar } from './Premium';
 import { AdminSupport } from './Support';
-import { AdminUserModal } from './AdminUser';
+import { AdminUserModal, BannedDevicesModal } from './AdminUser';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 
@@ -543,6 +543,7 @@ function UsersTab() {
   const [filter, setFilter] = useState<UserFilter>('all');
   const [list, setList] = useState<AdminUserDTO[] | null>(null);
   const [manage, setManage] = useState<number | null>(null);
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const query = useDebounced(q);
   const navigate = useNavigate();
 
@@ -572,7 +573,11 @@ function UsersTab() {
             {label}
           </button>
         ))}
+        <button className="pill" onClick={() => setDevicesOpen(true)}>
+          {t.admin.bannedDevices}
+        </button>
       </div>
+      {devicesOpen && <BannedDevicesModal onClose={() => setDevicesOpen(false)} />}
       {!list && <Spinner />}
       <div className="admin-list">
         {list?.map((u) => (

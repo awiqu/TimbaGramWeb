@@ -42,6 +42,7 @@ export interface MemberRow {
   notify_muted: number;
   pinned_at: number | null;
   archived: number;
+  marked_unread: number;
 }
 
 export const ALL_RIGHTS: AdminRights = {

@@ -138,6 +138,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     commentsEnabled: chat.type === 'channel' && !!chat.comments_enabled,
     pinnedAt: member?.pinned_at ?? null,
     archived: !!member?.archived,
+    markedUnread: !!member?.marked_unread,
     unreadMentions,
     peerBlocked,
     autoDelete: chat.auto_delete ?? null,

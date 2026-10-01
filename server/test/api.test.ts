@@ -2253,3 +2253,199 @@ describe('ссылки-приглашения, заявки, статистик�
     expect(plain.messages).toHaveLength(2);
   });
 });
+
+describe('chat list: mark unread, read all, export', () => {
+  it('marks a chat as unread by hand and clears it when the chat is read', async () => {
+    const a = await register('munr_a');
+    const b = await register('munr_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const m = (await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'привет' })).body;
+    await b.req('POST', `/api/chats/${chat.id}/read`, { messageId: m.id });
+    expect((await b.req('GET', `/api/chats/${chat.id}`)).body.markedUnread).toBe(false);
+
+    const on = (await b.req('POST', `/api/chats/${chat.id}/unread`, { unread: true })).body;
+    expect(on.markedUnread).toBe(true);
+    expect(on.unreadCount).toBe(0);
+    // it is personal
+    expect((await a.req('GET', `/api/chats/${chat.id}`)).body.markedUnread).toBe(false);
+    // not a member: no
+    const c = await register('munr_c');
+    expect((await c.req('POST', `/api/chats/${chat.id}/unread`, { unread: true })).status).toBe(400);
+
+    // reading the chat (even at the same message) clears the mark
+    await b.req('POST', `/api/chats/${chat.id}/read`, { messageId: m.id });
+    expect((await b.req('GET', `/api/chats/${chat.id}`)).body.markedUnread).toBe(false);
+    // and it can be taken back
+    await b.req('POST', `/api/chats/${chat.id}/unread`, { unread: true });
+    expect((await b.req('POST', `/api/chats/${chat.id}/unread`, { unread: false })).body.markedUnread).toBe(false);
+  });
+
+  it('reads all chats at once', async () => {
+    const a = await register('rall_a');
+    const b = await register('rall_b');
+    const c = await register('rall_c');
+    const ab = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const ac = (await a.req('POST', '/api/chats/private', { userId: c.id })).body;
+    await b.req('POST', `/api/chats/${ab.id}/messages`, { text: 'one' });
+    await b.req('POST', `/api/chats/${ab.id}/messages`, { text: 'two' });
+    await c.req('POST', `/api/chats/${ac.id}/messages`, { text: 'three' });
+    await a.req('POST', `/api/chats/${ac.id}/unread`, { unread: true });
+    const before = (await a.req('GET', '/api/chats')).body as { id: number; unreadCount: number }[];
+    expect(before.find((x) => x.id === ab.id)!.unreadCount).toBe(2);
+
+    const r = await a.req('POST', '/api/chats/read-all');
+    expect(r.status).toBe(200);
+    expect(r.body.count).toBeGreaterThanOrEqual(2);
+    const after = (await a.req('GET', '/api/chats')).body as { id: number; unreadCount: number; markedUnread: boolean }[];
+    expect(after.every((x) => x.unreadCount === 0 && !x.markedUnread)).toBe(true);
+    // the senders see the messages as read
+    expect((await b.req('GET', `/api/chats/${ab.id}`)).body.othersReadId).toBeGreaterThan(0);
+    // nothing left: a second call touches nothing
+    expect((await a.req('POST', '/api/chats/read-all')).body.count).toBe(0);
+  });
+
+  it('exports a chat as a text file', async () => {
+    const a = await register('exp_a');
+    const b = await register('exp_b');
+    const c = await register('exp_c');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const first = (await a.req('POST', `/api/chats/${chat.id}/messages`, { text: '**Привет**, мир' })).body;
+    await b.req('POST', `/api/chats/${chat.id}/messages`, { text: 'ответ\nна двух строках', replyToId: first.id });
+    await a.req('POST', `/api/chats/${chat.id}/polls`, { question: 'Идём?', options: ['да', 'нет'] });
+
+    const res = await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/export?tz=-180`, headers: { cookie: a.cookie } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/plain');
+    expect(String(res.headers['content-disposition'])).toContain('attachment');
+    const lines = res.body.trim().split('\n');
+    expect(lines[0]).toContain('exp_b');
+    expect(lines[0]).toContain('сообщений: 3');
+    expect(res.body).toMatch(/\] exp_a: Привет, мир/);
+    expect(res.body).toMatch(/\] exp_b: ↩ «Привет, мир» ответ\n {4}на двух строках/);
+    expect(res.body).toContain('📊 Идём?');
+    // the time follows the viewer's zone (tz = Date.getTimezoneOffset)
+    const stamp = async (tz: number) => {
+      const r = await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/export?tz=${tz}`, headers: { cookie: a.cookie } });
+      const [, h, min] = /\[\d{4}-\d\d-\d\d (\d\d):(\d\d)\]/.exec(r.body.split('\n')[2]!)!;
+      return (Number(h) * 60 + Number(min) + 1440) % 1440;
+    };
+    const utc = await stamp(0);
+    expect([180, 181]).toContain(((await stamp(-180)) - utc + 1440) % 1440);
+
+    // only for people who may see the chat; tz is optional
+    expect((await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/export`, headers: { cookie: c.cookie } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/export`, headers: { cookie: b.cookie } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/export` })).statusCode).toBe(401);
+  });
+});
+
+describe('device bans', () => {
+  const D1 = 'testdevice-one-aaaaaaaa';
+  const D2 = 'testdevice-two-bbbbbbbb';
+  const withDevice = (device: string, cookie = '') => ({ cookie: [`tg_device=${device}`, cookie].filter(Boolean).join('; ') });
+  let ip = 0;
+  const signUp = (username: string, device: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      remoteAddress: `10.9.${Math.floor(++ip / 250)}.${ip % 250}`,
+      headers: withDevice(device),
+      payload: { username, password: 'secret123', firstName: username },
+    });
+  const signIn = (username: string, device: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: `10.8.${Math.floor(++ip / 250)}.${ip % 250}`,
+      headers: withDevice(device),
+      payload: { username, password: 'secret123' },
+    });
+  const sessionOf = (r: { headers: Record<string, unknown> }) => String(([] as string[]).concat(r.headers['set-cookie'] as string[]).find((c) => c.startsWith('tg_session='))).split(';')[0]!;
+
+  it('hands out a device cookie on the first request and keeps it', async () => {
+    const first = await app.inject({ method: 'GET', url: '/api/app/status' });
+    const set = ([] as string[]).concat(first.headers['set-cookie'] as string[]).find((c) => c.startsWith('tg_device='));
+    expect(set).toBeTruthy();
+    expect(set).not.toContain('HttpOnly');
+    // with the cookie there is nothing to hand out
+    const again = await app.inject({ method: 'GET', url: '/api/app/status', headers: withDevice(D1) });
+    expect(again.headers['set-cookie']).toBeUndefined();
+    // junk in the cookie is replaced
+    const junk = await app.inject({ method: 'GET', url: '/api/app/status', headers: { cookie: 'tg_device=<script>' } });
+    expect(String(junk.headers['set-cookie'])).toContain('tg_device=');
+  });
+
+  it('a banned device cannot register, sign in or use accounts that are already open', async () => {
+    const admin = await sharedAdmin();
+    const a = await signUp('devban_a', D1);
+    expect(a.statusCode).toBe(200);
+    const b = await signUp('devban_b', D2);
+    expect(b.statusCode).toBe(200);
+    const bCookie = sessionOf(b);
+
+    // the admin sees the device with the account
+    const detail = (await admin.req('GET', `/api/admin/users/${JSON.parse(a.body).id}`)).body;
+    expect(detail.devices.map((d: { id: string }) => d.id)).toEqual([D1]);
+    expect(detail.devices[0].banned).toBe(false);
+
+    // device only, the account itself stays untouched
+    expect((await admin.req('POST', `/api/admin/devices/${D1}/ban?userId=${JSON.parse(a.body).id}`, { reason: 'спам' })).status).toBe(200);
+    expect((await admin.req('GET', `/api/admin/users/${JSON.parse(a.body).id}`)).body.isBanned).toBe(false);
+
+    const reg = await signUp('devban_new', D1);
+    expect(reg.statusCode).toBe(403);
+    expect(JSON.parse(reg.body)).toMatchObject({ error: 'banned', device: true, reason: 'спам' });
+    expect((await signIn('devban_b', D1)).statusCode).toBe(403);
+    expect((await signIn('devban_a', D1)).statusCode).toBe(403);
+    // an account that is already open here is cut off too
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', headers: withDevice(D1, bCookie) });
+    expect(me.statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/chats', headers: withDevice(D1, bCookie) })).statusCode).toBe(403);
+
+    // other devices are not affected, the banned account included
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: withDevice(D2, bCookie) })).statusCode).toBe(200);
+    expect((await signIn('devban_a', D2)).statusCode).toBe(200);
+    expect((await signUp('devban_c', D2)).statusCode).toBe(200);
+    // the admin is never locked out
+    const adm = await app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: '10.7.0.1', headers: withDevice(D1), payload: { username: 'admin', password: 'adminpass' } });
+    expect(adm.statusCode).toBe(200);
+
+    // the list of banned devices, and lifting the ban
+    const list = (await admin.req('GET', '/api/admin/devices/banned')).body as { id: string; username: string }[];
+    expect(list.find((d) => d.id === D1)!.username).toBe('devban_a');
+    expect((await admin.req('POST', `/api/admin/devices/${D1}/unban`)).status).toBe(200);
+    expect((await admin.req('POST', `/api/admin/devices/${D1}/unban`)).status).toBe(404);
+    expect((await signUp('devban_new', D1)).statusCode).toBe(200);
+  });
+
+  it('banning an account can take its devices along, and unbanning gives them back', async () => {
+    const admin = await sharedAdmin();
+    const D3 = 'testdevice-three-cccccc';
+    const u = await signUp('devban_d', D3);
+    const id = JSON.parse(u.body).id;
+
+    // account ban alone leaves the device free
+    await admin.req('POST', `/api/admin/users/${id}/ban`, { reason: 'x' });
+    expect((await signUp('devban_e', D3)).statusCode).toBe(200);
+    await admin.req('POST', `/api/admin/users/${id}/unban`);
+
+    const res = await admin.req('POST', `/api/admin/users/${id}/ban`, { reason: 'мошенник', devices: true });
+    expect(res.body).toEqual({ ok: true, devices: 1 });
+    expect((await signUp('devban_f', D3)).statusCode).toBe(403);
+    expect((await admin.req('GET', `/api/admin/users/${id}`)).body.devices[0]).toMatchObject({ banned: true, banReason: 'мошенник' });
+    // the other account seen on the device is listed
+    expect((await admin.req('GET', `/api/admin/users/${id}`)).body.devices[0].otherUsers.map((x: { username: string }) => x.username)).toContain('devban_e');
+
+    expect((await admin.req('POST', `/api/admin/users/${id}/unban`)).body).toEqual({ ok: true, devices: 1 });
+    expect((await signUp('devban_f', D3)).statusCode).toBe(200);
+  });
+
+  it('checks the device id and only bans devices that were seen', async () => {
+    const admin = await sharedAdmin();
+    expect((await admin.req('POST', '/api/admin/devices/short/ban', {})).status).toBe(400);
+    expect((await admin.req('POST', '/api/admin/devices/neverseen-device-0000/ban', {})).status).toBe(404);
+    const plain = await register('devban_plain');
+    expect((await plain.req('POST', `/api/admin/devices/${D2}/ban`, {})).status).toBe(403);
+    expect((await plain.req('GET', '/api/admin/devices/banned')).status).toBe(403);
+  });
+});

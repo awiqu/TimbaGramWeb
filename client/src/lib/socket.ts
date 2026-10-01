@@ -137,9 +137,9 @@ export function connectSocket() {
     if (u.id === useStore.getState().me?.id) void refreshMe();
     else patchUser(u.id, u);
   });
-  s.on(EV.accountBanned, (d: { reason: string }) => {
+  s.on(EV.accountBanned, (d: { reason: string; device?: boolean }) => {
     disconnectSocket();
-    useStore.setState({ phase: 'banned', banReason: d.reason });
+    useStore.setState({ phase: 'banned', banReason: d.reason, banDevice: !!d.device });
   });
   s.on(EV.sessionRevoked, () => {
     disconnectSocket();

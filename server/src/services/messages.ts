@@ -14,6 +14,7 @@ import {
   rightsOf,
 } from '../permissions.js';
 import { notifyNewMessage } from '../push.js';
+import { chatDTO } from './chats.js';
 import { toChat, toChatExcept, toUser } from '../realtime.js';
 import {
   type FileRow,
@@ -459,7 +460,13 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
 
 export function markRead(chatId: number, user: UserRow, messageId: number) {
   const m = getMember(chatId, user.id);
-  if (!m || messageId <= m.last_read_id) return;
+  if (!m) return;
+  if (m.marked_unread) {
+    db.prepare('UPDATE chat_members SET marked_unread = 0 WHERE chat_id = ? AND user_id = ?').run(chatId, user.id);
+    const chat = getChat(chatId);
+    if (chat) toUser(user.id, EV.chatUpdate, chatDTO(chat, user));
+  }
+  if (messageId <= m.last_read_id) return;
   const maxId = (db.prepare('SELECT COALESCE(MAX(id), 0) id FROM messages WHERE chat_id = ?').get(chatId) as { id: number }).id;
   const id = Math.min(messageId, maxId);
   db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(id, chatId, user.id);

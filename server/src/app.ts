@@ -8,6 +8,7 @@ import { seedAdmin } from './auth.js';
 import { importLegacyBank, initPremiumBonus } from './bank/bank.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
+import { identifyDevice, sendDeviceCookie } from './devices.js';
 import { initNotifications } from './notifications.js';
 import { initPvp, startPvpTimer, stopPvpTimer } from './bank/pvp.js';
 import { applyServerLabels } from './labels.js';
@@ -56,9 +57,17 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(fastifyMultipart);
   await app.register(fastifyStatic, { root: config.publicDir, wildcard: false });
 
+  // every API request knows its device (a cookie, handed out on the first visit)
+  app.decorateRequest('deviceId', '');
+  app.decorateRequest('deviceFresh', false);
+  app.addHook('onRequest', async (req) => {
+    if (req.url.startsWith('/api/')) identifyDevice(req);
+  });
+
   // the app is never meant to be framed or to leak its addresses to other sites;
   // calls need the camera and the microphone, nothing else is asked for
-  app.addHook('onSend', async (_req, reply) => {
+  app.addHook('onSend', async (req, reply) => {
+    sendDeviceCookie(req, reply);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'SAMEORIGIN');
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');

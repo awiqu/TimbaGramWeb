@@ -1,5 +1,6 @@
 import type { ApiErrorBody, FileDTO } from '@timba/shared';
 import { t } from '../strings';
+import { rememberDeviceCookie } from './device';
 
 /** Base URL of the server. Empty = same origin (web). Desktop builds can set VITE_API_URL. */
 export const API_BASE: string = import.meta.env.VITE_API_URL ?? '';
@@ -32,6 +33,7 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
   } catch {
     throw new ApiError(0, 'network', t.errors.network);
   }
+  rememberDeviceCookie();
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as ApiErrorBody | null;
     const err = new ApiError(res.status, data?.error ?? 'error', data?.message ?? t.errors.http(res.status), data);

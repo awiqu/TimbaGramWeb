@@ -8,6 +8,7 @@ import {
   BellOff,
   Check,
   CheckCheck,
+  CircleDot,
   Eraser,
   FolderPlus,
   Megaphone,
@@ -30,6 +31,8 @@ import {
   archiveChat,
   fetchChat,
   pinChat,
+  readAllChats,
+  setMarkedUnread,
   setNotifications,
   setPendingJump,
   toastError,
@@ -98,7 +101,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const folder = tab === 'all' ? null : (folders.find((f) => f.id === tab) ?? null);
   const archived = chats.filter((c) => c.archived);
   const visible = showArchive ? archived : folder ? chats.filter((c) => inFolder(c, folder)) : chats.filter((c) => !c.archived);
-  const unreadIn = (list: ChatDTO[]) => list.filter((c) => c.unreadCount > 0 && !c.me.notificationsMuted).length;
+  const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
 
   useEffect(() => {
     const q = query.trim();
@@ -354,6 +357,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
             { label: t.sidebar.newGroup, icon: <Users size={18} />, onClick: () => ui.setSidebar('newGroup') },
             { label: t.sidebar.newChannel, icon: <Megaphone size={18} />, onClick: () => ui.setSidebar('newChannel') },
             { label: t.sidebar.newCall, icon: <Phone size={18} />, onClick: () => setCallLink(true) },
+            { label: t.sidebar.readAll, icon: <CheckCheck size={18} />, onClick: () => void readAllChats() },
             {
               label: t.sidebar.newMessage,
               icon: <Search size={18} />,
@@ -422,12 +426,17 @@ const ChatItem = memo(function ChatItem({
   }
 
   const items: MenuItem[] = [];
-  if (chat.unreadCount > 0) {
+  if (chat.unreadCount > 0 || chat.markedUnread) {
     items.push({
       label: t.sidebar.markRead,
       icon: <CheckCheck size={18} />,
-      onClick: () => last && post(`/api/chats/${chat.id}/read`, { messageId: last.id }).then(() => fetchChat(chat.id)).catch(toastError),
+      onClick: () => {
+        if (chat.markedUnread) void setMarkedUnread(chat.id, false);
+        if (last && chat.unreadCount > 0) post(`/api/chats/${chat.id}/read`, { messageId: last.id }).then(() => fetchChat(chat.id)).catch(toastError);
+      },
     });
+  } else if (chat.me.isMember) {
+    items.push({ label: t.sidebar.markUnread, icon: <CircleDot size={18} />, onClick: () => void setMarkedUnread(chat.id, true) });
   }
   if (!chat.archived) {
     items.push(
@@ -493,6 +502,7 @@ const ChatItem = memo(function ChatItem({
                 {chat.unreadCount > 999 ? '999+' : chat.unreadCount}
               </span>
             )}
+            {chat.unreadCount === 0 && chat.markedUnread && <span className={`badge unread-dot${chat.me.notificationsMuted ? ' muted' : ''}`} />}
           </div>
         </div>
       </button>

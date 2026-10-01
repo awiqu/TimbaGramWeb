@@ -2,9 +2,12 @@
 import { loadLabels } from './lib/labels';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+import { restoreDeviceCookie } from './lib/device';
 import { applyPrefs, loadLocalPrefs } from './lib/theme';
 import './styles/global.css';
 
+// before the first request: the device ban must survive cleared cookies
+restoreDeviceCookie();
 applyPrefs(loadLocalPrefs());
 
 // the rest of the app loads after the fresh texts, so every screen shows them

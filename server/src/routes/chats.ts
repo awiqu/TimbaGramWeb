@@ -65,6 +65,7 @@ import {
   joinByLink,
   listRequests,
 } from '../services/invites.js';
+import { exportChat } from '../services/export.js';
 import { chatStats } from '../services/stats.js';
 import { intParam, optInt, parse } from '../util.js';
 import { getSettings } from '../settings.js';
@@ -617,6 +618,38 @@ export default async function chatRoutes(app: FastifyInstance) {
     const { messageId } = parse(z.object({ messageId: z.number().int().positive() }), req.body);
     markRead(intParam(req.params.id), req.auth.user, messageId);
     return { ok: true };
+  });
+
+  app.post('/api/chats/read-all', async (req) => {
+    const user = req.auth.user;
+    const rows = db
+      .prepare(
+        `SELECT cm.chat_id, (SELECT MAX(id) FROM messages WHERE chat_id = cm.chat_id) AS max_id FROM chat_members cm
+         WHERE cm.user_id = ? AND (cm.marked_unread = 1 OR cm.last_read_id < COALESCE((SELECT MAX(id) FROM messages WHERE chat_id = cm.chat_id), 0))`,
+      )
+      .all(user.id) as { chat_id: number; max_id: number | null }[];
+    for (const r of rows) markRead(r.chat_id, user, r.max_id ?? 0);
+    return { ok: true, count: rows.length };
+  });
+
+  app.post<IdParams>('/api/chats/:id/unread', async (req) => {
+    const user = req.auth.user;
+    const chat = requireChat(intParam(req.params.id));
+    if (!getMember(chat.id, user.id)) throw badRequest(txt.errors.notMember);
+    const { unread } = parse(z.object({ unread: z.boolean() }), req.body);
+    db.prepare('UPDATE chat_members SET marked_unread = ? WHERE chat_id = ? AND user_id = ?').run(unread ? 1 : 0, chat.id, user.id);
+    const dto = chatDTO(chat, user);
+    toUser(user.id, EV.chatUpdate, dto);
+    return dto;
+  });
+
+  app.get<IdParams & { Querystring: { tz?: string } }>('/api/chats/:id/export', async (req, reply) => {
+    const tz = Number(req.query.tz);
+    const { title, text } = exportChat(intParam(req.params.id), req.auth.user, Number.isFinite(tz) && Math.abs(tz) <= 840 ? tz : 0);
+    const name = `${title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 60).trim() || 'chat'}.txt`;
+    reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`);
+    reply.header('Cache-Control', 'no-store');
+    return reply.type('text/plain; charset=utf-8').send(text);
   });
 
   app.post<IdParams>('/api/chats/:id/pins', async (req) => {

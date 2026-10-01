@@ -5,6 +5,7 @@ import { attachCalls } from './calls.js';
 import { attachGroupCalls } from './groupCalls.js';
 import { SESSION_COOKIE, assertAccess, resolveToken } from './auth.js';
 import { db, now } from './db.js';
+import { DEVICE_COOKIE, assertDevice, deviceFromCookies } from './devices.js';
 import { HttpError } from './errors.js';
 import { canView, getChat, getMember, membership } from './permissions.js';
 import { chatRoom, markOffline, markOnline, setIo, setSocketActive, toAllExcept, toUser, userRoom } from './realtime.js';
@@ -47,11 +48,15 @@ export function attachSocket(server: HttpServer): Server {
   io.use((socket, next) => {
     const auth = resolveToken(parseCookies(socket.handshake.headers.cookie)[SESSION_COOKIE]);
     if (!auth) return next(new Error('unauthorized'));
+    const cookies = parseCookies(socket.handshake.headers.cookie);
+    const deviceId = deviceFromCookies({ [DEVICE_COOKIE]: cookies[DEVICE_COOKIE] });
     try {
       assertAccess(auth.user, auth.session);
+      if (deviceId) assertDevice(deviceId, auth.user, auth.session);
     } catch (e) {
       return next(new Error(e instanceof HttpError ? e.code : 'forbidden'));
     }
+    socket.data.deviceId = deviceId;
     socket.data.userId = auth.user.id;
     socket.data.sessionId = auth.session.id;
     // the admin signed in as the user stays invisible: no online status

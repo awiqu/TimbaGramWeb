@@ -10,7 +10,7 @@ export function inFolder(chat: ChatDTO, f: FolderDTO): boolean {
     (chat.type === 'private' && fl.private) || (chat.type === 'group' && fl.groups) || (chat.type === 'channel' && fl.channels);
   if (!typeOk) return false;
   if (fl.excludeMuted && chat.me.notificationsMuted) return false;
-  if (fl.excludeRead && chat.unreadCount === 0 && !chat.unreadMentions.length) return false;
+  if (fl.excludeRead && chat.unreadCount === 0 && !chat.markedUnread && !chat.unreadMentions.length) return false;
   if (fl.excludeArchived && chat.archived) return false;
   return true;
 }

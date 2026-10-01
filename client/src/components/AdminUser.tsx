@@ -1,6 +1,6 @@
-import type { AdminUserDetail, AdminUserDTO, ChatDTO } from '@timba/shared';
+import type { AdminDeviceDTO, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, ChatDTO } from '@timba/shared';
 import { isPremiumForever } from '@timba/shared';
-import { Ban, Banknote, KeyRound, LogIn, LogOut, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Trash2, UserCheck } from 'lucide-react';
+import { Ban, Banknote, KeyRound, LogIn, LogOut, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Smartphone, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
@@ -8,7 +8,7 @@ import { fullName, userAgentLabel } from '../lib/format';
 import { impersonate, toast, toastError, ui, upsertChat } from '../store';
 import { BankAccountModal } from './AdminBank';
 import { PremiumBadge, PremiumStar } from './Premium';
-import { Avatar, Confirm, Modal, Spinner } from './ui';
+import { Avatar, Confirm, Modal, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 
 const dateTime = (ts: number) => new Date(ts).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' });
@@ -19,6 +19,7 @@ type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | 'bank' 
 export function AdminUserModal({ userId, onClose, onChanged }: { userId: number; onClose: () => void; onChanged?: () => void }) {
   const [u, setU] = useState<AdminUserDetail | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [banDevice, setBanDevice] = useState<AdminDeviceDTO | null>(null);
   const navigate = useNavigate();
 
   const load = () =>
@@ -56,6 +57,16 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
       await post(`/api/admin/users/${u.id}/unban`);
       toast(t.admin.unbanned(u.username));
       changed();
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  async function unbanDevice(id: string) {
+    try {
+      await post(`/api/admin/devices/${id}/unban`);
+      toast(t.admin.deviceUnbannedDone);
+      void load();
     } catch (e) {
       toastError(e);
     }
@@ -196,9 +207,41 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
               )}
             </div>
           ))}
+
+          <div className="settings-caption">
+            {t.admin.devices} · {u.devices.length}
+          </div>
+          {!u.devices.length && <div className="list-hint">{t.admin.noDevices}</div>}
+          {u.devices.map((d) => (
+            <div key={d.id} className="session-row">
+              <Smartphone size={24} />
+              <div className="session-body">
+                <b>
+                  {userAgentLabel(d.userAgent)}
+                  {d.banned && <span className="admin-badge danger"> {t.admin.deviceBanned(d.banReason)}</span>}
+                </b>
+                <small>
+                  {d.ip} · {dateTime(d.lastSeen)}
+                </small>
+                {d.otherUsers.length > 0 && <small>{t.admin.deviceAlso(d.otherUsers.map((o) => `@${o.username}`).join(', '))}</small>}
+              </div>
+              {!u.isAdmin &&
+                (d.banned ? (
+                  <button className="btn text small" onClick={() => void unbanDevice(d.id)}>
+                    {t.admin.deviceUnban}
+                  </button>
+                ) : (
+                  <button className="btn text small danger" onClick={() => setBanDevice(d)}>
+                    {t.admin.deviceBan}
+                  </button>
+                ))}
+            </div>
+          ))}
+          <small className="muted-text">{t.admin.deviceHint}</small>
         </>
       )}
 
+      {u && banDevice && <DeviceBanModal userId={u.id} device={banDevice} onClose={() => setBanDevice(null)} onDone={changed} />}
       {u && dialog === 'bank' && <BankAccountModal userId={u.id} onClose={() => setDialog(null)} />}
       {u && dialog === 'ban' && <BanModal user={u} onClose={() => setDialog(null)} onDone={changed} />}
       {u && dialog === 'password' && <PasswordModal user={u} onClose={() => setDialog(null)} />}
@@ -253,6 +296,7 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
 
 export function BanModal({ user, onClose, onDone }: { user: AdminUserDTO; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState('');
+  const [devices, setDevices] = useState(false);
   return (
     <Modal
       title={t.admin.banTitle(user.username)}
@@ -266,8 +310,8 @@ export function BanModal({ user, onClose, onDone }: { user: AdminUserDTO; onClos
             className="btn text danger"
             onClick={async () => {
               try {
-                await post(`/api/admin/users/${user.id}/ban`, { reason });
-                toast(t.admin.banned(user.username));
+                const r = await post<{ devices: number }>(`/api/admin/users/${user.id}/ban`, { reason, devices });
+                toast(t.admin.banned(user.username) + (r.devices ? `. ${t.admin.devicesBanned(r.devices)}` : ''));
                 onClose();
                 onDone();
               } catch (e) {
@@ -285,6 +329,91 @@ export function BanModal({ user, onClose, onDone }: { user: AdminUserDTO; onClos
         <span>{t.admin.banReason}</span>
         <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
       </label>
+      <div className="settings-row">
+        <div>
+          <div>{t.admin.banDevices}</div>
+          <small className="muted-text">{t.admin.banDevicesHint}</small>
+        </div>
+        <Toggle checked={devices} onChange={setDevices} />
+      </div>
+    </Modal>
+  );
+}
+
+function DeviceBanModal({ userId, device, onClose, onDone }: { userId: number; device: AdminDeviceDTO; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState('');
+  return (
+    <Modal
+      title={t.admin.deviceBanTitle}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button
+            className="btn text danger"
+            onClick={async () => {
+              try {
+                await post(`/api/admin/devices/${device.id}/ban?userId=${userId}`, { reason });
+                toast(t.admin.deviceBannedDone);
+                onClose();
+                onDone();
+              } catch (e) {
+                toastError(e);
+              }
+            }}
+          >
+            {t.admin.deviceBanConfirm}
+          </button>
+        </>
+      }
+    >
+      <p className="muted-text">{t.admin.deviceBanText}</p>
+      <label className="field">
+        <span>{t.admin.banReason}</span>
+        <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+      </label>
+    </Modal>
+  );
+}
+
+/** Every banned device, also those whose account is gone; the ban can be lifted here. */
+export function BannedDevicesModal({ onClose }: { onClose: () => void }) {
+  const [list, setList] = useState<BannedDeviceDTO[] | null>(null);
+  const load = () => get<BannedDeviceDTO[]>('/api/admin/devices/banned').then(setList).catch(toastError);
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <Modal title={t.admin.bannedDevices} onClose={onClose}>
+      {!list && <Spinner />}
+      {list && !list.length && <div className="list-hint">{t.admin.noBannedDevices}</div>}
+      {list?.map((d) => (
+        <div key={d.id} className="session-row">
+          <Smartphone size={24} />
+          <div className="session-body">
+            <b>{d.reason || d.id.slice(0, 8)}</b>
+            <small>
+              {t.admin.bannedDeviceVia(d.username)} · {dateTime(d.bannedAt)}
+            </small>
+          </div>
+          <button
+            className="btn text small"
+            onClick={async () => {
+              try {
+                await post(`/api/admin/devices/${d.id}/unban`);
+                toast(t.admin.deviceUnbannedDone);
+                void load();
+              } catch (e) {
+                toastError(e);
+              }
+            }}
+          >
+            {t.admin.deviceUnban}
+          </button>
+        </div>
+      ))}
     </Modal>
   );
 }
