@@ -51,6 +51,10 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ env.IMAGE }}:latest
+          # без аттестаций образ — один манифест. Иначе в реестре появляются дочерние манифесты без тега,
+          # и cleanup удаляет их, после чего `docker pull` падает с «manifest not found»
+          provenance: false
+          sbom: false
           # кеш слоёв лежит в Actions cache (лимит 10 ГБ), а не в 500 МБ пакетов
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -125,8 +129,10 @@ jobs:
             https://ntfy.sh || true
 
   # Каждая сборка оставляет предыдущий образ без тега: чистим, чтобы не съесть 500 МБ квоты пакетов.
+  # Запускается после деплоя (даже если он пропущен или упал), чтобы не удалять версии во время `docker pull`.
   cleanup:
-    needs: build
+    needs: [build, deploy]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       packages: write
