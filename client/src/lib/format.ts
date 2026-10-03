@@ -159,3 +159,11 @@ export function formatPhone(phone: string): string {
   if (d.length === 11 && d.startsWith('7')) return `+7 ${d.slice(1, 4)} ${d.slice(4, 7)}-${d.slice(7, 9)}-${d.slice(9)}`;
   return `+${d.replace(/(\d{3})(?=\d{4,})/g, '$1 ')}`;
 }
+
+/** "15:30" for today, "5 окт., 15:30" otherwise — when a timed mute ends. */
+export function mutedUntilLabel(until: number): string {
+  const d = new Date(until);
+  const time = timeHM(until);
+  if (isSameDay(until, Date.now())) return time;
+  return `${d.toLocaleDateString(t.locale, { day: 'numeric', month: 'short' })}, ${time}`;
+}

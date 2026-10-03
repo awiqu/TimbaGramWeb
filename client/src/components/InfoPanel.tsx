@@ -30,12 +30,12 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE, del, fileUrl, get, patch, post, put } from '../lib/api';
 import { startCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
-import { chatMembersLabel, duration, formatPhone, fullName, lastSeen } from '../lib/format';
+import { chatMembersLabel, duration, formatPhone, fullName, lastSeen, mutedUntilLabel } from '../lib/format';
 import { openBankTransfer, setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
 import {
   AddMembersModal,
@@ -45,6 +45,7 @@ import {
   GroupEditModal,
 } from './GroupModals';
 import MediaViewer from './MediaViewer';
+import { MuteMenu } from './MuteMenu';
 import { InviteLinksModal, RequestsModal } from './Invites';
 import { StatsModal } from './Stats';
 import { FileRow } from './MessageBubble';
@@ -90,16 +91,28 @@ function PanelHead({ title, back, right }: { title: string; back?: () => void; r
 }
 
 function NotificationsRow({ chat }: { chat: ChatDTO }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const row = useRef<HTMLDivElement>(null);
   if (!chat.me.isMember) return null;
   const on = !chat.me.notificationsMuted;
+  const until = chat.me.notificationsMutedUntil;
   return (
-    <div className="info-row">
+    <div className="info-row" ref={row}>
       <Bell size={22} />
       <div className="info-row-main">
         <div>{t.info.notifications}</div>
-        <small>{on ? t.info.notificationsOn : t.info.notificationsOff}</small>
+        <small>{on ? t.info.notificationsOn : until ? t.sidebar.mutedUntil(mutedUntilLabel(until)) : t.info.notificationsOff}</small>
       </div>
-      <Toggle checked={on} onChange={(v) => void setNotifications(chat.id, !v)} />
+      <Toggle
+        checked={on}
+        onChange={(v) => {
+          // turning them off asks for how long, like in Telegram
+          if (v) return void setNotifications(chat.id, false);
+          const r = row.current!.getBoundingClientRect();
+          setMenu({ x: r.right - 200, y: r.bottom });
+        }}
+      />
+      {menu && <MuteMenu chatId={chat.id} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
   );
 }

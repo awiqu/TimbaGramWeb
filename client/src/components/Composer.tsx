@@ -15,8 +15,10 @@ import {
   FileText,
   Image,
   Italic,
+  Link2,
   Paperclip,
   Pencil,
+  Quote,
   Reply,
   Send,
   Smile,
@@ -44,6 +46,7 @@ import {
 } from '../store';
 import { ScheduleModal, ScheduledListModal } from './Scheduled';
 import { ChecklistCreateModal, CoinsModal, FundCreateModal } from './Cards';
+import { LinkEditModal } from './LinkConfirm';
 import { PollCreateModal } from './Poll';
 import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPreview, useRecorder } from './Voice';
 import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
@@ -182,6 +185,49 @@ export default function Composer({
     requestAnimationFrame(() => {
       ta.focus();
       ta.setSelectionRange(a + marker.length, b + marker.length);
+      syncSelection();
+    });
+  }
+
+  /** "> " in front of the lines the selection touches; taken away again when they are all quoted. */
+  function quoteSelection() {
+    const ta = taRef.current;
+    if (!ta) return;
+    const a = ta.selectionStart;
+    // a selection that ends right after a line break does not drag the next line in
+    const b = ta.selectionEnd > a && text[ta.selectionEnd - 1] === '\n' ? ta.selectionEnd - 1 : ta.selectionEnd;
+    const from = text.lastIndexOf('\n', a - 1) + 1;
+    const nl = text.indexOf('\n', b);
+    const to = nl === -1 ? text.length : nl;
+    const lines = text.slice(from, to).split('\n');
+    const quoted = lines.every((l) => l === '>' || l.startsWith('> '));
+    const next = lines.map((l) => (quoted ? (l === '>' ? '' : l.slice(2)) : l === '' ? '>' : `> ${l}`)).join('\n');
+    setText(text.slice(0, from) + next + text.slice(to));
+    requestAnimationFrame(() => {
+      ta.focus();
+      ta.setSelectionRange(from, from + next.length);
+      syncSelection();
+    });
+  }
+
+  /** The selected text gets an address: [text](address). */
+  const [linkAt, setLinkAt] = useState<{ a: number; b: number } | null>(null);
+  function startLink() {
+    const ta = taRef.current;
+    if (ta && ta.selectionStart !== ta.selectionEnd) setLinkAt({ a: ta.selectionStart, b: ta.selectionEnd });
+  }
+  function addLink(url: string) {
+    if (!linkAt) return;
+    const { a, b } = linkAt;
+    // the text of a link cannot hold brackets or line breaks
+    const label = text.slice(a, b).replace(/[[\]\n]+/g, ' ').trim() || url;
+    const md = `[${label}](${url})`;
+    setText(text.slice(0, a) + md + text.slice(b));
+    requestAnimationFrame(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(a + md.length, a + md.length);
       syncSelection();
     });
   }
@@ -520,6 +566,11 @@ export default function Composer({
         wrap(marker);
         return;
       }
+      if (e.code === 'KeyK' && !e.shiftKey && !e.altKey && e.currentTarget.selectionStart !== e.currentTarget.selectionEnd) {
+        e.preventDefault();
+        startLink();
+        return;
+      }
     }
     if (suggestions.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -677,9 +728,16 @@ export default function Composer({
           <button className="icon-btn" title={t.format.spoiler} onClick={() => wrap('||')}>
             <EyeOff size={18} />
           </button>
+          <button className="icon-btn" title={t.format.quote} onClick={quoteSelection}>
+            <Quote size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.link} onClick={startLink}>
+            <Link2 size={18} />
+          </button>
         </div>,
         document.body,
         )}
+      {linkAt && <LinkEditModal label={text.slice(linkAt.a, linkAt.b)} onClose={() => setLinkAt(null)} onSubmit={addLink} />}
       <div className={`composer${!canMedia && !canPolls && !canCards ? ' text-only' : ''}`}>
         {!editing && (canMedia || canPolls || canCards) && (
           <button

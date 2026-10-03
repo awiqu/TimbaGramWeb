@@ -40,10 +40,22 @@ export interface MemberRow {
   last_read_id: number;
   joined_at: number;
   notify_muted: number;
+  notify_muted_until: number | null;
   pinned_at: number | null;
   archived: number;
   marked_unread: number;
 }
+
+/** Notifications of this member are off right now (for good, or until a time that has not come yet). */
+export const notifyMuted = (m: Pick<MemberRow, 'notify_muted' | 'notify_muted_until'> | undefined | null) =>
+  !!m && !!m.notify_muted && (m.notify_muted_until === null || m.notify_muted_until > now());
+
+/**
+ * SQL for "notifications are on": the same rule as notifyMuted for a chat_members row, for queries.
+ * The time is inlined (it is our own integer), so the fragment can sit anywhere in a query.
+ */
+export const notMutedSql = (alias = 'chat_members') =>
+  `(${alias}.notify_muted = 0 OR (${alias}.notify_muted_until IS NOT NULL AND ${alias}.notify_muted_until <= ${Math.trunc(now())}))`;
 
 export const ALL_RIGHTS: AdminRights = {
   changeInfo: true,
@@ -143,7 +155,8 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
       canPin: isMember,
       canSeeMembers: isMember,
       isBanned: false,
-      notificationsMuted: !!member?.notify_muted,
+      notificationsMuted: notifyMuted(member),
+      notificationsMutedUntil: notifyMuted(member) ? (member?.notify_muted_until ?? null) : null,
       slowModeUntil: null,
     };
   }
@@ -164,7 +177,8 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
       canPin: active && rights.pinMessages,
       canSeeMembers: elevated,
       isBanned: isChatBanned(chat.id, user.id),
-      notificationsMuted: !!member?.notify_muted,
+      notificationsMuted: notifyMuted(member),
+      notificationsMutedUntil: notifyMuted(member) ? (member?.notify_muted_until ?? null) : null,
       slowModeUntil: null,
     };
   }
@@ -183,7 +197,8 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
     canPin: active && (rights.pinMessages || perms.pinMessages),
     canSeeMembers: true,
     isBanned: isChatBanned(chat.id, user.id),
-    notificationsMuted: !!member?.notify_muted,
+    notificationsMuted: notifyMuted(member),
+    notificationsMutedUntil: notifyMuted(member) ? (member?.notify_muted_until ?? null) : null,
     slowModeUntil: elevated ? null : slowModeUntil(chat, user.id),
   };
 }

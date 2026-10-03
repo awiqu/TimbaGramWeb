@@ -36,6 +36,7 @@ import {
 import { db, now } from '../db.js';
 import { assertDevice, touchDevice } from '../devices.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
+import { notMutedSql } from '../permissions.js';
 import { disconnectSessions, toAll } from '../realtime.js';
 import { type UserRow, getUserByUsername, getUserRow, isPremium, parsePrivacy, userDTO } from '../serialize.js';
 import { premiumPending } from '../premium.js';
@@ -94,7 +95,7 @@ function accountUnread(userId: number): number {
     .prepare(
       `SELECT COUNT(*) c FROM messages m JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
        WHERE m.id > cm.last_read_id AND m.thread_id IS NULL AND (m.sender_id IS NULL OR m.sender_id != ?)
-       AND cm.notify_muted = 0 AND (cm.muted_until IS NULL OR cm.muted_until < ?)`,
+       AND ${notMutedSql('cm')} AND (cm.muted_until IS NULL OR cm.muted_until < ?)`,
     )
     .get(userId, userId, now()) as { c: number };
   return r.c;

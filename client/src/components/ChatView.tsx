@@ -63,6 +63,7 @@ import { pollVoted, retractVote, stopPoll } from './Poll';
 import { QuickReactions, ReactorsModal } from './Reactions';
 import { ReadersModal } from './Readers';
 import ChatSearch from './ChatSearch';
+import { MuteMenu } from './MuteMenu';
 import { ScheduleModal } from './Scheduled';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
 import { t } from '../strings';
@@ -126,6 +127,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const [reactorsMsg, setReactorsMsg] = useState<MessageDTO | null>(null);
   const [readersMsg, setReadersMsg] = useState<MessageDTO | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [muteAt, setMuteAt] = useState<{ x: number; y: number } | null>(null);
   // a tapped #hashtag opens the search with it
   const [searchSeed, setSearchSeed] = useState<{ q: string; n: number }>({ q: '', n: 0 });
   const [requestsOpen, setRequestsOpen] = useState(false);
@@ -731,7 +733,14 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
             <div className="foot-note">{isChannel ? t.chat.notSubscriber : t.chat.notMember}</div>
           )
         ) : isChannel ? (
-          <button className="join-btn" onClick={() => void setNotifications(chatId, !chat.me.notificationsMuted)}>
+          <button
+            className="join-btn"
+            onClick={(e) => {
+              if (chat.me.notificationsMuted) return void setNotifications(chatId, false);
+              const r = e.currentTarget.getBoundingClientRect();
+              setMuteAt({ x: r.left + r.width / 2 - 100, y: r.top });
+            }}
+          >
             {chat.me.notificationsMuted ? <Bell size={18} /> : <BellOff size={18} />}
             {chat.me.notificationsMuted ? t.chat.unmute : t.chat.mute}
           </button>
@@ -765,6 +774,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         </div>
       )}
 
+      {muteAt && <MuteMenu chatId={chatId} x={muteAt.x} y={muteAt.y} onClose={() => setMuteAt(null)} />}
       {menu && (
         <ContextMenu
           x={menu.x}

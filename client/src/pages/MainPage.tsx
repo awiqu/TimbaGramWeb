@@ -9,6 +9,7 @@ import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
 import ChatView from '../components/ChatView';
 import InfoPanel from '../components/InfoPanel';
 import Sidebar from '../components/Sidebar';
+import { LinkConfirmHost } from '../components/LinkConfirm';
 import { StickerPackHost, openStickerPack } from '../components/Stickers';
 import { PvpInvitePopup } from '../components/Pvp';
 import { openMatch } from '../lib/pvp';
@@ -198,6 +199,7 @@ export default function MainPage() {
       {joinMatch && <JoinModal token={joinMatch.params.token!} />}
       {callMatch && <JoinCallModal token={callMatch.params.token!} />}
       <StickerPackHost chatId={chatId} threadId={threadId} />
+      <LinkConfirmHost />
     </div>
       <CallScreen />
       <GroupCallScreen />

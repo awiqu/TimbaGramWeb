@@ -42,6 +42,7 @@ import {
   draftKey,
 } from '../store';
 import { ChatFoldersModal } from './Folders';
+import { MuteMenu } from './MuteMenu';
 import { NewCallLinkModal } from './GroupCallScreen';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
@@ -388,6 +389,7 @@ const ChatItem = memo(function ChatItem({
   const users = useStore((s) => s.users);
   const draft = useStore((s) => s.drafts[draftKey(chat.id)]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [muteAt, setMuteAt] = useState<{ x: number; y: number } | null>(null);
   const [confirm, setConfirm] = useState<'clear' | 'leave' | null>(null);
   const [foldersOpen, setFoldersOpen] = useState(false);
   const hasFolders = useStore((s) => s.folders.length > 0);
@@ -454,7 +456,7 @@ const ChatItem = memo(function ChatItem({
   items.push(
     chat.me.notificationsMuted
       ? { label: t.sidebar.unmuteNotifications, icon: <Bell size={18} />, onClick: () => void setNotifications(chat.id, false) }
-      : { label: t.sidebar.muteNotifications, icon: <BellOff size={18} />, onClick: () => void setNotifications(chat.id, true) },
+      : { label: t.sidebar.muteNotifications, icon: <BellOff size={18} />, onClick: () => setMuteAt(menu) },
   );
   items.push({ label: t.sidebar.clearHistory, icon: <Eraser size={18} />, onClick: () => setConfirm('clear') });
   if (chat.type !== 'private') {
@@ -507,6 +509,7 @@ const ChatItem = memo(function ChatItem({
         </div>
       </button>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
+      {muteAt && <MuteMenu chatId={chat.id} x={muteAt.x} y={muteAt.y} onClose={() => setMuteAt(null)} />}
       {foldersOpen && <ChatFoldersModal chat={chat} onClose={() => setFoldersOpen(false)} />}
       {confirm === 'clear' && (
         <Confirm

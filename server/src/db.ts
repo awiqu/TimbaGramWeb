@@ -569,6 +569,10 @@ const migrations: string[] = [
   );
   CREATE INDEX idx_banned_devices_user ON banned_devices(user_id);
   `,
+  // v22: notifications muted for a while (NULL with notify_muted = 1 means forever)
+  `
+  ALTER TABLE chat_members ADD COLUMN notify_muted_until INTEGER;
+  `,
 ];
 
 export function initDb(file: string): DB {

@@ -116,6 +116,14 @@ export const t = {
     leaveChannelConfirm: (title: string) => `Отписаться от канала «${title}»?`,
     muteNotifications: 'Выключить уведомления',
     unmuteNotifications: 'Включить уведомления',
+    // the periods offered by "turn notifications off" (Telegram: 1 hour, 8 hours, 2 days, forever)
+    muteFor: {
+      hour: 'На 1 час',
+      hours8: 'На 8 часов',
+      days2: 'На 2 дня',
+      forever: 'Навсегда',
+    },
+    mutedUntil: (when: string) => `Выключены до ${when}`,
   },
 
   chat: {
@@ -1594,6 +1602,15 @@ export const t = {
     strike: 'Зачёркнутый (Ctrl+Shift+X)',
     code: 'Моноширинный (Ctrl+Shift+M)',
     spoiler: 'Спойлер (Ctrl+Shift+P)',
+    quote: 'Цитата',
+    link: 'Ссылка (Ctrl+K)',
+    linkTitle: 'Добавить ссылку',
+    linkPlaceholder: 'https://example.com',
+    linkInvalid: 'Введите адрес, который начинается с http:// или https://',
+    linkAdd: 'Добавить',
+    openLinkTitle: 'Открыть ссылку?',
+    openLinkText: 'Вы перейдёте на сайт по адресу:',
+    openLink: 'Открыть',
     today: 'Сегодня',
     yesterday: 'Вчера',
     online: 'в сети',

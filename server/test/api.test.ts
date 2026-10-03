@@ -420,6 +420,44 @@ describe('channels', () => {
     expect(r.body.me.notificationsMuted).toBe(true);
     const again = await sub.req('GET', `/api/chats/${pm.id}`);
     expect(again.body.me.notificationsMuted).toBe(true);
+    // for good: no end time
+    expect(again.body.me.notificationsMutedUntil).toBeNull();
+  });
+
+  it('notifications can be muted for a while, and come back on their own', async () => {
+    const { db } = await import('../src/db.js');
+    const pm = (await owner.req('POST', '/api/chats/private', { userId: sub.id })).body;
+    const hour = await sub.req('POST', `/api/chats/${pm.id}/notifications`, { muted: true, seconds: 3600 });
+    expect(hour.body.me.notificationsMuted).toBe(true);
+    expect(hour.body.me.notificationsMutedUntil).toBeGreaterThan(Date.now() + 3500_000);
+    expect(hour.body.me.notificationsMutedUntil).toBeLessThan(Date.now() + 3700_000);
+
+    // the time passes: the chat is loud again, no request needed
+    db.prepare('UPDATE chat_members SET notify_muted_until = ? WHERE chat_id = ? AND user_id = ?').run(Date.now() - 1, pm.id, sub.id);
+    const expired = (await sub.req('GET', `/api/chats/${pm.id}`)).body;
+    expect(expired.me.notificationsMuted).toBe(false);
+    expect(expired.me.notificationsMutedUntil).toBeNull();
+
+    // unmuting clears the end time; a nonsense duration is refused
+    await sub.req('POST', `/api/chats/${pm.id}/notifications`, { muted: true, seconds: 3600 });
+    const off = await sub.req('POST', `/api/chats/${pm.id}/notifications`, { muted: false });
+    expect(off.body.me.notificationsMuted).toBe(false);
+    expect(off.body.me.notificationsMutedUntil).toBeNull();
+    expect((await sub.req('POST', `/api/chats/${pm.id}/notifications`, { muted: true, seconds: 5 })).status).toBe(400);
+    expect((await sub.req('POST', `/api/chats/${pm.id}/notifications`, { muted: true, seconds: -3600 })).status).toBe(400);
+  });
+
+  it('a new message brings an archived chat back only once its timed mute is over', async () => {
+    const { db } = await import('../src/db.js');
+    const pm = (await owner.req('POST', '/api/chats/private', { userId: sub.id })).body;
+    await sub.req('POST', `/api/chats/${pm.id}/archive`, { archived: true });
+    await sub.req('POST', `/api/chats/${pm.id}/notifications`, { muted: true, seconds: 3600 });
+    await owner.req('POST', `/api/chats/${pm.id}/messages`, { text: 'psst' });
+    expect((await sub.req('GET', `/api/chats/${pm.id}`)).body.archived).toBe(true);
+
+    db.prepare('UPDATE chat_members SET notify_muted_until = ? WHERE chat_id = ? AND user_id = ?').run(Date.now() - 1, pm.id, sub.id);
+    await owner.req('POST', `/api/chats/${pm.id}/messages`, { text: 'again' });
+    expect((await sub.req('GET', `/api/chats/${pm.id}`)).body.archived).toBe(false);
   });
 });
 
@@ -1910,6 +1948,16 @@ describe('several accounts', () => {
     list = await b.req('GET', '/api/auth/accounts');
     expect(list.body[1].unread).toBe(before + 1);
 
+    // a chat muted for a while is not counted until the time is up
+    const { db } = await import('../src/db.js');
+    const muteUntil = (until: number | null) =>
+      db.prepare('UPDATE chat_members SET notify_muted = ?, notify_muted_until = ? WHERE chat_id = ? AND user_id = ?').run(until === null ? 0 : 1, until, chat.body.id, first.body.id);
+    muteUntil(Date.now() + 3600_000);
+    expect((await b.req('GET', '/api/auth/accounts')).body[1].unread).toBe(before);
+    muteUntil(Date.now() - 1);
+    expect((await b.req('GET', '/api/auth/accounts')).body[1].unread).toBe(before + 1);
+    muteUntil(null);
+
     expect((await b.req('POST', '/api/auth/accounts/switch', { userId: first.body.id })).status).toBe(200);
     expect((await b.req('GET', '/api/auth/me')).body.username).toBe('multi1');
     list = await b.req('GET', '/api/auth/accounts');
@@ -2447,5 +2495,50 @@ describe('device bans', () => {
     const plain = await register('devban_plain');
     expect((await plain.req('POST', `/api/admin/devices/${D2}/ban`, {})).status).toBe(403);
     expect((await plain.req('GET', '/api/admin/devices/banned')).status).toBe(403);
+  });
+});
+
+describe('link previews', () => {
+  it('are for signed-in users only', async () => {
+    const anon = await app.inject({ method: 'GET', url: '/api/link-preview?url=https%3A%2F%2Fexample.com%2F' });
+    expect(anon.statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/api/link-preview/image/0123456789abcdef0123' })).statusCode).toBe(401);
+  });
+
+  it('never open the places the server itself can reach', async () => {
+    const u = await register('lp_user');
+    // answer is "no card", and nothing was fetched: these never leave the machine
+    for (const target of [
+      'http://127.0.0.1/',
+      'http://localhost/',
+      'http://[::1]/',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://10.0.0.1:8080/',
+      'http://2130706433/',
+      'http://user:pw@example.com/',
+      'http://example.com:22/',
+      'file:///etc/passwd',
+    ]) {
+      const r = await u.req('GET', `/api/link-preview?url=${encodeURIComponent(target)}`);
+      expect(r.status, target).toBe(200);
+      expect(r.body, target).toEqual({ preview: null });
+    }
+  });
+
+  it('refuse nonsense and unknown pictures', async () => {
+    const u = await register('lp_user2');
+    expect((await u.req('GET', '/api/link-preview')).status).toBe(400);
+    expect((await u.req('GET', '/api/link-preview?url=not%20a%20url')).status).toBe(400);
+    expect((await u.req('GET', `/api/link-preview?url=${encodeURIComponent(`https://example.com/${'a'.repeat(2100)}`)}`)).status).toBe(400);
+    expect((await u.req('GET', '/api/link-preview/image/0123456789abcdef0123')).status).toBe(404);
+    expect((await u.req('GET', '/api/link-preview/image/..%2F..%2Fetc')).status).toBe(404);
+    expect((await u.req('GET', '/api/link-preview/image/ZZZ')).status).toBe(404);
+  });
+
+  it('are limited per user', async () => {
+    const u = await register('lp_user3');
+    let last = 200;
+    for (let i = 0; i < 95; i++) last = (await u.req('GET', `/api/link-preview?url=${encodeURIComponent(`http://127.0.0.1/${i}`)}`)).status;
+    expect(last).toBe(429);
   });
 });

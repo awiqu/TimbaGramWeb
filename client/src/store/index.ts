@@ -368,10 +368,32 @@ export function patchUser(id: number, patch: Partial<UserDTO>) {
 }
 
 // ---------- chats ----------
+// A chat muted "for an hour" has to turn loud again by itself: the server tells only when it ends.
+const muteTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+/** The chat as it is right now: an elapsed timed mute is dropped, a running one gets a timer. */
+function withMuteExpiry(c: ChatDTO): ChatDTO {
+  const until = c.me.notificationsMutedUntil;
+  clearTimeout(muteTimers.get(c.id));
+  muteTimers.delete(c.id);
+  if (!c.me.notificationsMuted || !until) return c;
+  if (until <= Date.now()) return { ...c, me: { ...c.me, notificationsMuted: false, notificationsMutedUntil: null } };
+  // setTimeout fires at once beyond ~24.8 days, so long mutes are re-armed in pieces
+  const wake = () => {
+    const cur = st().chats[c.id];
+    if (cur?.me.notificationsMutedUntil !== until) return;
+    if (until > Date.now()) return muteTimers.set(c.id, setTimeout(wake, Math.min(until - Date.now(), 2 ** 30)));
+    muteTimers.delete(c.id);
+    patchChat(c.id, { me: { ...cur.me, notificationsMuted: false, notificationsMutedUntil: null } });
+  };
+  muteTimers.set(c.id, setTimeout(wake, Math.min(until - Date.now(), 2 ** 30)));
+  return c;
+}
+
 export async function loadChats() {
   const list = await get<ChatDTO[]>('/api/chats');
   const chats: Record<number, ChatDTO> = {};
-  for (const c of list) chats[c.id] = c;
+  for (const c of list) chats[c.id] = withMuteExpiry(c);
   // keep non-member chats being previewed
   for (const c of Object.values(st().chats)) if (!c.me.isMember && !chats[c.id]) chats[c.id] = c;
   rememberUsers(list.map((c) => c.peer));
@@ -380,7 +402,7 @@ export async function loadChats() {
 
 export function upsertChat(c: ChatDTO) {
   rememberUsers([c.peer]);
-  set((s) => ({ chats: { ...s.chats, [c.id]: c } }));
+  set((s) => ({ chats: { ...s.chats, [c.id]: withMuteExpiry(c) } }));
 }
 
 export async function fetchChat(id: number): Promise<ChatDTO | null> {
@@ -708,9 +730,10 @@ export async function loadFolders() {
   setFolders(await get<FolderDTO[]>('/api/folders'));
 }
 
-export async function setNotifications(chatId: number, muted: boolean) {
+/** `seconds` (with muted): off for that long, otherwise for good. */
+export async function setNotifications(chatId: number, muted: boolean, seconds?: number) {
   try {
-    upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/notifications`, { muted }));
+    upsertChat(await post<ChatDTO>(`/api/chats/${chatId}/notifications`, { muted, seconds }));
   } catch (e) {
     toastError(e);
   }

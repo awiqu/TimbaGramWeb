@@ -607,8 +607,9 @@ export default async function chatRoutes(app: FastifyInstance) {
     const user = req.auth.user;
     const chat = requireChat(intParam(req.params.id));
     if (!getMember(chat.id, user.id)) throw badRequest(txt.errors.notMember);
-    const { muted } = parse(notificationsSchema, req.body);
-    db.prepare('UPDATE chat_members SET notify_muted = ? WHERE chat_id = ? AND user_id = ?').run(muted ? 1 : 0, chat.id, user.id);
+    const { muted, seconds } = parse(notificationsSchema, req.body);
+    const until = muted && seconds ? now() + seconds * 1000 : null;
+    db.prepare('UPDATE chat_members SET notify_muted = ?, notify_muted_until = ? WHERE chat_id = ? AND user_id = ?').run(muted ? 1 : 0, until, chat.id, user.id);
     const dto = chatDTO(chat, user);
     toUser(user.id, EV.chatUpdate, dto);
     return dto;

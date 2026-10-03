@@ -1,5 +1,5 @@
 import type { FileDTO, MessageDTO } from '@timba/shared';
-import { FORMAT_RE, HASHTAG_RE } from '@timba/shared';
+import { FORMAT_RE, HASHTAG_RE, unquote } from '@timba/shared';
 import { BellOff, Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileText, Play, Reply, Timer } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -14,6 +14,8 @@ import { t } from '../strings';
 import { PremiumBadge } from './Premium';
 import { StickerImage, openStickerPack } from './Stickers';
 import { toast } from '../store';
+import { previewTarget, useLinkPreview } from '../lib/linkPreview';
+import LinkCard from './LinkCard';
 
 const URL_RE = new RegExp(
   `(https?:\\/\\/[^\\s<]+[^\\s<.,:;"')\\]!?])|((?<![a-zA-Z0-9_])@[a-zA-Z][a-zA-Z0-9_]{2,31})|(${HASHTAG_RE.source})`,
@@ -122,7 +124,36 @@ function Spoiler({ children }: { children: ReactNode }) {
   );
 }
 
-/** **bold** __italic__ ~~strike~~ `code` ```pre``` ||spoiler||, then links and mentions. */
+/** A tapped [text](url) asks first where it leads (LinkConfirmHost listens): the text may promise another site. */
+export const askOpenLink = (url: string) => window.dispatchEvent(new CustomEvent('tg-open-link', { detail: url }));
+
+/** [text](url): our own addresses open right here, any other asks first. */
+function TextLink({ url, children }: { url: string; children: ReactNode }) {
+  if (url.startsWith(`${location.origin}/`)) {
+    return (
+      <Link to={url.slice(location.origin.length)} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a
+      href={url}
+      title={url}
+      target="_blank"
+      rel="noopener noreferrer nofollow"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        askOpenLink(url);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** **bold** __italic__ ~~strike~~ `code` ```pre``` ||spoiler|| [text](url) > quote, then links and mentions. */
 function formatted(text: string, highlight: string | undefined, key: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
@@ -130,8 +161,10 @@ function formatted(text: string, highlight: string | undefined, key: string): Re
     const i = m.index!;
     if (i > last) out.push(...linkify(text.slice(last, i), highlight, `${key}p${i}`));
     const k = `${key}f${i}`;
-    const [, pre, code, bold, italic, strike, spoiler] = m;
+    const [, pre, code, bold, italic, strike, spoiler, linkLabel, linkUrl, quote] = m;
     if (pre !== undefined) out.push(<pre key={k}>{pre.replace(/^\n/, '')}</pre>);
+    else if (linkLabel !== undefined) out.push(<TextLink key={k} url={linkUrl!}>{marked(linkLabel, highlight, k)}</TextLink>);
+    else if (quote !== undefined) out.push(<blockquote key={k}>{formatted(unquote(quote), highlight, k)}</blockquote>);
     else if (code !== undefined) out.push(<code key={k}>{code}</code>);
     else if (bold !== undefined) out.push(<b key={k}>{formatted(bold, highlight, k)}</b>);
     else if (italic !== undefined) out.push(<i key={k}>{formatted(italic, highlight, k)}</i>);
@@ -256,6 +289,9 @@ function MessageBubble({
     window.getSelection()?.removeAllRanges();
     onReact(msg, '❤️');
   };
+
+  // a card for the first link of a text message
+  const preview = useLinkPreview(previewTarget(msg));
 
   if (msg.kind === 'service') {
     return (
@@ -425,14 +461,17 @@ function MessageBubble({
           {text && (
             <div className="msg-text">
               <RichText text={text} highlight={highlight} />
-              {!msg.reactions.length && time}
+              {!msg.reactions.length && !preview && time}
             </div>
           )}
+          {preview && <LinkCard preview={preview} />}
           {msg.reactions.length > 0 ? (
             <div className="msg-foot">
               <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />
               {time}
             </div>
+          ) : preview ? (
+            <div className="msg-foot">{time}</div>
           ) : (
             !text && time
           )}

@@ -10,6 +10,7 @@ import {
   getMember,
   isChannel,
   membership,
+  notMutedSql,
   requireView,
   rightsOf,
 } from '../permissions.js';
@@ -187,7 +188,7 @@ export function insertMessage(
       db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(mid, chat.id, sender.id);
       touchChat(chat.id, t);
       // a new message brings an archived chat back unless its notifications are off (Telegram)
-      db.prepare('UPDATE chat_members SET archived = 0 WHERE chat_id = ? AND archived = 1 AND notify_muted = 0').run(chat.id);
+      db.prepare(`UPDATE chat_members SET archived = 0 WHERE chat_id = ? AND archived = 1 AND ${notMutedSql()}`).run(chat.id);
     }
     // mentions exist in groups and in comments; forwarded text mentions nobody
     if ((chat.type === 'group' || data.threadId) && !data.fwdName) saveMentions(chat, sender, mid, data.text, data.replyToId);

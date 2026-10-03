@@ -3,7 +3,7 @@ import { stripFormatting } from '@timba/shared';
 import webpush from 'web-push';
 import { config } from './config.js';
 import { db, now } from './db.js';
-import type { ChatRow } from './permissions.js';
+import { type ChatRow, notMutedSql } from './permissions.js';
 import { isUserActive } from './realtime.js';
 import { type UserRow, displayName } from './serialize.js';
 import { txt } from './strings.js';
@@ -93,7 +93,7 @@ export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, 
     ? []
     : (
         db
-          .prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ? AND notify_muted = 0')
+          .prepare(`SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ? AND ${notMutedSql()}`)
           .all(chat.id, sender.id) as { user_id: number }[]
       ).map((r) => r.user_id);
   const recipients = [...new Set([...members, ...mentioned])].filter((id) => id !== sender.id && !isUserActive(id));

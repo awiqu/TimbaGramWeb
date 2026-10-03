@@ -100,6 +100,17 @@ export interface PollOptionDTO {
   voters: number;
 }
 
+/** The card under a message with a link: what the page says about itself. The picture is a copy kept by the server. */
+export interface LinkPreviewDTO {
+  /** the address that was opened */
+  url: string;
+  siteName: string;
+  title: string;
+  description: string;
+  /** /api/link-preview/image/<id> */
+  image: { id: string; width: number; height: number } | null;
+}
+
 export interface PollDTO {
   id: number;
   question: string;
@@ -303,6 +314,8 @@ export interface MyMembership {
   isBanned: boolean;
   /** notifications for this chat are switched off */
   notificationsMuted: boolean;
+  /** ...until this time (ms); null when off for good or not off */
+  notificationsMutedUntil: number | null;
   /** slow mode: the viewer may write again at this time (ms) */
   slowModeUntil: number | null;
 }

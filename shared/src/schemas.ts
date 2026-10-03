@@ -197,6 +197,8 @@ export const pushSubscriptionSchema = z.object({
 
 export const notificationsSchema = z.object({
   muted: z.boolean(),
+  /** with muted: for this long (a minute … a year); without it — for good */
+  seconds: z.number().int().min(60).max(366 * 86400).optional(),
 });
 
 export const groupPermissionsSchema = z.object({
