@@ -125,7 +125,9 @@ export async function syncGames() {
 
 /** Send a finished game's result to the monthly rating (a game without a rating is skipped; a failure is not worth a message). */
 export function postScore(game: string, score: number) {
-  if (!scoreGame(game)) return;
+  const g = scoreGame(game);
+  // a result the server would not accept (a zero score) is not worth a request
+  if (!g || score < g.min || score > g.max) return;
   post('/api/games/score', { game, score }).catch(() => {});
 }
 
@@ -146,6 +148,69 @@ export function useBest(key: string, lower = false) {
     [key, lower],
   );
   return [best, submit] as const;
+}
+
+/** A short vibration on a phone for a hit, a crash, a combo (nothing where it is not supported). */
+export function buzz(ms: number) {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    /* not supported */
+  }
+}
+
+interface Spark {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  color: string;
+  size: number;
+}
+
+/**
+ * Sparks for the canvas games: `burst` throws a handful of small squares from a point, `step` moves
+ * them (`dt` in frames of 1/60 s, like the games' own loops), `draw` paints them fading out.
+ */
+export function makeSparks(gravity = 0.12) {
+  const list: Spark[] = [];
+  return {
+    burst(x: number, y: number, color: string, n = 10, speed = 3, size = 3) {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const v = speed * (0.3 + Math.random() * 0.9);
+        const life = 24 + Math.random() * 22;
+        list.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.3, life, max: life, color, size: size * (0.6 + Math.random() * 0.8) });
+      }
+      if (list.length > 220) list.splice(0, list.length - 220);
+    },
+    step(dt: number) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const p = list[i]!;
+        p.life -= dt;
+        if (p.life <= 0) {
+          list.splice(i, 1);
+          continue;
+        }
+        p.vy += gravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
+    },
+    draw(ctx: CanvasRenderingContext2D) {
+      for (const p of list) {
+        ctx.globalAlpha = Math.max(0, p.life / p.max);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+    },
+    clear() {
+      list.length = 0;
+    },
+  };
 }
 
 export type Dir = 'up' | 'down' | 'left' | 'right';

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../strings';
-import { GameBar, HoldButton, rand, useBest } from './common';
+import { GameBar, HoldButton, buzz, makeSparks, rand, useBest } from './common';
 
 const W = 10;
 const H = 20;
@@ -36,6 +36,9 @@ export function Tetris() {
   const [paused, setPaused] = useState(false);
   const [best, submit] = useBest('tetris');
   const g = useRef({ board: Array.from({ length: H }, () => Array<string | null>(W).fill(null)), piece: spawn(), next: rand(7), score: 0, lines: 0, over: false });
+  // effects: the rows that were just cleared flash, sparks fly, a word shows for a moment
+  const fx = useRef({ rows: [] as number[], flash: 0, text: '', textLeft: 0, shake: 0 });
+  const sparks = useRef(makeSparks(0.1));
 
   const fits = (p: Piece, cells = p.cells, dx = 0, dy = 0) =>
     cells.every(([cx, cy]) => {
@@ -60,6 +63,13 @@ export function Tetris() {
     const kept = s.board.filter((row) => row.some((c) => !c));
     const cleared = H - kept.length;
     if (cleared) {
+      const rows = s.board.map((row, y) => (row.every(Boolean) ? y : -1)).filter((y) => y >= 0);
+      const px = 26;
+      for (const y of rows) {
+        s.board[y]!.forEach((color, x) => sparks.current.burst(x * px + px / 2, y * px + px / 2, color!, 2, 3.2, 4));
+      }
+      fx.current = { rows, flash: 1, text: [' ', '', 'Дубль!', 'Тройка!', 'ТЕТРИС!'][cleared]!, textLeft: cleared >= 2 ? 60 : 0, shake: cleared === 4 ? 9 : cleared * 1.5 };
+      buzz(cleared === 4 ? 80 : 25);
       s.board = [...Array.from({ length: cleared }, () => Array<string | null>(W).fill(null)), ...kept];
       s.lines += cleared;
       s.score += [0, 100, 300, 500, 800][cleared]! * (1 + Math.floor(s.lines / 10));
@@ -169,6 +179,32 @@ export function Tetris() {
       while (fits(p, p.cells, 0, gy + 1)) gy++;
       for (const [cx, cy] of p.cells) if (p.y + cy! + gy >= 0) cell(ctx, p.x + cx!, p.y + cy! + gy, SHAPES[p.kind]!.color, px, 0.2);
       for (const [cx, cy] of p.cells) if (p.y + cy! >= 0) cell(ctx, p.x + cx!, p.y + cy!, SHAPES[p.kind]!.color, px);
+      // the cleared rows flash white and the field shakes a little
+      const f = fx.current;
+      sparks.current.step(1);
+      sparks.current.draw(ctx);
+      if (f.flash > 0) {
+        ctx.fillStyle = `rgba(255,255,255,${f.flash * 0.7})`;
+        for (const y of f.rows) ctx.fillRect(0, y * px, W * px, px);
+        f.flash = Math.max(0, f.flash - 0.07);
+      }
+      if (f.textLeft > 0) {
+        f.textLeft--;
+        ctx.globalAlpha = Math.min(1, f.textLeft / 25);
+        ctx.fillStyle = '#ffd84d';
+        ctx.strokeStyle = 'rgba(0,0,0,.5)';
+        ctx.lineWidth = 4;
+        ctx.font = '800 26px system-ui';
+        ctx.textAlign = 'center';
+        ctx.strokeText(f.text, (W * px) / 2, 120 - (60 - f.textLeft) * 0.5);
+        ctx.fillText(f.text, (W * px) / 2, 120 - (60 - f.textLeft) * 0.5);
+        ctx.globalAlpha = 1;
+      }
+      if (f.shake > 0) {
+        canvas.current!.style.transform = `translate(${(Math.random() - 0.5) * f.shake}px, ${(Math.random() - 0.5) * f.shake}px)`;
+        f.shake = Math.max(0, f.shake - 0.5);
+        if (!f.shake) canvas.current!.style.transform = '';
+      }
       nctx.clearRect(0, 0, 80, 80);
       for (const [cx, cy] of SHAPES[s.next]!.cells) cell(nctx, cx! + 0.5, cy! + 1, SHAPES[s.next]!.color, 18);
       raf = requestAnimationFrame(draw);
@@ -181,6 +217,8 @@ export function Tetris() {
   const touch = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const restart = () => {
     g.current = { board: Array.from({ length: H }, () => Array<string | null>(W).fill(null)), piece: spawn(), next: rand(7), score: 0, lines: 0, over: false };
+    fx.current = { rows: [], flash: 0, text: '', textLeft: 0, shake: 0 };
+    sparks.current.clear();
     setScore(0);
     setLines(0);
     setOver(false);
@@ -188,7 +226,7 @@ export function Tetris() {
   };
   return (
     <div className="game">
-      <GameBar left={`${t.games.score(score)} · ${t.games.lines(lines)}`} right={`🏆 ${best}`} onRestart={restart} />
+      <GameBar left={`${t.games.score(score)} · ${t.games.lines(lines)} · ${t.games.levelShort(1 + Math.floor(lines / 10))}`} right={`🏆 ${best}`} onRestart={restart} />
       <div className="tetris-wrap">
         <canvas
           ref={canvas}

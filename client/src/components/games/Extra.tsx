@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../strings';
-import { GameBar, rand, shuffle, useBest } from './common';
+import { GameBar, buzz, makeSparks, rand, shuffle, useBest } from './common';
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -10,20 +10,36 @@ const AW = 320;
 const AH = 440;
 const BRICK_COLORS = ['#ff5f6d', '#ff9f0a', '#ffd60a', '#34c759', '#32ade6', '#af52de'];
 
+const PADDLE_W = 68;
+const PADDLE_WIDE = 104;
+const WIDE_MS = 10_000;
+
+interface Capsule {
+  x: number;
+  y: number;
+}
+
 export function Breakout() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [score, setScore] = useState(0);
   const [lives, setLives] = useState(3);
   const [level, setLevel] = useState(1);
   const [best, submit] = useBest('breakout');
+  const sparks = useRef(makeSparks(0.1));
   const state = useRef({
     paddle: AW / 2,
+    pw: PADDLE_W,
+    wideLeft: 0,
     ball: { x: AW / 2, y: AH - 60, vx: 0, vy: 0 },
+    trail: [] as { x: number; y: number }[],
+    capsules: [] as Capsule[],
     stuck: true,
     bricks: [] as { x: number; y: number; hp: number; c: string }[],
     score: 0,
     lives: 3,
     level: 1,
+    combo: 0,
+    shake: 0,
     over: false,
   });
 
@@ -45,6 +61,7 @@ export function Breakout() {
     const accent = css('--accent', '#18c29c');
     let raf = 0;
     let last = performance.now();
+    const clampPaddle = (x: number) => Math.max(s.pw / 2, Math.min(AW - s.pw / 2, x));
     const launch = () => {
       if (!s.stuck || s.over) return;
       s.stuck = false;
@@ -57,14 +74,14 @@ export function Breakout() {
         e.preventDefault();
         launch();
       }
-      if (e.key === 'ArrowLeft') s.paddle = Math.max(34, s.paddle - 26);
-      if (e.key === 'ArrowRight') s.paddle = Math.min(AW - 34, s.paddle + 26);
+      if (e.key === 'ArrowLeft') s.paddle = clampPaddle(s.paddle - 26);
+      if (e.key === 'ArrowRight') s.paddle = clampPaddle(s.paddle + 26);
     };
     window.addEventListener('keydown', onKey);
     const el = canvas.current!;
     const pointer = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
-      s.paddle = Math.max(34, Math.min(AW - 34, ((e.clientX - r.left) / r.width) * AW));
+      s.paddle = clampPaddle(((e.clientX - r.left) / r.width) * AW);
     };
     // the paddle follows the finger (or the mouse); the finger may leave the field and keep steering
     el.style.touchAction = 'none';
@@ -80,10 +97,19 @@ export function Breakout() {
       const dt = Math.min(2, (now - last) / 16.67);
       last = now;
       const b = s.ball;
+      if (s.wideLeft > 0) {
+        s.wideLeft -= dt * 16.67;
+        s.pw = PADDLE_WIDE;
+        if (s.wideLeft <= 0) s.pw = PADDLE_W;
+      }
+      s.paddle = clampPaddle(s.paddle);
       if (s.stuck) {
         b.x = s.paddle;
         b.y = AH - 40;
+        s.trail.length = 0;
       } else if (!s.over) {
+        s.trail.push({ x: b.x, y: b.y });
+        if (s.trail.length > 9) s.trail.shift();
         b.x += b.vx * dt;
         b.y += b.vy * dt;
         if (b.x < 6 || b.x > AW - 6) {
@@ -94,11 +120,14 @@ export function Breakout() {
           b.vy = Math.abs(b.vy);
         }
         // paddle: the angle depends on where the ball hits
-        if (b.vy > 0 && b.y > AH - 34 && b.y < AH - 20 && Math.abs(b.x - s.paddle) < 40) {
+        const half = s.pw / 2 + 6;
+        if (b.vy > 0 && b.y > AH - 34 && b.y < AH - 20 && Math.abs(b.x - s.paddle) < half) {
           const speed = Math.hypot(b.vx, b.vy);
-          const off = (b.x - s.paddle) / 40;
+          const off = (b.x - s.paddle) / half;
           b.vx = speed * off * 0.9;
           b.vy = -Math.sqrt(Math.max(1, speed * speed - b.vx * b.vx));
+          s.combo = 0;
+          sparks.current.burst(b.x, AH - 28, accent, 5, 1.8, 3);
         }
         for (const br of s.bricks) {
           if (br.hp <= 0) continue;
@@ -107,8 +136,17 @@ export function Breakout() {
             const fromSide = b.x < br.x || b.x > br.x + 35;
             if (fromSide) b.vx = -b.vx;
             else b.vy = -b.vy;
-            s.score += 10;
+            // bricks in a row without touching the paddle pay more
+            s.combo++;
+            s.score += 10 * Math.min(5, s.combo);
             setScore(s.score);
+            const bx = br.x + 17.5;
+            const by = br.y + 7;
+            if (br.hp <= 0) {
+              sparks.current.burst(bx, by, br.c, 12, 2.8, 4);
+              // now and then a brick drops a capsule: catch it for a wider paddle
+              if (Math.random() < 0.12) s.capsules.push({ x: bx, y: by });
+            } else sparks.current.burst(bx, by, '#ffffff', 4, 1.6, 3);
             break;
           }
         }
@@ -118,19 +156,43 @@ export function Breakout() {
           setLevel(s.level);
           s.bricks = build(s.level);
           s.stuck = true;
+          s.capsules = [];
+          for (let i = 0; i < 4; i++) sparks.current.burst(40 + Math.random() * 240, 120 + Math.random() * 80, BRICK_COLORS[i % BRICK_COLORS.length]!, 14, 3.2, 4);
+          buzz(40);
         }
         if (b.y > AH + 10) {
           s.lives--;
           setLives(s.lives);
           s.stuck = true;
+          s.combo = 0;
+          s.shake = 9;
+          buzz(90);
+          sparks.current.burst(b.x, AH - 4, '#ff5f6d', 14, 3, 4);
           if (s.lives <= 0) {
             s.over = true;
             submit(s.score);
           }
         }
       }
+      // capsules fall; caught ones widen the paddle
+      for (const c of s.capsules) c.y += 1.7 * dt;
+      s.capsules = s.capsules.filter((c) => {
+        if (c.y > AH - 34 && c.y < AH - 16 && Math.abs(c.x - s.paddle) < s.pw / 2 + 10) {
+          s.wideLeft = WIDE_MS;
+          s.pw = PADDLE_WIDE;
+          sparks.current.burst(s.paddle, AH - 28, '#ffd84d', 14, 3, 4);
+          buzz(30);
+          return false;
+        }
+        return c.y < AH + 10;
+      });
+      sparks.current.step(dt);
+      s.shake = Math.max(0, s.shake - dt * 0.5);
+
+      ctx.save();
+      if (s.shake) ctx.translate((Math.random() - 0.5) * s.shake, (Math.random() - 0.5) * s.shake);
       ctx.fillStyle = '#10151f';
-      ctx.fillRect(0, 0, AW, AH);
+      ctx.fillRect(-10, -10, AW + 20, AH + 20);
       for (const br of s.bricks) {
         ctx.fillStyle = br.c;
         ctx.globalAlpha = br.hp > 1 ? 1 : 0.85;
@@ -144,19 +206,50 @@ export function Breakout() {
         }
       }
       ctx.globalAlpha = 1;
-      ctx.fillStyle = accent;
+      // capsules
+      for (const c of s.capsules) {
+        ctx.fillStyle = '#ffd84d';
+        ctx.beginPath();
+        ctx.roundRect(c.x - 13, c.y - 7, 26, 14, 7);
+        ctx.fill();
+        ctx.fillStyle = '#4a3200';
+        ctx.font = '700 12px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('↔', c.x, c.y + 4);
+      }
+      // the paddle glows while it is wide
+      ctx.fillStyle = s.wideLeft > 0 ? '#ffd84d' : accent;
       ctx.beginPath();
-      ctx.roundRect(s.paddle - 34, AH - 28, 68, 10, 5);
+      ctx.roundRect(s.paddle - s.pw / 2, AH - 28, s.pw, 10, 5);
       ctx.fill();
+      // the trail of the ball
+      s.trail.forEach((p, i) => {
+        ctx.globalAlpha = (i / s.trail.length) * 0.35;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2 + (i / s.trail.length) * 4, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
       ctx.fillStyle = '#fff';
       ctx.beginPath();
       ctx.arc(b.x, b.y, 6, 0, Math.PI * 2);
       ctx.fill();
-      if (s.stuck || s.over) {
-        ctx.font = '600 16px system-ui';
+      sparks.current.draw(ctx);
+      ctx.textAlign = 'center';
+      if (s.combo >= 2 && !s.over) {
+        ctx.fillStyle = '#ffd84d';
+        ctx.font = '800 15px system-ui';
+        ctx.textAlign = 'left';
+        ctx.fillText(t.games.combo(Math.min(5, s.combo)), 10, 28);
         ctx.textAlign = 'center';
+      }
+      if (s.stuck || s.over) {
+        ctx.fillStyle = '#fff';
+        ctx.font = '600 16px system-ui';
         ctx.fillText(s.over ? t.games.gameOver : t.games.tapToStart, AW / 2, AH / 2 + 60);
       }
+      ctx.restore();
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
@@ -169,7 +262,8 @@ export function Breakout() {
   }, [submit]);
 
   const restart = () => {
-    Object.assign(state.current, { stuck: true, score: 0, lives: 3, level: 1, over: false, bricks: build(1) });
+    Object.assign(state.current, { stuck: true, score: 0, lives: 3, level: 1, over: false, combo: 0, pw: PADDLE_W, wideLeft: 0, capsules: [], bricks: build(1) });
+    sparks.current.clear();
     setScore(0);
     setLives(3);
     setLevel(1);
@@ -421,7 +515,20 @@ export function Stack() {
   const [score, setScore] = useState(0);
   const [over, setOver] = useState(false);
   const [best, submit] = useBest('stack');
-  const s = useRef({ blocks: [{ x: 60, w: 180 }] as { x: number; w: number }[], cur: { x: 0, w: 180, dir: 1 }, speed: 2.2, over: false, cam: 0, falling: [] as { x: number; w: number; y: number; vy: number; hue: number }[] });
+  const fresh = () => ({
+    blocks: [{ x: 60, w: 180 }] as { x: number; w: number }[],
+    cur: { x: 0, w: 180, dir: 1 },
+    speed: 2.2,
+    over: false,
+    cam: 0,
+    falling: [] as { x: number; w: number; y: number; vy: number; hue: number }[],
+    /** exact drops in a row: three of them make the tower wider again */
+    streak: 0,
+    pop: null as { text: string; left: number } | null,
+    flash: 0,
+  });
+  const s = useRef(fresh());
+  const sparks = useRef(makeSparks(0.12));
 
   const drop = () => {
     const st = s.current;
@@ -431,8 +538,12 @@ export function Stack() {
     const right = Math.min(top.x + top.w, st.cur.x + st.cur.w);
     const w = right - left;
     const hue = (st.blocks.length * 12) % 360;
+    const landY = TH - 40 - (st.blocks.length + 1) * 22 + st.cam;
     if (w <= 0) {
       st.over = true;
+      st.streak = 0;
+      buzz(100);
+      sparks.current.burst(st.cur.x + st.cur.w / 2, landY, '#ff5f6d', 14, 3, 4);
       st.falling.push({ x: st.cur.x, w: st.cur.w, y: st.blocks.length, vy: 0, hue });
       setOver(true);
       submit(st.blocks.length - 1);
@@ -440,14 +551,26 @@ export function Stack() {
     }
     // the part that hangs over falls down; a nearly exact drop keeps the full width
     const perfect = Math.abs(st.cur.x - top.x) < 4;
-    if (perfect) st.blocks.push({ x: top.x, w: top.w });
-    else {
+    if (perfect) {
+      st.streak++;
+      // three exact drops in a row give some width back
+      const grown = st.streak >= 3 ? Math.min(180, top.w + 10) : top.w;
+      st.blocks.push({ x: Math.max(0, Math.min(TW - grown, top.x - (grown - top.w) / 2)), w: grown });
+      st.pop = { text: st.streak >= 3 ? t.games.stackWider : t.games.stackPerfect(st.streak), left: 50 };
+      st.flash = 1;
+      buzz(15 + Math.min(st.streak, 5) * 5);
+      sparks.current.burst(top.x, landY, '#ffffff', 8, 2.4, 3);
+      sparks.current.burst(top.x + top.w, landY, '#ffffff', 8, 2.4, 3);
+    } else {
+      st.streak = 0;
       st.blocks.push({ x: left, w });
       const cutX = st.cur.x < top.x ? st.cur.x : right;
       st.falling.push({ x: cutX, w: st.cur.w - w, y: st.blocks.length - 1, vy: 0, hue });
+      sparks.current.burst(cutX + (st.cur.w - w) / 2, landY, `hsl(${hue},65%,58%)`, 6, 2, 3);
     }
     const last = st.blocks[st.blocks.length - 1]!;
-    st.cur = { x: st.blocks.length % 2 ? -last.w : TW, w: last.w, dir: st.blocks.length % 2 ? 1 : -1 };
+    // the next block comes from alternate sides, starting at the edge of the swing (not far outside)
+    st.cur = { x: st.blocks.length % 2 ? -40 : TW - last.w + 40, w: last.w, dir: st.blocks.length % 2 ? 1 : -1 };
     st.speed = Math.min(6, 2.2 + st.blocks.length * 0.12);
     setScore(st.blocks.length - 1);
   };
@@ -496,10 +619,29 @@ export function Stack() {
         ctx.fillStyle = `hsl(${(st.blocks.length * 12) % 360},65%,58%)`;
         ctx.fillRect(st.cur.x, yOf(st.blocks.length), st.cur.w, BH - 1);
       }
+      sparks.current.step(1);
+      sparks.current.draw(ctx);
+      if (st.flash) {
+        ctx.fillStyle = `rgba(255,255,255,${st.flash * 0.28})`;
+        ctx.fillRect(0, 0, TW, TH);
+        st.flash = Math.max(0, st.flash - 0.08);
+      }
       ctx.fillStyle = 'rgba(0,0,0,.55)';
       ctx.font = '800 40px system-ui';
       ctx.textAlign = 'center';
       ctx.fillText(String(st.blocks.length - 1), TW / 2, 60);
+      if (st.pop && st.pop.left > 0) {
+        st.pop.left--;
+        ctx.globalAlpha = Math.min(1, st.pop.left / 25);
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = 'rgba(0,0,0,.35)';
+        ctx.lineWidth = 4;
+        ctx.font = '800 22px system-ui';
+        const dy = (50 - st.pop.left) * 0.6;
+        ctx.strokeText(st.pop.text, TW / 2, 100 - dy);
+        ctx.fillText(st.pop.text, TW / 2, 100 - dy);
+        ctx.globalAlpha = 1;
+      }
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
@@ -510,7 +652,8 @@ export function Stack() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const restart = () => {
-    s.current = { blocks: [{ x: 60, w: 180 }], cur: { x: 0, w: 180, dir: 1 }, speed: 2.2, over: false, cam: 0, falling: [] };
+    s.current = fresh();
+    sparks.current.clear();
     setScore(0);
     setOver(false);
   };

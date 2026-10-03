@@ -9502,3 +9502,135 @@ button.sticker-cell:active:not(:disabled) {
 .ttt-cell:disabled {
   opacity: 1;
 }
+
+/* Helix Jump: карточки уровня, звёзды, всплывающие очки */
+.helix-level.boss {
+  background: linear-gradient(135deg, #ff2d55, #ff9500);
+  box-shadow: 0 0 0 2px rgba(255, 45, 85, 0.35);
+}
+.helix-combo {
+  color: #ff7a1a;
+  animation: helix-pulse 0.5s;
+}
+@keyframes helix-pulse {
+  0% {
+    transform: scale(1.5);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.helix-card {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(15, 18, 28, 0.78);
+  color: #fff;
+  text-align: center;
+  backdrop-filter: blur(8px);
+  animation: helix-rise 0.3s ease-out;
+}
+@keyframes helix-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+}
+.helix-card small {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.helix-card .helix-hint {
+  font-size: 12px;
+  opacity: 0.8;
+}
+.helix-card-title {
+  font-size: 19px;
+}
+.helix-card-title.dead {
+  color: #ff6b81;
+}
+.helix-card-title.win {
+  color: #ffd84d;
+}
+.helix-go {
+  margin-top: 4px;
+  padding: 10px 26px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ff5f9e, #ff9500);
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+  box-shadow: 0 4px 14px rgba(255, 95, 158, 0.45);
+}
+.helix-go:active {
+  transform: scale(0.96);
+}
+.helix-stars {
+  display: flex;
+  gap: 6px;
+  font-size: 40px;
+  line-height: 1;
+}
+.helix-stars span {
+  color: rgba(255, 255, 255, 0.25);
+}
+.helix-stars span.on {
+  color: #ffd84d;
+  text-shadow: 0 0 12px rgba(255, 216, 77, 0.8);
+  animation: helix-star 0.5s backwards;
+}
+@keyframes helix-star {
+  from {
+    transform: scale(0) rotate(-90deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.4) rotate(10deg);
+  }
+}
+.helix-pop {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-weight: 800;
+  font-size: 20px;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35), 0 0 8px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  animation: helix-float 0.95s ease-out forwards;
+  white-space: nowrap;
+}
+.helix-pop.combo {
+  color: #ffd84d;
+  font-size: 24px;
+}
+.helix-pop.fire {
+  color: #ff7a1a;
+  font-size: 28px;
+}
+.helix-pop.bonus {
+  color: #7dffa0;
+  font-size: 30px;
+}
+@keyframes helix-float {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  20% {
+    transform: translate(-50%, -90%) scale(1.15);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -260%) scale(1);
+  }
+}
