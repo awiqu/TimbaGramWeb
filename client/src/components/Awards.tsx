@@ -1,6 +1,6 @@
 import type { AwardDTO, UserTagDTO } from '@timba/shared';
 import { type AwardGlyph, awardDegree } from '@timba/shared';
-import { type CSSProperties, type ReactNode, useId } from 'react';
+import { type CSSProperties, type ReactNode, useId, useState } from 'react';
 import { t } from '../strings';
 
 /** The picture inside the medal, drawn in a 24×24 box */
@@ -75,34 +75,80 @@ export function AwardMedal({ degree, size = 48 }: { degree: number; size?: numbe
 
 const longDate = (ts: number) => new Date(ts).toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' });
 
-/** One award: the medal, "3 степень · Платиновый орден", the caption and the date it was given. */
+/** One award as a compact line (admin lists): a small medal, the name with its degree, the caption and the date. */
 export function AwardRow({ award, action }: { award: AwardDTO; action?: ReactNode }) {
   const d = awardDegree(award.degree);
   return (
     <div className="award-row">
-      <AwardMedal degree={award.degree} size={54} />
+      <AwardMedal degree={award.degree} size={36} />
       <div className="award-body">
-        <b>{d.name}</b>
-        <small>{t.awards.degree(d.degree)}</small>
-        <span className="award-caption">{award.caption || t.awards.fromAdmin}</span>
-        <small className="muted-text">{t.awards.receivedOn(longDate(award.awardedAt))}</small>
+        <b>
+          {d.name} <small>· {t.awards.degree(d.degree)}</small>
+        </b>
+        <small className="muted-text">
+          {award.caption || t.awards.fromAdmin} · {shortDate(award.awardedAt)}
+        </small>
       </div>
       {action}
     </div>
   );
 }
 
-/** «Награды» in a profile: nothing when there are none; the best degree first. */
+const shortDate = (ts: number) => new Date(ts).toLocaleDateString(t.locale, { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** medals shown before "+N": the "+N" button still fits the same row on a phone */
+const AWARDS_VISIBLE = 5;
+
+/**
+ * «Награды» in a profile: a row of small medals, the best degree first. Only the first few are shown, "+N" opens the
+ * rest; a tap on a medal shows what it is for. Nothing at all when there are no awards.
+ */
 export function AwardsList({ awards }: { awards: AwardDTO[] | undefined }) {
+  const [all, setAll] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(null);
   if (!awards?.length) return null;
+  const shown = all ? awards : awards.slice(0, AWARDS_VISIBLE);
+  const hidden = awards.length - shown.length;
+  const open = awards.find((a) => a.id === openId);
+  const d = open && awardDegree(open.degree);
   return (
     <div className="profile-awards">
       <div className="settings-caption">
         {t.awards.title} · {awards.length}
       </div>
-      {awards.map((a) => (
-        <AwardRow key={a.id} award={a} />
-      ))}
+      <div className="award-grid">
+        {shown.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className={`award-chip${a.id === openId ? ' on' : ''}`}
+            title={`${awardDegree(a.degree).name} · ${t.awards.degree(a.degree)}`}
+            aria-pressed={a.id === openId}
+            onClick={() => setOpenId(a.id === openId ? null : a.id)}
+          >
+            <AwardMedal degree={a.degree} size={40} />
+            <i>{a.degree}</i>
+          </button>
+        ))}
+        {hidden > 0 && (
+          <button type="button" className="award-more" onClick={() => setAll(true)} title={t.awards.showAll}>
+            {t.awards.more(hidden)}
+          </button>
+        )}
+        {all && awards.length > AWARDS_VISIBLE && (
+          <button type="button" className="award-more" onClick={() => setAll(false)}>
+            {t.awards.showLess}
+          </button>
+        )}
+      </div>
+      {open && d && (
+        <div className="award-detail">
+          <b>{d.name}</b>
+          <small>{t.awards.degree(d.degree)}</small>
+          <span className="award-caption">{open.caption || t.awards.fromAdmin}</span>
+          <small className="muted-text">{t.awards.receivedOn(longDate(open.awardedAt))}</small>
+        </div>
+      )}
     </div>
   );
 }

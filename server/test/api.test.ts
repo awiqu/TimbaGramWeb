@@ -2686,6 +2686,48 @@ describe('значки, подписи и награды в профиле', () 
     expect((await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 5 })).status).toBe(400);
   });
 
+  it('turns a vector icon (an SVG plate with rounded corners) into a sharp square badge', async () => {
+    const admin = await sharedAdmin();
+    // what the admin panel makes from a built-in icon: a 24-unit icon on a coloured plate with mild corners
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 96 96"><rect width="96" height="96" rx="20" fill="#2f9e55"/><svg x="22" y="22" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M5 21h14"/></svg></svg>`;
+    const made = await upload(admin, 'POST', '/api/admin/badges', 'Плашка', Buffer.from(svg), 'icon.svg');
+    expect(made.status).toBe(200);
+    const img = await app.inject({ method: 'GET', url: `/api/badges/${made.body.id}/image` });
+    const raw = await sharp(img.rawPayload).raw().toBuffer({ resolveWithObject: true });
+    expect(raw.info).toMatchObject({ width: 96, height: 96, channels: 4 });
+    const px = (x: number, y: number) => [...raw.data.subarray((y * 96 + x) * 4, (y * 96 + x) * 4 + 4)];
+    // the plate is green and opaque in the middle of an edge, the very corner is rounded off (transparent)
+    expect(px(48, 4)).toEqual([47, 158, 85, 255]);
+    expect(px(0, 0)[3]).toBe(0);
+    await admin.req('DELETE', `/api/admin/badges/${made.body.id}`);
+  });
+
+  it('shows my profile the way strangers see it: privacy applies, the rest is the same', async () => {
+    const admin = await sharedAdmin();
+    const u = await register('prv_a');
+    await u.req('PATCH', '/api/me', { phone: '8 (921) 555-11-22', bio: 'Привет' });
+    await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'Гость', color: '#2f6fed' });
+    await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 2, caption: 'За всё' });
+    expect((await app.inject({ method: 'GET', url: '/api/me/profile-preview' })).statusCode).toBe(401);
+
+    // the number is hidden from others by default; the owner still sees it in their own profile
+    let seen = (await u.req('GET', '/api/me/profile-preview')).body;
+    expect(seen).toMatchObject({ id: u.id, bio: 'Привет', phone: null, blockedByMe: false });
+    expect(seen.tags).toHaveLength(1);
+    expect(seen.awards[0]).toMatchObject({ degree: 2, caption: 'За всё' });
+    expect((await u.req('GET', '/api/auth/me')).body.phone).toBe('+79215551122');
+
+    await u.req('PUT', '/api/me/privacy', { phone: 'everybody', lastSeen: 'nobody' });
+    seen = (await u.req('GET', '/api/me/profile-preview')).body;
+    expect(seen.phone).toBe('+79215551122');
+    // last seen is hidden: only the approximate "recently" shows, never the exact time
+    expect(seen.lastSeenAt).toBeNull();
+    expect(seen.lastSeenApprox).not.toBeNull();
+    // the other side agrees with the preview
+    const o = await register('prv_b');
+    expect((await o.req('GET', `/api/users/${u.id}`)).body).toMatchObject({ phone: seen.phone, lastSeenAt: null });
+  });
+
   it('sends Премиум with every user: chat peer, message sender, search, profile, admin view', async () => {
     const admin = await sharedAdmin();
     const u = await register('star_a');

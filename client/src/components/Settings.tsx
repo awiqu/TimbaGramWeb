@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Lock,
   Camera,
+  Eye,
   Info,
   LogOut,
   Monitor,
@@ -54,6 +55,7 @@ import { CasinoHome } from './Casino';
 import { PvpHome, PvpMatch } from './Pvp';
 import { PremiumScreen, PremiumStar } from './Premium';
 import { AwardsList, ProfileTags } from './Awards';
+import { ProfilePreviewModal } from './ProfilePreview';
 import { UserName } from './UserName';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
 import { useNotificationsUnread } from '../lib/notifications';
@@ -207,6 +209,7 @@ function SettingsHome() {
   const bonusAt = useStore((s) => s.me?.premiumBonusAt ?? null);
   const bonusReady = premium && bonusAt !== null && bonusAt <= Date.now();
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [preview, setPreview] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
     void loadBank();
@@ -226,6 +229,9 @@ function SettingsHome() {
     <>
       <div className="profile-hero ios">
         <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={96} />
+        <button className="btn small profile-view-btn" onClick={() => setPreview(true)}>
+          <Eye size={15} /> {t.settings.viewProfile}
+        </button>
         <h2>
           <UserName user={me} size="0.95em" />
         </h2>
@@ -301,6 +307,7 @@ function SettingsHome() {
           onConfirm={() => void logout()}
         />
       )}
+      {preview && <ProfilePreviewModal onClose={() => setPreview(false)} />}
     </>
   );
 }

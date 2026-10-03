@@ -12,6 +12,7 @@ import {
   getUserByUsername,
   getUserRow,
   isBlockedBy,
+  parsePrivacy,
   userDTO,
   userDTOFor,
   usersByIds,
@@ -62,6 +63,17 @@ export default async function userRoutes(app: FastifyInstance) {
       ...profileExtras(u.id),
       blockedByMe: isBlockedBy(req.auth.user.id, u.id),
       phone: visiblePhone(u, req.auth.user),
+    };
+  });
+
+  /** My own profile the way somebody else sees it: privacy applies (last seen, photo, phone), no blocks. */
+  app.get('/api/me/profile-preview', async (req): Promise<UserProfileDTO> => {
+    const me = req.auth.user;
+    return {
+      ...userDTO(me),
+      ...profileExtras(me.id),
+      blockedByMe: false,
+      phone: parsePrivacy(me).phone === 'everybody' ? me.phone : null,
     };
   });
 

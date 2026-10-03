@@ -5606,6 +5606,8 @@ button.contact-row:hover {
   margin-right: 0.3em;
   vertical-align: -0.2em;
   object-fit: contain;
+  /* mild rounding: a square picture does not look like a hard corner, and it is still no circle */
+  border-radius: 0.2em;
   flex: none;
   -webkit-user-drag: none;
 }
@@ -8923,8 +8925,8 @@ button.sticker-cell:active:not(:disabled) {
 .award-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 0;
+  gap: 10px;
+  padding: 4px 0;
 }
 .award-row + .award-row {
   border-top: 1px solid var(--border);
@@ -8942,6 +8944,7 @@ button.sticker-cell:active:not(:disabled) {
 }
 .award-body small {
   color: var(--text-2);
+  font-weight: 400;
 }
 .award-caption {
   font-size: 14px;
@@ -9067,6 +9070,7 @@ button.sticker-cell:active:not(:disabled) {
   width: 40px;
   height: 40px;
   object-fit: contain;
+  border-radius: 8px;
   flex: none;
 }
 .admin-badge-card .badge-body {
@@ -9101,4 +9105,142 @@ button.sticker-cell:active:not(:disabled) {
   border-radius: 8px;
   object-fit: contain;
   background: var(--bg-2);
+}
+
+/* compact awards: a row of small medals, the rest behind "+N" */
+.award-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.award-chip {
+  position: relative;
+  width: 44px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+}
+.award-chip.on {
+  border-color: var(--accent);
+}
+.award-chip .award-medal {
+  filter: none;
+}
+.award-chip i {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  opacity: 0.85;
+}
+.award-more {
+  height: 50px;
+  min-width: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+.award-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  text-align: left;
+}
+.award-detail small {
+  color: var(--text-2);
+}
+
+/* admin: a badge from the built-in vector icons */
+.admin-badge-create {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.admin-badge-create .admin-badge-form {
+  margin-bottom: 0;
+}
+.badge-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 6px;
+  max-height: 176px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.badge-icon {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-2);
+}
+.badge-icon:hover {
+  background: var(--hover);
+}
+.badge-icon.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+}
+.badge-icon-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.badge-icon-opts .pill-row {
+  align-items: center;
+}
+.badge-sample {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.badge-sample-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+
+/* Settings: "Посмотреть профиль" right under the photo */
+.profile-view-btn {
+  margin-top: 10px;
+  gap: 6px;
+  align-self: center;
+}
+.profile-preview .profile-hero {
+  padding-top: 4px;
+}
+.profile-preview-hint {
+  margin: 0 0 4px;
+  font-size: 13px;
+  text-align: center;
 }

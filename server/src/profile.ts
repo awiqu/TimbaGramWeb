@@ -60,7 +60,8 @@ export function badgeImage(id: number): Buffer | null {
 /** Any picture becomes a square PNG with a transparent margin (a badge is shown about as big as a letter). */
 async function badgePng(data: Buffer): Promise<Buffer> {
   try {
-    return await sharp(data)
+    // density: a small vector picture (an icon with a 24-unit viewBox) is drawn big enough to stay sharp; rasters ignore it
+    return await sharp(data, { density: 384 })
       .rotate()
       .resize(BADGE_IMAGE_SIZE, BADGE_IMAGE_SIZE, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .png()
