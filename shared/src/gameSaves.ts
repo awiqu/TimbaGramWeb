@@ -1,3 +1,4 @@
+import { Big } from './bignum.js';
 import { scoreGame } from './leaderboard.js';
 
 /**
@@ -38,10 +39,12 @@ export function betterSave(key: string, old: unknown, next: unknown): boolean {
     const [ra, rb] = [Number(field(old, 'resets') ?? 0), Number(field(next, 'resets') ?? 0)];
     if (ra !== rb) return rb > ra;
     // the one that earned more all-time wins; a save without the total falls back to the time of saving
-    const [a, b] = [field(old, 'total'), field(next, 'total')];
-    if (num(a) && num(b)) return b > a;
-    if (num(b) && !num(a)) return true;
-    if (num(a) && !num(b)) return false;
+    // totals can be beyond a double: they are saved as a number or as a pair [mantissa, exponent]
+    const dec = (v: unknown) => (v === undefined || v === null ? null : Big.decode(v));
+    const [a, b] = [dec(field(old, 'total')), dec(field(next, 'total'))];
+    if (a && b) return b.gt(a);
+    if (b && !a) return true;
+    if (a && !b) return false;
     return Number(field(next, 'savedAt') ?? 0) >= Number(field(old, 'savedAt') ?? 0);
   }
   return true;

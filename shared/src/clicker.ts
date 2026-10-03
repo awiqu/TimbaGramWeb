@@ -1,34 +1,48 @@
 /**
  * Тимба Кликер: данные улучшений, расчёт добычи, цены, фоновая добыча, перерождение и форматирование
- * больших чисел (K, M, B, T, Q, QK, QM, QB, QT, QQ, QQK…). Всё это чистые функции: клиент рисует игру,
- * тесты проверяют арифметику. Числа — обычные double: до ~1e300 хватает с запасом.
+ * больших чисел. Это чистые функции: клиент рисует игру, тесты проверяют арифметику. Числа — `Big`
+ * (shared/bignum.ts), поэтому добыча может уйти далеко за 1e308.
  */
+import { Big, type BigLike, E } from './bignum.js';
 
-/** Потолок любых сумм: выше число не растёт (JSON не хранит Infinity) */
-export const CLICKER_MAX = 1e300;
-/** с какого заработка за одно «забег» можно перерождаться */
+export { Big, E, big } from './bignum.js';
+export type { BigLike } from './bignum.js';
+
+/** С какого заработка за один заход можно перерождаться */
 export const PRESTIGE_MIN = 1e10;
 /** Бонус каждого ядра ко всей добыче, доля */
 export const CORE_BONUS = 0.01;
-/** Базовый предел фоновой добычи, секунд (8 часов) и КПД фона в самом начале */
-export const OFFLINE_BASE_CAP = 8 * 3600;
+/** КПД фоновой добычи в самом начале (потолка по времени у фона нет) */
 export const OFFLINE_BASE_EFF = 0.25;
 
-// ---------- большие числа ----------
+// ---------- названия чисел ----------
 
-const SUFFIX_TAIL = ['', 'K', 'M', 'B', 'T'] as const;
-/** Дальше этого порядка (1e102) названий уже не придумываем: пишем 1,23e105 */
-const MAX_NAMED = 34;
+/** Буквы «разрядов»: Q — самый младший, L — самый старший */
+const TIERS = ['Q', 'S', 'D', 'G', 'X', 'F', 'L'] as const;
+/** Сколько раз подряд может повториться буква разряда (Q, QQ, QQQ — и дальше следующая буква) */
+const RUN_MAX = 3;
+const UNITS = ['', 'K', 'M', 'B', 'T'] as const;
+/** Последний порядок (по 3 нуля), у которого есть название */
+export const MAX_NAMED_ORDER = 5 * (RUN_MAX + 1) ** TIERS.length - 1;
 
 /**
- * Название порядка: 1 → K, 2 → M, 3 → B, 4 → T, 5 → Q, 6 → QK, 7 → QM, 8 → QB, 9 → QT, 10 → QQ, 11 → QQK…
- * (каждая следующая «пятёрка» добавляет ещё одну Q).
+ * Название порядка i (число = 1000^i): 1 → K, 2 → M, 3 → B, 4 → T, 5 → Q, 6 → QK … 19 → QQQT,
+ * 20 → S, 21 → SK … 39 → SQQQT, 40 → SS … 79 → SSSQQQT, 80 → D … дальше G, X, F, L.
+ * Устройство как у счётчика: младший «разряд» — K, M, B, T (пять значений), каждый следующий — повтор
+ * своей буквы от 0 до 3 раз. null — выше последнего названия.
  */
-export function bigSuffix(i: number): string {
+export function bigSuffix(i: number): string | null {
   if (i <= 0) return '';
-  if (i < 5) return SUFFIX_TAIL[i]!;
-  const g = Math.floor((i - 5) / 5) + 1;
-  return 'Q'.repeat(g) + SUFFIX_TAIL[(i - 5) % 5]!;
+  if (i > MAX_NAMED_ORDER) return null;
+  let r = Math.floor(i / 5);
+  const runs: number[] = [];
+  for (let j = 0; j < TIERS.length; j++) {
+    runs.push(r % (RUN_MAX + 1));
+    r = Math.floor(r / (RUN_MAX + 1));
+  }
+  let name = '';
+  for (let j = TIERS.length - 1; j >= 0; j--) name += TIERS[j]!.repeat(runs[j]!);
+  return name + UNITS[i % 5]!;
 }
 
 const trim = (v: number, digits: number) => {
@@ -36,28 +50,25 @@ const trim = (v: number, digits: number) => {
   return (s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s).replace('.', ',');
 };
 
-/** 950 → «950», 12 345 → «12,3K», 4,5e18 → «4,5QK», 1e33 → «1QQK», 3e105 → «3e105» */
-export function formatBig(n: number): string {
-  if (!Number.isFinite(n)) return n > 0 ? '∞' : '0';
-  if (n < 0) return `−${formatBig(-n)}`;
-  if (n < 1000) return n >= 100 || Number.isInteger(n) ? String(Math.floor(n)) : trim(n, n >= 10 ? 1 : 2);
-  let i = 1;
-  let v = n / 1000;
-  while (v >= 1000) {
-    v /= 1000;
-    i++;
+/** 950 → «950», 12 345 → «12,3K», 4,5e18 → «4,5QK», 1e60 → «1S», 1e240 → «1D», выше названий — «1,5e250000» */
+export function formatBig(value: BigLike): string {
+  const n = Big.of(value);
+  if (n.isZero) return '0';
+  if (n.e < 3) {
+    const v = n.toNumber();
+    return v >= 100 || Number.isInteger(v) ? String(Math.floor(v)) : trim(v, v >= 10 ? 1 : 2);
   }
+  let i = Math.floor(n.e / 3);
+  let v = n.m * 10 ** (n.e - i * 3);
   const digits = v < 10 ? 2 : v < 100 ? 1 : 0;
   // 999,96K округляется до 1000K: это уже 1M
   if (Number(v.toFixed(digits)) >= 1000) {
     v /= 1000;
     i++;
   }
-  if (i > MAX_NAMED) {
-    const e = Math.floor(Math.log10(n));
-    return `${trim(n / 10 ** e, 2)}e${e}`;
-  }
-  return trim(v, v < 10 ? 2 : v < 100 ? 1 : 0) + bigSuffix(i);
+  const suffix = bigSuffix(i);
+  if (suffix === null) return `${trim(n.m, 2)}e${n.e}`;
+  return trim(v, v < 10 ? 2 : v < 100 ? 1 : 0) + suffix;
 }
 
 // ---------- улучшения ----------
@@ -77,26 +88,43 @@ export type BoostEffect =
   | 'goldenboost' // золотая звезда даёт ещё step секунд добычи
   | 'discount' // цены ниже на step
   | 'offeff' // фоновая добыча: +step к КПД
-  | 'offcap'; // фоновая добыча копится ещё step часов
+  | 'offmult'; // фоновая добыча: ещё +step к множителю
 
 export interface ClickerItem {
   id: string;
   page: ClickerPage;
   icon: string;
-  price: number;
+  price: Big;
   /** цена растёт в столько раз с каждой покупкой */
   growth: number;
   /** сколько раз можно купить (ядра «Расширение» поднимают предел у всех) */
   max: number;
   /** +к клику за уровень (страница «Клик») */
-  click?: number;
+  click?: Big;
   /** +в секунду за уровень (страница «Авто») */
-  sec?: number;
+  sec?: Big;
   effect?: BoostEffect;
   step?: number;
 }
 
-export const CLICKER_ITEMS: readonly ClickerItem[] = [
+/** Число или порядок в таблице: 1500 или [1.5, 21] = 1,5e21 */
+type Raw = number | [number, number];
+const R = (v: Raw): Big => (typeof v === 'number' ? Big.of(v) : E(v[0], v[1]));
+
+interface Def {
+  id: string;
+  page: ClickerPage;
+  icon: string;
+  price: Raw;
+  growth: number;
+  max: number;
+  click?: Raw;
+  sec?: Raw;
+  effect?: BoostEffect;
+  step?: number;
+}
+
+const DEFS: Def[] = [
   // ---- Клик: сила нажатия ----
   { id: 'finger', page: 'click', icon: '👆', price: 15, growth: 1.15, max: 100, click: 1 },
   { id: 'glove', page: 'click', icon: '🧤', price: 800, growth: 1.15, max: 100, click: 10 },
@@ -108,6 +136,11 @@ export const CLICKER_ITEMS: readonly ClickerItem[] = [
   { id: 'nova', page: 'click', icon: '💥', price: 8e15, growth: 1.18, max: 40, click: 2e10 },
   { id: 'abyss', page: 'click', icon: '🕳️', price: 6e20, growth: 1.18, max: 40, click: 4e14 },
   { id: 'omega', page: 'click', icon: '🔱', price: 4e27, growth: 1.19, max: 30, click: 5e21 },
+  { id: 'dragonfist', page: 'click', icon: '🐉', price: [3, 34], growth: 1.19, max: 30, click: [3, 28] },
+  { id: 'cometfist', page: 'click', icon: '☄️', price: [5, 44], growth: 1.2, max: 30, click: [4, 38] },
+  { id: 'worldfist', page: 'click', icon: '🌍', price: [8, 56], growth: 1.2, max: 28, click: [6, 50] },
+  { id: 'godfist', page: 'click', icon: '🙌', price: [1, 72], growth: 1.21, max: 26, click: [8, 65] },
+  { id: 'fatefist', page: 'click', icon: '🎴', price: [5, 90], growth: 1.21, max: 25, click: [3, 83] },
   // ---- Авто: добыча в секунду ----
   { id: 'cursor', page: 'auto', icon: '🖱️', price: 50, growth: 1.15, max: 100, sec: 1 },
   { id: 'cat', page: 'auto', icon: '🐈', price: 250, growth: 1.15, max: 100, sec: 5 },
@@ -127,7 +160,17 @@ export const CLICKER_ITEMS: readonly ClickerItem[] = [
   { id: 'dimension', page: 'auto', icon: '🚪', price: 1e19, growth: 1.18, max: 35, sec: 8e15 },
   { id: 'deity', page: 'auto', icon: '🔆', price: 5e22, growth: 1.18, max: 30, sec: 3e19 },
   { id: 'cosmos', page: 'auto', icon: '🌠', price: 2e27, growth: 1.19, max: 30, sec: 1e24 },
-  { id: 'infinity', page: 'auto', icon: '♾️', price: 1e33, growth: 1.2, max: 25, sec: 5e29 },
+  { id: 'infinity', page: 'auto', icon: '♾️', price: [1, 33], growth: 1.2, max: 25, sec: [5, 29] },
+  { id: 'quasar', page: 'auto', icon: '💫', price: [8, 38], growth: 1.2, max: 25, sec: [3, 35] },
+  { id: 'hypernova', page: 'auto', icon: '🎆', price: [6, 45], growth: 1.2, max: 25, sec: [2, 42] },
+  { id: 'dyson', page: 'auto', icon: '☀️', price: [5, 53], growth: 1.21, max: 25, sec: [1.5, 50] },
+  { id: 'akasha', page: 'auto', icon: '📜', price: [4, 62], growth: 1.21, max: 25, sec: [1, 59] },
+  { id: 'omniverse', page: 'auto', icon: '🌐', price: [3, 72], growth: 1.22, max: 25, sec: [7, 68] },
+  { id: 'creator', page: 'auto', icon: '🎛️', price: [2, 83], growth: 1.22, max: 22, sec: [4, 79] },
+  { id: 'absolute', page: 'auto', icon: '🔮', price: [1, 95], growth: 1.22, max: 22, sec: [2, 91] },
+  { id: 'beyond', page: 'auto', icon: '🌫️', price: [8, 107], growth: 1.23, max: 20, sec: [1.5, 104] },
+  { id: 'glitch', page: 'auto', icon: '👾', price: [5, 122], growth: 1.23, max: 20, sec: [8, 118] },
+  { id: 'timbaverse', page: 'auto', icon: '🧿', price: [3, 138], growth: 1.24, max: 20, sec: [4, 134] },
   // ---- Бусты: множители ----
   { id: 'power', page: 'boost', icon: '🔋', price: 5000, growth: 3.2, max: 25, effect: 'power', step: 0.25 },
   { id: 'clickpower', page: 'boost', icon: '💪', price: 2000, growth: 3.2, max: 25, effect: 'clickpower', step: 0.25 },
@@ -138,10 +181,22 @@ export const CLICKER_ITEMS: readonly ClickerItem[] = [
   { id: 'golden', page: 'boost', icon: '🌠', price: 3e4, growth: 3, max: 10, effect: 'golden', step: 1.5 },
   { id: 'goldenboost', page: 'boost', icon: '🌟', price: 2e5, growth: 2.4, max: 20, effect: 'goldenboost', step: 15 },
   { id: 'discount', page: 'boost', icon: '🏷️', price: 1e6, growth: 3, max: 20, effect: 'discount', step: 0.01 },
-  // ---- Фон: добыча, пока игры нет ----
+  // ---- Фон: добыча, пока игры нет (по времени она не ограничена) ----
   { id: 'autopilot', page: 'offline', icon: '🛰️', price: 1e4, growth: 2.2, max: 15, effect: 'offeff', step: 0.05 },
-  { id: 'battery', page: 'offline', icon: '🔌', price: 5e4, growth: 2.4, max: 15, effect: 'offcap', step: 4 },
+  { id: 'overclock', page: 'offline', icon: '🚄', price: 3e5, growth: 2.7, max: 20, effect: 'offmult', step: 0.5 },
 ];
+
+export const CLICKER_ITEMS: readonly ClickerItem[] = DEFS.map((d) => ({
+  id: d.id,
+  page: d.page,
+  icon: d.icon,
+  price: R(d.price),
+  growth: d.growth,
+  max: d.max,
+  ...(d.click !== undefined ? { click: R(d.click) } : {}),
+  ...(d.sec !== undefined ? { sec: R(d.sec) } : {}),
+  ...(d.effect ? { effect: d.effect, step: d.step } : {}),
+}));
 
 export type CoreEffect = 'start' | 'prod' | 'click' | 'discount' | 'cap' | 'offeff';
 export interface CoreItem {
@@ -172,16 +227,16 @@ export const coreItem = (id: string) => CORE_ITEMS.find((i) => i.id === id);
 
 export interface ClickerState {
   /** сейчас на счету */
-  points: number;
+  points: Big;
   /** всего заработано за всё время (по нему из двух сохранений выбирается лучшее) */
-  total: number;
+  total: Big;
   /** заработано с последнего перерождения */
-  run: number;
+  run: Big;
   /** уровни улучшений четырёх страниц */
   levels: Record<string, number>;
   /** ядра перерождения: можно тратить, а все когда-либо полученные дают +1% к добыче */
-  cores: number;
-  coresTotal: number;
+  cores: Big;
+  coresTotal: Big;
   coreLevels: Record<string, number>;
   /** сколько раз перерождались */
   resets: number;
@@ -193,75 +248,95 @@ export interface ClickerState {
 }
 
 export function freshClicker(now = Date.now()): ClickerState {
-  return { points: 0, total: 0, run: 0, levels: {}, cores: 0, coresTotal: 0, coreLevels: {}, resets: 0, clicks: 0, savedAt: now };
+  return { points: Big.ZERO, total: Big.ZERO, run: Big.ZERO, levels: {}, cores: Big.ZERO, coresTotal: Big.ZERO, coreLevels: {}, resets: 0, clicks: 0, savedAt: now };
 }
 
-const num = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, CLICKER_MAX) : fallback);
+const count = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : fallback);
+
+const coreStep = (id: string) => coreItem(id)!.step;
 
 /** Сколько можно купить с учётом ядер «Расширение» */
 export const maxLevel = (item: ClickerItem, s: Pick<ClickerState, 'coreLevels'>) => item.max + (s.coreLevels.c_cap ?? 0) * coreStep('c_cap');
 
-const coreStep = (id: string) => coreItem(id)!.step;
-
-/** Читает сохранение любой версии: старое (поле `owned`), битое, чужое — всегда возвращает целое состояние. */
+/** Читает сохранение любой версии: старое (поле `owned`, числа), битое, чужое — всегда возвращает целое состояние. */
 export function normalizeClicker(raw: unknown, now = Date.now()): ClickerState {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const s = freshClicker(now);
-  s.points = num(r.points);
+  s.points = Big.decode(r.points);
   const legacy = (r.owned ?? r.levels) as Record<string, unknown> | undefined;
   const coreLv = r.coreLevels as Record<string, unknown> | undefined;
-  for (const [id, v] of Object.entries(coreLv ?? {})) if (coreItem(id)) s.coreLevels[id] = Math.min(Math.floor(num(v)), coreItem(id)!.max);
+  for (const [id, v] of Object.entries(coreLv ?? {})) if (coreItem(id)) s.coreLevels[id] = Math.min(count(v), coreItem(id)!.max);
   for (const item of CLICKER_ITEMS) {
-    const lv = Math.floor(num(legacy?.[item.id]));
+    const lv = count(legacy?.[item.id]);
     if (lv > 0) s.levels[item.id] = Math.min(lv, maxLevel(item, s));
   }
-  s.cores = Math.floor(num(r.cores));
-  s.coresTotal = Math.max(Math.floor(num(r.coresTotal)), s.cores);
-  s.resets = Math.floor(num(r.resets));
-  s.clicks = Math.floor(num(r.clicks));
-  s.savedAt = num(r.savedAt, now);
+  s.cores = Big.decode(r.cores).floor();
+  s.coresTotal = Big.decode(r.coresTotal).floor().max(s.cores);
+  s.resets = count(r.resets);
+  s.clicks = count(r.clicks);
+  s.savedAt = typeof r.savedAt === 'number' && Number.isFinite(r.savedAt) && r.savedAt > 0 ? r.savedAt : now;
   // сохранения до «total»: заработанное ≈ очки на счету + цена купленного
-  s.total = typeof r.total === 'number' && Number.isFinite(r.total) ? num(r.total) : Math.min(CLICKER_MAX, s.points + spentOn(s));
-  s.run = typeof r.run === 'number' && Number.isFinite(r.run) ? Math.min(num(r.run), s.total) : s.total;
+  const hasTotal = Big.decode(r.total).gt(0);
+  s.total = hasTotal ? Big.decode(r.total) : s.points.add(spentOn(s));
+  const hasRun = r.run !== undefined && Big.decode(r.run).gt(0);
+  s.run = hasRun ? Big.decode(r.run).min(s.total) : s.total;
   if (typeof r.epoch === 'number' && Number.isFinite(r.epoch)) s.epoch = r.epoch;
   return s;
 }
 
+/** Состояние в виде, который можно положить в JSON (числа, пока влезают, иначе пары [мантисса, порядок]) */
+export function serializeClicker(s: ClickerState): Record<string, unknown> {
+  return {
+    points: s.points.encode(),
+    total: s.total.encode(),
+    run: s.run.encode(),
+    levels: s.levels,
+    cores: s.cores.encode(),
+    coresTotal: s.coresTotal.encode(),
+    coreLevels: s.coreLevels,
+    resets: s.resets,
+    clicks: s.clicks,
+    savedAt: s.savedAt,
+    ...(s.epoch !== undefined ? { epoch: s.epoch } : {}),
+  };
+}
+
 /** Сколько очков потрачено на купленное (без скидок: ориентир для старых сохранений) */
-function spentOn(s: ClickerState): number {
-  let sum = 0;
+function spentOn(s: ClickerState): Big {
+  let sum = Big.ZERO;
   for (const item of CLICKER_ITEMS) {
     const lv = s.levels[item.id] ?? 0;
-    if (lv > 0) sum += (item.price * (item.growth ** lv - 1)) / (item.growth - 1);
+    if (lv > 0) sum = sum.add(item.price.mul((item.growth ** lv - 1) / (item.growth - 1)));
   }
-  return Math.min(sum, CLICKER_MAX);
+  return sum;
 }
 
 // ---------- расчёт ----------
 
 export interface ClickerStats {
   /** множитель всей добычи (усилители, ядра) */
-  prodMult: number;
-  clickMult: number;
+  prodMult: Big;
+  clickMult: Big;
   /** очков за нажатие без крита */
-  perClick: number;
+  perClick: Big;
   critChance: number;
   critMult: number;
   /** добыча зданий в секунду */
-  buildingsSec: number;
+  buildingsSec: Big;
   /** автокликов в секунду и очков от них в секунду (с критами) */
   autoRate: number;
-  autoSec: number;
+  autoSec: Big;
   /** всего в секунду */
-  perSec: number;
+  perSec: Big;
   /** цены умножаются на это */
   priceFactor: number;
   /** через сколько секунд в среднем может прилететь золотая звезда, и сколько секунд добычи она даёт */
   goldenEvery: number;
   goldenSecs: number;
+  /** фон: доля добычи и множитель сверху */
   offEff: number;
-  offCap: number;
-  startPoints: number;
+  offMult: number;
+  startPoints: Big;
 }
 
 function boostSum(s: Pick<ClickerState, 'levels'>, effect: BoostEffect): number {
@@ -272,24 +347,23 @@ function boostSum(s: Pick<ClickerState, 'levels'>, effect: BoostEffect): number 
 
 export function clickerStats(s: ClickerState): ClickerStats {
   const cl = (id: string) => s.coreLevels[id] ?? 0;
-  const coreBonus = 1 + CORE_BONUS * s.coresTotal;
-  const prodMult = (1 + boostSum(s, 'power')) * coreBonus * coreItem('c_prod')!.step ** cl('c_prod');
-  const clickMult = (1 + boostSum(s, 'clickpower')) * coreBonus * coreItem('c_click')!.step ** cl('c_click');
-  let baseClick = 1;
-  let baseSec = 0;
+  const coreBonus = Big.ONE.add(s.coresTotal.mul(CORE_BONUS));
+  const prodMult = coreBonus.mul((1 + boostSum(s, 'power')) * coreStep('c_prod') ** cl('c_prod'));
+  const clickMult = coreBonus.mul((1 + boostSum(s, 'clickpower')) * coreStep('c_click') ** cl('c_click'));
+  let baseClick = Big.ONE;
+  let baseSec = Big.ZERO;
   for (const item of CLICKER_ITEMS) {
     const lv = s.levels[item.id] ?? 0;
-    if (item.click) baseClick += lv * item.click;
-    if (item.sec) baseSec += lv * item.sec;
+    if (!lv) continue;
+    if (item.click) baseClick = baseClick.add(item.click.mul(lv));
+    if (item.sec) baseSec = baseSec.add(item.sec.mul(lv));
   }
-  const buildingsSec = Math.min(CLICKER_MAX, baseSec * prodMult);
-  const perClick = Math.min(CLICKER_MAX, baseClick * clickMult + buildingsSec * boostSum(s, 'resonance'));
+  const buildingsSec = baseSec.mul(prodMult);
+  const perClick = baseClick.mul(clickMult).add(buildingsSec.mul(boostSum(s, 'resonance')));
   const critChance = Math.min(0.6, boostSum(s, 'crit'));
   const critMult = 5 + boostSum(s, 'critpow');
   const autoRate = boostSum(s, 'auto');
-  const avgClick = perClick * (1 + critChance * (critMult - 1));
-  const autoSec = Math.min(CLICKER_MAX, autoRate * avgClick);
-  const priceFactor = Math.max(0.3, 1 - boostSum(s, 'discount') - cl('c_discount') * coreItem('c_discount')!.step);
+  const autoSec = perClick.mul(autoRate * (1 + critChance * (critMult - 1)));
   return {
     prodMult,
     clickMult,
@@ -299,50 +373,54 @@ export function clickerStats(s: ClickerState): ClickerStats {
     buildingsSec,
     autoRate,
     autoSec,
-    perSec: Math.min(CLICKER_MAX, buildingsSec + autoSec),
-    priceFactor,
+    perSec: buildingsSec.add(autoSec),
+    priceFactor: Math.max(0.3, 1 - boostSum(s, 'discount') - cl('c_discount') * coreItem('c_discount')!.step),
     goldenEvery: Math.max(5, 20 - boostSum(s, 'golden')),
     goldenSecs: 60 + boostSum(s, 'goldenboost'),
     offEff: Math.min(1, OFFLINE_BASE_EFF + boostSum(s, 'offeff') + cl('c_offline') * coreItem('c_offline')!.step),
-    offCap: OFFLINE_BASE_CAP + boostSum(s, 'offcap') * 3600,
-    startPoints: cl('c_start') ? 100 * 10 ** cl('c_start') : 0,
+    offMult: 1 + boostSum(s, 'offmult'),
+    startPoints: cl('c_start') ? Big.from(100 * 10 ** cl('c_start')) : Big.ZERO,
   };
 }
 
-/** Цена следующей покупки */
-export const priceOf = (item: ClickerItem, owned: number, priceFactor: number) => Math.ceil(item.price * item.growth ** owned * priceFactor);
+/** Цена следующей покупки (мелкие цены — целые) */
+export function priceOf(item: ClickerItem, owned: number, priceFactor: number): Big {
+  const p = item.price.mul(item.growth ** owned * priceFactor);
+  return p.e < 15 ? Big.of(Math.ceil(p.toNumber())) : p;
+}
 
 /** Цена `count` покупок подряд */
-export function bulkPrice(item: ClickerItem, owned: number, count: number, priceFactor: number): number {
-  if (count <= 0) return 0;
+export function bulkPrice(item: ClickerItem, owned: number, n: number, priceFactor: number): Big {
+  if (n <= 0) return Big.ZERO;
   const g = item.growth;
-  return Math.ceil(((item.price * g ** owned * (g ** count - 1)) / (g - 1)) * priceFactor);
+  const p = item.price.mul(((g ** owned * (g ** n - 1)) / (g - 1)) * priceFactor);
+  return p.e < 15 ? Big.of(Math.ceil(p.toNumber())) : p;
 }
 
 /** Сколько можно купить на `points`, не выходя за предел (не больше `want`) */
-export function affordable(item: ClickerItem, owned: number, cap: number, points: number, priceFactor: number, want = Infinity): number {
+export function affordable(item: ClickerItem, owned: number, cap: number, points: Big, priceFactor: number, want = Infinity): number {
   let n = 0;
   let left = points;
   for (let k = owned; k < cap && n < want; k++) {
     const p = priceOf(item, k, priceFactor);
-    if (p > left) break;
-    left -= p;
+    if (p.gt(left)) break;
+    left = left.sub(p);
     n++;
   }
   return n;
 }
 
 /** Покупка `count` раз: новое состояние или null, если нельзя */
-export function buyItem(s: ClickerState, id: string, count: number): ClickerState | null {
+export function buyItem(s: ClickerState, id: string, n: number): ClickerState | null {
   const item = clickerItem(id);
-  if (!item || count < 1) return null;
+  if (!item || n < 1) return null;
   const owned = s.levels[id] ?? 0;
   const room = maxLevel(item, s) - owned;
-  const n = Math.min(count, room);
-  if (n < 1) return null;
-  const cost = bulkPrice(item, owned, n, clickerStats(s).priceFactor);
-  if (cost > s.points) return null;
-  return { ...s, points: s.points - cost, levels: { ...s.levels, [id]: owned + n } };
+  const k = Math.min(n, room);
+  if (k < 1) return null;
+  const cost = bulkPrice(item, owned, k, clickerStats(s).priceFactor);
+  if (cost.gt(s.points)) return null;
+  return { ...s, points: s.points.sub(cost), levels: { ...s.levels, [id]: owned + k } };
 }
 
 export const corePrice = (item: CoreItem, owned: number) => Math.ceil(item.price * item.growth ** owned);
@@ -352,35 +430,35 @@ export function buyCore(s: ClickerState, id: string): ClickerState | null {
   if (!item) return null;
   const owned = s.coreLevels[id] ?? 0;
   const price = corePrice(item, owned);
-  if (owned >= item.max || price > s.cores) return null;
-  return { ...s, cores: s.cores - price, coreLevels: { ...s.coreLevels, [id]: owned + 1 } };
+  if (owned >= item.max || s.cores.lt(price)) return null;
+  return { ...s, cores: s.cores.sub(price), coreLevels: { ...s.coreLevels, [id]: owned + 1 } };
 }
 
-/** Заработанное за забег → сколько ядер дало бы перерождение сейчас */
-export const prestigeGain = (run: number) => (run < PRESTIGE_MIN ? 0 : Math.floor(Math.sqrt(run / PRESTIGE_MIN)));
+/** Заработанное за заход → сколько ядер дало бы перерождение сейчас */
+export const prestigeGain = (run: Big): Big => (run.lt(PRESTIGE_MIN) ? Big.ZERO : run.div(PRESTIGE_MIN).sqrt().floor());
 
 /** Перерождение: очки и улучшения четырёх страниц сгорают, ядра и их покупки остаются. */
 export function prestige(s: ClickerState, now = Date.now()): ClickerState | null {
   const gain = prestigeGain(s.run);
-  if (gain < 1) return null;
-  const next: ClickerState = { ...s, points: 0, run: 0, levels: {}, cores: s.cores + gain, coresTotal: s.coresTotal + gain, resets: s.resets + 1, savedAt: now };
+  if (gain.lt(1)) return null;
+  const next: ClickerState = { ...s, points: Big.ZERO, run: Big.ZERO, levels: {}, cores: s.cores.add(gain), coresTotal: s.coresTotal.add(gain), resets: s.resets + 1, savedAt: now };
   next.points = clickerStats(next).startPoints;
   return next;
 }
 
 /** Добавить заработанное (клик, секунда, золотая звезда) */
-export function earn(s: ClickerState, amount: number): ClickerState {
-  if (!(amount > 0)) return s;
-  const a = Math.min(amount, CLICKER_MAX);
-  return { ...s, points: Math.min(CLICKER_MAX, s.points + a), total: Math.min(CLICKER_MAX, s.total + a), run: Math.min(CLICKER_MAX, s.run + a) };
+export function earn(s: ClickerState, amount: BigLike): ClickerState {
+  const a = Big.of(amount);
+  if (a.isZero) return s;
+  return { ...s, points: s.points.add(a), total: s.total.add(a), run: s.run.add(a) };
 }
 
 /**
- * Добыча, пока игры не было: время вдали (не больше предела) × добыча в секунду × КПД фона.
- * Золотых звёзд и крит-бонусов вдали нет, но автокликеры работают.
+ * Добыча, пока игры не было: всё время вдали × добыча в секунду × КПД фона × множитель «Разгона».
+ * Предела по времени нет. Золотых звёзд и крит-бонусов вдали нет, но автокликеры работают.
  */
-export function offlineGain(s: ClickerState, now: number): { seconds: number; gained: number } {
+export function offlineGain(s: ClickerState, now: number): { seconds: number; gained: Big } {
   const st = clickerStats(s);
-  const seconds = Math.min(st.offCap, Math.max(0, (now - s.savedAt) / 1000));
-  return { seconds, gained: Math.floor(seconds * st.perSec * st.offEff) };
+  const seconds = Math.max(0, (now - s.savedAt) / 1000);
+  return { seconds, gained: st.perSec.mul(seconds * st.offEff * st.offMult).floor() };
 }
