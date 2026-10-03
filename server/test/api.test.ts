@@ -2822,3 +2822,55 @@ describe('monthly rating of the games', () => {
     }
   });
 });
+
+describe('game saves', () => {
+  it('keeps the better of two saves, never goes backwards, a reset of the clicker wins', async () => {
+    const u = await register('gs_a');
+    const other = await register('gs_b');
+    const sync = async (c: typeof u, saves: Record<string, unknown>) => (await c.req('POST', '/api/games/saves/sync', { saves })).body.saves;
+
+    expect(await sync(u, {})).toEqual({});
+    // a new device brings its records; higher is better, for time and moves lower is
+    await sync(u, { 'best:tetris': 500, 'best:minesweeper': 60, 'helix:level': 7, 'best:2048': 1000 });
+    const got = await sync(u, { 'best:tetris': 300, 'best:minesweeper': 80, 'helix:level': 9, 'best:2048': 2000 });
+    expect(got).toMatchObject({ 'best:tetris': 500, 'best:minesweeper': 60, 'helix:level': 9, 'best:2048': 2000 });
+    expect((await sync(u, { 'best:minesweeper': 45 }))['best:minesweeper']).toBe(45);
+    // saves belong to the account
+    expect(await sync(other, {})).toEqual({});
+
+    // the clicker: more earned wins, not the later save; a reset (new epoch) wins over everything
+    await sync(u, { clicker: { points: 10, owned: { cat: 3 }, savedAt: 1000, total: 5000 } });
+    const stale = await sync(u, { clicker: { points: 1, owned: {}, savedAt: 9000, total: 20 } });
+    expect(stale.clicker.total).toBe(5000);
+    const reset = await sync(u, { clicker: { points: 0, owned: {}, savedAt: 10, total: 0, epoch: 5000 } });
+    expect(reset.clicker).toMatchObject({ total: 0, epoch: 5000 });
+    expect((await sync(u, { clicker: { points: 9, owned: {}, savedAt: 2000, total: 99999 } })).clicker.epoch).toBe(5000);
+
+    // bad names and sizes are refused
+    expect((await u.req('POST', '/api/games/saves/sync', { saves: { 'bad key!': 1 } })).status).toBe(400);
+    expect((await u.req('POST', '/api/games/saves/sync', { saves: { big: 'x'.repeat(9000) } })).status).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/api/games/saves/sync', payload: { saves: {} } })).statusCode).toBe(401);
+  });
+
+  it('pushes an invite to a multiplayer game to the invited player', async () => {
+    const { default: webpush } = await import('web-push');
+    const spy = vi.spyOn(webpush, 'sendNotification').mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    try {
+      const admin = await sharedAdmin();
+      const p1 = await register('pushinv_a');
+      const p2 = await register('pushinv_b');
+      await admin.req('POST', `/api/admin/users/${p1.id}/premium`, { action: 'give', days: 30, notify: false });
+      await admin.req('POST', '/api/admin/bank/give', { userId: p1.id, amount: 100, set: true, notify: false });
+      expect((await p2.req('POST', '/api/push/subscribe', { endpoint: 'https://push.example.com/inv', keys: { p256dh: 'BKey', auth: 'auth' } })).status).toBe(200);
+      const inv = (await p1.req('POST', '/api/pvp', { game: 'duel', userId: p2.id, stake: 10 })).body;
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      const [sub, data, opts] = spy.mock.calls[0]!;
+      expect((sub as { endpoint: string }).endpoint).toBe('https://push.example.com/inv');
+      expect(JSON.parse(data as string)).toMatchObject({ url: `/games/pvp/${inv.id}`, tag: `pvp-${inv.id}`, title: '🤠 Дуэль' });
+      // the topic header of web push: at most 32 URL-safe characters
+      expect((opts as { topic: string }).topic).toMatch(/^[A-Za-z0-9_-]{1,32}$/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

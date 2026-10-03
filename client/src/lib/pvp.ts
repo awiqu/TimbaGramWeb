@@ -34,7 +34,19 @@ export async function loadPvp() {
   const list = await get<PvpMatchDTO[]>('/api/pvp');
   const matches: Record<number, PvpMatchDTO> = {};
   for (const m of list) matches[m.id] = m;
-  usePvp.setState((s) => ({ matches: { ...s.matches, ...matches }, loaded: true }));
+  // replaced, not merged: after switching accounts the old account's matches must not stay
+  usePvp.setState({ matches, loaded: true });
+}
+
+/** Does this match wait for me: an invite to answer, or my move in a started game */
+export const waitsForMe = (m: PvpMatchDTO, me: number) =>
+  (m.status === 'pending' && m.opponent.id === me) ||
+  (m.status === 'active' && (m.game === 'duel' ? m.turn === me : m.rolls[me] === undefined));
+
+/** The red number: invites and moves that wait for the player. */
+export function usePvpWaiting(): number {
+  const me = useStore((s) => s.me?.id ?? 0);
+  return usePvp((s) => Object.values(s.matches).filter((m) => waitsForMe(m, me)).length);
 }
 
 export function openMatch(id: number) {
@@ -43,6 +55,8 @@ export function openMatch(id: number) {
 }
 
 export function bindPvpEvents(s: Socket) {
+  // the badge must be right without opening the games, and after a gap in the connection
+  s.on('connect', () => void loadPvp().catch(() => {}));
   s.on(EV.pvp, (m: PvpMatchDTO) => {
     const prev = usePvp.getState().matches[m.id];
     upsertMatch(m);

@@ -1,23 +1,125 @@
 import { scoreGame } from '@timba/shared';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { post } from '../../lib/api';
+import { API_BASE, post } from '../../lib/api';
+import { useStore } from '../../store';
 import { t } from '../../strings';
 
-/** Game progress lives in this browser only; storage may be unavailable (private mode). */
+/**
+ * Game progress: written at once to this browser (localStorage, one set per account) and, a moment
+ * later, to the server, so it survives a cleared browser or another device. Storage may be
+ * unavailable (private mode): the game still works, the server copy then keeps the progress.
+ */
+const PREFIX = 'tg-game:';
+const owner = () => useStore.getState().me?.id ?? 0;
+const localKey = (key: string, uid = owner()) => `${PREFIX}${uid}:${key}`;
+
 export function load<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(`tg-game:${key}`);
+    const raw = localStorage.getItem(localKey(key));
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
   }
 }
 
+/** Saves waiting to go to the server, per account */
+const pending = new Map<number, Record<string, unknown>>();
+let pushTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function sendSaves(saves: Record<string, unknown>, keepalive = false): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/games/saves/sync`, {
+      method: 'POST',
+      credentials: 'include',
+      keepalive,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ saves }),
+    });
+    return res.ok ? ((await res.json()) as { saves: Record<string, unknown> }).saves : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Send what waits. `keepalive` lets the request outlive a closing page. */
+export function flushSaves(keepalive = false) {
+  clearTimeout(pushTimer);
+  const uid = owner();
+  const saves = pending.get(uid);
+  if (!uid || !saves || !Object.keys(saves).length) return;
+  pending.delete(uid);
+  void sendSaves(saves, keepalive).then((ok) => {
+    // not delivered: keep it for the next try, unless something newer was saved meanwhile
+    if (!ok) pending.set(uid, { ...saves, ...pending.get(uid) });
+  });
+}
+
 export function save(key: string, value: unknown) {
   try {
-    localStorage.setItem(`tg-game:${key}`, JSON.stringify(value));
+    localStorage.setItem(localKey(key), JSON.stringify(value));
   } catch {
-    /* not saved, the game still works */
+    /* not saved here, the server copy below still is */
+  }
+  const uid = owner();
+  pending.set(uid, { ...pending.get(uid), [key]: value });
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => flushSaves(), 1500);
+}
+
+// a closing or hidden page must not take the last result with it
+window.addEventListener('pagehide', () => flushSaves(true));
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushSaves(true));
+
+/** Progress saved before saves were per account belongs to the first account that opens the games. */
+function adoptLegacy(uid: number) {
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(PREFIX) || /^tg-game:\d+:/.test(k)) continue;
+      const mine = localKey(k.slice(PREFIX.length), uid);
+      if (localStorage.getItem(mine) === null) localStorage.setItem(mine, localStorage.getItem(k)!);
+      localStorage.removeItem(k);
+    }
+  } catch {
+    /* no storage */
+  }
+}
+
+/**
+ * Bring this device and the server together: send everything saved here, take back the best of both.
+ * Resolves also when the server is not reachable (the games then run on what is stored here).
+ */
+export async function syncGames() {
+  const uid = owner();
+  if (!uid) return;
+  adoptLegacy(uid);
+  const prefix = localKey('', uid);
+  const local: Record<string, unknown> = {};
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(prefix)) continue;
+      try {
+        local[k.slice(prefix.length)] = JSON.parse(localStorage.getItem(k)!);
+      } catch {
+        /* a broken value is skipped */
+      }
+    }
+  } catch {
+    /* no storage */
+  }
+  // what waits in memory also counts (it is the only copy when storage is unavailable)
+  const queued = pending.get(uid);
+  pending.delete(uid);
+  const merged = await sendSaves({ ...local, ...queued });
+  if (!merged) {
+    if (queued) pending.set(uid, { ...queued, ...pending.get(uid) });
+    return;
+  }
+  // the account may have been switched while waiting
+  if (owner() !== uid) return;
+  try {
+    for (const [k, v] of Object.entries(merged)) localStorage.setItem(localKey(k, uid), JSON.stringify(v));
+  } catch {
+    /* no storage */
   }
 }
 

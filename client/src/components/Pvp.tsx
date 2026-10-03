@@ -4,7 +4,7 @@ import { Coins, Crosshair, Flag, Search, Target, Wind, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, post } from '../lib/api';
 import { fullName, timeLeft } from '../lib/format';
-import { isOver, loadPvp, openMatch, upsertMatch, usePvp } from '../lib/pvp';
+import { isOver, loadPvp, openMatch, upsertMatch, usePvp, usePvpWaiting } from '../lib/pvp';
 import { loadBank, toast, toastError, ui, useIsPremium, useStore } from '../store';
 import { t } from '../strings';
 import { PremiumStar } from './Premium';
@@ -636,14 +636,7 @@ export function PvpInvitePopup() {
 
 /** The entry on the games screen. */
 export function PvpBanner() {
-  const matches = usePvp((s) => s.matches);
-  const me = meId();
-  const waiting = Object.values(matches).filter(
-    (m) => (m.status === 'pending' && m.opponent.id === me) || (m.status === 'active' && (m.game === 'duel' ? m.turn === me : m.rolls[me] === undefined)),
-  ).length;
-  useEffect(() => {
-    void loadPvp().catch(() => {});
-  }, []);
+  const waiting = usePvpWaiting();
   return (
     <button className="pvp-banner" onClick={() => ui.setSidebar('pvp')}>
       <span className="pvp-banner-icons">🤠🎲</span>

@@ -511,6 +511,8 @@ export const gameScoreSchema = z.object({
   score: z.number().finite(),
 });
 
+export const gameSavesSchema = z.object({ saves: z.record(z.unknown()) });
+
 export const pvpMoveSchema = z.object({ action: z.enum(['shoot', 'aim', 'knock', 'roll']) });
 
 /** Надписи из админ-панели: новый текст или null — вернуть исходный */

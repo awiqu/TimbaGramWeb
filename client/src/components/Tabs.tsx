@@ -24,6 +24,7 @@ import { copyText } from '../lib/clipboard';
 import { fullName, lastSeen, timeHM } from '../lib/format';
 import { joinGroupCall, useGroupCall } from '../lib/groupCall';
 import { useNotificationsUnread } from '../lib/notifications';
+import { usePvpWaiting } from '../lib/pvp';
 import { useSupport } from '../lib/support';
 import { type SidebarView, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { t } from '../strings';
@@ -45,7 +46,8 @@ export function useSettingsBadge() {
   const admin = useSupport((s) => s.adminBadge);
   const isAdmin = useStore((s) => !!s.me?.isAdmin);
   const accounts = useOtherAccountsUnread();
-  return bank + support + (isAdmin ? admin : 0) + accounts;
+  const games = usePvpWaiting();
+  return bank + support + (isAdmin ? admin : 0) + accounts + games;
 }
 
 export function TabBar() {

@@ -1,6 +1,6 @@
 import { scoreGame } from '@timba/shared';
 import { Lock } from 'lucide-react';
-import { type ComponentType, Suspense, lazy, useState } from 'react';
+import { type ComponentType, Suspense, lazy, useEffect, useState } from 'react';
 import { ui, useIsPremium } from '../../store';
 import { t } from '../../strings';
 import { PremiumStar } from '../Premium';
@@ -10,6 +10,7 @@ import { Flappy, Game2048, Snake } from './Arcade';
 import { Connect4, Fifteen, Memory, Minesweeper, TicTacToe } from './Board';
 import { Clicker, Guess, Hangman, Reaction, Rps } from './Casual';
 import { Battleship, Breakout, Stack, Sudoku } from './Extra';
+import { syncGames } from './common';
 import { Leaderboard } from './Leaderboard';
 import { Tetris } from './Tetris';
 
@@ -47,6 +48,11 @@ export function GamesHome() {
   const premium = useIsPremium();
   const [open, setOpen] = useState<string | null>(null);
   const [rating, setRating] = useState(false);
+  // a game reads its progress when it opens: first bring this device and the server together
+  const [synced, setSynced] = useState(false);
+  useEffect(() => {
+    void syncGames().finally(() => setSynced(true));
+  }, []);
   const game = GAMES.find((g) => g.id === open);
   return (
     <div className="form-pad games-home">
@@ -81,7 +87,7 @@ export function GamesHome() {
         })}
       </div>
       {rating && <Leaderboard games={RATED} onClose={() => setRating(false)} />}
-      {game && premium && (
+      {game && premium && synced && (
         <Modal title={t.games.list[game.id]![0]} onClose={() => setOpen(null)} className="game-modal">
           <Suspense fallback={<Spinner />}>
             <game.C />

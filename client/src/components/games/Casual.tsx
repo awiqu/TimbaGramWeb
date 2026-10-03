@@ -120,32 +120,55 @@ interface ClickerState {
   points: number;
   owned: Record<string, number>;
   savedAt: number;
+  /** everything earned all-time; the save with more of it is the one to keep */
+  total: number;
+  /** set by «Сбросить прогресс»: a reset beats the progress made before it, on every device */
+  epoch?: number;
 }
+
+/** What the owned upgrades cost: with the points in hand this is all that was earned (for saves made before `total`). */
+const spentOn = (owned: Record<string, number>) =>
+  UPGRADES.reduce((a, u) => {
+    let sum = 0;
+    for (let i = 0; i < (owned[u.id] ?? 0); i++) sum += priceOf(u.price, i);
+    return a + sum;
+  }, 0);
 
 export function Clicker() {
   const [st, setSt] = useState<ClickerState>(() => {
-    const s = load<ClickerState>('clicker', { points: 0, owned: {}, savedAt: Date.now() });
+    const s = load<ClickerState>('clicker', { points: 0, owned: {}, savedAt: Date.now(), total: 0 });
     // income while away, up to 8 hours
     const perSec = UPGRADES.reduce((a, u) => a + (u.sec ?? 0) * (s.owned[u.id] ?? 0), 0);
     const away = Math.min(8 * 3600, Math.max(0, (Date.now() - s.savedAt) / 1000));
-    return { ...s, points: s.points + Math.floor(perSec * away) };
+    const earned = Math.floor(perSec * away);
+    return { ...s, points: s.points + earned, total: (s.total ?? s.points + spentOn(s.owned)) + earned };
   });
+  const stRef = useRef(st);
+  stRef.current = st;
   const [pops, setPops] = useState<{ id: number; x: number; y: number; n: number }[]>([]);
   const perClick = 1 + UPGRADES.reduce((a, u) => a + (u.click ?? 0) * (st.owned[u.id] ?? 0), 0);
   const perSec = UPGRADES.reduce((a, u) => a + (u.sec ?? 0) * (st.owned[u.id] ?? 0), 0);
 
   useEffect(() => {
     if (!perSec) return;
-    const id = setInterval(() => setSt((s) => ({ ...s, points: s.points + perSec / 10 })), 100);
+    const id = setInterval(() => setSt((s) => ({ ...s, points: s.points + perSec / 10, total: s.total + perSec / 10 })), 100);
     return () => clearInterval(id);
   }, [perSec]);
+  // Saved on a timer, on every purchase and when the game closes. (A save that waits for 400 quiet
+  // milliseconds never happens while the income ticks ten times a second: the progress was lost.)
   useEffect(() => {
-    const id = setTimeout(() => save('clicker', { ...st, savedAt: Date.now() }), 400);
-    return () => clearTimeout(id);
-  }, [st]);
+    const persist = () => save('clicker', { ...stRef.current, savedAt: Date.now() });
+    const id = setInterval(persist, 2000);
+    window.addEventListener('pagehide', persist);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('pagehide', persist);
+      persist();
+    };
+  }, []);
 
   const click = (e: React.PointerEvent) => {
-    setSt((s) => ({ ...s, points: s.points + perClick }));
+    setSt((s) => ({ ...s, points: s.points + perClick, total: s.total + perClick }));
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const pop = { id: Math.random(), x: e.clientX - r.left, y: e.clientY - r.top, n: perClick };
     setPops((p) => [...p.slice(-12), pop]);
@@ -164,7 +187,7 @@ export function Clicker() {
   }, []);
   const catchGolden = () => {
     const bonus = Math.max(perSec * 60, perClick * 50);
-    setSt((s) => ({ ...s, points: s.points + bonus }));
+    setSt((s) => ({ ...s, points: s.points + bonus, total: s.total + bonus }));
     setGolden(null);
     setPops((p) => [...p, { id: Math.random(), x: 75, y: 20, n: bonus }]);
   };
@@ -212,7 +235,7 @@ export function Clicker() {
           );
         })}
       </div>
-      <button className="btn text small danger game-center" onClick={() => setSt({ points: 0, owned: {}, savedAt: Date.now() })}>
+      <button className="btn text small danger game-center" onClick={() => setSt({ points: 0, owned: {}, savedAt: Date.now(), total: 0, epoch: Date.now() })}>
         {t.games.clickerReset}
       </button>
     </div>

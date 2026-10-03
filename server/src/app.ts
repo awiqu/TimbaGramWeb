@@ -9,6 +9,7 @@ import { importLegacyBank, initPremiumBonus } from './bank/bank.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
 import { identifyDevice, sendDeviceCookie } from './devices.js';
+import { initGameSaves } from './gameSaves.js';
 import { initLeaderboard, startLeaderboardTimer, stopLeaderboardTimer } from './leaderboard.js';
 import { initNotifications } from './notifications.js';
 import { initPvp, startPvpTimer, stopPvpTimer } from './bank/pvp.js';
@@ -48,6 +49,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   initNotifications();
   initPvp();
   initLeaderboard();
+  initGameSaves();
   importLegacyBank();
   initPremiumBonus();
 

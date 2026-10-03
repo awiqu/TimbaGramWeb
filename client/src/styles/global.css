@@ -7473,8 +7473,9 @@ button.contact-row:hover {
   height: 22px;
   padding: 0 6px;
   border-radius: 11px;
-  background: #fff;
-  color: #c0612b;
+  background: #ff3b30;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
   font-weight: 700;
   font-size: 13px;
   display: flex;

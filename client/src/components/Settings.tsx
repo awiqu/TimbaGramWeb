@@ -59,6 +59,7 @@ import { ProfilePreviewModal } from './ProfilePreview';
 import { UserName } from './UserName';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
 import { useNotificationsUnread } from '../lib/notifications';
+import { usePvpWaiting } from '../lib/pvp';
 import { refreshSupportBadge, useSupport } from '../lib/support';
 import { NotificationList } from './NotificationList';
 import { useBankUnread } from './Tabs';
@@ -205,6 +206,7 @@ function SettingsHome() {
   const unreadTickets = useSupport((s) => s.unread) + useNotificationsUnread('support');
   const adminBadge = useSupport((s) => s.adminBadge);
   const bankUnread = useBankUnread();
+  const pvpWaiting = usePvpWaiting();
   const premium = useIsPremium();
   const bonusAt = useStore((s) => s.me?.premiumBonusAt ?? null);
   const bonusReady = premium && bonusAt !== null && bonusAt <= Date.now();
@@ -291,7 +293,7 @@ function SettingsHome() {
         )}
       </Group>
       <Group>
-        <Row icon={<Gamepad2 size={18} />} color="#7b5cff" label={t.games.title} onClick={() => ui.setSidebar('games')} />
+        <Row icon={<Gamepad2 size={18} />} color="#7b5cff" label={t.games.title} badge={pvpWaiting} onClick={() => ui.setSidebar('games')} />
         <Row icon={<Dices size={18} />} color="#e0a82e" label={t.casino.title} onClick={() => ui.setSidebar('casino')} />
       </Group>
       <Group>
