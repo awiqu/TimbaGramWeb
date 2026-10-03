@@ -434,13 +434,15 @@ export function Snake() {
           } else if (!g.alive) restart();
         }}
       />
+      <Pad onDir={onDir} always />
     </div>
   );
 }
 
-function Pad({ onDir }: { onDir: (d: Dir) => void }) {
+/** Arrow buttons; they are hidden on a computer unless `always` (the keyboard does there). */
+function Pad({ onDir, always }: { onDir: (d: Dir) => void; always?: boolean }) {
   return (
-    <div className="game-pad">
+    <div className={`game-pad${always ? ' always' : ''}`}>
       <button onPointerDown={() => onDir('up')}>▲</button>
       <button onPointerDown={() => onDir('left')}>◀</button>
       <button onPointerDown={() => onDir('down')}>▼</button>

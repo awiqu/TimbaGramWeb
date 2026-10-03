@@ -34,6 +34,9 @@ export function betterSave(key: string, old: unknown, next: unknown): boolean {
     // a deliberate reset starts a new epoch, which beats any progress of the old one
     const [ea, eb] = [Number(field(old, 'epoch') ?? 0), Number(field(next, 'epoch') ?? 0)];
     if (ea !== eb) return eb > ea;
+    // a rebirth (more of them made) beats a save from before it, even if that one earned more in total
+    const [ra, rb] = [Number(field(old, 'resets') ?? 0), Number(field(next, 'resets') ?? 0)];
+    if (ra !== rb) return rb > ra;
     // the one that earned more all-time wins; a save without the total falls back to the time of saving
     const [a, b] = [field(old, 'total'), field(next, 'total')];
     if (num(a) && num(b)) return b > a;
