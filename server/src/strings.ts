@@ -168,6 +168,16 @@ export const txt = {
     rouletteOp: (n: number) => `Рулетка: выпало ${n}`,
   },
 
+  /** Значки, подписи под ником и награды, которые выдаёт админ */
+  profile: {
+    badgeNotFound: 'Значок не найден',
+    tagNotFound: 'Подпись не найдена',
+    awardNotFound: 'Награда не найдена',
+    tooManyTags: (n: number) => `У человека может быть не больше ${n} подписей`,
+    tooManyAwards: (n: number) => `У человека может быть не больше ${n} наград`,
+    badDegree: 'Степень награды — от 1 до 8',
+  },
+
   premium: {
     pending: 'Предыдущая оплата Премиума ещё проверяется',
     check: (name: string, username: string, price: number, phone: string | null) =>

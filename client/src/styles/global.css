@@ -5598,6 +5598,21 @@ button.contact-row:hover {
   margin-left: 6px;
   vertical-align: -3px;
 }
+/* the admin's badge: a picture the size of a letter, left of the name */
+.user-badge {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.3em;
+  vertical-align: -0.2em;
+  object-fit: contain;
+  flex: none;
+  -webkit-user-drag: none;
+}
+.user-name .premium-badge {
+  margin-left: 0.25em;
+  vertical-align: -0.15em;
+}
 .on-white path,
 .on-white circle {
   fill: #fff;
@@ -8860,4 +8875,230 @@ button.sticker-cell:active:not(:disabled) {
   border-radius: 8px;
   object-fit: cover;
   background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* ================= Значки у имени, награды и подписи под ником ================= */
+.profile-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+.profile-tags.start {
+  justify-content: flex-start;
+}
+.profile-tag {
+  --tag: #7b8794;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--tag);
+  background: color-mix(in srgb, var(--tag) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tag) 38%, transparent);
+  word-break: break-word;
+}
+.profile-tag-x {
+  padding: 0 2px;
+  margin-right: -4px;
+  font-size: 16px;
+  line-height: 1;
+  color: inherit;
+  opacity: 0.7;
+}
+.profile-tag-x:hover {
+  opacity: 1;
+}
+.profile-awards {
+  padding: 4px 16px 12px;
+}
+.profile-awards .settings-caption {
+  padding-left: 0;
+}
+.award-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.award-row + .award-row {
+  border-top: 1px solid var(--border);
+}
+.award-medal {
+  flex: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+.award-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.award-body small {
+  color: var(--text-2);
+}
+.award-caption {
+  font-size: 14px;
+  font-style: italic;
+  word-break: break-word;
+}
+
+/* admin: one person's badge, captions and awards */
+.admin-profile {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.admin-profile-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.admin-profile-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+.admin-profile .pill {
+  font-size: 13px;
+}
+.admin-profile .pill .user-badge {
+  margin-right: 6px;
+}
+.admin-tag-form,
+.admin-award-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.admin-tag-form .field,
+.admin-award-form .field {
+  margin: 0;
+  flex: 1 1 160px;
+}
+.admin-award-form .field.narrow {
+  flex: 0 0 150px;
+}
+.tag-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tag-color {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+.tag-color.on {
+  border-color: var(--text);
+}
+.tag-color-custom {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: conic-gradient(#e5383b, #f77f00, #d9a400, #2f9e55, #0ea5c6, #2f6fed, #8e44ad, #e0457b, #e5383b);
+  cursor: pointer;
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.tag-color-custom::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.tag-color-custom::-webkit-color-swatch {
+  border: none;
+  border-radius: 50%;
+  opacity: 0;
+}
+.tag-color-custom.on {
+  border-color: var(--text);
+}
+.degree-picker {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.degree-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background: var(--bg);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+}
+.degree-pick.on {
+  border-color: var(--accent);
+}
+.degree-pick small {
+  color: var(--text-2);
+}
+.admin-badge-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-2);
+  margin-bottom: 8px;
+}
+.admin-badge-card .badge-preview {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  flex: none;
+}
+.admin-badge-card .badge-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-badge-card .field {
+  margin: 0;
+}
+.admin-badge-card .badge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.admin-badge-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.admin-badge-form .field {
+  margin: 0;
+  flex: 1 1 200px;
+}
+.admin-badge-form .badge-preview {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: contain;
+  background: var(--bg-2);
 }

@@ -7,6 +7,7 @@ import { fullName } from '../lib/format';
 import { addMessage, loadBank, replaceMessage, setBankBalance, toastError, useStore } from '../store';
 import { Avatar, Modal, Spinner, Toggle } from './ui';
 import { t } from '../strings';
+import { UserName } from './UserName';
 
 const digits = (v: string) => v.replace(/\D/g, '').slice(0, 9);
 
@@ -298,7 +299,7 @@ export function CoinsModal({ chat, onClose, onSent }: { chat: ChatDTO; onClose: 
               {members.map((u) => (
                 <button key={u.id} className={`pill${to?.id === u.id ? ' on' : ''}`} onClick={() => setTo(u)}>
                   <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={20} />
-                  {fullName(u)}
+                  <UserName user={u} />
                 </button>
               ))}
             </div>

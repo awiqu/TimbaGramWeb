@@ -6,6 +6,7 @@ import { fullName, messagePreview } from '../lib/format';
 import { toastError } from '../store';
 import { t } from '../strings';
 import { Avatar, Modal, Spinner } from './ui';
+import { UserName } from './UserName';
 
 const H = 170;
 const PAD = { l: 34, r: 8, t: 10, b: 22 };
@@ -273,7 +274,7 @@ export function StatsModal({ chat, onClose }: { chat: ChatDTO; onClose: () => vo
                 <div key={m.user.id} className="chat-item compact">
                   <Avatar id={m.user.id} name={fullName(m.user)} fileId={m.user.avatarFileId} size={38} />
                   <div className="chat-item-body">
-                    <span className="chat-item-title">{fullName(m.user)}</span>
+                    <span className="chat-item-title"><UserName user={m.user} /></span>
                     <span className="chat-item-preview">{t.stats.messagesCount(m.messages)}</span>
                   </div>
                 </div>

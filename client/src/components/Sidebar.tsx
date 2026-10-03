@@ -50,7 +50,7 @@ import Settings from './Settings';
 import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, RoundPlus, TabBar } from './Tabs';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
 import { t } from '../strings';
-import { PremiumBadge } from './Premium';
+import { ChatTitle, UserName } from './UserName';
 
 export default function Sidebar({ activeChatId }: { activeChatId: number | null }) {
   const view = useStore((s) => s.sidebar);
@@ -260,8 +260,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                   <div className="chat-item-body">
                     <div className="chat-item-top">
                       <span className="chat-item-title">
-                        {u.id === meId ? t.common.savedMessages : fullName(u)}
-                        {u.id !== meId && <PremiumBadge user={u} size={15} />}
+                        {u.id === meId ? t.common.savedMessages : <UserName user={u} />}
                       </span>
                     </div>
                     <div className="chat-item-bottom">
@@ -328,7 +327,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                   />
                   <div className="chat-item-body">
                     <div className="chat-item-top">
-                      <span className="chat-item-title">{c?.title ?? ''}</span>
+                      <span className="chat-item-title">{c ? <ChatTitle chat={c} /> : ''}</span>
                       <span className="chat-item-time">{chatListTime(m.createdAt)}</span>
                     </div>
                     <div className="chat-item-bottom">
@@ -484,8 +483,7 @@ const ChatItem = memo(function ChatItem({
             <span className="chat-item-title">
               {chat.type === 'group' && <Users size={14} className="title-icon" />}
               {chat.type === 'channel' && <Megaphone size={14} className="title-icon" />}
-              {chat.title}
-              {!saved && chat.type === 'private' && <PremiumBadge user={peer} size={15} />}
+              {!saved && chat.type === 'private' ? <UserName user={peer} name={chat.title} /> : chat.title}
               {chat.me.notificationsMuted && <BellOff size={13} className="muted-icon" />}
             </span>
             {mine && !saved && chat.type !== 'channel' && (

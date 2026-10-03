@@ -53,7 +53,8 @@ import { AdminUserModal } from './AdminUser';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './ui';
 import { t } from '../strings';
-import { PremiumBadge } from './Premium';
+import { AwardsList, ProfileTags } from './Awards';
+import { UserName } from './UserName';
 
 export default function InfoPanel({ chatId }: { chatId: number }) {
   const info = useStore((s) => s.info);
@@ -181,6 +182,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [manage, setManage] = useState(false);
+  const profileRev = useStore((s) => s.profileRev);
   const navigate = useNavigate();
 
   const load = () =>
@@ -190,7 +192,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  }, [userId, profileRev]);
 
   const base = user ?? (cached ? { ...cached, blockedByMe: false } : null);
   const u = base ? { ...base, ...(cached ?? {}) } : null;
@@ -212,9 +214,9 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
         <div className="profile-hero">
           <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={120} saved={saved && isPeerOfChat} />
           <h2>
-            {saved && isPeerOfChat ? t.common.savedMessages : fullName(u)}
-            {!(saved && isPeerOfChat) && <PremiumBadge user={u} size={22} />}
+            {saved && isPeerOfChat ? t.common.savedMessages : <UserName user={u} size="0.95em" />}
           </h2>
+          <ProfileTags tags={user?.tags} />
           {!saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>}
           {!saved && !impersonating && !user?.blockedByMe && (
             <div className="profile-actions">
@@ -294,6 +296,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             </button>
           )}
         </div>
+        <AwardsList awards={user?.awards} />
         {isPeerOfChat && <SharedMedia chatId={chat.id} />}
         {!saved && iAmAdmin && (
           <div className="info-rows">
@@ -529,8 +532,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
             <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={42} online={u.online} />
             <div className="chat-item-body">
               <span className="chat-item-title">
-                {fullName(u)}
-                <PremiumBadge user={u} size={15} />
+                <UserName user={u} />
                 {m.mutedUntil && <MicOff size={13} className="muted-icon" />}
               </span>
               <span className={`chat-item-preview${u.online ? ' accent' : ''}`}>{lastSeen(u)}</span>

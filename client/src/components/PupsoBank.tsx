@@ -37,6 +37,7 @@ import { useNotificationsUnread } from '../lib/notifications';
 import { loadBank, openBankTransfer, setBankBalance, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { Avatar, Confirm, Modal, Spinner } from './ui';
 import { t } from '../strings';
+import { UserName } from './UserName';
 
 // ---------- home ----------
 
@@ -400,7 +401,7 @@ export function BankTransfer() {
         <div className="bank-recipient">
           <Avatar id={to.id} name={fullName(to)} fileId={to.avatarFileId} size={42} />
           <div className="admin-row-body">
-            <b>{fullName(to)}</b>
+            <b><UserName user={to} /></b>
             <small>@{to.username}</small>
           </div>
           <button className="icon-btn" onClick={() => setTo(null)} aria-label={t.bank.change}>
@@ -418,7 +419,7 @@ export function BankTransfer() {
               <button key={u.id} className="admin-row clickable" onClick={() => setTo(u)}>
                 <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={38} />
                 <div className="admin-row-body">
-                  <b>{fullName(u)}</b>
+                  <b><UserName user={u} /></b>
                   <small>@{u.username}</small>
                 </div>
               </button>

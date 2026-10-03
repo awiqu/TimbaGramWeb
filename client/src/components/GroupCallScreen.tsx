@@ -21,6 +21,7 @@ import { toast, toastError, useStore } from '../store';
 import { t } from '../strings';
 import { CallControls, Timer, attach } from './CallScreen';
 import { Avatar, Modal, Spinner } from './ui';
+import { UserName } from './UserName';
 
 function Tile({ peer, sinkId }: { peer: GroupPeer; sinkId: string }) {
   const name = fullName(peer.user);
@@ -35,7 +36,9 @@ function Tile({ peer, sinkId }: { peer: GroupPeer; sinkId: string }) {
       )}
       <div className="gcall-name">
         {!peer.mic && <MicOff size={14} />}
-        <span>{name}</span>
+        <span>
+          <UserName user={peer.user} />
+        </span>
         {!peer.connected && <Spinner size={12} />}
       </div>
     </div>

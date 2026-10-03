@@ -9,6 +9,7 @@ import { loadBank, toast, toastError, ui, useIsPremium, useStore } from '../stor
 import { t } from '../strings';
 import { PremiumStar } from './Premium';
 import { Avatar, Confirm, Spinner } from './ui';
+import { UserName } from './UserName';
 
 const CHIPS = [5, 10, 50, 100, 500];
 const coins = (n: number) => (n === -1 ? '∞' : n.toLocaleString('ru-RU'));
@@ -195,7 +196,7 @@ function NewGame({ preset }: { preset?: { game: PvpGame; to: UserDTO; stake: num
         <div className="bank-recipient">
           <Avatar id={to.id} name={fullName(to)} fileId={to.avatarFileId} size={42} />
           <div className="admin-row-body">
-            <b>{fullName(to)}</b>
+            <b><UserName user={to} /></b>
             <small>@{to.username}</small>
           </div>
           <button className="icon-btn" onClick={() => setTo(null)} aria-label={t.pvp.change}>
@@ -214,7 +215,7 @@ function NewGame({ preset }: { preset?: { game: PvpGame; to: UserDTO; stake: num
                 <button key={u.id} className="admin-row clickable" onClick={() => setTo(u)}>
                   <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={38} />
                   <div className="admin-row-body">
-                    <b>{fullName(u)}</b>
+                    <b><UserName user={u} /></b>
                     <small>@{u.username}</small>
                   </div>
                 </button>
@@ -445,7 +446,7 @@ function Gunslinger({
     <div className={`duel-side${flip ? ' top' : ''}${turn ? ' turn' : ''}${dead ? ' dead' : ''}`}>
       <div className="duel-who">
         {who && <Avatar id={who.id} name={fullName(who)} fileId={who.avatarFileId} size={28} />}
-        <b>{user ? fullName(user) : t.pvp.you}</b>
+        <b>{user ? <UserName user={user} /> : t.pvp.you}</b>
       </div>
       <div className="duel-man">
         <span className="duel-emoji">{dead ? '😵' : '🤠'}</span>

@@ -10,7 +10,7 @@ import { t } from '../strings';
  * The ТимбаГрам Премиум sign: a four-pointed "Тимба-star" with a small spark, in a violet-pink-orange
  * gradient. Next to the names of premium users and, big, on the premium screen.
  */
-export function PremiumStar({ size = 18, className }: { size?: number; className?: string }) {
+export function PremiumStar({ size = 18, className }: { size?: number | string; className?: string }) {
   const id = useId().replace(/:/g, '');
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} className={className} aria-hidden="true">
@@ -31,7 +31,7 @@ export function PremiumStar({ size = 18, className }: { size?: number; className
 }
 
 /** The badge after a name; nothing for everybody else. */
-export function PremiumBadge({ user, size = 16 }: { user: { premium?: boolean } | null | undefined; size?: number }) {
+export function PremiumBadge({ user, size = 16 }: { user: { premium?: boolean } | null | undefined; size?: number | string }) {
   if (!user?.premium) return null;
   return (
     <span className="premium-badge" title={t.premium.title}>

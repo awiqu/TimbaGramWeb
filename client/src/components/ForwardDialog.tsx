@@ -6,6 +6,7 @@ import { post } from '../lib/api';
 import { addMessage, toast, toastError, useStore } from '../store';
 import { Avatar, Modal } from './ui';
 import { t } from '../strings';
+import { ChatTitle } from './UserName';
 
 export default function ForwardDialog({
   fromChatId,
@@ -66,7 +67,9 @@ export default function ForwardDialog({
               saved={c.peer?.id === meId}
             />
             <div className="chat-item-body">
-              <span className="chat-item-title">{c.title}</span>
+              <span className="chat-item-title">
+                <ChatTitle chat={c} />
+              </span>
             </div>
           </button>
         ))}

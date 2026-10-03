@@ -1,4 +1,4 @@
-import type { AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
+import type { AdminBadgeDTO, AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
 import {
   ADMIN_USERNAME,
   EV,
@@ -13,11 +13,15 @@ import {
   adminSendSchema,
   adminSettingsSchema,
   adminLabelsSchema,
+  adminAwardSchema,
+  adminBadgeSchema,
+  adminTagSchema,
+  adminUserBadgeSchema,
   banDeviceSchema,
   banUserSchema,
   deleteMessagesSchema,
 } from '@timba/shared';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   ADMIN_RETURN_COOKIE,
   SESSION_COOKIE,
@@ -60,6 +64,19 @@ import { appStatus, getSettings, updateSettings } from '../settings.js';
 import { intParam, optInt, parse } from '../util.js';
 import { txt } from '../strings.js';
 import { labelsDTO, serverLabelDefaults, updateLabels } from '../labels.js';
+import {
+  addAward,
+  addTag,
+  announceUser,
+  createBadge,
+  deleteBadge,
+  listBadges,
+  profileExtras,
+  removeAward,
+  removeTag,
+  setUserBadge,
+  updateBadge,
+} from '../profile.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -266,6 +283,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       ownedGroups: count(`SELECT COUNT(*) c FROM chats WHERE owner_id = ? AND type IN ('group', 'channel')`, u.id),
       sessions: sessionsOf(u.id),
       devices: devicesOf(u.id),
+      ...profileExtras(u.id),
     };
   });
 
@@ -539,6 +557,73 @@ export default async function adminRoutes(app: FastifyInstance) {
     // clients fetch the new texts on the next start; `reload` makes every open tab restart now
     toAll(EV.appStatus, appStatus());
     return dto;
+  });
+
+  // ---------- значки у имени, подписи под ником и награды ----------
+  /** The picture and, for a new badge, the title from a multipart form (the title goes before the file). */
+  async function readBadgeForm(req: FastifyRequest) {
+    const part = await req.file({ limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+    if (!part) throw badRequest(txt.errors.noFile);
+    const file = await part.toBuffer();
+    const field = part.fields.title as { value?: unknown } | undefined;
+    return { file, title: typeof field?.value === 'string' ? field.value : '' };
+  }
+
+  app.get('/api/admin/badges', async (): Promise<AdminBadgeDTO[]> => listBadges());
+
+  app.post('/api/admin/badges', async (req): Promise<AdminBadgeDTO> => {
+    const { file, title } = await readBadgeForm(req);
+    return createBadge(parse(adminBadgeSchema, { title }).title, file);
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/admin/badges/:id', async (req): Promise<AdminBadgeDTO> =>
+    updateBadge(intParam(req.params.id), { title: parse(adminBadgeSchema, req.body).title }),
+  );
+
+  app.put<{ Params: { id: string } }>('/api/admin/badges/:id/image', async (req): Promise<AdminBadgeDTO> => {
+    const { file } = await readBadgeForm(req);
+    return updateBadge(intParam(req.params.id), { file });
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/admin/badges/:id', async (req) => {
+    deleteBadge(intParam(req.params.id));
+    return { ok: true };
+  });
+
+  /** Give a user a badge (it appears left of their name everywhere) or take it away with null. */
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/badge', async (req) => {
+    const u = requireUser(req.params.id);
+    setUserBadge(u.id, parse(adminUserBadgeSchema, req.body).badgeId);
+    return { badge: userDTO(requireUser(u.id), { self: true }).badge };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/tags', async (req) => {
+    const u = requireUser(req.params.id);
+    const { text, color } = parse(adminTagSchema, req.body);
+    addTag(u.id, text, color);
+    announceUser(u.id);
+    return profileExtras(u.id);
+  });
+
+  app.delete<{ Params: { id: string; tagId: string } }>('/api/admin/users/:id/tags/:tagId', async (req) => {
+    const u = requireUser(req.params.id);
+    removeTag(u.id, intParam(req.params.tagId));
+    announceUser(u.id);
+    return profileExtras(u.id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/awards', async (req) => {
+    const u = requireUser(req.params.id);
+    addAward(u.id, parse(adminAwardSchema, req.body));
+    announceUser(u.id);
+    return profileExtras(u.id);
+  });
+
+  app.delete<{ Params: { id: string; awardId: string } }>('/api/admin/users/:id/awards/:awardId', async (req) => {
+    const u = requireUser(req.params.id);
+    removeAward(u.id, intParam(req.params.awardId));
+    announceUser(u.id);
+    return profileExtras(u.id);
   });
 
   // ---------- logo ----------

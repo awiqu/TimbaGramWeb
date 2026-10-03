@@ -7,6 +7,7 @@ import { fullName } from '../lib/format';
 import { toastError } from '../store';
 import { Avatar, Modal, Spinner } from './ui';
 import { t } from '../strings';
+import { UserName } from './UserName';
 
 /** Row of reactions shown on top of the message menu; expands to the full palette. */
 export function QuickReactions({ current, onPick }: { current?: string; onPick: (emoji: string) => void }) {
@@ -129,7 +130,7 @@ export function ReactorsModal({ msg, onClose }: { msg: MessageDTO; onClose: () =
           <div key={r.user.id} className="chat-item compact">
             <Avatar id={r.user.id} name={fullName(r.user)} fileId={r.user.avatarFileId} size={36} />
             <div className="chat-item-body">
-              <span className="chat-item-title">{fullName(r.user)}</span>
+              <span className="chat-item-title"><UserName user={r.user} /></span>
             </div>
             <span className="reaction-emoji big">{r.emoji}</span>
           </div>

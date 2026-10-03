@@ -21,6 +21,7 @@ import notificationRoutes from './routes/notifications.js';
 import pvpRoutes from './routes/pvp.js';
 import cardRoutes from './routes/cards.js';
 import authRoutes from './routes/auth.js';
+import badgeRoutes from './routes/badges.js';
 import chatRoutes from './routes/chats.js';
 import fileRoutes from './routes/files.js';
 import folderRoutes from './routes/folders.js';
@@ -97,6 +98,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(linkPreviewRoutes);
   await app.register(pushRoutes);
   await app.register(pwaRoutes);
+  await app.register(badgeRoutes);
   await app.register(adminRoutes);
   await app.register(bankRoutes);
   await app.register(cardRoutes);

@@ -573,6 +573,35 @@ const migrations: string[] = [
   `
   ALTER TABLE chat_members ADD COLUMN notify_muted_until INTEGER;
   `,
+  // v23: the admin's badges (a small picture left of the name), coloured captions under the name and awards in the profile
+  `
+  CREATE TABLE badges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    image BLOB NOT NULL,
+    updated_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  ALTER TABLE users ADD COLUMN badge_id INTEGER REFERENCES badges(id) ON DELETE SET NULL;
+  CREATE INDEX idx_users_badge ON users(badge_id);
+  CREATE TABLE user_tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    color TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_user_tags_user ON user_tags(user_id);
+  CREATE TABLE user_awards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    degree INTEGER NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    awarded_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_user_awards_user ON user_awards(user_id, awarded_at);
+  `,
 ];
 
 export function initDb(file: string): DB {

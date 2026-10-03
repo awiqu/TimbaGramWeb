@@ -10,6 +10,7 @@ import { toast, toastError, ui, useStore } from '../store';
 import { t } from '../strings';
 import { AdminUserModal } from './AdminUser';
 import { Avatar, Confirm, Spinner } from './ui';
+import { UserName } from './UserName';
 
 const statusLabel = (s: TicketDTO['status']) => t.tickets.status[s];
 
@@ -74,7 +75,7 @@ function TicketItem({ ticket, onOpen, showUser }: { ticket: TicketDTO; onOpen: (
       {showUser && ticket.user && <Avatar id={ticket.user.id} name={fullName(ticket.user)} fileId={ticket.user.avatarFileId} size={40} />}
       <div className="ticket-item-main">
         <div className="ticket-item-top">
-          <b>{showUser && ticket.user ? fullName(ticket.user) : ticket.subject}</b>
+          <b>{showUser && ticket.user ? <UserName user={ticket.user} /> : ticket.subject}</b>
           <small className="muted-text">{chatListTime(ticket.updatedAt)}</small>
         </div>
         {showUser && <div className="ticket-item-subject">{ticket.subject}</div>}
@@ -384,7 +385,11 @@ export function AdminSupport() {
               №{open.id} · {open.subject}
             </b>
             <small className="muted-text">
-              {open.user ? `${fullName(open.user)} (@${open.user.username}) · ` : ''}
+              {open.user && (
+                <>
+                  <UserName user={open.user} /> (@{open.user.username}) ·{' '}
+                </>
+              )}
               {t.tickets.types[open.type]} · <StatusBadge status={open.status} />
             </small>
           </div>

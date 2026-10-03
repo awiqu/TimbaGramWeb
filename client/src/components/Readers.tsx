@@ -5,6 +5,7 @@ import { dayLabel, fullName, isSameDay, timeHM } from '../lib/format';
 import { toastError } from '../store';
 import { Avatar, Modal, Spinner } from './ui';
 import { t } from '../strings';
+import { UserName } from './UserName';
 
 const readTime = (ts: number) =>
   isSameDay(ts, Date.now()) ? t.readers.at(timeHM(ts)) : t.readers.on(dayLabel(ts).toLowerCase(), timeHM(ts));
@@ -46,7 +47,7 @@ export function ReadersModal({ msg, onClose }: { msg: MessageDTO; onClose: () =>
             <div key={r.user.id} className="chat-item compact">
               <Avatar id={r.user.id} name={fullName(r.user)} fileId={r.user.avatarFileId} size={36} />
               <div className="chat-item-body">
-                <span className="chat-item-title">{fullName(r.user)}</span>
+                <span className="chat-item-title"><UserName user={r.user} /></span>
                 {r.readAt > 0 && <span className="chat-item-preview">{readTime(r.readAt)}</span>}
               </div>
               {emoji && <span className="reaction-emoji big">{emoji}</span>}

@@ -53,6 +53,7 @@ import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
 import { t } from '../strings';
 import { StickerPanel, sendSticker } from './Stickers';
 import PhotoEditor from './PhotoEditor';
+import { UserName } from './UserName';
 
 interface Attachment {
   key: string;
@@ -638,7 +639,7 @@ export default function Composer({
     <div className="compose-bar">
       <Reply size={20} className="accent" />
       <div className="compose-bar-body">
-        <b>{reply.sender ? fullName(reply.sender) : t.composer.reply}</b>
+        <b>{reply.sender ? <UserName user={reply.sender} /> : t.composer.reply}</b>
         <span>{messagePreview(reply)}</span>
       </div>
       <button className="icon-btn" onClick={onCancelReply}>
@@ -700,7 +701,7 @@ export default function Composer({
             >
               <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={32} />
               <div className="chat-item-body">
-                <span className="chat-item-title">{fullName(u)}</span>
+                <span className="chat-item-title"><UserName user={u} /></span>
               </div>
               <span className="muted-text small">@{u.username}</span>
             </button>

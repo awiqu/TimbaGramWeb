@@ -7,6 +7,7 @@ import { fetchChat, toast, toastError } from '../store';
 import { t } from '../strings';
 import { fullName } from '../lib/format';
 import { Avatar, Confirm, Modal, Spinner, Toggle } from './ui';
+import { UserName } from './UserName';
 
 const inviteUrl = (token: string) => `${location.origin}/join/${token}`;
 const dateTime = (ts: number) => new Date(ts).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' });
@@ -261,7 +262,7 @@ export function RequestsModal({ chat, onClose }: { chat: ChatDTO; onClose: () =>
           <div key={r.user.id} className="chat-item compact request-item">
             <Avatar id={r.user.id} name={fullName(r.user)} fileId={r.user.avatarFileId} size={42} />
             <div className="chat-item-body">
-              <span className="chat-item-title">{fullName(r.user)}</span>
+              <span className="chat-item-title"><UserName user={r.user} /></span>
               <span className="chat-item-preview">
                 {r.via ? t.invites.via(r.via) : t.invites.viaButton} · {dateTime(r.createdAt)}
               </span>

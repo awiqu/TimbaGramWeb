@@ -15,6 +15,7 @@ import type {
 } from '@timba/shared';
 import { ADMIN_USERNAME, BUILTIN_STICKER_PREFIX } from '@timba/shared';
 import { db } from './db.js';
+import { badgeOf } from './profile.js';
 import { isOnline } from './realtime.js';
 import { txt } from './strings.js';
 
@@ -34,6 +35,7 @@ export interface UserRow {
   last_seen_at: number | null;
   phone: string | null;
   premium_until: number | null;
+  badge_id: number | null;
 }
 
 export interface FileRow {
@@ -135,6 +137,7 @@ export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean } 
     online: hideSeen ? false : online,
     lastSeenApprox: hideSeen ? (opts.blocked ? 'long' : lastSeenApprox(online, r.last_seen_at ?? r.created_at)) : null,
     premium: isPremium(r),
+    badge: badgeOf(r.badge_id),
   };
 }
 

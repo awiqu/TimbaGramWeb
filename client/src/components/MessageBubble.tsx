@@ -11,7 +11,7 @@ import { ReactionChips } from './Reactions';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
-import { PremiumBadge } from './Premium';
+import { UserName, UserNameById } from './UserName';
 import { StickerImage, openStickerPack } from './Stickers';
 import { toast } from '../store';
 import { previewTarget, useLinkPreview } from '../lib/linkPreview';
@@ -411,13 +411,15 @@ function MessageBubble({
         >
           {showName && sender && (
             <div className="msg-sender" style={{ color: nameColor(sender.id) }} onClick={() => onUserClick(sender.id)}>
-              {fullName(sender)}
-              <PremiumBadge user={sender} size={14} />
+              <UserName user={sender} />
             </div>
           )}
           {msg.forwardedFrom && (
             <div className="msg-forward">
-              {t.message.forwardedFrom} <b>{msg.forwardedFrom.name}</b>
+              {t.message.forwardedFrom}{' '}
+              <b>
+                <UserNameById id={msg.forwardedFrom.id} name={msg.forwardedFrom.name} />
+              </b>
             </div>
           )}
           {msg.replyTo && (
@@ -428,7 +430,9 @@ function MessageBubble({
                 if (!msg.replyTo!.deleted) onReplyClick(msg.replyTo!.id);
               }}
             >
-              <b>{msg.replyTo.senderName}</b>
+              <b>
+                <UserNameById id={msg.replyTo.senderId} name={msg.replyTo.senderName} />
+              </b>
               <span>{msg.replyTo.text || t.message.fallback}</span>
             </div>
           )}

@@ -7,6 +7,7 @@ import { emptyFilters, inFolder, sortChats } from '../lib/folders';
 import { setFolders, toastError, useStore } from '../store';
 import { Avatar, Confirm, Modal, Toggle } from './ui';
 import { t } from '../strings';
+import { ChatTitle } from './UserName';
 
 type FolderInput = Omit<FolderDTO, 'id'>;
 
@@ -138,7 +139,9 @@ function ChatRowMini({ chat, onRemove }: { chat: ChatDTO; onRemove?: () => void 
         size={32}
       />
       <div className="chat-item-body">
-        <span className="chat-item-title">{chat.title}</span>
+        <span className="chat-item-title">
+          <ChatTitle chat={chat} />
+        </span>
       </div>
       {onRemove && (
         <button className="icon-btn small" onClick={onRemove} aria-label={t.composer.remove}>

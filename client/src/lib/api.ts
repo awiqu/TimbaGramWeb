@@ -27,8 +27,9 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
     res = await fetch(API_BASE + url, {
       method,
       credentials: 'include',
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      // a FormData (a picture to upload) sets its own Content-Type with the boundary
+      headers: body !== undefined && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {},
+      body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, 'network', t.errors.network);
@@ -53,6 +54,9 @@ export const fileUrl = (id: string, opts: { thumb?: boolean; download?: boolean 
   const q = opts.thumb ? '?thumb=1' : opts.download ? '?download=1' : '';
   return `${API_BASE}/api/files/${id}${q}`;
 };
+
+/** The picture of an admin's badge; `v` changes with the picture, so the browser may keep it for good. */
+export const badgeUrl = (b: { id: number; v: number }) => `${API_BASE}/api/badges/${b.id}/image?v=${b.v}`;
 
 export interface Upload {
   promise: Promise<FileDTO>;

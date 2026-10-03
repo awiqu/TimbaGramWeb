@@ -8,6 +8,7 @@ import { pickAndUploadPhoto } from '../lib/pick';
 import { toast, toastError, upsertChat, useStore } from '../store';
 import { Avatar, Modal, Spinner, Toggle } from './ui';
 import { t } from '../strings';
+import { UserName } from './UserName';
 
 // ---------- user picker (search + multi select) ----------
 export function UserPicker({
@@ -71,7 +72,7 @@ export function UserPicker({
           <button key={u.id} className="chat-item compact" onClick={() => onToggle(u)}>
             <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={42} />
             <div className="chat-item-body">
-              <span className="chat-item-title">{fullName(u)}</span>
+              <span className="chat-item-title"><UserName user={u} /></span>
               <span className="chat-item-preview">@{u.username}</span>
             </div>
             <span className={`select-dot${selected.has(u.id) ? ' on' : ''}`}>{selected.has(u.id) && <Check size={14} />}</span>
@@ -481,7 +482,7 @@ export function AdminRightsModal({
       <div className="member-head">
         <Avatar id={member.user.id} name={fullName(member.user)} fileId={member.user.avatarFileId} size={48} />
         <div>
-          <b>{fullName(member.user)}</b>
+          <b><UserName user={member.user} /></b>
           <div className="muted-text small">{lastSeen(member.user)}</div>
         </div>
       </div>
@@ -574,7 +575,7 @@ export function BansModal({ chat, onClose }: { chat: ChatDTO; onClose: () => voi
           <div key={b.user.id} className="chat-item compact">
             <Avatar id={b.user.id} name={fullName(b.user)} fileId={b.user.avatarFileId} size={42} />
             <div className="chat-item-body">
-              <span className="chat-item-title">{fullName(b.user)}</span>
+              <span className="chat-item-title"><UserName user={b.user} /></span>
               <span className="chat-item-preview">
                 {b.until ? t.common.until(new Date(b.until).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' })) : t.common.forever}
               </span>

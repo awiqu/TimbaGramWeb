@@ -16,6 +16,7 @@ import { type AudioOutput, applySink, phonePair } from '../lib/speaker';
 import { fullName } from '../lib/format';
 import { t } from '../strings';
 import { Avatar } from './ui';
+import { UserName } from './UserName';
 
 /** A ref that plays the stream in the element, also when the element mounts later. */
 export const attach = (stream: MediaStream | null, sinkId?: string) => (el: HTMLMediaElement | null) => {
@@ -160,7 +161,9 @@ export default function CallScreen() {
 
       <div className="call-top">
         {!showRemote && <Avatar id={c.peer.id} name={name} fileId={c.peer.avatarFileId} size={120} />}
-        <h2>{name}</h2>
+        <h2>
+          <UserName user={c.peer} />
+        </h2>
         <div className="call-status">
           {status ?? <Timer since={c.startedAt!} />}
           {c.status === 'active' && !c.peerMicOn && <span className="call-muted"> · {t.call.peerMuted}</span>}

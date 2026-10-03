@@ -7,6 +7,7 @@ import { fullName, timeLeft } from '../lib/format';
 import { addMessage, rememberOwnClientId, toast, toastError, updatePoll } from '../store';
 import { Avatar, Modal, Spinner, Toggle } from './ui';
 import { t } from '../strings';
+import { UserName } from './UserName';
 
 const DURATIONS: [string, number][] = [
   ['m5', 5 * 60],
@@ -414,7 +415,7 @@ export function PollVotersModal({ msg, onClose }: { msg: MessageDTO; onClose: ()
             <div key={u.id} className="chat-item compact">
               <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={36} />
               <div className="chat-item-body">
-                <span className="chat-item-title">{fullName(u)}</span>
+                <span className="chat-item-title"><UserName user={u} /></span>
               </div>
             </div>
           ))}

@@ -17,6 +17,7 @@ import {
   usersByIds,
   visiblePhone,
 } from '../serialize.js';
+import { profileExtras } from '../profile.js';
 import { chatDTO } from '../services/chats.js';
 import { intParam } from '../util.js';
 import { txt } from '../strings.js';
@@ -56,7 +57,12 @@ export default async function userRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/users/:id', async (req): Promise<UserProfileDTO> => {
     const u = getUserRow(intParam(req.params.id));
     if (!u) throw notFound(txt.errors.userNotFound);
-    return { ...userDTOFor(u, req.auth.user.id), blockedByMe: isBlockedBy(req.auth.user.id, u.id), phone: visiblePhone(u, req.auth.user) };
+    return {
+      ...userDTOFor(u, req.auth.user.id),
+      ...profileExtras(u.id),
+      blockedByMe: isBlockedBy(req.auth.user.id, u.id),
+      phone: visiblePhone(u, req.auth.user),
+    };
   });
 
   /** After (un)blocking both sides see the change live: the private chat and the other user's profile. */

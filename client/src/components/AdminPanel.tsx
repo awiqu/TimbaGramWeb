@@ -22,6 +22,7 @@ import {
   UsersRound,
   X,
   LifeBuoy,
+  Medal,
   Type,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +33,7 @@ import { themedLogoUrl } from '../lib/branding';
 import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, nameColor, timeHM } from '../lib/format';
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { refreshSupportBadge, useSupport } from '../lib/support';
+import AdminBadges from './AdminBadges';
 import AdminBank from './AdminBank';
 import AdminLabels from './AdminLabels';
 import { BoostModal } from './GroupModals';
@@ -41,6 +43,7 @@ import { AdminSupport } from './Support';
 import { AdminUserModal, BannedDevicesModal } from './AdminUser';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
+import { UserName } from './UserName';
 
 // ---------- sections ----------
 // The panel keeps growing, so every section lives in this list: the sidebar (a full-screen menu on phones)
@@ -101,6 +104,15 @@ const sections = (): Section[] => [
       { label: t.admin.deleteAccount },
       { label: t.premium.title },
     ],
+  },
+  {
+    id: 'badges',
+    group: 'people',
+    label: t.admin.tabBadges,
+    hint: t.admin.hintBadges,
+    icon: <Medal size={18} />,
+    color: '#ff9f0a',
+    items: [{ label: t.awards.badgeNew }, { label: t.awards.badgeName }],
   },
   {
     id: 'chats',
@@ -438,6 +450,7 @@ export default function AdminPanel() {
               {shown === 'groups' && <GroupsTab />}
               {shown === 'bank' && <AdminBank />}
               {shown === 'premium' && <AdminPremium />}
+              {shown === 'badges' && <AdminBadges />}
               {shown === 'support' && <AdminSupport />}
               {shown === 'labels' && <AdminLabels />}
               {(shown === 'payments' || shown === 'brand' || shown === 'access' || shown === 'features' || shown === 'messages') && (
@@ -521,7 +534,7 @@ function StatsTab() {
             <button key={user.id} className="admin-row clickable" onClick={() => setManage(user.id)}>
               <Avatar id={user.id} name={fullName(user)} fileId={user.avatarFileId} size={36} online={user.online} />
               <div className="admin-row-body">
-                <b>{fullName(user)}</b>
+                <b><UserName user={user} /></b>
                 <small>@{user.username}</small>
               </div>
               <span className="muted-text">{t.admin.msgCount(count)}</span>
@@ -584,7 +597,7 @@ function UsersTab() {
           <div key={u.id} className={`admin-row clickable${u.isBanned ? ' banned' : ''}`} onClick={() => setManage(u.id)}>
             <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={42} online={u.online} />
             <div className="admin-row-body">
-              <b>{fullName(u)}</b>
+              <b><UserName user={u} /></b>
               <small>
                 @{u.username} · {u.isBanned ? t.admin.bannedLabel(u.banReason) : lastSeen(u)}
               </small>
@@ -795,7 +808,9 @@ function ChatReader({ chat, onBack }: { chat: AdminChatDTO; onBack: () => void }
             <button key={u.id} className="reader-person" onClick={() => setManage(u.id)} title={t.admin.manage}>
               {i > 0 && <span className="muted-text">↔</span>}
               <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={30} online={u.online} />
-              <span>{fullName(u)}</span>
+              <span>
+                <UserName user={u} />
+              </span>
             </button>
           ))}
         </div>
@@ -822,7 +837,7 @@ function ChatReader({ chat, onBack }: { chat: AdminChatDTO; onBack: () => void }
                 <div className={`reader-msg${m.senderId === left || chat.members.length < 2 ? '' : ' right'}`}>
                   <div className="reader-bubble">
                     <b style={{ color: m.senderId ? nameColor(m.senderId) : undefined }}>
-                      {m.sender ? fullName(m.sender) : t.admin.deletedUser}
+                      {m.sender ? <UserName user={m.sender} /> : t.admin.deletedUser}
                     </b>
                     {m.forwardedFrom && <small className="muted-text">{t.admin.forwarded(m.forwardedFrom.name)}</small>}
                     {m.replyTo && (

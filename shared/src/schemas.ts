@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  AWARD_CAPTION_MAX,
+  AWARD_DEGREE_MAX,
+  AWARD_DEGREE_MIN,
+  BADGE_TITLE_MAX,
+  TAG_COLOR_RE,
+  TAG_TEXT_MAX,
+} from './awards.js';
 import { LABEL_MAX } from './labels.js';
 import {
   BOOST_MAX,
@@ -527,4 +535,30 @@ export const editStickerSchema = z.object({
   fileId: z.string().min(1).max(64).optional(),
   /** new place in the pack, 0-based */
   position: z.number().int().min(0).optional(),
+});
+
+// ---------- значки, награды и подписи профиля (админ) ----------
+
+/** название значка; картинка приходит файлом */
+export const adminBadgeSchema = z.object({
+  title: z.string().trim().min(1, 'Введите название значка').max(BADGE_TITLE_MAX, `Название — до ${BADGE_TITLE_MAX} символов`),
+});
+
+/** выдать значок человеку; null — снять */
+export const adminUserBadgeSchema = z.object({ badgeId: z.number().int().positive().nullable() });
+
+export const adminTagSchema = z.object({
+  text: z.string().trim().min(1, 'Введите текст подписи').max(TAG_TEXT_MAX, `Подпись — до ${TAG_TEXT_MAX} символов`),
+  color: z.string().regex(TAG_COLOR_RE, 'Цвет: #rrggbb'),
+});
+
+/** награда степени 1 (лучшая) … 8; без даты — сегодняшняя */
+export const adminAwardSchema = z.object({
+  degree: z
+    .number()
+    .int()
+    .min(AWARD_DEGREE_MIN, 'Степень — от 1 до 8')
+    .max(AWARD_DEGREE_MAX, 'Степень — от 1 до 8'),
+  caption: z.string().trim().max(AWARD_CAPTION_MAX, `Подпись — до ${AWARD_CAPTION_MAX} символов`).default(''),
+  awardedAt: z.number().int().positive().optional(),
 });

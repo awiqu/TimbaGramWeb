@@ -5,7 +5,7 @@ import { get } from '../lib/api';
 import { fullName } from '../lib/format';
 import { addAccount, loadAccounts, switchAccount, useStore } from '../store';
 import { t } from '../strings';
-import { PremiumBadge } from './Premium';
+import { UserName } from './UserName';
 import { Avatar, ContextMenu, type MenuItem } from './ui';
 
 const badge = (n: number) => (n > 99 ? '99+' : String(n));
@@ -27,8 +27,7 @@ export function AccountsGroup() {
         <button key={a.id} className="ios-row account-row" onClick={() => void switchAccount(a.id)}>
           <Avatar id={a.id} name={fullName(a)} fileId={a.avatarFileId} size={30} />
           <span className="ios-label">
-            {fullName(a)}
-            <PremiumBadge user={a} size={16} />
+            <UserName user={a} />
           </span>
           {a.unread > 0 && <span className="badge">{badge(a.unread)}</span>}
         </button>
@@ -73,7 +72,7 @@ export function AuthAccounts() {
         <button key={a.id} type="button" className="auth-account" onClick={() => void switchAccount(a.id)}>
           <Avatar id={a.id} name={fullName(a)} fileId={a.avatarFileId} size={36} />
           <span className="auth-account-name">
-            <b>{fullName(a)}</b>
+            <b><UserName user={a} /></b>
             <span className="muted-text">@{a.username}</span>
           </span>
           {a.unread > 0 && <span className="badge">{badge(a.unread)}</span>}

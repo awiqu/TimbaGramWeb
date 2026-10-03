@@ -40,6 +40,7 @@ import { notMutedSql } from '../permissions.js';
 import { disconnectSessions, toAll } from '../realtime.js';
 import { type UserRow, getUserByUsername, getUserRow, isPremium, parsePrivacy, userDTO } from '../serialize.js';
 import { premiumPending } from '../premium.js';
+import { profileExtras } from '../profile.js';
 import { isUsernameTaken } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { appStatus, getSettings } from '../settings.js';
@@ -57,6 +58,7 @@ export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>)
   const impersonator = session?.impersonator_id ? getUserRow(session.impersonator_id) : undefined;
   return {
     ...userDTO(u, { self: true }),
+    ...profileExtras(u.id),
     isAdmin: isAdmin(u),
     impersonator: impersonator?.username ?? null,
     prefs: JSON.parse(u.prefs || '{}'),

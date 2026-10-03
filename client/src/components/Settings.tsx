@@ -52,7 +52,9 @@ import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { GamesHome } from './games/Games';
 import { CasinoHome } from './Casino';
 import { PvpHome, PvpMatch } from './Pvp';
-import { PremiumBadge, PremiumScreen, PremiumStar } from './Premium';
+import { PremiumScreen, PremiumStar } from './Premium';
+import { AwardsList, ProfileTags } from './Awards';
+import { UserName } from './UserName';
 import { SupportHome, SupportNew, SupportTicket } from './Support';
 import { useNotificationsUnread } from '../lib/notifications';
 import { refreshSupportBadge, useSupport } from '../lib/support';
@@ -225,13 +227,14 @@ function SettingsHome() {
       <div className="profile-hero ios">
         <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={96} />
         <h2>
-          {fullName(me)}
-          <PremiumBadge user={me} size={22} />
+          <UserName user={me} size="0.95em" />
         </h2>
+        <ProfileTags tags={me.tags} />
         <div className="muted-text">
           {me.phone ? `${formatPhone(me.phone)} · ` : ''}@{me.username}
         </div>
       </div>
+      <AwardsList awards={me.awards} />
       <AccountsGroup />
       <Group>
         <Row
@@ -642,7 +645,7 @@ function PrivacySettings() {
           <div key={u.id} className="chat-item compact">
             <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={36} />
             <div className="chat-item-body">
-              <span className="chat-item-title">{fullName(u)}</span>
+              <span className="chat-item-title"><UserName user={u} /></span>
               <span className="chat-item-preview">@{u.username}</span>
             </div>
             <button

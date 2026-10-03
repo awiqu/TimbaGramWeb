@@ -7,6 +7,7 @@ import { refreshSupportBadge } from '../lib/support';
 import { toast, toastError } from '../store';
 import { Avatar, Confirm, Modal, Spinner, Toggle } from './ui';
 import { t } from '../strings';
+import { UserName } from './UserName';
 
 const digits = (v: string) => v.replace(/\D/g, '').slice(0, 9);
 const when = (ts: number) => `${dayLabel(ts)}, ${timeHM(ts)}`;
@@ -91,7 +92,7 @@ export default function AdminBank() {
           <button key={a.user.id} className={`admin-row clickable${a.banned ? ' banned' : ''}`} onClick={() => setOpen(a.user.id)}>
             <Avatar id={a.user.id} name={fullName(a.user)} fileId={a.user.avatarFileId} size={38} />
             <div className="admin-row-body">
-              <b>{fullName(a.user)}</b>
+              <b><UserName user={a.user} /></b>
               <small>
                 @{a.user.username}
                 {a.banned ? ` · ${t.admin.bankFrozen}` : ''}

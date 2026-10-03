@@ -57,6 +57,7 @@ export type AdminTab =
   | 'groups'
   | 'bank'
   | 'premium'
+  | 'badges'
   | 'support'
   | 'payments'
   | 'brand'
@@ -99,6 +100,8 @@ interface State {
   chatsLoaded: boolean;
   messages: Record<number, ChatMessages>;
   users: Record<number, UserDTO>;
+  /** bumped when somebody's profile changed (badge, captions, awards, Премиум): an open profile reloads */
+  profileRev: number;
   typing: Record<number, Record<number, number>>;
   membersVersion: Record<number, number>;
   pendingJump: { chatId: number; messageId: number } | null;
@@ -144,6 +147,7 @@ export const useStore = create<State>(() => ({
   chatsLoaded: false,
   messages: {},
   users: {},
+  profileRev: 0,
   typing: {},
   membersVersion: {},
   pendingJump: null,

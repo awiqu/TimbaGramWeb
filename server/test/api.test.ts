@@ -7,6 +7,7 @@ import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { PREMIUM_WEEKLY_BONUS } from '@timba/shared';
 import { sendPremiumReminders } from '../src/bank/bank.js';
+import sharp from 'sharp';
 
 let app: FastifyInstance;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-test-'));
@@ -2540,5 +2541,166 @@ describe('link previews', () => {
     let last = 200;
     for (let i = 0; i < 95; i++) last = (await u.req('GET', `/api/link-preview?url=${encodeURIComponent(`http://127.0.0.1/${i}`)}`)).status;
     expect(last).toBe(429);
+  });
+});
+
+describe('значки, подписи и награды в профиле', () => {
+  /** a multipart form with one picture (and a title before it, like the admin panel sends) */
+  async function badgeForm(title: string | null, file: Buffer, filename = 'b.png') {
+    const boundary = '----timbatest';
+    const parts: Buffer[] = [];
+    if (title !== null) parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\n${title}\r\n`));
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`));
+    parts.push(file, Buffer.from(`\r\n--${boundary}--\r\n`));
+    return { payload: Buffer.concat(parts), contentType: `multipart/form-data; boundary=${boundary}` };
+  }
+  const png = (w: number, h: number, color = { r: 255, g: 0, b: 0 }) =>
+    sharp({ create: { width: w, height: h, channels: 4, background: { ...color, alpha: 1 } } }).png().toBuffer();
+
+  async function upload(admin: Client, method: 'POST' | 'PUT', url: string, title: string | null, file: Buffer, filename?: string) {
+    const f = await badgeForm(title, file, filename);
+    const r = await app.inject({ method, url, payload: f.payload, headers: { cookie: admin.cookie, 'content-type': f.contentType } });
+    return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
+  }
+
+  it('shows the admin\'s badge next to the name everywhere and follows changes', async () => {
+    const admin = await sharedAdmin();
+    const u = await register('bdg_a');
+    const o = await register('bdg_b');
+    expect((await u.req('GET', '/api/admin/badges')).status).toBe(403);
+    expect((await upload(u, 'POST', '/api/admin/badges', 'Свой', await png(8, 8))).status).toBe(403);
+
+    // a title and a real picture are required
+    expect((await upload(admin, 'POST', '/api/admin/badges', '  ', await png(8, 8))).status).toBe(400);
+    expect((await upload(admin, 'POST', '/api/admin/badges', 'Текст', Buffer.from('not a picture'), 'x.txt')).status).toBe(400);
+    expect((await upload(admin, 'POST', '/api/admin/badges', 'a'.repeat(41), await png(8, 8))).status).toBe(400);
+
+    const made = await upload(admin, 'POST', '/api/admin/badges', 'Создатель', await png(40, 10));
+    expect(made.status).toBe(200);
+    expect(made.body).toMatchObject({ title: 'Создатель', holders: 0 });
+    const id = made.body.id as number;
+
+    // the picture is a square PNG, open to anybody (like the logo), and cached for good
+    const img = await app.inject({ method: 'GET', url: `/api/badges/${id}/image?v=${made.body.v}` });
+    expect(img.statusCode).toBe(200);
+    expect(img.headers['content-type']).toBe('image/png');
+    expect(String(img.headers['cache-control'])).toContain('immutable');
+    expect(await sharp(img.rawPayload).metadata()).toMatchObject({ width: 96, height: 96, format: 'png' });
+    expect((await app.inject({ method: 'GET', url: '/api/badges/99999/image' })).statusCode).toBe(404);
+
+    // nobody has it yet
+    expect((await o.req('GET', `/api/users/${u.id}`)).body.badge).toBeNull();
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/badge`, { badgeId: 99999 })).status).toBe(404);
+    expect((await u.req('POST', `/api/admin/users/${u.id}/badge`, { badgeId: id })).status).toBe(403);
+    const given = await admin.req('POST', `/api/admin/users/${u.id}/badge`, { badgeId: id });
+    expect(given.body.badge).toEqual({ id, title: 'Создатель', v: made.body.v });
+    expect((await admin.req('GET', '/api/admin/badges')).body.find((b: { id: number }) => b.id === id).holders).toBe(1);
+
+    // the badge comes with the user: profile, own profile, chat list, message senders, search
+    expect((await o.req('GET', `/api/users/${u.id}`)).body.badge).toMatchObject({ id, title: 'Создатель' });
+    expect((await u.req('GET', '/api/auth/me')).body.badge).toMatchObject({ id });
+    const pm = (await o.req('POST', '/api/chats/private', { userId: u.id })).body;
+    expect(pm.peer.badge).toMatchObject({ id });
+    await u.req('POST', `/api/chats/${pm.id}/messages`, { text: 'привет' });
+    const list = (await o.req('GET', `/api/chats/${pm.id}/messages`)).body as { sender: { badge: { id: number } | null } }[];
+    expect(list.at(-1)!.sender.badge).toMatchObject({ id });
+    expect((await o.req('GET', '/api/search?q=bdg_a')).body.users[0].badge).toMatchObject({ id });
+    expect((await admin.req('GET', `/api/admin/users/${u.id}`)).body.badge).toMatchObject({ id });
+
+    // a new picture gets a new version; a new title reaches the wearer
+    const newer = await upload(admin, 'PUT', `/api/admin/badges/${id}/image`, null, await png(30, 30, { r: 0, g: 0, b: 255 }));
+    expect(newer.status).toBe(200);
+    expect(newer.body.v).toBeGreaterThan(made.body.v);
+    expect((await admin.req('PATCH', `/api/admin/badges/${id}`, { title: '' })).status).toBe(400);
+    expect((await admin.req('PATCH', `/api/admin/badges/${id}`, { title: 'Главный' })).body).toMatchObject({ title: 'Главный', v: newer.body.v });
+    expect((await o.req('GET', `/api/users/${u.id}`)).body.badge).toEqual({ id, title: 'Главный', v: newer.body.v });
+
+    // taking it away, and deleting a badge somebody wears
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/badge`, { badgeId: null })).body.badge).toBeNull();
+    expect((await o.req('GET', `/api/users/${u.id}`)).body.badge).toBeNull();
+    await admin.req('POST', `/api/admin/users/${u.id}/badge`, { badgeId: id });
+    expect((await admin.req('DELETE', `/api/admin/badges/${id}`)).status).toBe(200);
+    expect((await o.req('GET', `/api/users/${u.id}`)).body.badge).toBeNull();
+    expect((await admin.req('DELETE', `/api/admin/badges/${id}`)).status).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/badges/${id}/image` })).statusCode).toBe(404);
+  });
+
+  it('puts coloured captions under the name, up to five', async () => {
+    const admin = await sharedAdmin();
+    const u = await register('tag_a');
+    const o = await register('tag_b');
+    expect((await u.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'Сам себе', color: '#00ff00' })).status).toBe(403);
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: '', color: '#e5383b' })).status).toBe(400);
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'Скам', color: 'red' })).status).toBe(400);
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'Скам', color: '#e5383' })).status).toBe(400);
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'x'.repeat(41), color: '#e5383b' })).status).toBe(400);
+    expect((await admin.req('POST', `/api/admin/users/99999/tags`, { text: 'Скам', color: '#e5383b' })).status).toBe(404);
+
+    const a = await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: ' Скам ', color: '#E5383B' });
+    expect(a.status).toBe(200);
+    expect(a.body.tags).toEqual([{ id: expect.any(Number), text: 'Скам', color: '#e5383b' }]);
+    await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'Создатель ТимбаГрама', color: '#2f9e55' });
+    expect((await o.req('GET', `/api/users/${u.id}`)).body.tags.map((t: { text: string }) => t.text)).toEqual(['Скам', 'Создатель ТимбаГрама']);
+    expect((await u.req('GET', '/api/auth/me')).body.tags).toHaveLength(2);
+    expect((await admin.req('GET', `/api/admin/users/${u.id}`)).body.tags).toHaveLength(2);
+
+    for (let i = 0; i < 3; i++) expect((await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: `t${i}`, color: '#2f6fed' })).status).toBe(200);
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'лишняя', color: '#2f6fed' })).status).toBe(400);
+
+    // a caption of somebody else is not touched through another user
+    const first = a.body.tags[0].id;
+    expect((await admin.req('DELETE', `/api/admin/users/${o.id}/tags/${first}`)).status).toBe(404);
+    const left = await admin.req('DELETE', `/api/admin/users/${u.id}/tags/${first}`);
+    expect(left.body.tags).toHaveLength(4);
+    expect(left.body.tags.some((t: { text: string }) => t.text === 'Скам')).toBe(false);
+  });
+
+  it('gives awards of degrees 8…1 with a caption and a date', async () => {
+    const admin = await sharedAdmin();
+    const u = await register('awd_a');
+    const o = await register('awd_b');
+    expect((await u.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 1 })).status).toBe(403);
+    for (const degree of [0, 9, 1.5, -1]) expect((await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree })).status, String(degree)).toBe(400);
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 3, caption: 'x'.repeat(121) })).status).toBe(400);
+
+    const day = Date.UTC(2026, 4, 9, 12);
+    await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 8 });
+    const second = await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 3, caption: ' За помощь проекту ', awardedAt: day });
+    expect(second.status).toBe(200);
+    await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 1, caption: 'Навсегда в истории' });
+
+    // the best degree comes first; no date means today
+    const awards = (await o.req('GET', `/api/users/${u.id}`)).body.awards as { degree: number; caption: string; awardedAt: number }[];
+    expect(awards.map((a) => a.degree)).toEqual([1, 3, 8]);
+    expect(awards[1]).toMatchObject({ caption: 'За помощь проекту', awardedAt: day });
+    expect(Math.abs(awards[0]!.awardedAt - Date.now())).toBeLessThan(60_000);
+    expect(awards[2]!.caption).toBe('');
+    expect((await u.req('GET', '/api/auth/me')).body.awards).toHaveLength(3);
+
+    const id = second.body.awards.find((a: { degree: number }) => a.degree === 3).id;
+    expect((await admin.req('DELETE', `/api/admin/users/${o.id}/awards/${id}`)).status).toBe(404);
+    expect((await admin.req('DELETE', `/api/admin/users/${u.id}/awards/${id}`)).body.awards.map((a: { degree: number }) => a.degree)).toEqual([1, 8]);
+
+    // at most 30 in one profile
+    for (let i = 0; i < 28; i++) expect((await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 5 })).status).toBe(200);
+    expect((await admin.req('POST', `/api/admin/users/${u.id}/awards`, { degree: 5 })).status).toBe(400);
+  });
+
+  it('sends Премиум with every user: chat peer, message sender, search, profile, admin view', async () => {
+    const admin = await sharedAdmin();
+    const u = await register('star_a');
+    const o = await register('star_b');
+    const pm = (await o.req('POST', '/api/chats/private', { userId: u.id })).body;
+    expect(pm.peer.premium).toBe(false);
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 30 });
+    expect((await o.req('GET', `/api/chats/${pm.id}`)).body.peer.premium).toBe(true);
+    await u.req('POST', `/api/chats/${pm.id}/messages`, { text: 'я с премиумом' });
+    const msgs = (await o.req('GET', `/api/chats/${pm.id}/messages`)).body as { sender: { premium: boolean } }[];
+    expect(msgs.at(-1)!.sender.premium).toBe(true);
+    expect((await o.req('GET', '/api/search?q=star_a')).body.users[0].premium).toBe(true);
+    expect((await o.req('GET', `/api/users/${u.id}`)).body.premium).toBe(true);
+    expect((await admin.req('GET', `/api/admin/users/${u.id}`)).body.premium).toBe(true);
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'remove' });
+    expect((await o.req('GET', `/api/chats/${pm.id}`)).body.peer.premium).toBe(false);
   });
 });

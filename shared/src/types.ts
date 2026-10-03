@@ -16,9 +16,42 @@ export interface UserDTO {
   lastSeenApprox: LastSeenApprox | null;
   /** ТимбаГрам Премиум is active: the badge next to the name */
   premium: boolean;
+  /** the admin's special badge: a small picture left of the name; null = none */
+  badge: BadgeDTO | null;
 }
 
-export interface UserProfileDTO extends UserDTO {
+/** A special badge the admin made: the picture is /api/badges/<id>/image?v=<v> (about 1em high next to a name) */
+export interface BadgeDTO {
+  id: number;
+  title: string;
+  /** changes with the picture, so a new one is not served from the cache */
+  v: number;
+}
+
+/** A coloured caption right under the name in the profile ("Скам" in red); set by the admin */
+export interface UserTagDTO {
+  id: number;
+  text: string;
+  /** "#rrggbb" */
+  color: string;
+}
+
+/** An award from the administration: degree 1 (the best) … 8, an optional caption and the date */
+export interface AwardDTO {
+  id: number;
+  degree: number;
+  caption: string;
+  /** ms */
+  awardedAt: number;
+}
+
+/** What the profile shows besides the name: captions under it and awards */
+export interface ProfileExtras {
+  tags: UserTagDTO[];
+  awards: AwardDTO[];
+}
+
+export interface UserProfileDTO extends UserDTO, ProfileExtras {
   /** the viewer blocked this user */
   blockedByMe: boolean;
   /** "+79211234567"; null when there is none or the owner hides it */
@@ -36,7 +69,7 @@ export interface Privacy {
   phone: PrivacyValue;
 }
 
-export interface MeDTO extends UserDTO {
+export interface MeDTO extends UserDTO, ProfileExtras {
   isAdmin: boolean;
   /** set while the global admin is signed in as this user */
   impersonator: string | null;
@@ -497,7 +530,14 @@ export interface BannedDeviceDTO {
   username: string;
 }
 
-export interface AdminUserDetail extends AdminUserDTO {
+/** a badge in the admin's catalog */
+export interface AdminBadgeDTO extends BadgeDTO {
+  /** users who wear it */
+  holders: number;
+  createdAt: number;
+}
+
+export interface AdminUserDetail extends AdminUserDTO, ProfileExtras {
   /** real values, without privacy applied */
   realLastSeenAt: number | null;
   isAdmin: boolean;

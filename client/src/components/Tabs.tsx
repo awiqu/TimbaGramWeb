@@ -30,6 +30,7 @@ import { t } from '../strings';
 import { AccountsMenu, useOtherAccountsUnread } from './Accounts';
 import { NewCallLinkModal } from './GroupCallScreen';
 import { Avatar, Confirm, Modal, Spinner, useLongPress } from './ui';
+import { UserName } from './UserName';
 
 /** The four sections at the bottom of the sidebar, like Telegram on iPhone. */
 export const ROOT_VIEWS: SidebarView[] = ['contacts', 'calls', 'chats', 'settings'];
@@ -240,7 +241,7 @@ export function CallsView() {
                     )}
                     <div className="call-row-text">
                       <b className={e.status === 'missed' ? 'danger-text' : ''}>
-                        {name}
+                        {e.kind === 'private' && e.peer ? <UserName user={e.peer} /> : name}
                         {n > 1 ? ` (${n})` : ''}
                       </b>
                       <small>
@@ -303,7 +304,7 @@ function CallPicker({ onClose }: { onClose: () => void }) {
             <div key={u.id} className="contact-row">
               <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={40} online={u.online} />
               <div className="contact-text">
-                <b>{fullName(u)}</b>
+                <b><UserName user={u} /></b>
                 <small className={u.online ? 'accent' : ''}>{lastSeen(u)}</small>
               </div>
               <button
@@ -435,7 +436,7 @@ export function ContactsView() {
                 <button key={u.id} className="contact-row" onClick={() => void openPrivate(u.id, navigate)}>
                   <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={44} online={u.online} />
                   <div className="contact-text">
-                    <b>{fullName(u)}</b>
+                    <b><UserName user={u} /></b>
                     <small className={u.online ? 'accent' : ''}>{lastSeen(u)}</small>
                   </div>
                 </button>

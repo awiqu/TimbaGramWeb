@@ -7,7 +7,10 @@ import { del, get, post } from '../lib/api';
 import { fullName, userAgentLabel } from '../lib/format';
 import { impersonate, toast, toastError, ui, upsertChat } from '../store';
 import { BankAccountModal } from './AdminBank';
-import { PremiumBadge, PremiumStar } from './Premium';
+import { AdminProfile } from './AdminProfile';
+import { ProfileTags } from './Awards';
+import { PremiumStar } from './Premium';
+import { UserName } from './UserName';
 import { Avatar, Confirm, Modal, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 
@@ -92,9 +95,13 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
             <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={80} online={u.online} />
             <div className="admin-user-title">
               <h3>
-                {fullName(u)}
-                <PremiumBadge user={u} size={20} />
+                <UserName user={u} size="0.9em" />
               </h3>
+              {u.tags.length > 0 && (
+                <div style={{ marginBottom: 4 }}>
+                  <ProfileTags tags={u.tags} align="start" />
+                </div>
+              )}
               <div className="muted-text">
                 @{u.username} · {t.admin.userId(u.id)}
               </div>
@@ -135,6 +142,7 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
           </div>
 
           <PremiumAdmin user={u} onChanged={changed} />
+          <AdminProfile user={u} onChanged={changed} />
 
           <div className="admin-action-grid">
             <button onClick={write}>

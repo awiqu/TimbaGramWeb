@@ -136,6 +136,8 @@ export function connectSocket() {
     // the own profile comes as seen by others; premium is the part that changes from outside
     if (u.id === useStore.getState().me?.id) void refreshMe();
     else patchUser(u.id, u);
+    // an open profile shows captions and awards, which are not part of the public user
+    useStore.setState((s) => ({ profileRev: s.profileRev + 1 }));
   });
   s.on(EV.accountBanned, (d: { reason: string; device?: boolean }) => {
     disconnectSocket();
