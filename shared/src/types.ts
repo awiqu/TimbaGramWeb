@@ -980,22 +980,31 @@ export interface AdminBankOverview {
 
 // ---------- multiplayer games on ТК ----------
 
-export type PvpGame = 'duel' | 'dice';
+export type PvpGame = 'duel' | 'dice' | 'tictactoe' | 'connect4' | 'rps' | 'nim';
 /** pending: the invite waits for an answer; active: both stakes are held; the rest are over */
 export type PvpStatus = 'pending' | 'active' | 'finished' | 'declined' | 'cancelled' | 'expired';
 /** duel: shoot with the current chance, aim (+chance) or knock the other's aim back to the base */
 export type DuelAction = 'shoot' | 'aim' | 'knock';
 
+/** mark: a cross or a nought (cell); drop: a disc into a column; pick: rock, scissors or paper; add: a number to the counter */
+export type PvpAction = DuelAction | 'roll' | 'mark' | 'drop' | 'pick' | 'add';
+
 export interface PvpMove {
   by: number;
-  action: DuelAction | 'roll';
+  action: PvpAction;
   /** shoot: the chance it had, % */
   chance?: number;
   hit?: boolean;
   /** dice: 1…6 */
   roll?: number;
-  /** dice: the round it was rolled in (ties are rolled again) */
+  /** dice, rock-paper-scissors: the round it was played in (ties are played again) */
   round?: number;
+  /** tictactoe: the cell 0…8; connect4: the column 0…6 */
+  cell?: number;
+  /** nim: what was added, 1…3 */
+  n?: number;
+  /** rock-paper-scissors: shown when the round is decided, not before */
+  pick?: 'rock' | 'scissors' | 'paper';
   /** the server made it because the player ran out of time */
   auto?: boolean;
   at: number;
@@ -1019,6 +1028,15 @@ export interface PvpMatchDTO {
   round: number;
   rolls: Record<number, number>;
   moves: PvpMove[];
+  /** tictactoe, connect4: the board, row by row (0 empty, 1 the inviter, 2 the invited) */
+  board: number[];
+  /** rock-paper-scissors: rounds won by each player */
+  wins: Record<number, number>;
+  /** rock-paper-scissors: who already chose in this round (what they chose stays secret) */
+  picked: number[];
+  /** nim: the counter */
+  total: number;
+  /** a finished game without a winner is a draw: both stakes are given back */
   winnerId: number | null;
   /** the loser gave up or ran out of time */
   forfeit: boolean;

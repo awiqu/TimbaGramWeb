@@ -28,7 +28,8 @@ export default async function pvpRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/pvp/:id/move', { preHandler: requireAuth }, async (req) => {
     rateLimit(`pvp-move:${req.auth.user.id}`, 120, 60_000);
-    return makeMove(req.auth.user, Number(req.params.id), parse(pvpMoveSchema, req.body).action);
+    const { action, value } = parse(pvpMoveSchema, req.body);
+    return makeMove(req.auth.user, Number(req.params.id), action, value);
   });
 
   app.post<{ Params: { id: string } }>('/api/pvp/:id/surrender', { preHandler: requireAuth }, async (req) =>

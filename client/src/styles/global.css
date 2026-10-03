@@ -6964,17 +6964,6 @@ button.contact-row:hover {
   font-size: 15px;
   backdrop-filter: blur(6px);
 }
-.paper-board {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 6px 8px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.85);
-  color: #222;
-  font-size: 11.5px;
-  pointer-events: none;
-}
 .paper-hint {
   position: absolute;
   left: 50%;
@@ -6989,16 +6978,6 @@ button.contact-row:hover {
   font-weight: 600;
   text-align: center;
   pointer-events: none;
-}
-.paper-board div {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.paper-board i {
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
 }
 .sudoku {
   display: grid;
@@ -9371,4 +9350,155 @@ button.sticker-cell:active:not(:disabled) {
   margin: 0 0 4px;
   font-size: 13px;
   text-align: center;
+}
+
+/* Мультиплеер: поля игр */
+.pvp-center {
+  display: block;
+  text-align: center;
+  margin: 4px 0 8px;
+}
+.ttt {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: min(100%, 300px);
+  margin: 0 auto;
+}
+.ttt-cell {
+  aspect-ratio: 1;
+  border-radius: 14px;
+  background: var(--fill);
+  font-size: 40px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+}
+.ttt-cell:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--fill));
+}
+.ttt-cell.last {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.ttt-cell.win {
+  background: color-mix(in srgb, #34c759 35%, var(--fill));
+}
+.c4 {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  width: min(100%, 330px);
+  margin: 0 auto;
+  padding: 6px;
+  border-radius: 16px;
+  background: #2f6fed;
+}
+.c4-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.c4-col:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.c4-disc {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #0f2a66;
+}
+.c4-disc.v1 {
+  background: #ef4444;
+}
+.c4-disc.v2 {
+  background: #fbbf24;
+}
+.c4-disc.last {
+  box-shadow: 0 0 0 2px #fff;
+}
+.c4-disc.win {
+  box-shadow: 0 0 0 3px #fff, 0 0 10px #fff;
+}
+.nim {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.nim-total {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.nim-total b {
+  font-size: 64px;
+  line-height: 1;
+}
+.nim-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--fill);
+  overflow: hidden;
+}
+.nim-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #34c759, #ff9500);
+  transition: width 0.25s;
+}
+.nim-actions,
+.rps-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.rps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rps-score {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rps-score b {
+  font-size: 28px;
+}
+.rps-hands {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  font-size: 44px;
+}
+.rps-last {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.rps-icon {
+  font-size: 30px;
+  line-height: 1;
+}
+.duel-btn.plain,
+.nim-actions .duel-btn,
+.rps-actions .duel-btn {
+  background: var(--fill);
+  color: var(--text);
+}
+.nim-actions .duel-btn b {
+  font-size: 22px;
+}
+/* the board stays vivid while the other player moves */
+.c4-col:disabled,
+.ttt-cell:disabled {
+  opacity: 1;
 }

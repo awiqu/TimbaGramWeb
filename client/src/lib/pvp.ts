@@ -1,5 +1,5 @@
 import type { PvpMatchDTO } from '@timba/shared';
-import { EV } from '@timba/shared';
+import { EV, pvpMyMove } from '@timba/shared';
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import { loadBank, ui, useStore } from '../store';
@@ -40,8 +40,7 @@ export async function loadPvp() {
 
 /** Does this match wait for me: an invite to answer, or my move in a started game */
 export const waitsForMe = (m: PvpMatchDTO, me: number) =>
-  (m.status === 'pending' && m.opponent.id === me) ||
-  (m.status === 'active' && (m.game === 'duel' ? m.turn === me : m.rolls[me] === undefined));
+  (m.status === 'pending' && m.opponent.id === me) || (m.status === 'active' && pvpMyMove(m, me));
 
 /** The red number: invites and moves that wait for the player. */
 export function usePvpWaiting(): number {

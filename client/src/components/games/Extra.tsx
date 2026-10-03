@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../strings';
-import { GameBar, Joystick, type Stick, rand, shuffle, useBest } from './common';
+import { GameBar, rand, shuffle, useBest } from './common';
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -16,7 +16,6 @@ export function Breakout() {
   const [lives, setLives] = useState(3);
   const [level, setLevel] = useState(1);
   const [best, submit] = useBest('breakout');
-  const stick = useRef<Stick>({ x: 0, y: 0 });
   const state = useRef({
     paddle: AW / 2,
     ball: { x: AW / 2, y: AH - 60, vx: 0, vy: 0 },
@@ -67,7 +66,10 @@ export function Breakout() {
       const r = el.getBoundingClientRect();
       s.paddle = Math.max(34, Math.min(AW - 34, ((e.clientX - r.left) / r.width) * AW));
     };
+    // the paddle follows the finger (or the mouse); the finger may leave the field and keep steering
+    el.style.touchAction = 'none';
     const down = (e: PointerEvent) => {
+      el.setPointerCapture?.(e.pointerId);
       pointer(e);
       launch();
     };
@@ -78,7 +80,6 @@ export function Breakout() {
       const dt = Math.min(2, (now - last) / 16.67);
       last = now;
       const b = s.ball;
-      if (stick.current.x) s.paddle = Math.max(34, Math.min(AW - 34, s.paddle + stick.current.x * 9 * dt));
       if (s.stuck) {
         b.x = s.paddle;
         b.y = AH - 40;
@@ -177,7 +178,6 @@ export function Breakout() {
     <div className="game">
       <GameBar left={`${t.games.score(score)} · ${'❤️'.repeat(Math.max(0, lives))}`} right={`${t.games.levelShort(level)} · 🏆 ${best}`} onRestart={restart} />
       <canvas ref={canvas} width={AW} height={AH} className="game-canvas" />
-      <Joystick horizontal onMove={(v) => (stick.current = v)} />
     </div>
   );
 }
@@ -467,7 +467,8 @@ export function Stack() {
       const st = s.current;
       if (!st.over) {
         st.cur.x += st.cur.dir * st.speed;
-        if (st.cur.x > TW - st.cur.w + 40 || st.cur.x < -40) st.cur.dir *= -1;
+        // turn back only when moving outwards: a new block starts outside the field and slides in
+        if ((st.cur.x > TW - st.cur.w + 40 && st.cur.dir > 0) || (st.cur.x < -40 && st.cur.dir < 0)) st.cur.dir *= -1;
       }
       const targetCam = Math.max(0, (st.blocks.length - 12) * BH);
       st.cam += (targetCam - st.cam) * 0.1;

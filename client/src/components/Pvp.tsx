@@ -1,5 +1,20 @@
-import type { DuelAction, PvpGame, PvpMatchDTO, PvpMove, SearchResult, UserDTO } from '@timba/shared';
-import { CASINO_MAX_BET, DUEL_AIM_STEP, DUEL_BASE_CHANCE, DUEL_MAX_CHANCE, PVP_TURN_MS } from '@timba/shared';
+import type { DuelAction, PvpGame, PvpMatchDTO, PvpMove, RpsPick, SearchResult, UserDTO } from '@timba/shared';
+import {
+  C4_COLS,
+  C4_ROWS,
+  CASINO_MAX_BET,
+  DUEL_AIM_STEP,
+  DUEL_BASE_CHANCE,
+  DUEL_MAX_CHANCE,
+  NIM_MAX_ADD,
+  NIM_TARGET,
+  PVP_TURN_MS,
+  RPS_PICKS,
+  RPS_WINS,
+  c4Result,
+  pvpMyMove,
+  tttResult,
+} from '@timba/shared';
 import { Coins, Crosshair, Flag, Search, Target, Wind, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, post } from '../lib/api';
@@ -119,11 +134,16 @@ function MatchRow({ m, me }: { m: PvpMatchDTO; me: number }) {
       </button>
     );
   } else if (m.status === 'active') {
-    const myMove = m.game === 'duel' ? m.turn === me : m.rolls[me] === undefined;
+    const myMove = pvpMyMove(m, me);
     side = <span className={`pvp-badge${myMove ? ' on' : ''}`}>{myMove ? t.pvp.yourTurn : '…'}</span>;
   } else if (m.status === 'finished') {
     const won = m.winnerId === me;
-    side = <span className={`pvp-result ${won ? 'win' : 'lose'}`}>{won ? t.pvp.won(m.stake) : t.pvp.lost(m.stake)}</span>;
+    side =
+      m.winnerId === null ? (
+        <span className="pvp-result">{t.pvp.draw}</span>
+      ) : (
+        <span className={`pvp-result ${won ? 'win' : 'lose'}`}>{won ? t.pvp.won(m.stake) : t.pvp.lost(m.stake)}</span>
+      );
   } else {
     side = <span className="muted-text">{t.pvp.status[m.status]}</span>;
   }
@@ -183,7 +203,7 @@ function NewGame({ preset }: { preset?: { game: PvpGame; to: UserDTO; stake: num
     <div className="pvp-new">
       <div className="settings-caption">{t.pvp.newGame}</div>
       <div className="pvp-games">
-        {(['duel', 'dice'] as const).map((g) => (
+        {(Object.keys(t.pvp.games) as PvpGame[]).map((g) => (
           <button key={g} className={`pvp-game${game === g ? ' on' : ''}`} onClick={() => setGame(g)}>
             <span>{t.pvp.icons[g]}</span>
             <b>{t.pvp.games[g]![0]}</b>
@@ -295,10 +315,14 @@ export function PvpMatch() {
       {m.status === 'pending' && <Pending m={m} me={me} left={m.deadline ? m.deadline - now : 0} />}
       {m.status !== 'pending' && m.game === 'duel' && <Duel m={m} me={me} left={left} />}
       {m.status !== 'pending' && m.game === 'dice' && <Dice m={m} me={me} left={left} />}
+      {m.status !== 'pending' && m.game === 'tictactoe' && <TicTacToe m={m} me={me} left={left} />}
+      {m.status !== 'pending' && m.game === 'connect4' && <Connect4 m={m} me={me} left={left} />}
+      {m.status !== 'pending' && m.game === 'nim' && <Nim m={m} me={me} left={left} />}
+      {m.status !== 'pending' && m.game === 'rps' && <Rps m={m} me={me} left={left} />}
 
       {m.status === 'finished' && (
-        <div className={`pvp-final ${m.winnerId === me ? 'win' : 'lose'}`}>
-          <b>{m.winnerId === me ? t.pvp.youWon(m.stake * 2) : t.pvp.youLost(m.stake)}</b>
+        <div className={`pvp-final${m.winnerId === null ? '' : m.winnerId === me ? ' win' : ' lose'}`}>
+          <b>{m.winnerId === null ? t.pvp.drawText(m.stake) : m.winnerId === me ? t.pvp.youWon(m.stake * 2) : t.pvp.youLost(m.stake)}</b>
           {m.forfeit && <small>{m.winnerId === me ? t.pvp.forfeitWin : t.pvp.forfeitLose}</small>}
         </div>
       )}
@@ -318,11 +342,7 @@ export function PvpMatch() {
           <Flag size={16} /> {t.pvp.surrender}
         </button>
       )}
-      <p className="muted-text casino-note">
-        {m.game === 'duel'
-          ? t.pvp.duelRules(DUEL_BASE_CHANCE, DUEL_AIM_STEP, DUEL_MAX_CHANCE, PVP_TURN_MS / 60_000)
-          : t.pvp.diceRules(PVP_TURN_MS / 60_000)}
-      </p>
+      <p className="muted-text casino-note">{rulesOf(m.game)}</p>
       {m.moves.length > 0 && <MoveLog m={m} me={me} />}
       {surrender && (
         <Confirm
@@ -337,6 +357,24 @@ export function PvpMatch() {
     </div>
   );
 }
+
+const rulesOf = (game: PvpGame) => {
+  const min = PVP_TURN_MS / 60_000;
+  switch (game) {
+    case 'duel':
+      return t.pvp.duelRules(DUEL_BASE_CHANCE, DUEL_AIM_STEP, DUEL_MAX_CHANCE, min);
+    case 'dice':
+      return t.pvp.diceRules(min);
+    case 'tictactoe':
+      return t.pvp.tictactoeRules(min);
+    case 'connect4':
+      return t.pvp.connect4Rules(min);
+    case 'rps':
+      return t.pvp.rpsRules(RPS_WINS, min);
+    case 'nim':
+      return t.pvp.nimRules(NIM_TARGET, NIM_MAX_ADD, min);
+  }
+};
 
 function Pending({ m, me, left }: { m: PvpMatchDTO; me: number; left: number }) {
   const peer = peerOf(m, me);
@@ -559,6 +597,161 @@ function Dice({ m, me, left }: { m: PvpMatchDTO; me: number; left: number }) {
   );
 }
 
+// ---------- boards, the counter, rock-paper-scissors ----------
+
+/** Sends a move; `busy` blocks a second tap until the answer comes. */
+function useMove(m: PvpMatchDTO) {
+  const [busy, setBusy] = useState(false);
+  const send = async (action: string, value?: number | string) => {
+    setBusy(true);
+    await act(`/api/pvp/${m.id}/move`, { action, value });
+    setBusy(false);
+  };
+  return [busy, send] as const;
+}
+
+const lastMove = (m: PvpMatchDTO) => m.moves[m.moves.length - 1];
+
+function TicTacToe({ m, me, left }: { m: PvpMatchDTO; me: number; left: number }) {
+  const peer = peerOf(m, me);
+  const [busy, send] = useMove(m);
+  const active = m.status === 'active';
+  const mine = active && m.turn === me;
+  const side = m.creator.id === me ? 1 : 2;
+  const res = tttResult(m.board);
+  const line = res && 'line' in res ? res.line : [];
+  const last = lastMove(m)?.cell;
+  const board = m.board.length ? m.board : Array<number>(9).fill(0);
+  return (
+    <div className="ttt-wrap">
+      <TurnLine mine={mine} peer={peer} left={left} active={active} />
+      <small className="muted-text pvp-center">{t.pvp.youAre(side === 1)}</small>
+      <div className="ttt">
+        {board.map((v, i) => (
+          <button
+            key={i}
+            className={`ttt-cell${v ? ` v${v}` : ''}${line.includes(i) ? ' win' : ''}${last === i ? ' last' : ''}`}
+            disabled={!mine || !!v || busy}
+            onClick={() => void send('mark', i)}
+          >
+            {v ? t.pvp.mark(v === 1) : ''}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Connect4({ m, me, left }: { m: PvpMatchDTO; me: number; left: number }) {
+  const peer = peerOf(m, me);
+  const [busy, send] = useMove(m);
+  const active = m.status === 'active';
+  const mine = active && m.turn === me;
+  const side = m.creator.id === me ? 1 : 2;
+  const res = c4Result(m.board);
+  const line = res && 'line' in res ? res.line : [];
+  const board = m.board.length ? m.board : Array<number>(C4_COLS * C4_ROWS).fill(0);
+  const last = lastMove(m);
+  // the disc that fell last: the top disc of its column
+  const lastAt = last?.action === 'drop' && last.cell !== undefined ? board.findIndex((_, i) => i % C4_COLS === last.cell && board[i]) : -1;
+  return (
+    <div className="c4-wrap">
+      <TurnLine mine={mine} peer={peer} left={left} active={active} />
+      <small className="muted-text pvp-center">{t.pvp.youAreDisc(side === 1)}</small>
+      <div className="c4">
+        {Array.from({ length: C4_COLS }, (_, col) => (
+          <button key={col} className="c4-col" aria-label={t.pvp.column(col + 1)} disabled={!mine || busy || !!board[col]} onClick={() => void send('drop', col)}>
+            {Array.from({ length: C4_ROWS }, (_, row) => {
+              const i = row * C4_COLS + col;
+              return <i key={row} className={`c4-disc${board[i] ? ` v${board[i]}` : ''}${line.includes(i) ? ' win' : ''}${lastAt === i ? ' last' : ''}`} />;
+            })}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Nim({ m, me, left }: { m: PvpMatchDTO; me: number; left: number }) {
+  const peer = peerOf(m, me);
+  const [busy, send] = useMove(m);
+  const active = m.status === 'active';
+  const mine = active && m.turn === me;
+  return (
+    <div className="nim">
+      <TurnLine mine={mine} peer={peer} left={left} active={active} />
+      <div className="nim-total">
+        <b>{m.total}</b>
+        <small>{t.pvp.counter(m.total, NIM_TARGET)}</small>
+      </div>
+      <div className="nim-bar">
+        <i style={{ width: `${Math.min(100, (m.total / NIM_TARGET) * 100)}%` }} />
+      </div>
+      {active && (
+        <div className="nim-actions">
+          {Array.from({ length: NIM_MAX_ADD }, (_, k) => k + 1).map((n) => (
+            <button key={n} className="duel-btn" disabled={!mine || busy || m.total + n > NIM_TARGET} onClick={() => void send('add', n)}>
+              <b>{t.pvp.add(n)}</b>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Rps({ m, me, left }: { m: PvpMatchDTO; me: number; left: number }) {
+  const peer = peerOf(m, me);
+  const [busy, send] = useMove(m);
+  const active = m.status === 'active';
+  const chosen = m.picked.includes(me);
+  // the picks of the round that was decided last
+  const lastRound = m.moves.filter((x) => x.action === 'pick').at(-1)?.round;
+  const shown = m.moves.filter((x) => x.action === 'pick' && x.round === lastRound);
+  const pickOf = (id: number): RpsPick | undefined => shown.find((x) => x.by === id)?.pick;
+  return (
+    <div className="rps">
+      {active && (
+        <div className={`pvp-turn${!chosen ? ' mine' : ''}${left <= 30 ? ' hurry' : ''}`}>
+          <span>{t.pvp.round(m.round)}</span>
+          <span className="pvp-timer">{t.pvp.timer(left)}</span>
+        </div>
+      )}
+      <div className="rps-score">
+        <span>{fullName(peer)}</span>
+        <b>{t.pvp.rpsScore(m.wins[peer.id] ?? 0, m.wins[me] ?? 0)}</b>
+        <span>{t.pvp.you}</span>
+      </div>
+      {shown.length === 2 && (
+        <div className="rps-last">
+          <small className="muted-text">{t.pvp.rpsLast}</small>
+          <div className="rps-hands">
+            <span>{t.pvp.rpsIcons[pickOf(peer.id) ?? 'rock']}</span>
+            <span className="dice-vs">VS</span>
+            <span>{t.pvp.rpsIcons[pickOf(me) ?? 'rock']}</span>
+          </div>
+        </div>
+      )}
+      {active &&
+        (chosen ? (
+          <div className="casino-result">{t.pvp.rpsChosen}</div>
+        ) : (
+          <>
+            {m.picked.includes(peer.id) && <div className="casino-result">{t.pvp.rpsPeerChosen(fullName(peer))}</div>}
+            <div className="rps-actions">
+              {RPS_PICKS.map((p) => (
+                <button key={p} className="duel-btn" disabled={busy} onClick={() => void send('pick', p)}>
+                  <span className="rps-icon">{t.pvp.rpsIcons[p]}</span>
+                  <b>{t.pvp.rpsNames[p]}</b>
+                </button>
+              ))}
+            </div>
+          </>
+        ))}
+    </div>
+  );
+}
+
 function MoveLog({ m, me }: { m: PvpMatchDTO; me: number }) {
   const name = (id: number) => (id === me ? t.pvp.you : fullName(peerOf(m, me)));
   const line = (x: PvpMove) => {
@@ -570,7 +763,15 @@ function MoveLog({ m, me }: { m: PvpMatchDTO; me: number }) {
           ? t.pvp.moveAim(who)
           : x.action === 'knock'
             ? t.pvp.moveKnock(who)
-            : t.pvp.moveRoll(who, x.roll ?? 0);
+            : x.action === 'mark'
+              ? t.pvp.moveMark(who, x.cell ?? 0)
+              : x.action === 'drop'
+                ? t.pvp.moveDrop(who, x.cell ?? 0)
+                : x.action === 'add'
+                  ? t.pvp.moveAdd(who, x.n ?? 0)
+                  : x.action === 'pick'
+                    ? t.pvp.movePick(who, x.pick ?? 'rock')
+                    : t.pvp.moveRoll(who, x.roll ?? 0);
     return x.auto ? text + t.pvp.auto : text;
   };
   return (
@@ -579,7 +780,7 @@ function MoveLog({ m, me }: { m: PvpMatchDTO; me: number }) {
       <ol className="pvp-log">
         {[...m.moves].reverse().map((x, i) => (
           <li key={`${x.at}-${i}`} className={x.by === me ? 'mine' : ''}>
-            {x.action === 'roll' && <span className="pvp-log-round">{t.pvp.round(x.round ?? 1)}</span>}
+            {(x.action === 'roll' || x.action === 'pick') && <span className="pvp-log-round">{t.pvp.round(x.round ?? 1)}</span>}
             {line(x)}
           </li>
         ))}

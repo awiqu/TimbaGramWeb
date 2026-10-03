@@ -2866,11 +2866,140 @@ describe('game saves', () => {
       await vi.waitFor(() => expect(spy).toHaveBeenCalled());
       const [sub, data, opts] = spy.mock.calls[0]!;
       expect((sub as { endpoint: string }).endpoint).toBe('https://push.example.com/inv');
-      expect(JSON.parse(data as string)).toMatchObject({ url: `/games/pvp/${inv.id}`, tag: `pvp-${inv.id}`, title: '🤠 Дуэль' });
+      expect(JSON.parse(data as string)).toMatchObject({ url: `/games/pvp/${inv.id}`, tag: `pvp-${inv.id}`, title: '🎮 Мультиплеер' });
       // the topic header of web push: at most 32 URL-safe characters
       expect((opts as { topic: string }).topic).toMatch(/^[A-Za-z0-9_-]{1,32}$/);
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('multiplayer: board games, counter and rock-paper-scissors', () => {
+  type Player = Awaited<ReturnType<typeof register>>;
+  const setup = async (a: string, b: string, game: string, stake = 10) => {
+    const admin = await sharedAdmin();
+    const p1 = await register(a);
+    const p2 = await register(b);
+    await admin.req('POST', `/api/admin/users/${p1.id}/premium`, { action: 'give', days: 30, notify: false });
+    for (const p of [p1, p2]) await admin.req('POST', '/api/admin/bank/give', { userId: p.id, amount: 100, set: true, notify: false });
+    const inv = await p1.req('POST', '/api/pvp', { game, userId: p2.id, stake });
+    expect(inv.status).toBe(200);
+    const m = (await p2.req('POST', `/api/pvp/${inv.body.id}/accept`)).body;
+    const byId: Record<number, Player> = { [p1.id]: p1, [p2.id]: p2 };
+    const move = async (id: number, matchId: number, action: string, value?: number | string) => (await byId[id]!.req('POST', `/api/pvp/${matchId}/move`, { action, value })).body;
+    const balance = async (c: Player) => (await c.req('GET', '/api/bank')).body.balance as number;
+    return { p1, p2, m, byId, move, balance };
+  };
+
+  it('tic-tac-toe: turns, a win takes the pot, a draw gives the stakes back', async () => {
+    const { p1, p2, m: started, byId, move, balance } = await setup('ttt_a', 'ttt_b', 'tictactoe');
+    expect(started.board).toEqual(Array(9).fill(0));
+    const first = started.turn as number;
+    const second = first === p1.id ? p2.id : p1.id;
+    // not your turn, a wrong cell, a taken cell
+    expect((await move(second, started.id, 'mark', 0)).error).toBe('bad_request');
+    expect((await move(first, started.id, 'mark', 9)).error).toBe('bad_request');
+    let m = await move(first, started.id, 'mark', 0);
+    expect(m.turn).toBe(second);
+    expect(m.board[0]).toBe(first === p1.id ? 1 : 2);
+    expect((await move(second, started.id, 'mark', 0)).error).toBe('bad_request');
+    // first takes the top row: 0, 1, 2 against 3, 4
+    m = await move(second, started.id, 'mark', 3);
+    m = await move(first, started.id, 'mark', 1);
+    m = await move(second, started.id, 'mark', 4);
+    m = await move(first, started.id, 'mark', 2);
+    expect(m).toMatchObject({ status: 'finished', winnerId: first });
+    expect(await balance(byId[first]!)).toBe(110);
+    expect(await balance(byId[second]!)).toBe(90);
+
+    // a draw: 0 1 2 / 3 4 5 / 6 7 8 as X O X / X O O / O X X
+    const d = await setup('ttt_c', 'ttt_d', 'tictactoe', 20);
+    let dm = d.m;
+    const order = [0, 1, 2, 4, 3, 5, 7, 6, 8];
+    for (const cell of order) dm = await d.move(dm.turn, dm.id, 'mark', cell);
+    expect(dm.status).toBe('finished');
+    expect(dm.winnerId).toBeNull();
+    expect(await d.balance(d.p1)).toBe(100);
+    expect(await d.balance(d.p2)).toBe(100);
+  });
+
+  it('connect four: discs fall, four in a column win', async () => {
+    const { m: started, move, balance, byId, p1, p2 } = await setup('c4_a', 'c4_b', 'connect4');
+    expect(started.board).toHaveLength(42);
+    let m = started;
+    const a = m.turn as number;
+    const b = a === p1.id ? p2.id : p1.id;
+    // a drops in column 0, b in column 1, four times: a wins vertically
+    for (let i = 0; i < 3; i++) {
+      m = await move(a, m.id, 'drop', 0);
+      m = await move(b, m.id, 'drop', 1);
+    }
+    expect(m.board[35]).toBe(a === p1.id ? 1 : 2); // the bottom of column 0
+    expect(m.board[28]).toBe(a === p1.id ? 1 : 2);
+    expect((await move(a, m.id, 'drop', 7)).error).toBe('bad_request');
+    m = await move(a, m.id, 'drop', 0);
+    expect(m).toMatchObject({ status: 'finished', winnerId: a });
+    expect(await balance(byId[a]!)).toBe(110);
+  });
+
+  it('twenty-one: add 1…3, the player who reaches 21 wins; a missed move is lost', async () => {
+    const { m: started, move, byId, balance } = await setup('nim_a', 'nim_b', 'nim');
+    let m = started;
+    expect((await move(m.turn, m.id, 'add', 4)).error).toBe('bad_request');
+    expect((await move(m.turn, m.id, 'add', 0)).error).toBe('bad_request');
+    // both add 3 until the counter is 18, then the next player adds 3 and wins
+    for (let i = 0; i < 6; i++) m = await move(m.turn, m.id, 'add', 3);
+    expect(m.total).toBe(18);
+    expect((await move(m.turn, m.id, 'add', 4)).error).toBe('bad_request');
+    const winner = m.turn as number;
+    m = await move(winner, m.id, 'add', 3);
+    expect(m).toMatchObject({ status: 'finished', winnerId: winner, total: 21 });
+    expect(await balance(byId[winner]!)).toBe(110);
+
+    const { tickPvp } = await import('../src/bank/pvp.js');
+    const t = await setup('nim_c', 'nim_d', 'nim');
+    tickPvp(Date.now() + 10 * 60_000);
+    const over = (await t.p1.req('GET', `/api/pvp/${t.m.id}`)).body;
+    expect(over).toMatchObject({ status: 'finished', forfeit: true });
+    expect(over.winnerId).not.toBe(t.m.turn);
+  });
+
+  it('rock-paper-scissors: the choice is secret until both chose, two round wins take the pot', async () => {
+    const { p1, p2, m: started, byId, move, balance } = await setup('rps_a', 'rps_b', 'rps');
+    expect(started).toMatchObject({ status: 'active', picked: [], wins: {} });
+    expect((await move(p1.id, started.id, 'pick', 'lizard')).error).toBeDefined();
+    let m = await move(p1.id, started.id, 'pick', 'rock');
+    expect(m.picked).toEqual([p1.id]);
+    // the other side sees only that p1 chose, not what
+    const seen = (await p2.req('GET', `/api/pvp/${started.id}`)).body;
+    expect(seen.picked).toEqual([p1.id]);
+    expect(JSON.stringify(seen.moves)).not.toContain('rock');
+    expect((await move(p1.id, started.id, 'pick', 'paper')).error).toBe('bad_request');
+    // p2 chooses scissors: p1 wins the round
+    m = await move(p2.id, started.id, 'pick', 'scissors');
+    expect(m).toMatchObject({ status: 'active', picked: [], round: 2 });
+    expect(m.wins[p1.id]).toBe(1);
+    expect(m.moves.map((x: { pick: string }) => x.pick).sort()).toEqual(['rock', 'scissors']);
+    // a tie is played again without points
+    await move(p1.id, started.id, 'pick', 'paper');
+    m = await move(p2.id, started.id, 'pick', 'paper');
+    expect(m.wins[p1.id]).toBe(1);
+    expect(m.round).toBe(3);
+    // p1 wins the second round
+    await move(p1.id, started.id, 'pick', 'paper');
+    m = await move(p2.id, started.id, 'pick', 'rock');
+    expect(m).toMatchObject({ status: 'finished', winnerId: p1.id });
+    expect(await balance(byId[p1.id]!)).toBe(110);
+    expect(await balance(byId[p2.id]!)).toBe(90);
+
+    // a hand not chosen in time is chosen by the server
+    const { tickPvp } = await import('../src/bank/pvp.js');
+    const t = await setup('rps_c', 'rps_d', 'rps');
+    await t.move(t.p1.id, t.m.id, 'pick', 'rock');
+    tickPvp(Date.now() + 10 * 60_000);
+    const after = (await t.p1.req('GET', `/api/pvp/${t.m.id}`)).body;
+    expect(after.moves).toHaveLength(2);
+    expect(after.moves.find((x: { by: number }) => x.by === t.p2.id).auto).toBe(true);
   });
 });

@@ -15,7 +15,6 @@ const R = 30; // map radius, in cells
 const SPEED = 6.5; // cells per second
 const TURN = 7; // radians per second
 const STEP = 1 / 60;
-const BOT_NAMES = ['Тимофей', 'Пупс', 'Барсик', 'Кекс', 'Зефирка', 'Бублик'];
 const COLORS = ['#3390ec', '#ff5f6d', '#34c759', '#ff9f0a', '#af52de', '#00c7be', '#ff2d92'];
 
 const idx = (x: number, y: number) => y * N + x;
@@ -30,7 +29,6 @@ for (let y = 0; y < N; y++)
 
 interface P {
   id: number;
-  name: string;
   color: string;
   x: number; // position in cells, fractional
   y: number;
@@ -213,7 +211,6 @@ function newWorld(): World {
   for (let i = 0; i < 6; i++) {
     const p: P = {
       id: i,
-      name: i === 0 ? t.games.you : BOT_NAMES[i - 1]!,
       color: COLORS[i]!,
       x: 0,
       y: 0,
@@ -263,28 +260,6 @@ const share = (w: World, id: number) => {
 
 const lighten = (hex: string, a: number) => new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), a);
 
-function nameSprite(name: string, color: string) {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
-  const g = c.getContext('2d')!;
-  g.font = '700 34px system-ui, sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.lineWidth = 7;
-  g.strokeStyle = 'rgba(255,255,255,.9)';
-  g.strokeText(name, 128, 32);
-  g.fillStyle = color;
-  g.fillText(name, 128, 32);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-  s.scale.set(4, 1, 1);
-  s.position.y = 1.7;
-  s.renderOrder = 10;
-  return s;
-}
-
 /** Grid cell centre → world coordinates (grid y goes along world z, towards the camera). */
 const wx = (x: number) => x - C;
 const wz = (y: number) => y - C;
@@ -297,7 +272,6 @@ export default function PaperIo() {
   const [pct, setPct] = useState(0);
   const [over, setOver] = useState(false);
   const [started, setStarted] = useState(false);
-  const [board, setBoard] = useState<{ name: string; color: string; pct: number }[]>([]);
   const [best, submit] = useBest('paper');
   const submitRef = useRef(submit);
   submitRef.current = submit;
@@ -386,7 +360,7 @@ export default function PaperIo() {
       if (lineMesh.instanceColor) lineMesh.instanceColor.needsUpdate = true;
     };
 
-    // players: a rounded block with a face that looks where it goes, and a name above
+    // players: a rounded block with a face that looks where it goes (no names: the bots are anonymous)
     const bodyGeo = new THREE.BoxGeometry(0.95, 0.8, 0.95);
     const eyeGeo = new THREE.SphereGeometry(0.12, 10, 8);
     const pupilGeo = new THREE.SphereGeometry(0.06, 8, 6);
@@ -404,7 +378,7 @@ export default function PaperIo() {
         pupil.position.set(0.58, 0.55, s * 0.2);
         face.add(eye, pupil);
       }
-      g.add(body, face, nameSprite(p.name, p.color));
+      g.add(body, face);
       scene.add(g);
       return { g, face };
     });
@@ -512,12 +486,6 @@ export default function PaperIo() {
         const mine = share(w, 0);
         setPct(mine);
         if (startedRef.current) submitRef.current(Math.round(mine * 10) / 10);
-        setBoard(
-          w.players
-            .map((p) => ({ name: p.name, color: p.color, pct: share(w, p.id) }))
-            .sort((a, b) => b.pct - a.pct)
-            .slice(0, 4),
-        );
       }
 
       w.players.forEach((p, i) => {
@@ -573,16 +541,6 @@ export default function PaperIo() {
       <GameBar left={t.games.land(pct.toFixed(1))} right={`🏆 ${best}%`} onRestart={restart} />
       <div className="paper-stage">
         <div ref={host} className="helix-host" />
-        {board.length > 0 && (
-          <div className="paper-board">
-            {board.map((b) => (
-              <div key={b.name}>
-                <i style={{ background: b.color }} />
-                {b.name} <b>{b.pct.toFixed(1)}%</b>
-              </div>
-            ))}
-          </div>
-        )}
         {!started && !over && <div className="paper-hint">{t.games.paperStart}</div>}
         {over && (
           <button className="helix-overlay" onClick={restart}>

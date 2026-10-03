@@ -1,6 +1,25 @@
 import { randomInt } from 'node:crypto';
-import type { DuelAction, PvpGame, PvpMatchDTO, PvpMove, PvpStatus } from '@timba/shared';
-import { DUEL_AIM_STEP, DUEL_BASE_CHANCE, DUEL_MAX_CHANCE, EV, PVP_INVITE_MS, PVP_MAX_OPEN, PVP_TURN_MS } from '@timba/shared';
+import type { DuelAction, PvpAction, PvpGame, PvpMatchDTO, PvpMove, PvpStatus, RpsPick } from '@timba/shared';
+import {
+  C4_SIZE,
+  DUEL_AIM_STEP,
+  DUEL_BASE_CHANCE,
+  DUEL_MAX_CHANCE,
+  EV,
+  NIM_MAX_ADD,
+  NIM_TARGET,
+  PVP_INVITE_MS,
+  PVP_MAX_OPEN,
+  PVP_TURN_GAMES,
+  PVP_TURN_MS,
+  RPS_PICKS,
+  RPS_WINS,
+  TTT_SIZE,
+  c4Drop,
+  c4Result,
+  rpsBeats,
+  tttResult,
+} from '@timba/shared';
 import { db, now } from '../db.js';
 import { HttpError, badRequest, forbidden, notFound } from '../errors.js';
 import { notifyUser } from '../push.js';
@@ -37,6 +56,15 @@ interface State {
   rolls: Record<number, number>;
   moves: PvpMove[];
   forfeit: boolean;
+  /** tictactoe, connect4: 0 empty, 1 the inviter, 2 the invited */
+  board: number[];
+  /** rock-paper-scissors: rounds won, and the choices of the running round (secret until both chose) */
+  wins: Record<number, number>;
+  picks: Record<number, RpsPick>;
+  /** who of them was given a random choice because the time ran out (shown when the round is decided) */
+  autoPicks: number[];
+  /** nim */
+  total: number;
 }
 
 /** moves kept in a match (the duel can go on for a while) */
@@ -84,7 +112,22 @@ export function stopPvpTimer() {
 }
 
 const getRow = (id: number) => db.prepare('SELECT * FROM pvp_matches WHERE id = ?').get(id) as MatchRow | undefined;
-const parseState = (r: MatchRow) => JSON.parse(r.state) as State;
+/** Matches saved before the newer games have no board, wins, picks and counter */
+const parseState = (r: MatchRow): State => ({ board: [], wins: {}, picks: {}, autoPicks: [], total: 0, ...(JSON.parse(r.state) as Partial<State>) }) as State;
+const freshState = (deadline: number): State => ({
+  turn: null,
+  deadline,
+  aim: {},
+  round: 1,
+  rolls: {},
+  moves: [],
+  forfeit: false,
+  board: [],
+  wins: {},
+  picks: {},
+  autoPicks: [],
+  total: 0,
+});
 
 function save(r: MatchRow, st: State, patch: Partial<Pick<MatchRow, 'status' | 'winner_id'>> = {}): MatchRow {
   st.moves = st.moves.slice(-MOVES_MAX);
@@ -116,6 +159,10 @@ function toDTO(r: MatchRow, viewerId: number): PvpMatchDTO {
     round: st.round,
     rolls: st.rolls,
     moves: st.moves,
+    board: st.board,
+    wins: st.wins,
+    picked: Object.keys(st.picks).map(Number),
+    total: st.total,
     winnerId: r.winner_id,
     forfeit: st.forfeit,
     createdAt: r.created_at,
@@ -131,7 +178,7 @@ function broadcast(r: MatchRow) {
 /** A push to a player who is not looking at the app; one per match, the newest replaces the rest. */
 function push(r: MatchRow, userId: number, body: string, always = false) {
   if (!always && isUserActive(userId)) return;
-  notifyUser(userId, { title: txt.pvp.title(r.game), body, chatId: 0, url: `/games/pvp/${r.id}`, tag: `pvp-${r.id}` });
+  notifyUser(userId, { title: txt.pvp.title(), body, chatId: 0, url: `/games/pvp/${r.id}`, tag: `pvp-${r.id}` });
 }
 
 const other = (r: MatchRow, id: number) => (r.creator_id === id ? r.opponent_id : r.creator_id);
@@ -191,7 +238,7 @@ export function createMatch(u: UserRow, game: PvpGame, opponentId: number, stake
   const balance = balanceOfUser(u);
   if (balance !== INFINITE && balance < stake) throw new HttpError(400, 'insufficient_funds', txt.pvp.noMoney);
   const t = now();
-  const st: State = { turn: null, deadline: t + PVP_INVITE_MS, aim: {}, round: 1, rolls: {}, moves: [], forfeit: false };
+  const st = freshState(t + PVP_INVITE_MS);
   const res = db
     .prepare(
       `INSERT INTO pvp_matches (game, creator_id, opponent_id, stake, status, state, created_at, updated_at)
@@ -228,11 +275,11 @@ export function acceptMatch(u: UserRow, id: number): PvpMatchDTO {
   const st = parseState(r);
   const t = now();
   st.deadline = t + PVP_TURN_MS;
-  if (r.game === 'duel') {
-    st.aim = { [r.creator_id]: DUEL_BASE_CHANCE, [r.opponent_id]: DUEL_BASE_CHANCE };
-    // who shoots first is up to the coin
-    st.turn = randomInt(2) ? r.creator_id : r.opponent_id;
-  }
+  if (r.game === 'duel') st.aim = { [r.creator_id]: DUEL_BASE_CHANCE, [r.opponent_id]: DUEL_BASE_CHANCE };
+  if (r.game === 'tictactoe') st.board = Array(TTT_SIZE).fill(0);
+  if (r.game === 'connect4') st.board = Array(C4_SIZE).fill(0);
+  // who moves first is up to the coin
+  if ((PVP_TURN_GAMES as readonly string[]).includes(r.game)) st.turn = randomInt(2) ? r.creator_id : r.opponent_id;
   r = save(r, st, { status: 'active' });
   broadcast(r);
   push(r, r.creator_id, txt.pvp.acceptedPush(displayName(u), r.game, st.turn === r.creator_id));
@@ -265,6 +312,30 @@ function finish(r: MatchRow, st: State, winnerId: number, forfeit = false): Matc
   broadcast(next);
   push(next, winnerId, txt.pvp.wonPush(displayName(loser), r.stake * 2));
   push(next, loserId, txt.pvp.lostPush(displayName(winner), r.stake));
+  return next;
+}
+
+/** A draw: nobody wins, each player gets the stake back. */
+function finishDraw(r: MatchRow, st: State): MatchRow {
+  st.turn = null;
+  st.deadline = null;
+  const next = save(r, st, { status: 'finished', winner_id: null });
+  const a = getUserRow(r.creator_id)!;
+  const b = getUserRow(r.opponent_id)!;
+  pvpPay(a, r.stake, b, txt.pvp.opDraw(r.game, r.id));
+  pvpPay(b, r.stake, a, txt.pvp.opDraw(r.game, r.id));
+  broadcast(next);
+  for (const id of [a.id, b.id]) push(next, id, txt.pvp.drawPush(r.stake));
+  return next;
+}
+
+/** The turn goes to the other player with a fresh timer. */
+function passTurn(r: MatchRow, st: State, by: number, what: string): MatchRow {
+  st.turn = other(r, by);
+  st.deadline = now() + PVP_TURN_MS;
+  const next = save(r, st);
+  broadcast(next);
+  push(next, st.turn, txt.pvp.yourTurnPush(nameOf(by), what));
   return next;
 }
 
@@ -315,18 +386,106 @@ function diceRoll(r: MatchRow, st: State, by: number, auto = false): MatchRow {
   return next;
 }
 
-export function makeMove(u: UserRow, id: number, action: DuelAction | 'roll'): PvpMatchDTO {
+/** The side of a player on the boards: 1 the inviter, 2 the invited */
+const sideOf = (r: MatchRow, id: number) => (r.creator_id === id ? 1 : 2);
+
+/** The end of a board game after a move: a win, a draw, or the turn goes on. */
+function afterBoardMove(r: MatchRow, st: State, by: number, result: ReturnType<typeof tttResult>, what: string): MatchRow {
+  if (result && 'winner' in result) return finish(r, st, by);
+  if (result) return finishDraw(r, st);
+  return passTurn(r, st, by, what);
+}
+
+function tttMark(r: MatchRow, st: State, by: number, cell: number): MatchRow {
+  if (!Number.isInteger(cell) || cell < 0 || cell >= TTT_SIZE || st.board[cell]) throw badRequest(txt.pvp.badMove);
+  st.board[cell] = sideOf(r, by);
+  st.moves.push({ by, action: 'mark', cell, at: now() });
+  return afterBoardMove(r, st, by, tttResult(st.board), txt.pvp.markDone);
+}
+
+function c4DropDisc(r: MatchRow, st: State, by: number, col: number): MatchRow {
+  const at = c4Drop(st.board, col);
+  if (at === null) throw badRequest(txt.pvp.badMove);
+  st.board[at] = sideOf(r, by);
+  st.moves.push({ by, action: 'drop', cell: col, at: now() });
+  return afterBoardMove(r, st, by, c4Result(st.board), txt.pvp.dropDone);
+}
+
+function nimAdd(r: MatchRow, st: State, by: number, n: number, auto = false): MatchRow {
+  if (!Number.isInteger(n) || n < 1 || n > NIM_MAX_ADD || st.total + n > NIM_TARGET) throw badRequest(txt.pvp.badMove);
+  st.total += n;
+  st.moves.push({ by, action: 'add', n, at: now(), ...(auto ? { auto } : {}) });
+  if (st.total >= NIM_TARGET) return finish(r, st, by);
+  return passTurn(r, st, by, txt.pvp.addDone(n, st.total));
+}
+
+/** A choice in rock-paper-scissors; when both have chosen the round is decided. */
+function rpsPick(r: MatchRow, st: State, by: number, pick: RpsPick, auto = false): MatchRow {
+  st.picks[by] = pick;
+  if (auto) st.autoPicks.push(by);
+  const a = st.picks[r.creator_id];
+  const b = st.picks[r.opponent_id];
+  if (!a || !b) {
+    // the first choice stays secret; the other player is told it is their turn
+    const next = save(r, st);
+    broadcast(next);
+    push(next, other(r, by), txt.pvp.pickedPush(nameOf(by)));
+    return next;
+  }
+  // both are in: now the choices are shown
+  const t = now();
+  for (const [id, p] of [
+    [r.creator_id, a],
+    [r.opponent_id, b],
+  ] as const)
+    st.moves.push({ by: id, action: 'pick', round: st.round, pick: p, at: t, ...(st.autoPicks.includes(id) ? { auto: true } : {}) });
+  st.autoPicks = [];
+  const winner = rpsBeats(a, b) ? r.creator_id : rpsBeats(b, a) ? r.opponent_id : null;
+  if (winner) st.wins[winner] = (st.wins[winner] ?? 0) + 1;
+  st.round += 1;
+  st.picks = {};
+  if (winner && st.wins[winner]! >= RPS_WINS) return finish(r, st, winner);
+  st.deadline = t + PVP_TURN_MS;
+  const next = save(r, st);
+  broadcast(next);
+  for (const id of [r.creator_id, r.opponent_id]) push(next, id, winner ? txt.pvp.roundPush(winner === id, st.wins[r.creator_id] ?? 0, st.wins[r.opponent_id] ?? 0, id === r.creator_id) : txt.pvp.roundTiePush);
+  return next;
+}
+
+export function makeMove(u: UserRow, id: number, action: PvpAction, value?: number | string): PvpMatchDTO {
   const r = requireMatch(u, id);
   if (r.status !== 'active') throw badRequest(txt.pvp.notActive);
   const st = parseState(r);
-  if (r.game === 'duel') {
-    if (action === 'roll') throw badRequest(txt.pvp.badMove);
+  const ownTurn = () => {
     if (st.turn !== u.id) throw badRequest(txt.pvp.notYourTurn);
-    return toDTO(duelMove(r, st, u.id, action), u.id);
+  };
+  const wrong = () => badRequest(txt.pvp.badMove);
+  switch (r.game) {
+    case 'duel':
+      if (action !== 'shoot' && action !== 'aim' && action !== 'knock') throw wrong();
+      ownTurn();
+      return toDTO(duelMove(r, st, u.id, action), u.id);
+    case 'dice':
+      if (action !== 'roll') throw wrong();
+      if (st.rolls[u.id] !== undefined) throw badRequest(txt.pvp.alreadyRolled);
+      return toDTO(diceRoll(r, st, u.id), u.id);
+    case 'tictactoe':
+      if (action !== 'mark' || typeof value !== 'number') throw wrong();
+      ownTurn();
+      return toDTO(tttMark(r, st, u.id, value), u.id);
+    case 'connect4':
+      if (action !== 'drop' || typeof value !== 'number') throw wrong();
+      ownTurn();
+      return toDTO(c4DropDisc(r, st, u.id, value), u.id);
+    case 'nim':
+      if (action !== 'add' || typeof value !== 'number') throw wrong();
+      ownTurn();
+      return toDTO(nimAdd(r, st, u.id, value), u.id);
+    case 'rps':
+      if (action !== 'pick' || typeof value !== 'string' || !RPS_PICKS.includes(value as RpsPick)) throw wrong();
+      if (st.picks[u.id]) throw badRequest(txt.pvp.alreadyPicked);
+      return toDTO(rpsPick(r, st, u.id, value as RpsPick), u.id);
   }
-  if (action !== 'roll') throw badRequest(txt.pvp.badMove);
-  if (st.rolls[u.id] !== undefined) throw badRequest(txt.pvp.alreadyRolled);
-  return toDTO(diceRoll(r, st, u.id), u.id);
 }
 
 /** Give up: the other player takes the pot. */
@@ -336,7 +495,10 @@ export function surrender(u: UserRow, id: number): PvpMatchDTO {
   return toDTO(finish(r, parseState(r), other(r, u.id), true), u.id);
 }
 
-/** Invites expire; a duel move not made in time loses the duel; a die not rolled in time is rolled by the server. */
+/**
+ * Invites expire; a move not made in time loses a game played in turns; a die not rolled (or a hand
+ * not chosen) in time is rolled (chosen) by the server.
+ */
 export function tickPvp(at = now()) {
   const rows = db.prepare(`SELECT * FROM pvp_matches WHERE status IN ('pending', 'active')`).all() as MatchRow[];
   for (const r of rows) {
@@ -345,15 +507,16 @@ export function tickPvp(at = now()) {
     if (r.status === 'pending') {
       const next = save(r, { ...st, deadline: null }, { status: 'expired' });
       broadcast(next);
-    } else if (r.game === 'duel' && st.turn) {
+    } else if (st.turn) {
       finish(r, st, other(r, st.turn), true);
-    } else if (r.game === 'dice') {
+    } else if (r.game === 'dice' || r.game === 'rps') {
       // only for the round that ran out: a tie starts a new one with its own time
       let cur: MatchRow = r;
-      for (const id of [r.creator_id, r.opponent_id].filter((p) => st.rolls[p] === undefined)) {
+      const missing = (s: State, p: number) => (r.game === 'dice' ? s.rolls[p] === undefined : !s.picks[p]);
+      for (const id of [r.creator_id, r.opponent_id].filter((p) => missing(st, p))) {
         const s = parseState(cur);
         if (cur.status !== 'active' || s.round !== st.round) break;
-        cur = diceRoll(cur, s, id, true);
+        cur = r.game === 'dice' ? diceRoll(cur, s, id, true) : rpsPick(cur, s, id, RPS_PICKS[randomInt(RPS_PICKS.length)]!, true);
       }
     }
   }
