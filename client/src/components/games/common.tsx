@@ -1,4 +1,6 @@
+import { scoreGame } from '@timba/shared';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { post } from '../../lib/api';
 import { t } from '../../strings';
 
 /** Game progress lives in this browser only; storage may be unavailable (private mode). */
@@ -19,11 +21,19 @@ export function save(key: string, value: unknown) {
   }
 }
 
-/** The best score of a game; `lower` = fewer is better (moves, milliseconds). */
+/** Send a finished game's result to the monthly rating (a game without a rating is skipped; a failure is not worth a message). */
+export function postScore(game: string, score: number) {
+  if (!scoreGame(game)) return;
+  post('/api/games/score', { game, score }).catch(() => {});
+}
+
+/** The best score of a game; `lower` = fewer is better (moves, milliseconds). Every result also goes to the rating. */
 export function useBest(key: string, lower = false) {
   const [best, setBest] = useState<number>(() => load(`best:${key}`, 0));
   const submit = useCallback(
     (n: number) => {
+      // the rating keeps a best result per month, so it needs every result, not only a personal record
+      postScore(key === '2048' ? 'g2048' : key, n);
       setBest((b) => {
         const better = !b || (lower ? n < b : n > b);
         if (!better) return b;

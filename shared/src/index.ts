@@ -4,3 +4,4 @@ export * from './constants.js';
 export * from './text.js';
 export * from './labels.js';
 export * from './awards.js';
+export * from './leaderboard.js';

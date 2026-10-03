@@ -2746,3 +2746,79 @@ describe('значки, подписи и награды в профиле', () 
     expect((await o.req('GET', `/api/chats/${pm.id}`)).body.peer.premium).toBe(false);
   });
 });
+
+describe('monthly rating of the games', () => {
+  const premium = async (name: string) => {
+    const admin = await sharedAdmin();
+    const u = await register(name);
+    await admin.req('POST', `/api/admin/users/${u.id}/premium`, { action: 'give', days: 400, notify: false });
+    return u;
+  };
+
+  it('keeps the best result of the month, top 5, lower is better for time', async () => {
+    const a = await premium('lb_a');
+    const b = await premium('lb_b');
+    const free = await register('lb_free');
+    const players = [a, b, ...(await Promise.all(['lb_c', 'lb_d', 'lb_e', 'lb_f'].map(premium)))];
+
+    // only Премиум plays; unknown games and absurd results are refused
+    expect((await free.req('POST', '/api/games/score', { game: 'tetris', score: 10 })).body.error).toBe('premium_required');
+    expect((await a.req('POST', '/api/games/score', { game: 'clicker', score: 10 })).status).toBe(400);
+    expect((await a.req('POST', '/api/games/score', { game: 'tetris', score: -5 })).status).toBe(400);
+    expect((await a.req('POST', '/api/games/score', { game: 'reaction', score: 5 })).status).toBe(400);
+    expect((await free.req('GET', '/api/games/clicker/leaderboard')).status).toBe(400);
+
+    // a worse result does not replace a better one
+    await a.req('POST', '/api/games/score', { game: 'tetris', score: 500 });
+    await a.req('POST', '/api/games/score', { game: 'tetris', score: 200 });
+    await b.req('POST', '/api/games/score', { game: 'tetris', score: 900 });
+    for (const [i, p] of players.slice(2).entries()) await p.req('POST', '/api/games/score', { game: 'tetris', score: 100 + i });
+    const top = (await free.req('GET', '/api/games/tetris/leaderboard')).body;
+    expect(top.entries).toHaveLength(5);
+    expect(top.entries.map((e: { score: number }) => e.score)).toEqual([900, 500, 103, 102, 101]);
+    expect(top.entries[0].user.id).toBe(b.id);
+    expect(top.me).toBeNull();
+    // somebody outside the top still sees their place
+    const last = (await players[2]!.req('GET', '/api/games/tetris/leaderboard')).body;
+    expect(last.me).toEqual({ rank: 6, score: 100 });
+    expect(top.endsAt).toBeGreaterThan(Date.now());
+
+    // time: the smaller the better
+    await a.req('POST', '/api/games/score', { game: 'minesweeper', score: 80 });
+    await b.req('POST', '/api/games/score', { game: 'minesweeper', score: 45 });
+    await a.req('POST', '/api/games/score', { game: 'minesweeper', score: 60 });
+    const mines = (await a.req('GET', '/api/games/minesweeper/leaderboard')).body;
+    expect(mines.entries.map((e: { user: { id: number }; score: number }) => [e.user.id, e.score])).toEqual([
+      [b.id, 45],
+      [a.id, 60],
+    ]);
+    expect(mines.me).toEqual({ rank: 2, score: 60 });
+  });
+
+  it('gives the leader of a finished month an award of the 7th degree, once', async () => {
+    const a = await premium('lbm_a');
+    const b = await premium('lbm_b');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.UTC(2026, 4, 20, 12));
+      await a.req('POST', '/api/games/score', { game: 'snake', score: 30 });
+      await b.req('POST', '/api/games/score', { game: 'snake', score: 45 });
+      await a.req('POST', '/api/games/score', { game: 'helix', score: 12 });
+      expect((await a.req('GET', '/api/games/snake/leaderboard')).body.period).toBe('2026-05');
+
+      // June: the top starts empty, May's leaders get their awards
+      vi.setSystemTime(Date.UTC(2026, 5, 2, 12));
+      const june = (await a.req('GET', '/api/games/snake/leaderboard')).body;
+      expect(june).toMatchObject({ period: '2026-06', entries: [], me: null });
+      expect(june.previous.user.id).toBe(b.id);
+      expect(june.previous.period).toBe('2026-05');
+      await a.req('GET', '/api/games/snake/leaderboard');
+
+      const awardsOf = async (u: typeof a) => ((await u.req('GET', '/api/auth/me')).body.awards as { degree: number; caption: string }[]).filter((w) => w.caption.startsWith('Лидер'));
+      expect(await awardsOf(b)).toEqual([expect.objectContaining({ degree: 7, caption: 'Лидер по змейке Мая 2026' })]);
+      expect((await awardsOf(a)).map((w) => w.caption)).toEqual(['Лидер по Helix Jump Мая 2026']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

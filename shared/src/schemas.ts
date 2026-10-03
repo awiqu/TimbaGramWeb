@@ -506,6 +506,11 @@ export const pvpCreateSchema = z.object({
   stake: casinoAmount,
 });
 
+export const gameScoreSchema = z.object({
+  game: z.string().min(1).max(32),
+  score: z.number().finite(),
+});
+
 export const pvpMoveSchema = z.object({ action: z.enum(['shoot', 'aim', 'knock', 'roll']) });
 
 /** Надписи из админ-панели: новый текст или null — вернуть исходный */

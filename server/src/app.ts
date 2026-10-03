@@ -9,6 +9,7 @@ import { importLegacyBank, initPremiumBonus } from './bank/bank.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
 import { identifyDevice, sendDeviceCookie } from './devices.js';
+import { initLeaderboard, startLeaderboardTimer, stopLeaderboardTimer } from './leaderboard.js';
 import { initNotifications } from './notifications.js';
 import { initPvp, startPvpTimer, stopPvpTimer } from './bank/pvp.js';
 import { applyServerLabels } from './labels.js';
@@ -18,6 +19,7 @@ import bankRoutes from './routes/bank.js';
 import callRoutes from './routes/calls.js';
 import supportRoutes from './routes/support.js';
 import notificationRoutes from './routes/notifications.js';
+import leaderboardRoutes from './routes/leaderboard.js';
 import pvpRoutes from './routes/pvp.js';
 import cardRoutes from './routes/cards.js';
 import authRoutes from './routes/auth.js';
@@ -45,6 +47,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await seedAdmin();
   initNotifications();
   initPvp();
+  initLeaderboard();
   importLegacyBank();
   initPremiumBonus();
 
@@ -109,6 +112,9 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(pvpRoutes);
   startPvpTimer();
   app.addHook('onClose', async () => stopPvpTimer());
+  await app.register(leaderboardRoutes);
+  startLeaderboardTimer();
+  app.addHook('onClose', async () => stopLeaderboardTimer());
 
   // Landing page lives in client/public/site; relative links there need the trailing slash
   app.get('/site', (_req, reply) => reply.redirect('/site/'));

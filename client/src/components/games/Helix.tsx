@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { t } from '../../strings';
-import { load, save } from './common';
+import { load, postScore, save } from './common';
 
 /**
  * Helix Jump: a ball bounces on the rings of a tower; turn the tower so it falls through the gaps.
@@ -171,6 +171,7 @@ export default function HelixJump() {
               const next = level + 1;
               save('helix:level', next);
               save('helix:best', Math.max(best, next));
+              postScore('helix', next);
               break;
             }
             if (streak >= 3 && kind !== 'gap') {

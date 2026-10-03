@@ -1025,3 +1025,23 @@ export interface PvpMatchDTO {
   createdAt: number;
   updatedAt: number;
 }
+
+/** One line of a game's monthly top */
+export interface LeaderEntryDTO {
+  rank: number;
+  user: UserDTO;
+  score: number;
+}
+
+export interface LeaderboardDTO {
+  game: string;
+  /** the month of the rating, «2026-05» */
+  period: string;
+  /** when it ends and the rating starts anew, ms */
+  endsAt: number;
+  entries: LeaderEntryDTO[];
+  /** the viewer's own place, also when it is outside the top */
+  me: { rank: number; score: number } | null;
+  /** who led the game in the month before (and got the award) */
+  previous: { period: string; user: UserDTO } | null;
+}

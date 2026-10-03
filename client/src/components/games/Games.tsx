@@ -1,3 +1,4 @@
+import { scoreGame } from '@timba/shared';
 import { Lock } from 'lucide-react';
 import { type ComponentType, Suspense, lazy, useState } from 'react';
 import { ui, useIsPremium } from '../../store';
@@ -9,6 +10,7 @@ import { Flappy, Game2048, Snake } from './Arcade';
 import { Connect4, Fifteen, Memory, Minesweeper, TicTacToe } from './Board';
 import { Clicker, Guess, Hangman, Reaction, Rps } from './Casual';
 import { Battleship, Breakout, Stack, Sudoku } from './Extra';
+import { Leaderboard } from './Leaderboard';
 import { Tetris } from './Tetris';
 
 // three.js is big: the 3D games load it only when opened
@@ -38,10 +40,13 @@ const GAMES: { id: string; icon: string; color: string; C: ComponentType }[] = [
   { id: 'stack', icon: '🏗️', color: '#f5a524', C: Stack },
 ];
 
+const RATED = GAMES.filter((g) => scoreGame(g.id));
+
 /** Profile → Игры: the list of mini-games; they are part of ТимбаГрам Премиум. */
 export function GamesHome() {
   const premium = useIsPremium();
   const [open, setOpen] = useState<string | null>(null);
+  const [rating, setRating] = useState(false);
   const game = GAMES.find((g) => g.id === open);
   return (
     <div className="form-pad games-home">
@@ -55,6 +60,10 @@ export function GamesHome() {
           <span className="btn small prem-pay-btn">{t.premium.getPremium}</span>
         </button>
       )}
+      <button className="games-rating-btn" onClick={() => setRating(true)}>
+        <span>🏆</span>
+        {t.games.rating.button}
+      </button>
       <PvpBanner />
       <div className="games-grid">
         {GAMES.map((g) => {
@@ -71,6 +80,7 @@ export function GamesHome() {
           );
         })}
       </div>
+      {rating && <Leaderboard games={RATED} onClose={() => setRating(false)} />}
       {game && premium && (
         <Modal title={t.games.list[game.id]![0]} onClose={() => setOpen(null)} className="game-modal">
           <Suspense fallback={<Spinner />}>
