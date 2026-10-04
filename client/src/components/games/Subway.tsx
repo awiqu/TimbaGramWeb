@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { t } from '../../strings';
 import { buzz, load, save, useBest } from './common';
+import { BANK_BONUS, JET_BONUS, MAGNET_BONUS, SKINS, type Shop, UPGRADES, balance, buySkin, buyUpgrade, loadShop, saveEarned, selectSkin, skinById } from './subwayShop';
 
 /**
  * Тимба Серф 3D: бесконечный забег по рельсам, как в Subway Surfers. Три дорожки: свайп влево-вправо
@@ -131,10 +132,17 @@ function stripeTexture(a: string, b: string) {
 
 export default function SubwaySurf() {
   const host = useRef<HTMLDivElement>(null);
-  const [phase, setPhase] = useState<'ready' | 'play' | 'dead'>('ready');
-  const [hud, setHud] = useState({ points: 0, coins: 0, dist: 0, magnet: 0, jet: 0 });
-  const [result, setResult] = useState<{ points: number; dist: number; coins: number; record: boolean } | null>(null);
-  const [bank, setBank] = useState(() => load('subway:coins', 0));
+  const [phase, setPhase] = useState<'ready' | 'play' | 'dead' | 'shop'>('ready');
+  const [hud, setHud] = useState({ points: 0, coins: 0, dist: 0, magnet: 0, jet: 0, shield: 0 });
+  const [result, setResult] = useState<{ points: number; dist: number; coins: number; gain: number; record: boolean } | null>(null);
+  const [shop, setShopState] = useState<Shop>(loadShop);
+  const [shopTab, setShopTab] = useState<'skins' | 'up'>('skins');
+  const shopRef = useRef(shop);
+  const setShop = (next: Shop | null) => {
+    if (!next) return;
+    shopRef.current = next;
+    setShopState(next);
+  };
   const [best, submit] = useBest('subway');
   const bestRef = useRef(best);
   bestRef.current = best;
@@ -144,7 +152,8 @@ export default function SubwaySurf() {
   phaseRef.current = phase;
   const startRef = useRef<() => void>(() => {});
   const restartRef = useRef<() => void>(() => {});
-  const controlRef = useRef<(a: 'left' | 'right' | 'jump' | 'roll') => void>(() => {});
+  const shopOpenRef = useRef<() => void>(() => {});
+  const skinRef = useRef<(id: string) => void>(() => {});
 
   useEffect(() => {
     const el = host.current!;
@@ -325,6 +334,78 @@ export default function SubwaySurf() {
     const brim = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.3), capMat);
     brim.position.set(0, 1.74, -0.22);
     runner.add(brim);
+    // what an outfit adds to the head, and the bubble of the shield
+    const acc = new THREE.Group();
+    runner.add(acc);
+    const glassMat = new THREE.MeshLambertMaterial({ color: 0xaee4ff, transparent: true, opacity: 0.38 });
+    const darkAcc = new THREE.MeshLambertMaterial({ color: 0x1b1b1f });
+    const redAcc = new THREE.MeshLambertMaterial({ color: 0xe63946 });
+    const goldAcc = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x553d00, metalness: 0.7, roughness: 0.3 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x5ee6ff });
+    const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 22, 16), new THREE.MeshBasicMaterial({ color: 0x4cc9f0, transparent: true, opacity: 0.2, depthWrite: false }));
+    bubble.position.y = 1;
+    bubble.visible = false;
+    runner.add(bubble);
+    const put = (mesh: THREE.Mesh, x: number, y: number, z: number) => {
+      mesh.position.set(x, y, z);
+      acc.add(mesh);
+      return mesh;
+    };
+    let rainbow = false;
+    const applySkin = (id: string) => {
+      const k = skinById(id);
+      skin.color.set(k.skin);
+      jacket.color.set(k.jacket);
+      pants.color.set(k.pants);
+      capMat.color.set(k.cap);
+      jacket.emissive.set(k.glow ?? 0);
+      pants.emissive.set(k.glow ?? 0);
+      cap.visible = k.showCap;
+      brim.visible = k.showCap;
+      rainbow = !!k.rainbow;
+      acc.clear();
+      switch (k.extra) {
+        case 'ears':
+          for (const sx of [-1, 1]) {
+            const ear = put(new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 4), capMat), sx * 0.16, 1.98, 0);
+            ear.rotation.z = -sx * 0.25;
+          }
+          put(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.1), capMat), 0, 1.58, -0.2); // the cheeks
+          break;
+        case 'helmet':
+          put(new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 14), glassMat), 0, 1.7, 0);
+          put(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 8, 20), new THREE.MeshLambertMaterial({ color: 0xffffff })), 0, 1.48, 0).rotation.x = Math.PI / 2;
+          break;
+        case 'antenna':
+          put(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), darkAcc), 0, 2.0, 0);
+          put(new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), redAcc), 0, 2.2, 0);
+          for (const sx of [-1, 1]) put(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.04), eyeMat), sx * 0.09, 1.72, -0.22);
+          break;
+        case 'headband': {
+          put(new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.04, 8, 20), redAcc), 0, 1.8, 0).rotation.x = Math.PI / 2;
+          for (const sx of [-1, 1]) put(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.3, 0.03), redAcc), sx * 0.08, 1.65, 0.27).rotation.z = sx * 0.3;
+          put(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, 0.1), darkAcc), 0, 1.62, -0.19); // the mask
+          break;
+        }
+        case 'pirate':
+          put(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, 0.2, 6), darkAcc), 0, 1.97, 0);
+          put(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.04), new THREE.MeshLambertMaterial({ color: 0xffffff })), 0, 1.97, -0.3);
+          put(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.04), darkAcc), 0.09, 1.72, -0.23); // eye patch
+          break;
+        case 'crown': {
+          put(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.12, 12, 1, true), goldAcc), 0, 1.95, 0);
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2;
+            put(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 6), goldAcc), Math.cos(a) * 0.2, 2.09, Math.sin(a) * 0.2);
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    };
+    skinRef.current = applySkin;
+    applySkin(shopRef.current.skin);
     const limb = (mat: THREE.Material, w: number, h: number, x: number, y: number) => {
       const pivot = new THREE.Group();
       pivot.position.set(x, y, 0);
@@ -396,6 +477,7 @@ export default function SubwaySurf() {
     let magnetLeft = 0;
     let jetLeft = 0;
     let invLeft = 0;
+    let shield = 0;
     let nextRow = -36;
     let jetUntil = 0; // z up to which the rows are made of sky coins
     let shake = 0;
@@ -493,11 +575,13 @@ export default function SubwaySurf() {
       const points = Math.floor(dist) + coins * 10;
       const record = points > bestRef.current;
       submitRef.current(points);
-      const total = load('subway:coins', 0) + coins;
-      save('subway:coins', total);
-      setBank(total);
-      setResult({ points, dist: Math.floor(dist), coins, record });
-      setHud({ points, coins, dist: Math.floor(dist), magnet: 0, jet: 0 });
+      // the coins go to the savings (a bonus from the shop makes them more)
+      const gain = Math.round(coins * (1 + BANK_BONUS * (shopRef.current.up.bank ?? 0)));
+      const next = { ...shopRef.current, earned: shopRef.current.earned + gain };
+      saveEarned(next);
+      setShop(next);
+      setResult({ points, dist: Math.floor(dist), coins, gain, record });
+      setHud({ points, coins, dist: Math.floor(dist), magnet: 0, jet: 0, shield: 0 });
       setPhase('dead');
     };
 
@@ -517,6 +601,7 @@ export default function SubwaySurf() {
       magnetLeft = 0;
       jetLeft = 0;
       invLeft = 0;
+      shield = shopRef.current.up.shield ?? 0;
       jetUntil = 0;
       nextRow = -36;
       dead = false;
@@ -528,7 +613,7 @@ export default function SubwaySurf() {
       }
       runner.rotation.set(0, 0, 0);
       runner.scale.set(1, 1, 1);
-      setHud({ points: 0, coins: 0, dist: 0, magnet: 0, jet: 0 });
+      setHud({ points: 0, coins: 0, dist: 0, magnet: 0, jet: 0, shield });
       setResult(null);
       fill();
     };
@@ -553,9 +638,15 @@ export default function SubwaySurf() {
         rollLeft = ROLL_TIME;
       }
     };
-    controlRef.current = control;
+    shopOpenRef.current = () => {
+      reset();
+      setPhase('shop');
+    };
     startRef.current = () => {
-      if (phaseRef.current === 'ready') setPhase('play');
+      if (phaseRef.current !== 'ready') return;
+      // a clean run: the shop may have changed the upgrades since the world was built
+      reset();
+      setPhase('play');
     };
     restartRef.current = () => {
       reset();
@@ -570,7 +661,7 @@ export default function SubwaySurf() {
       sx = e.clientX;
       sy = e.clientY;
       swiped = false;
-      if (phaseRef.current === 'ready') setPhase('play');
+      startRef.current();
     };
     const move = (e: PointerEvent) => {
       if (swiped) return;
@@ -598,7 +689,7 @@ export default function SubwaySurf() {
       const a = map[e.code];
       if (!a) return;
       e.preventDefault();
-      if (phaseRef.current === 'ready') setPhase('play');
+      if (phaseRef.current === 'ready') startRef.current();
       else control(a);
     };
     renderer.domElement.style.touchAction = 'none';
@@ -659,7 +750,16 @@ export default function SubwaySurf() {
           for (const o of obstacles) {
             if (o.box.z0 > pz + 6 || o.box.z1 < pz - 6) continue;
             if (overlaps(o.box, ph)) {
-              crash();
+              if (shield > 0) {
+                // the shield takes the hit and smashes what was in the way
+                shield--;
+                invLeft = 2;
+                scene.remove(o.obj);
+                obstacles.splice(obstacles.indexOf(o), 1);
+                burst(new THREE.Vector3(px, py + 1, pz - 0.5), 0x4cc9f0, 22, 8);
+                shake = 0.5;
+                buzz(50);
+              } else crash();
               break;
             }
           }
@@ -695,17 +795,17 @@ export default function SubwaySurf() {
               burst(at, 0xffd84d, 4, 3);
               if (coins % 10 === 0) buzz(12);
             } else if (p.kind === 'magnet') {
-              magnetLeft = MAGNET_TIME;
+              magnetLeft = MAGNET_TIME + MAGNET_BONUS * (shopRef.current.up.magnet ?? 0);
               burst(at, 0xff3b3b, 14, 5);
               buzz(30);
             } else {
-              jetLeft = JET_TIME;
-              jetUntil = pz - speed * JET_TIME - 10;
+              jetLeft = JET_TIME + JET_BONUS * (shopRef.current.up.jet ?? 0);
+              jetUntil = pz - speed * jetLeft - 10;
               vy = 0;
               burst(at, 0x4cc9f0, 16, 5);
               buzz(40);
               // rows already built ahead: sky coins over them
-              for (let k = 0; k < 14; k++) addCoin(LANES[1 + Math.round(Math.sin(k * 0.7))]!, JET_Y, pz - 12 - k * 3.2);
+              for (let k = 0; k < Math.round(jetLeft * 2.5); k++) addCoin(LANES[1 + Math.round(Math.sin(k * 0.7))]!, JET_Y, pz - 12 - k * 3.2);
             }
           }
         }
@@ -753,7 +853,13 @@ export default function SubwaySurf() {
       sun.intensity = light * 0.9;
 
       // the runner
-      const running = (playing || phaseRef.current === 'ready') && py < 0.05 && rollLeft <= 0;
+      const running = (playing || phaseRef.current === 'ready' || phaseRef.current === 'shop') && py < 0.05 && rollLeft <= 0;
+      if (rainbow) {
+        jacket.color.setHSL((clock * 0.25) % 1, 0.85, 0.55);
+        capMat.color.setHSL((clock * 0.25 + 0.5) % 1, 0.85, 0.55);
+      }
+      bubble.visible = shield > 0;
+      bubble.scale.setScalar(1 + Math.sin(clock * 5) * 0.03);
       const swing = running ? Math.sin(runT) * 0.9 : 0;
       legL.rotation.x = running ? swing : -0.6;
       legR.rotation.x = running ? -swing : 0.5;
@@ -803,16 +909,27 @@ export default function SubwaySurf() {
       fovKick += ((speed - START_SPEED) * 0.28 - fovKick) * Math.min(1, dt * 2);
       camera.fov = 58 + fovKick;
       camera.updateProjectionMatrix();
-      const cx = px * 0.65 + (Math.random() - 0.5) * shake * 0.6;
-      camera.position.set(cx, 5.0 + py * 0.35 + (Math.random() - 0.5) * shake * 0.5, pz + 9.2);
-      camera.lookAt(px * 0.5, 1.3 + py * 0.3, pz - 12);
-      camera.rotation.z = (px - LANES[lane]!) * 0.02;
+      if (phaseRef.current === 'shop') {
+        // in the shop the camera walks around the runner, so every outfit can be seen
+        const a = clock * 0.7;
+        camera.fov = 60;
+        camera.updateProjectionMatrix();
+        // the runner is in the upper half of the picture (the shop panel covers the lower one), and the
+        // orbit stays inside the walls of the track
+        camera.position.set(Math.sin(a) * 5.3, 1.0, pz + Math.cos(a) * 5.3);
+        camera.lookAt(0, -0.55, pz);
+      } else {
+        const cx = px * 0.65 + (Math.random() - 0.5) * shake * 0.6;
+        camera.position.set(cx, 5.0 + py * 0.35 + (Math.random() - 0.5) * shake * 0.5, pz + 9.2);
+        camera.lookAt(px * 0.5, 1.3 + py * 0.3, pz - 12);
+        camera.rotation.z = (px - LANES[lane]!) * 0.02;
+      }
       renderer.render(scene, camera);
 
       // the numbers on the screen, ten times a second
       if (playing && now > hudAt) {
         hudAt = now + 100;
-        setHud({ points: Math.floor(dist) + coins * 10, coins, dist: Math.floor(dist), magnet: Math.max(0, Math.ceil(magnetLeft)), jet: Math.max(0, Math.ceil(jetLeft)) });
+        setHud({ points: Math.floor(dist) + coins * 10, coins, dist: Math.floor(dist), magnet: Math.max(0, Math.ceil(magnetLeft)), jet: Math.max(0, Math.ceil(jetLeft)), shield });
       }
       raf = requestAnimationFrame(tick);
     };
@@ -835,7 +952,14 @@ export default function SubwaySurf() {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // a skin picked in the shop shows on the runner at once
+  useEffect(() => {
+    skinRef.current(shop.skin);
+  }, [shop.skin]);
+
   const s = t.games.subway;
+  const cash = balance(shop);
+  const ups = shop.up;
   return (
     <div className="game subway">
       <div className="game-bar">
@@ -846,10 +970,11 @@ export default function SubwaySurf() {
       </div>
       <div className="helix-stage subway-stage">
         <div ref={host} className="helix-host" />
-        {phase === 'play' && (hud.magnet > 0 || hud.jet > 0) && (
+        {phase === 'play' && (hud.magnet > 0 || hud.jet > 0 || hud.shield > 0) && (
           <div className="subway-powers">
             {hud.magnet > 0 && <span>🧲 {hud.magnet}</span>}
             {hud.jet > 0 && <span>🚀 {hud.jet}</span>}
+            {hud.shield > 0 && <span>🛡️ {hud.shield}</span>}
           </div>
         )}
         {phase === 'play' && <div className="subway-meters">{s.meters(hud.dist)}</div>}
@@ -858,10 +983,15 @@ export default function SubwaySurf() {
             <b className="helix-card-title">{s.title}</b>
             <small>{s.features}</small>
             <small className="helix-hint">{s.keys}</small>
-            <small className="helix-hint">{s.bank(bank)}</small>
-            <button className="helix-go" onClick={() => startRef.current()}>
-              {s.go}
-            </button>
+            <small className="helix-hint">{s.bank(cash)}</small>
+            <div className="subway-buttons">
+              <button className="helix-go" onClick={() => startRef.current()}>
+                {s.go}
+              </button>
+              <button className="helix-go alt" onClick={() => shopOpenRef.current()}>
+                {s.shopButton}
+              </button>
+            </div>
           </div>
         )}
         {phase === 'dead' && result && (
@@ -872,26 +1002,75 @@ export default function SubwaySurf() {
               <small>{s.resultLine(result.dist, result.coins)}</small>
             </div>
             {result.record && <b className="subway-record">{s.record}</b>}
-            <small className="helix-hint">{s.bank(bank)}</small>
-            <button className="helix-go" onClick={() => restartRef.current()}>
-              {s.again}
+            <small className="helix-hint">{s.gain(result.gain, cash)}</small>
+            <div className="subway-buttons">
+              <button className="helix-go" onClick={() => restartRef.current()}>
+                {s.again}
+              </button>
+              <button className="helix-go alt" onClick={() => shopOpenRef.current()}>
+                {s.shopButton}
+              </button>
+            </div>
+          </div>
+        )}
+        {phase === 'shop' && (
+          <div className="helix-card subway-shop">
+            <div className="subway-shop-head">
+              <b>{s.shop}</b>
+              <span>🪙 {cash}</span>
+            </div>
+            <div className="clicker-tabs" role="tablist">
+              {(['skins', 'up'] as const).map((tb) => (
+                <button key={tb} role="tab" aria-selected={shopTab === tb} className={`clicker-tab${shopTab === tb ? ' on' : ''}`} onClick={() => setShopTab(tb)}>
+                  {s.tabs[tb]}
+                </button>
+              ))}
+            </div>
+            <div className="subway-shop-list">
+              {shopTab === 'skins' &&
+                SKINS.map((k) => {
+                  const owned = shop.owned.includes(k.id);
+                  const on = shop.skin === k.id;
+                  return (
+                    <button
+                      key={k.id}
+                      className={`clicker-item${on ? ' picked' : ''}`}
+                      disabled={!owned && cash < k.price}
+                      onClick={() => setShop(owned ? selectSkin(shop, k.id) : buySkin(shop, k.id))}
+                    >
+                      <span className="clicker-icon">{k.icon}</span>
+                      <span className="clicker-item-body">
+                        <b>{s.skins[k.id]![0]}</b>
+                        <small>{s.skins[k.id]![1]}</small>
+                      </span>
+                      <span className="clicker-price">{on ? s.worn : owned ? s.wear : `🪙 ${k.price}`}</span>
+                    </button>
+                  );
+                })}
+              {shopTab === 'up' &&
+                UPGRADES.map((u) => {
+                  const level = ups[u.id] ?? 0;
+                  const done = level >= u.max;
+                  const price = u.price(level);
+                  return (
+                    <button key={u.id} className={`clicker-item${done ? ' maxed' : ''}`} disabled={done || cash < price} onClick={() => setShop(buyUpgrade(shop, u.id))}>
+                      <span className="clicker-icon">{u.icon}</span>
+                      <span className="clicker-item-body">
+                        <b>
+                          {s.upgrades[u.id]![0]} <i className="clicker-lv">{level}/{u.max}</i>
+                        </b>
+                        <small>{s.upgrades[u.id]![1](level)}</small>
+                      </span>
+                      <span className="clicker-price">{done ? t.clicker.maxed : `🪙 ${price}`}</span>
+                    </button>
+                  );
+                })}
+            </div>
+            <button className="helix-go" onClick={() => setPhase('ready')}>
+              {s.back}
             </button>
           </div>
         )}
-      </div>
-      <div className="subway-pad">
-        <button onPointerDown={() => controlRef.current('left')} aria-label={s.left}>
-          ◀
-        </button>
-        <button onPointerDown={() => controlRef.current('jump')} aria-label={s.jump}>
-          ⤒
-        </button>
-        <button onPointerDown={() => controlRef.current('roll')} aria-label={s.roll}>
-          ⤓
-        </button>
-        <button onPointerDown={() => controlRef.current('right')} aria-label={s.right}>
-          ▶
-        </button>
       </div>
     </div>
   );

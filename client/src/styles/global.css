@@ -9850,24 +9850,56 @@ button.sticker-cell:active:not(:disabled) {
 .subway-record {
   color: #ffd84d;
 }
-.subway-pad {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-.subway-pad button {
-  height: 52px;
-  border-radius: 14px;
-  background: var(--fill);
-  color: var(--text);
-  font-size: 22px;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
+
+/* Тимба Серф: магазин */
+.subway-buttons {
   display: flex;
-  align-items: center;
+  gap: 8px;
   justify-content: center;
 }
-.subway-pad button:active {
-  background: color-mix(in srgb, var(--accent) 25%, var(--fill));
+.helix-go.alt {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: none;
+}
+.subway-shop {
+  gap: 8px;
+}
+.subway-shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 17px;
+}
+.subway-shop .clicker-tabs {
+  width: 100%;
+}
+.subway-shop-list {
+  width: 100%;
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+.subway-shop .clicker-item {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.subway-shop .clicker-item small {
+  color: rgba(255, 255, 255, 0.7);
+}
+.subway-shop .clicker-lv {
+  color: rgba(255, 255, 255, 0.7);
+}
+.subway-shop .clicker-tab {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.subway-shop .clicker-tab.on {
+  background: linear-gradient(135deg, #ff5f9e, #ff9500);
+}
+.subway-shop .clicker-item.picked {
+  outline: 2px solid #ffd84d;
 }

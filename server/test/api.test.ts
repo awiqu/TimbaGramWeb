@@ -2839,6 +2839,10 @@ describe('game saves', () => {
     const got = await sync(u, { 'best:tetris': 300, 'best:minesweeper': 80, 'helix:level': 9, 'best:2048': 2000 });
     expect(got).toMatchObject({ 'best:tetris': 500, 'best:minesweeper': 60, 'helix:level': 9, 'best:2048': 2000 });
     expect((await sync(u, { 'best:minesweeper': 45 }))['best:minesweeper']).toBe(45);
+    // the coins of the 3D runner: what was earned and what was spent only grow, so a purchase cannot roll back
+    await sync(u, { 'subway:earned': 500, 'subway:spent': 120, 'subway:own:cat': 1 });
+    const coins = await sync(u, { 'subway:earned': 300, 'subway:spent': 50, 'subway:up:shield': 1 });
+    expect(coins).toMatchObject({ 'subway:earned': 500, 'subway:spent': 120, 'subway:own:cat': 1, 'subway:up:shield': 1 });
     // saves belong to the account
     expect(await sync(other, {})).toEqual({});
 
