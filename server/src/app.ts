@@ -126,7 +126,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   startLeaderboardTimer();
   app.addHook('onClose', async () => stopLeaderboardTimer());
 
-  // Landing page lives in client/public/site; relative links there need the trailing slash
+  // The docs site (VitePress, docs/) is built into client/dist/site; relative links need the trailing slash
   app.get('/site', (_req, reply) => reply.redirect('/site/'));
 
   // SPA fallback: any non-API GET serves index.html
