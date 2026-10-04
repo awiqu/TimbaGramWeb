@@ -1,0 +1,44 @@
+{
+  "chats": {
+    "-6": {
+      "type": "group",
+      "title": "Семья",
+      "manager_id": 1,
+      "manager_username": "admin",
+      "enabled": true,
+      "time": "08:00",
+      "level": 3,
+      "fields": {
+        "temp": true,
+        "feels": true,
+        "precip": true,
+        "wind": true,
+        "humidity": true,
+        "pressure": true,
+        "uv": true,
+        "sun": true
+      },
+      "last_sent": null
+    },
+    "1": {
+      "type": "private",
+      "title": "Кирилл Резаев",
+      "manager_id": null,
+      "manager_username": null,
+      "enabled": true,
+      "time": "08:00",
+      "level": 2,
+      "fields": {
+        "temp": true,
+        "feels": true,
+        "precip": true,
+        "wind": true,
+        "humidity": false,
+        "pressure": false,
+        "uv": false,
+        "sun": false
+      },
+      "last_sent": null
+    }
+  }
+}

@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { allCfgs, getCfg, parseTime, tickWeather } from '../src/bots/weatherbot.js';
+import { importWeatherData, importWeatherSeed } from '../src/bots/weatherImport.js';
 import { arkTime, deps, metnoCode, resetWeather } from '../src/bots/weather/data.js';
 import { escapeHtml, mm, pyRound, temp } from '../src/bots/weather/render.js';
 import { config } from '../src/config.js';
@@ -580,5 +581,117 @@ describe('groups', () => {
     expect((await owner.req('POST', `/api/chats/${group}/members/${botId}/kick`)).status).toBe(200);
     await waitFor(() => !getCfg(-group));
     expect(allCfgs().some((c) => c.key === -group)).toBe(false);
+  });
+});
+
+// ---------- the subscribers of the old bot ----------
+
+describe('taking over the data of the old weather bot', () => {
+  const settings = (over: Record<string, unknown> = {}) => ({
+    type: 'private',
+    manager_id: null,
+    manager_username: null,
+    enabled: true,
+    time: '07:15',
+    level: 3,
+    fields: { temp: true, feels: false, precip: true, wind: true, humidity: true, pressure: false, uv: true, sun: true },
+    last_sent: null,
+    ...over,
+  });
+
+  it('keeps the settings, gives the bot a chat with the person and a place in the group, and starts mailing', async () => {
+    const person = await register('imp_person');
+    const owner = await register('imp_owner');
+    const group = (await owner.req('POST', '/api/chats/group', { title: 'Семья', memberIds: [] })).body.id as number;
+    const botId = (await owner.req('GET', '/api/resolve/WeatherBot')).body.user.id as number;
+    expect(((await owner.req('GET', `/api/chats/${group}/members`)).body as any[]).some((m) => (m.user?.id ?? m.id) === botId)).toBe(false);
+
+    const result = importWeatherData({
+      chats: {
+        [String(person.id)]: settings({ title: 'imp_person' }),
+        [String(-group)]: settings({ type: 'group', title: 'семья', manager_id: owner.id, manager_username: 'imp_owner', time: '06:00', level: 1 }),
+      },
+    });
+    expect(result.skipped).toEqual([]);
+    expect(result.imported.sort()).toEqual([String(-group), String(person.id)].sort());
+    expect(getCfg(person.id)).toMatchObject({
+      type: 'private', title: 'imp_person', enabled: true, time: '07:15', level: 3,
+      fields: { temp: true, feels: false, precip: true, wind: true, humidity: true, pressure: false, uv: true, sun: true },
+    });
+    expect(getCfg(-group)).toMatchObject({ type: 'group', title: 'Семья', managerId: owner.id, managerUsername: 'imp_owner', time: '06:00', level: 1 });
+
+    // the person has a chat with the bot, the bot is in the group
+    expect(((await person.req('GET', '/api/chats')).body as any[]).some((c) => c.peer?.id === botId)).toBe(true);
+    await waitFor(async () => ((await owner.req('GET', `/api/chats/${group}/members`)).body as any[]).some((m) => (m.user?.id ?? m.id) === botId));
+
+    // and the mailing reaches both
+    const midnight = Math.floor((Date.now() + 3 * 3600_000) / 86400_000) * 86400_000 - 3 * 3600_000;
+    deps.now = () => midnight + 8 * 3600_000;
+    await tickWeather();
+    const inGroup = await waitFor(async () => ((await owner.req('GET', `/api/chats/${group}/messages?limit=50`)).body as any[]).find((m) => m.senderId === botId && m.text.includes('Архангельск — сегодня')));
+    expect(inGroup.text).toContain('+3°…+9°'); // «Кратко»: one line
+    const chat = ((await person.req('GET', '/api/chats')).body as any[]).find((c) => c.peer?.id === botId);
+    const mail = await waitFor(async () => ((await person.req('GET', `/api/chats/${chat.id}/messages?limit=50`)).body as any[]).find((m) => m.senderId === botId));
+    expect(mail.text).toContain('По времени суток');
+    expect(mail.text).toContain('Влажность: 80%');
+  });
+
+  it('refuses what does not fit this messenger, repairs bad values and leaves known chats alone', async () => {
+    const person = await register('imp_other');
+    const owner = await register('imp_owner2');
+    const group = (await owner.req('POST', '/api/chats/group', { title: 'Работа', memberIds: [] })).body.id as number;
+    const known = await register('imp_known');
+    importWeatherData({ chats: { [String(known.id)]: settings({ title: 'imp_known', time: '09:00' }) } });
+
+    const result = importWeatherData({
+      chats: {
+        '99999': settings({ title: 'Никого' }),
+        [String(-group)]: settings({ type: 'group', title: 'Не та группа' }),
+        '-99999': settings({ type: 'group', title: 'Нет такой' }),
+        [String(known.id)]: settings({ title: 'imp_known', time: '11:00' }),
+        abc: settings(),
+      },
+    });
+    expect(result.imported).toEqual([]);
+    expect(result.skipped.map((s) => s.key).sort()).toEqual(['99999', String(-group), '-99999', String(known.id), 'abc'].sort());
+    expect(result.skipped.find((s) => s.key === String(-group))!.why).toMatch(/название не совпадает/);
+    expect(getCfg(-group)).toBeUndefined();
+    expect(getCfg(known.id)!.time).toBe('09:00');
+
+    // a person whose name differs is taken, with a warning
+    const renamed = importWeatherData({ chats: { [String(person.id)]: settings({ title: 'Кирилл Резаев' }) } });
+    expect(renamed.imported).toEqual([String(person.id)]);
+    expect(renamed.warnings[0]).toMatchObject({ key: String(person.id) });
+    expect(renamed.warnings[0]!.text).toContain('Кирилл Резаев');
+    expect(getCfg(person.id)!.title).toBe('imp_other');
+
+    // bad values become the usual ones; a manager who is not in the group is not made one
+    const fixed = await register('imp_fixed');
+    importWeatherData({ chats: { [String(fixed.id)]: { title: 'imp_fixed', time: '25:99', level: 7, fields: { temp: 'yes', nonsense: true, wind: false }, last_sent: 'вчера', enabled: false } } });
+    expect(getCfg(fixed.id)).toMatchObject({ time: '08:00', level: 2, enabled: false, lastSent: null, fields: { temp: true, wind: false } });
+    const g2 = (await owner.req('POST', '/api/chats/group', { title: 'Клуб', memberIds: [] })).body.id as number;
+    importWeatherData({ chats: { [String(-g2)]: settings({ type: 'group', title: 'Клуб', manager_id: person.id }) } });
+    expect(getCfg(-g2)).toMatchObject({ type: 'group', managerId: null });
+  });
+
+  it('reads the file once and not again', async () => {
+    const user = await register('imp_once');
+    const file = path.join(tmp, 'weather_once.json');
+    fs.writeFileSync(file, JSON.stringify({ chats: { [String(user.id)]: settings({ title: 'imp_once', time: '10:00' }) } }));
+    expect(importWeatherSeed(file)?.imported).toEqual([String(user.id)]);
+    expect(getCfg(user.id)!.time).toBe('10:00');
+    // the person blocks the bot; the next start does not bring the mailing back
+    db.prepare('DELETE FROM weather_chats WHERE chat_key = ?').run(user.id);
+    expect(importWeatherSeed(file)).toBeNull();
+    expect(getCfg(user.id)).toBeUndefined();
+    // the file that comes with the server is not read by the tests, and a missing one is no error
+    expect(importWeatherSeed()).toBeNull();
+  });
+
+  it('the shipped file is the old bot\'s data: a private chat and a group', () => {
+    const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../seed/weather_data.json'), 'utf8'));
+    expect(Object.keys(shipped.chats).sort()).toEqual(['-6', '1']);
+    expect(shipped.chats['-6']).toMatchObject({ type: 'group', title: 'Семья', level: 3 });
+    expect(JSON.stringify(shipped)).not.toMatch(/\d+:[A-Za-z0-9_-]{30,}/); // no token inside
   });
 });

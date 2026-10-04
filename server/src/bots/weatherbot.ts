@@ -86,7 +86,7 @@ export function allCfgs(): ChatCfg[] {
   return (db.prepare('SELECT * FROM weather_chats ORDER BY chat_key').all() as Row[]).map(fromRow);
 }
 
-function saveCfg(c: ChatCfg) {
+export function saveCfg(c: ChatCfg) {
   db.prepare(
     `INSERT INTO weather_chats (chat_key, type, title, manager_id, manager_username, enabled, time, level, fields, last_sent)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -98,7 +98,7 @@ function saveCfg(c: ChatCfg) {
 
 const forget = (key: number) => db.prepare('DELETE FROM weather_chats WHERE chat_key = ?').run(key).changes > 0;
 
-function newCfg(key: number, type: ChatCfg['type'], title: string | null, manager?: UserRow | null): ChatCfg {
+export function newCfg(key: number, type: ChatCfg['type'], title: string | null, manager?: UserRow | null): ChatCfg {
   return {
     key,
     type,
@@ -116,7 +116,7 @@ function newCfg(key: number, type: ChatCfg['type'], title: string | null, manage
 /** The settings of a chat; for one the bot does not know — the defaults. */
 const settingsOf = (key: number) => getCfg(key) ?? newCfg(key, 'private', null);
 
-const fullName = (u: { first_name?: string; last_name?: string; username?: string }) =>
+export const fullName = (u: { first_name?: string; last_name?: string; username?: string }) =>
   [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || '';
 
 /** Everybody who wrote to the bot in a private chat gets the mailing (the bot cannot write first). */

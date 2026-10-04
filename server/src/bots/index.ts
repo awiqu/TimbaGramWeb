@@ -2,6 +2,7 @@ import { registerBuiltin } from './builtin.js';
 import { seedBuiltinBots } from './manage.js';
 import { grantPremium, premiumbot } from './premiumbot.js';
 import { weatherbot } from './weatherbot.js';
+import { importWeatherSeed } from './weatherImport.js';
 import { testbot } from './testbot.js';
 import { installBotHooks } from './updates.js';
 import { registerPaidHook } from './wallet.js';
@@ -17,4 +18,5 @@ export async function initBots() {
   registerBuiltin('weatherbot', weatherbot);
   registerPaidHook('premiumbot', grantPremium);
   await seedBuiltinBots();
+  importWeatherSeed();
 }
