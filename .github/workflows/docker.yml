@@ -8,9 +8,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
-concurrency:
-  group: docker-${{ github.ref }}
-  cancel-in-progress: true
+# Отменять новой отправкой можно только сборку (job build). Если отменять весь запуск, новый push обрывает
+# идущее обновление VPS посреди `docker compose up -d` или ожидания ответа приложения («The operation was canceled»).
+# Обновления VPS идут по одному (concurrency у job deploy): идущее заканчивается, ждущее заменяется самым свежим.
 
 permissions:
   contents: read
@@ -24,6 +24,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: build-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
 
