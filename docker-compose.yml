@@ -6,6 +6,13 @@ x-dns: &dns
   - 8.8.8.8
   - 77.88.8.8
 
+# Логи контейнеров по умолчанию растут без предела (особенно у TURN-сервера): так забивается диск маленького VPS.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   timbagram:
     # готовый образ собирает GitHub Actions (см. .github/workflows/docker.yml);
@@ -26,6 +33,7 @@ services:
     volumes:
       - ./data:/app/data
     dns: *dns
+    logging: *logging
     networks:
       default:
         # постоянный адрес: Caddy и туннель обращаются к нему напрямую, без поиска по имени
@@ -50,6 +58,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     dns: *dns
+    logging: *logging
     depends_on:
       - timbagram
 
@@ -62,6 +71,7 @@ services:
     restart: unless-stopped
     command: tunnel --no-autoupdate --url http://10.87.0.10:3000
     dns: *dns
+    logging: *logging
     depends_on:
       - timbagram
 
@@ -76,6 +86,7 @@ services:
     profiles: ["turn"]
     restart: unless-stopped
     network_mode: host
+    logging: *logging
     command: >-
       -n --log-file=stdout --no-tls
       --listening-port=3478 --min-port=49160 --max-port=49200

@@ -25,8 +25,9 @@ main() {
 
   # нет сети или реестр недоступен — просто попробуем через 2 минуты
   if ! docker compose pull -q >/dev/null 2>&1; then
-    # не скачалось: нет сети или не хватает места; во втором случае помогает убрать неиспользуемые образы
-    docker image prune -af >/dev/null 2>&1 || true
+    # не скачалось: нет сети или не хватает места; во втором случае помогает убрать неиспользуемое и обнулить журналы контейнеров
+    for f in $(docker ps -aq | xargs -r docker inspect --format '{{.LogPath}}' 2>/dev/null); do [ -f "$f" ] && truncate -s 0 "$f"; done
+    docker system prune -af >/dev/null 2>&1 || true
     docker compose pull -q >/dev/null 2>&1 || exit 0
   fi
   after=$(docker image inspect "$image" --format '{{.Id}}' 2>/dev/null || echo none)

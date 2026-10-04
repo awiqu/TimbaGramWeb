@@ -102,9 +102,14 @@ jobs:
           docker image prune -f >/dev/null 2>&1 || true
           docker builder prune -f >/dev/null 2>&1 || true
           if ! docker compose pull -q; then
-            echo "Не скачалось (вероятно, не хватает места), чищу неиспользуемые образы и пробую ещё раз"
-            df -h / /var/lib/docker /var/snap/docker 2>/dev/null || true
-            docker image prune -af >/dev/null 2>&1 || true
+            echo "Не скачалось (вероятно, не хватает места). Что занимает диск:"
+            df -h / 2>/dev/null || true
+            docker system df 2>/dev/null || true
+            du -xh -d1 / 2>/dev/null | sort -rh | head -12 || true
+            # логи контейнеров без ограничения раздуваются до гигабайтов: обнуляем их, это только журнал
+            for f in $(docker ps -aq | xargs -r docker inspect --format '{{.LogPath}}' 2>/dev/null); do [ -f "$f" ] && truncate -s 0 "$f"; done
+            docker system prune -af >/dev/null 2>&1 || true
+            df -h / | tail -1
             docker compose pull -q
           fi
           docker compose up -d
