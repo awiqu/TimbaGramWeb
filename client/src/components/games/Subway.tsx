@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { t } from '../../strings';
 import { buzz, load, save, useBest } from './common';
-import { BANK_BONUS, JET_BONUS, MAGNET_BONUS, SKINS, type Shop, UPGRADES, balance, buySkin, buyUpgrade, loadShop, saveEarned, selectSkin, skinById } from './subwayShop';
+import { BANK_BONUS, JET_BONUS, JET_TIME, MAGNET_BONUS, MAGNET_TIME, SKINS, type Shop, UPGRADES, balance, buySkin, buyUpgrade, loadShop, saveEarned, selectSkin, skinById, upgradeEffect } from './subwayShop';
 
 /**
  * Тимба Серф 3D: бесконечный забег по рельсам, как в Subway Surfers. Три дорожки: свайп влево-вправо
@@ -21,8 +21,6 @@ const MAX_SPEED = 38;
 const STAND_H = 1.75;
 const ROLL_H = 0.7;
 const JET_Y = 4.4;
-const MAGNET_TIME = 9;
-const JET_TIME = 5.5;
 /** how far ahead the track is built, metres */
 const AHEAD = 140;
 const PARTICLES = 90;
@@ -363,6 +361,8 @@ export default function SubwaySurf() {
       cap.visible = k.showCap;
       brim.visible = k.showCap;
       rainbow = !!k.rainbow;
+      // the geometries of the previous outfit are freed (the materials are shared)
+      for (const m of acc.children) (m as THREE.Mesh).geometry.dispose();
       acc.clear();
       switch (k.extra) {
         case 'ears':
@@ -374,7 +374,7 @@ export default function SubwaySurf() {
           break;
         case 'helmet':
           put(new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 14), glassMat), 0, 1.7, 0);
-          put(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 8, 20), new THREE.MeshLambertMaterial({ color: 0xffffff })), 0, 1.48, 0).rotation.x = Math.PI / 2;
+          put(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 8, 20), shoeMat), 0, 1.48, 0).rotation.x = Math.PI / 2;
           break;
         case 'antenna':
           put(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), darkAcc), 0, 2.0, 0);
@@ -389,7 +389,7 @@ export default function SubwaySurf() {
         }
         case 'pirate':
           put(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, 0.2, 6), darkAcc), 0, 1.97, 0);
-          put(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.04), new THREE.MeshLambertMaterial({ color: 0xffffff })), 0, 1.97, -0.3);
+          put(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.04), shoeMat), 0, 1.97, -0.3);
           put(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.04), darkAcc), 0.09, 1.72, -0.23); // eye patch
           break;
         case 'crown': {
@@ -1036,7 +1036,7 @@ export default function SubwaySurf() {
                       key={k.id}
                       className={`clicker-item${on ? ' picked' : ''}`}
                       disabled={!owned && cash < k.price}
-                      onClick={() => setShop(owned ? selectSkin(shop, k.id) : buySkin(shop, k.id))}
+                      onClick={() => setShop(owned ? selectSkin(shopRef.current, k.id) : buySkin(shopRef.current, k.id))}
                     >
                       <span className="clicker-icon">{k.icon}</span>
                       <span className="clicker-item-body">
@@ -1053,13 +1053,13 @@ export default function SubwaySurf() {
                   const done = level >= u.max;
                   const price = u.price(level);
                   return (
-                    <button key={u.id} className={`clicker-item${done ? ' maxed' : ''}`} disabled={done || cash < price} onClick={() => setShop(buyUpgrade(shop, u.id))}>
+                    <button key={u.id} className={`clicker-item${done ? ' maxed' : ''}`} disabled={done || cash < price} onClick={() => setShop(buyUpgrade(shopRef.current, u.id))}>
                       <span className="clicker-icon">{u.icon}</span>
                       <span className="clicker-item-body">
                         <b>
                           {s.upgrades[u.id]![0]} <i className="clicker-lv">{level}/{u.max}</i>
                         </b>
-                        <small>{s.upgrades[u.id]![1](level)}</small>
+                        <small>{s.upgrades[u.id]![1](upgradeEffect(u.id, level), done ? null : upgradeEffect(u.id, level + 1))}</small>
                       </span>
                       <span className="clicker-price">{done ? t.clicker.maxed : `🪙 ${price}`}</span>
                     </button>

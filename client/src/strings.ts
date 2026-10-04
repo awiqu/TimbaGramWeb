@@ -16,6 +16,9 @@ const pl = (n: number, one: string, few: string, many: string) => {
   return many;
 };
 
+/** seconds with a decimal comma */
+const secs = (n: number) => String(n).replace(".", ",");
+
 export const t = {
   /** Язык для форматирования дат и времени */
   locale: 'ru-RU',
@@ -1792,11 +1795,11 @@ export const t = {
         rainbow: ['Радуга', 'Куртка переливается всеми цветами'],
       } as Record<string, [string, string]>,
       upgrades: {
-        magnet: ['Магнит', (l: number) => `Работает ${String(9 + 1.5 * l).replace('.', ',')} с${l < 5 ? `, дальше ${String(9 + 1.5 * (l + 1)).replace('.', ',')} с` : ''}`],
-        jet: ['Ранец', (l: number) => `Летите ${String(5.5 + l).replace('.', ',')} с${l < 5 ? `, дальше ${String(6.5 + l).replace('.', ',')} с` : ''}`],
-        bank: ['Копилка', (l: number) => `+${l * 25}% монет в копилку${l < 4 ? `, дальше +${(l + 1) * 25}%` : ''}`],
-        shield: ['Щит', (l: number) => (l ? `Переживаете ${l} столкн. за забег` : 'Переживает одно столкновение за забег')],
-      } as Record<string, [string, (l: number) => string]>,
+        magnet: ['Магнит', (v: number, next: number | null) => `Работает ${secs(v)} с${next === null ? '' : `, дальше ${secs(next)} с`}`],
+        jet: ['Ранец', (v: number, next: number | null) => `Летите ${secs(v)} с${next === null ? '' : `, дальше ${secs(next)} с`}`],
+        bank: ['Копилка', (v: number, next: number | null) => `+${v}% монет в копилку${next === null ? '' : `, дальше +${next}%`}`],
+        shield: ['Щит', (v: number) => (v ? `Переживаете ${v} столкн. за забег` : 'Переживает одно столкновение за забег')],
+      } as Record<string, [string, (v: number, next: number | null) => string]>,
     },
     hold: 'Запас',
     rotate: 'Повернуть',

@@ -51,9 +51,19 @@ export const UPGRADES: readonly Upgrade[] = [
   { id: 'shield', icon: '🛡️', max: 3, price: (l) => [400, 1000, 2500][l]! },
 ];
 /** a level of an upgrade in numbers */
+export const MAGNET_TIME = 9; // seconds without upgrades
+export const JET_TIME = 5.5;
 export const MAGNET_BONUS = 1.5; // seconds per level
 export const JET_BONUS = 1; // seconds per level
 export const BANK_BONUS = 0.25; // of the coins of a run, per level
+
+/** what an upgrade of this level gives: seconds, a share of the coins in percent, or the number of hits */
+export function upgradeEffect(id: Upgrade['id'], level: number): number {
+  if (id === 'magnet') return MAGNET_TIME + MAGNET_BONUS * level;
+  if (id === 'jet') return JET_TIME + JET_BONUS * level;
+  if (id === 'bank') return Math.round(BANK_BONUS * level * 100);
+  return level;
+}
 
 export interface Shop {
   earned: number;
