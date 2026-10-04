@@ -86,7 +86,8 @@ export default defineConfig({
   base: '/site/',
   outDir: '../client/dist/site',
   cleanUrls: false,
-  lastUpdated: true,
+  // lastUpdated would run git in the Docker build, which has no git (and no history)
+  lastUpdated: false,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/site/logo.svg' }],
     ['meta', { name: 'theme-color', content: '#0f9d7e' }],
@@ -124,7 +125,6 @@ export default defineConfig({
     },
     outline: { level: [2, 3], label: 'На этой странице' },
     docFooter: { prev: 'Назад', next: 'Дальше' },
-    lastUpdated: { text: 'Обновлено' },
     returnToTopLabel: 'Наверх',
     sidebarMenuLabel: 'Меню',
     darkModeSwitchLabel: 'Тема',
