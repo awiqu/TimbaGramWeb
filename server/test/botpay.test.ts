@@ -319,36 +319,16 @@ describe('payouts and balances', () => {
 describe('the till of the owner', () => {
   it('can be the owner\'s own balance: payments go there, refunds and payouts come from it', async () => {
     const s = await shop('own1');
-    const botfather = (await s.owner.req('GET', '/api/resolve/BotFather')).body.user.id as number;
-    const bfChat = (await s.owner.req('POST', '/api/chats/private', { userId: botfather })).body.id as number;
-    const press = async (data: string) => {
-      const list = (await s.owner.req('GET', `/api/chats/${bfChat}/messages?limit=100`)).body as any[];
-      const m = [...list].reverse().find((x) => x.replyMarkup?.rows.flat().some((b: any) => b.callbackData === data));
-      expect(m, `button ${data}`).toBeTruthy();
-      expect((await s.owner.req('POST', `/api/messages/${m.id}/callback`, { data })).status).toBe(200);
-      await new Promise((r) => setTimeout(r, 120));
-      return ((await s.owner.req('GET', `/api/chats/${bfChat}/messages?limit=100`)).body as any[]).find((x) => x.id === m.id);
-    };
-    const say = async (text: string) => {
-      await s.owner.req('POST', `/api/chats/${bfChat}/messages`, { text });
-      await new Promise((r) => setTimeout(r, 120));
-    };
     // first the till of the bot itself gets something
     const first = await sendInvoice(s, { amount: 10 });
     await s.customer.req('POST', `/api/invoices/${first.invoice.invoice_id}/pay`);
     expect((await ok(s.token, 'getMyBalance')).balance).toBe(10);
-
-    await say('/mybots');
-    const menu = await press(`b:${s.botId}`);
-    expect(menu.replyMarkup.rows.flat().some((b: any) => b.callbackData === `w:${s.botId}`)).toBe(true);
-    const wallet = await press(`w:${s.botId}`);
-    expect(wallet.text).toContain('своя касса бота');
-    expect(wallet.text).toContain('10 ТК');
+    expect((await s.owner.req('GET', `/api/mybots/${s.botId}`)).body).toMatchObject({ wallet: 'bot', walletBalance: 10 });
 
     // switch to the owner's balance
-    const switched = await press(`wm:${s.botId}`);
-    expect(switched.text).toContain('баланс создателя');
     const ownerBefore = await balance(s.owner);
+    const switched = await s.owner.req('PATCH', `/api/mybots/${s.botId}`, { wallet: 'owner' });
+    expect(switched.body).toMatchObject({ wallet: 'owner', walletBalance: ownerBefore, ownBalance: 10 });
     expect(await ok(s.token, 'getMyBalance')).toMatchObject({ wallet: 'owner', balance: ownerBefore });
     const second = await sendInvoice(s, { amount: 25 });
     await s.customer.req('POST', `/api/invoices/${second.invoice.invoice_id}/pay`);
@@ -358,17 +338,12 @@ describe('the till of the owner', () => {
     expect(await balance(s.owner)).toBe(ownerBefore + 20);
 
     // the 10 ТК in the bot's own account are withdrawn to the owner
-    await press(`ww:${s.botId}`);
+    expect((await s.owner.req('POST', `/api/mybots/${s.botId}/withdraw`, {})).body.withdrawn).toBe(10);
     expect(await balance(s.owner)).toBe(ownerBefore + 30);
-    expect(await ok(s.token, 'getMyBalance')).toMatchObject({ wallet: 'owner' });
+    expect((await ok(s.token, 'getMyBalance')).wallet).toBe('owner');
 
-    // /setwallet by chatting and the history of the till
-    await say('/setwallet');
-    await say(`@${s.username}`);
-    await say('Своя касса бота');
+    expect((await s.owner.req('PATCH', `/api/mybots/${s.botId}`, { wallet: 'bot' })).body.wallet).toBe('bot');
     expect((await ok(s.token, 'getMyBalance')).wallet).toBe('bot');
-    const hist = await press(`wh:${s.botId}`).catch(() => null);
-    void hist;
   });
 
   it('gives the till to the owner when the bot is deleted', async () => {
@@ -376,9 +351,7 @@ describe('the till of the owner', () => {
     const msg = await sendInvoice(s, { amount: 60 });
     await s.customer.req('POST', `/api/invoices/${msg.invoice.invoice_id}/pay`);
     const before = await balance(s.owner);
-    const { deleteBot } = await import('../src/bots/manage.js');
-    const { getBot } = await import('../src/bots/store.js');
-    deleteBot(getBot(s.botId)!);
+    expect((await s.owner.req('DELETE', `/api/mybots/${s.botId}`)).status).toBe(200);
     expect(await balance(s.owner)).toBe(before + 60);
   });
 });
@@ -437,8 +410,8 @@ describe('what the admin controls', () => {
     await ok(s.token, 'getMe');
     const listed = ((await adm.req('GET', '/api/admin/bots')).body as any[]).find((b) => b.user.id === s.botId);
     expect(listed).toMatchObject({ disabled: false, ownBalance: 0, paidInvoices: 0, earned: 0 });
-    // @BotFather and @testbot are not frozen
-    const father = ((await adm.req('GET', '/api/admin/bots')).body as any[]).find((b) => b.builtin === 'botfather');
+    // the built-in bots are not frozen
+    const father = ((await adm.req('GET', '/api/admin/bots')).body as any[]).find((b) => b.builtin === 'testbot');
     expect((await adm.req('PATCH', `/api/admin/bots/${father.user.id}`, { disabled: true })).status).toBe(404);
   });
 
@@ -446,25 +419,27 @@ describe('what the admin controls', () => {
     const adm = await admin();
     const owner = await register('limitowner');
     await setBalance(owner.id, 100);
-    const botfather = (await owner.req('GET', '/api/resolve/BotFather')).body.user.id as number;
-    const chat = (await owner.req('POST', '/api/chats/private', { userId: botfather })).body.id as number;
-    const talk = async (text: string) => {
-      const before = ((await owner.req('GET', `/api/chats/${chat}/messages?limit=100`)).body as any[]).length;
-      await owner.req('POST', `/api/chats/${chat}/messages`, { text });
-      return waitFor(async () => {
-        const list = (await owner.req('GET', `/api/chats/${chat}/messages?limit=100`)).body as any[];
-        return list.length > before + 1 ? list.at(-1) : undefined;
-      });
-    };
+    const create = (username: string) => owner.req('POST', '/api/mybots', { name: 'Бот', username });
     await adm.req('PUT', '/api/admin/bots/settings', { createEnabled: false });
-    expect((await talk('/newbot')).text).toContain('отключено');
-    await adm.req('PUT', '/api/admin/bots/settings', { createEnabled: true, maxPerUser: 0 });
-    expect((await talk('/newbot')).text).toContain('максимум');
-    await adm.req('PUT', '/api/admin/bots/settings', { maxPerUser: 20 });
-    expect((await talk('/newbot')).text).toContain('Как назовём бота');
+    try {
+      expect((await owner.req('GET', '/api/mybots')).body.createEnabled).toBe(false);
+      const off = await create('limit1_bot');
+      expect(off.status).toBe(400);
+      expect(off.body.error).toBe('creation_off');
+    } finally {
+      await adm.req('PUT', '/api/admin/bots/settings', { createEnabled: true, maxPerUser: 1 });
+    }
+    try {
+      expect((await create('limit1_bot')).status).toBe(200);
+      const over = await create('limit2_bot');
+      expect(over.status).toBe(400);
+      expect(over.body.error).toBe('bot_limit');
+      expect((await owner.req('GET', '/api/mybots')).body.max).toBe(1);
+    } finally {
+      await adm.req('PUT', '/api/admin/bots/settings', { maxPerUser: 20 });
+    }
     expect((await adm.req('PUT', '/api/admin/bots/settings', { feePercent: 95 })).status).toBe(400);
-    const plain = await owner.req('GET', '/api/admin/bots/settings');
-    expect(plain.status).toBeGreaterThanOrEqual(401);
+    expect((await owner.req('GET', '/api/admin/bots/settings')).status).toBeGreaterThanOrEqual(401);
   });
 });
 

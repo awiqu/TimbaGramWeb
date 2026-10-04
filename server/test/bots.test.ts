@@ -153,9 +153,9 @@ async function botUserId(u: Client, username: string): Promise<number> {
 }
 
 describe('built-in bots', () => {
-  it('has @BotFather and @testbot with a picture, a description and commands', async () => {
+  it('has @testbot and @PremiumBot with a picture, a description and commands, and no @BotFather', async () => {
     const u = await register('bf_viewer');
-    for (const [name, minCommands] of [['BotFather', 10], ['testbot', 2]] as const) {
+    for (const [name, minCommands] of [['testbot', 2], ['PremiumBot', 2]] as const) {
       const id = await botUserId(u, name);
       const profile = (await u.req('GET', `/api/users/${id}`)).body;
       expect(profile).toMatchObject({ isBot: true, username: name, online: false, lastSeenAt: null });
@@ -166,9 +166,10 @@ describe('built-in bots', () => {
       expect(info.about.length).toBeGreaterThan(3);
       expect(info.commands.length).toBeGreaterThanOrEqual(minCommands);
     }
+    expect((await u.req('GET', '/api/resolve/BotFather')).status).toBe(404);
     // bots are found by search, but are no contacts
-    expect((await u.req('GET', '/api/search?q=botfather')).body.users.map((x: any) => x.username)).toContain('BotFather');
-    expect((await u.req('GET', '/api/contacts')).body.map((x: any) => x.username)).not.toContain('BotFather');
+    expect((await u.req('GET', '/api/search?q=testbot')).body.users.map((x: any) => x.username)).toContain('testbot');
+    expect((await u.req('GET', '/api/contacts')).body.map((x: any) => x.username)).not.toContain('testbot');
   });
 
   it('keeps «…bot» usernames for bots and lets nobody sign in as one', async () => {
@@ -177,244 +178,201 @@ describe('built-in bots', () => {
     expect(JSON.parse(dup.body).error).toBe('username_reserved');
     const u = await register('rename_me');
     expect((await u.req('PATCH', '/api/me', { username: 'renamed_bot' })).status).toBe(409);
-    const login = await app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: '10.6.0.2', payload: { username: 'BotFather', password: '!' } });
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: '10.6.0.2', payload: { username: 'testbot', password: '!' } });
     expect(login.statusCode).toBe(401);
   });
 
   it('cannot be called, paid or deleted by the admin', async () => {
     const u = await register('bf_nocalls');
-    const id = await botUserId(u, 'BotFather');
+    const id = await botUserId(u, 'testbot');
     expect((await u.req('POST', '/api/bank/transfer', { userId: id, amount: 1 })).status).toBe(400);
     const a = await admin();
     const list = (await a.req('GET', '/api/admin/bots')).body;
-    const father = list.find((b: any) => b.builtin === 'botfather');
-    expect(father).toBeTruthy();
-    expect((await a.req('DELETE', `/api/admin/bots/${father.user.id}`)).status).toBe(404);
+    const test = list.find((b: any) => b.builtin === 'testbot');
+    expect(test).toBeTruthy();
+    expect((await a.req('DELETE', `/api/admin/bots/${test.user.id}`)).status).toBe(404);
+    // nor changed in the manager
+    expect((await a.req('PATCH', `/api/mybots/${test.user.id}`, { name: 'Другой' })).status).toBe(403);
+    expect((await a.req('DELETE', `/api/mybots/${test.user.id}`)).status).toBe(403);
+  });
+
+  it('removes a built-in bot that no longer exists, with its chats', async () => {
+    const u = await register('old_father_fan');
+    const { db } = await import('../src/db.js');
+    const { seedBuiltinBots } = await import('../src/bots/manage.js');
+    const res = db.prepare(`INSERT INTO users (username, first_name, password_hash, created_at, is_bot) VALUES ('BotFather', 'BotFather', '!', 1, 1)`).run();
+    const fatherId = Number(res.lastInsertRowid);
+    db.prepare(`INSERT INTO bots (user_id, builtin, created_at) VALUES (?, 'botfather', 1)`).run(fatherId);
+    const chat = await chatWithBot(u, fatherId);
+    expect(((await u.req('GET', '/api/chats')).body as any[]).some((c) => c.id === chat)).toBe(true);
+    await seedBuiltinBots();
+    expect((await u.req('GET', '/api/resolve/BotFather')).status).toBe(404);
+    expect(((await u.req('GET', '/api/chats')).body as any[]).some((c) => c.id === chat)).toBe(false);
+    expect(db.prepare(`SELECT 1 FROM bots WHERE builtin = 'botfather'`).get()).toBeUndefined();
   });
 });
 
-describe('@BotFather', () => {
-  it('makes a bot for ТК: name, username, confirmation, token', async () => {
-    const u = await register('father_user');
-    const fatherId = await botUserId(u, 'BotFather');
-    const chat = await chatWithBot(u, fatherId);
+describe('the bot manager (Settings → Расширенные настройки → Боты)', () => {
+  it('makes a bot for ТК: checks the name and username, then shows the token', async () => {
+    const u = await register('mgr_user');
+    expect((await u.req('GET', '/api/mybots')).body).toMatchObject({ bots: [], price: 20, max: 20, createEnabled: true });
+    const check = async (username: string) => (await u.req('GET', `/api/mybots/check?username=${username}`)).body.result;
+    expect(await check('weather_bot')).toBe('ok');
+    expect(await check('weather')).toBe('not_bot');
+    expect(await check('x')).toBe('invalid');
+    expect(await check('testbot')).toBe('taken');
 
-    // /start explains everything
-    let after = await lastId(u, chat);
-    await say(u, chat, '/start');
-    const help = (await reply(u, chat, fatherId, after))[0];
-    expect(help.text).toContain('/newbot');
-    expect(help.text).toContain('20 ТК');
-
-    // 10 ТК are not enough for a 20 ТК bot
-    after = await lastId(u, chat);
-    await say(u, chat, '/newbot');
-    expect((await reply(u, chat, fatherId, after))[0].text).toMatch(/Недостаточно ТК/);
-
+    // 0 ТК are not enough for a 20 ТК bot
+    await fund(u, 5);
+    const poor = await u.req('POST', '/api/mybots', { name: 'Погода', username: 'weather_bot' });
+    expect(poor.status).toBe(400);
+    expect(poor.body.error).toBe('insufficient_funds');
     await fund(u, 50);
-    after = await lastId(u, chat);
-    await say(u, chat, '/newbot');
-    const ask = (await reply(u, chat, fatherId, after))[0];
-    expect(ask.text).toMatch(/20 ТК.*деньги не возвращаются/s);
-
-    // the name, then a username that must end with «bot» and be free
-    for (const [text, expected] of [
-      ['Погода', /username для бота/],
-      ['weather', /оканчиваться на «bot»/],
-      ['testbot', /занят/],
-      ['x', /Username не подходит/],
+    for (const [body, error] of [
+      [{ name: '', username: 'weather_bot' }, 'validation'],
+      [{ name: 'Погода', username: 'weather' }, 'username_not_bot'],
+      [{ name: 'Погода', username: 'x' }, 'username_invalid'],
+      [{ name: 'Погода', username: 'testbot' }, 'username_taken'],
     ] as const) {
-      after = await lastId(u, chat);
-      await say(u, chat, text);
-      expect((await reply(u, chat, fatherId, after))[0].text).toMatch(expected);
+      const r = await u.req('POST', '/api/mybots', body);
+      expect(r.status, JSON.stringify(r.body)).toBeGreaterThanOrEqual(400);
+      if (error !== 'validation') expect(r.body.error).toBe(error);
     }
-    after = await lastId(u, chat);
-    await say(u, chat, 'weather_bot');
-    const confirm = (await reply(u, chat, fatherId, after))[0];
-    expect(confirm.text).toMatch(/Создать бота «Погода» \(@weather_bot\)\?/);
-    expect(confirm.replyMarkup.rows[0].map((b: any) => b.text)).toEqual(['Создать за 20 ТК', 'Отмена']);
-    // nothing is paid before the button
+    // nothing was paid for the failures
     expect((await u.req('GET', '/api/bank')).body.balance).toBe(50);
 
-    after = await lastId(u, chat);
-    const press = await u.req('POST', `/api/messages/${confirm.id}/callback`, { data: 'nb:yes' });
-    expect(press.status).toBe(200);
-    expect(press.body.id).toMatch(/^[0-9a-f]{16}$/);
-    const done = (await reply(u, chat, fatherId, after))[0];
-    const token = /`(\d+:[\w-]+)`/.exec(done.text)?.[1];
-    expect(token).toBeTruthy();
-    expect(done.text).toContain('@weather_bot');
-    expect((await u.req('GET', '/api/bank')).body.balance).toBe(30);
+    const made = await u.req('POST', '/api/mybots', { name: 'Погода', username: '@weather_bot' });
+    expect(made.status).toBe(200);
+    expect(made.body).toMatchObject({ price: 20, balance: 30 });
+    const bot = made.body.bot;
+    expect(bot.user).toMatchObject({ username: 'weather_bot', firstName: 'Погода', isBot: true });
+    expect(bot.token).toMatch(/^\d+:[\w-]+$/);
+    expect(bot).toMatchObject({ wallet: 'bot', walletBalance: 0, canJoinGroups: true, privacyMode: true, commands: [] });
     expect((await u.req('GET', '/api/bank/history')).body.items[0]).toMatchObject({ kind: 'bot', amount: -20 });
-    // the keyboard under the question is gone
-    const old = (await messagesOf(u, chat)).find((m) => m.id === confirm.id);
-    expect(old.replyMarkup?.rows ?? []).toHaveLength(0);
 
     // the token works and the bot is findable
-    const me = await ok(token!, 'getMe');
-    expect(me).toMatchObject({ is_bot: true, username: 'weather_bot', first_name: 'Погода', can_join_groups: true, can_read_all_group_messages: false });
+    const me = await ok(bot.token, 'getMe');
+    expect(me).toMatchObject({ is_bot: true, username: 'weather_bot', first_name: 'Погода', can_join_groups: true });
     expect((await u.req('GET', '/api/resolve/weather_bot')).body.user).toMatchObject({ isBot: true });
+    expect((await u.req('GET', '/api/mybots')).body.bots.map((b: any) => b.user.username)).toEqual(['weather_bot']);
+    // the list does not carry tokens
+    expect(JSON.stringify((await u.req('GET', '/api/mybots')).body)).not.toContain(bot.token);
   });
 
-  it('can be cancelled and nothing is paid', async () => {
-    const u = await register('father_cancel');
-    await fund(u, 40);
-    const fatherId = await botUserId(u, 'BotFather');
-    const chat = await chatWithBot(u, fatherId);
-    let after = await lastId(u, chat);
-    await say(u, chat, '/newbot');
-    await reply(u, chat, fatherId, after);
-    for (const text of ['Тест', 'cancel_me_bot']) {
-      after = await lastId(u, chat);
-      await say(u, chat, text);
-      await reply(u, chat, fatherId, after);
-    }
-    const confirm = (await messagesOf(u, chat)).at(-1);
-    after = await lastId(u, chat);
-    await u.req('POST', `/api/messages/${confirm.id}/callback`, { data: 'nb:no' });
-    await waitFor(async () => (await messagesOf(u, chat)).find((m) => m.id === confirm.id)?.text.includes('отменено'));
-    expect((await u.req('GET', '/api/bank')).body.balance).toBe(40);
-    expect((await u.req('GET', '/api/resolve/cancel_me_bot')).status).toBe(404);
-  });
+  it('changes the name, username, texts, commands, groups, privacy and picture', async () => {
+    const { owner, id, token } = await makeBot('edit_bot');
+    const path = `/api/mybots/${id}`;
+    const patch = (body: unknown) => owner.req('PATCH', path, body);
 
-  it('lists my bots and changes them in place with buttons', async () => {
-    const { owner, token, id } = await makeBot('menu_bot');
-    const fatherId = await botUserId(owner, 'BotFather');
-    const chat = await chatWithBot(owner, fatherId);
-    let after = await lastId(owner, chat);
-    await say(owner, chat, '/mybots');
-    const list = (await reply(owner, chat, fatherId, after))[0];
-    expect(list.replyMarkup.rows[0][0]).toMatchObject({ text: '@menu_bot', callbackData: `b:${id}` });
+    expect((await patch({ name: 'Новое имя', description: 'Умею многое', about: 'Коротко' })).body).toMatchObject({
+      user: { firstName: 'Новое имя' },
+      description: 'Умею многое',
+      about: 'Коротко',
+    });
+    expect((await ok(token, 'getMyDescription')).description).toBe('Умею многое');
+    expect((await owner.req('GET', `/api/bots/${id}`)).body).toMatchObject({ description: 'Умею многое', about: 'Коротко' });
 
-    const press = async (msgId: number, data: string) => {
-      expect((await owner.req('POST', `/api/messages/${msgId}/callback`, { data })).status).toBe(200);
-    };
-    await press(list.id, `b:${id}`);
-    const menu = await waitFor(async () => (await messagesOf(owner, chat)).find((m) => m.id === list.id && m.text.startsWith('Вот он')));
-    expect(menu.text).toContain('@menu_bot');
-    expect(menu.replyMarkup.rows.flat().map((b: any) => b.text)).toContain('Токен API');
+    const cmds = await patch({ commands: [{ command: '/Start', description: 'Начать' }, { command: 'help', description: 'Справка' }] });
+    expect(cmds.body.commands).toEqual([{ command: 'start', description: 'Начать' }, { command: 'help', description: 'Справка' }]);
+    expect(await ok(token, 'getMyCommands')).toEqual(cmds.body.commands);
+    expect((await patch({ commands: [{ command: 'BAD COMMAND', description: 'x' }] })).status).toBe(400);
+    expect((await patch({ commands: [{ command: 'a', description: 'x' }, { command: 'a', description: 'y' }] })).status).toBe(400);
+    expect((await patch({ description: 'я'.repeat(513) })).status).toBe(400);
+    expect((await patch({ about: 'я'.repeat(121) })).status).toBe(400);
 
-    // the token screen shows the token, «Отозвать» brings a new one and the old stops working
-    await press(list.id, `t:${id}`);
-    await waitFor(async () => (await messagesOf(owner, chat)).find((m) => m.id === list.id && m.text.includes(token)));
-    await press(list.id, `rv:${id}`);
-    const revoked = await waitFor(async () => (await messagesOf(owner, chat)).find((m) => m.id === list.id && m.text.includes('отозван')));
-    const fresh = /`(\d+:[\w-]+)`/.exec(revoked.text)![1]!;
-    expect(fresh).not.toBe(token);
-    expect((await api(token, 'getMe')).status).toBe(401);
-    expect((await api(fresh, 'getMe')).status).toBe(200);
+    expect((await patch({ canJoinGroups: false, privacyMode: false })).body).toMatchObject({ canJoinGroups: false, privacyMode: false });
+    expect(await ok(token, 'getMe')).toMatchObject({ can_join_groups: false, can_read_all_group_messages: true });
 
-    // settings toggles
-    await press(list.id, `b:${id}`);
-    await press(list.id, `s:${id}`);
-    await waitFor(async () => (await messagesOf(owner, chat)).find((m) => m.id === list.id && m.text.startsWith('Настройки')));
-    await press(list.id, `sp:${id}`);
-    await waitFor(async () => (await api(fresh, 'getMe')).body.result.can_read_all_group_messages === true);
-    await press(list.id, `sj:${id}`);
-    await waitFor(async () => (await api(fresh, 'getMe')).body.result.can_join_groups === false);
+    // a new username keeps the token, frees the old name and obeys the rules
+    expect((await patch({ username: 'renamed_bot' })).body.user.username).toBe('renamed_bot');
+    expect((await ok(token, 'getMe')).username).toBe('renamed_bot');
+    expect((await owner.req('GET', '/api/resolve/edit_bot')).status).toBe(404);
+    expect((await patch({ username: 'renamed' })).status).toBe(400);
+    expect((await patch({ username: 'testbot' })).status).toBe(409);
+    expect((await patch({ username: 'renamed_bot' })).status).toBe(200);
 
-    // somebody else's bot is not mine
-    const other = await register('menu_intruder');
-    const otherChat = await chatWithBot(other, fatherId);
-    after = await lastId(other, otherChat);
-    await say(other, otherChat, '/mybots');
-    expect((await reply(other, otherChat, fatherId, after))[0].text).toMatch(/нет ботов/);
-    const stolen = await other.req('POST', `/api/messages/${list.id}/callback`, { data: `d:${id}` });
-    expect(stolen.status).toBe(403);
-  });
-
-  it('sets name, description, about, commands and the picture by chatting', async () => {
-    const { owner, token, id } = await makeBot('edit_bot');
-    const fatherId = await botUserId(owner, 'BotFather');
-    const chat = await chatWithBot(owner, fatherId);
-    const talk = async (text: string) => {
-      const after = await lastId(owner, chat);
-      await say(owner, chat, text);
-      return (await reply(owner, chat, fatherId, after))[0];
-    };
-
-    expect((await talk('/setname')).text).toMatch(/Выберите бота/);
-    // the keyboard offers the bots as buttons
-    const kb = (await owner.req('GET', `/api/chats/${chat}`)).body.keyboard;
-    expect(kb).toMatchObject({ type: 'keyboard', botId: fatherId });
-    expect(kb.rows.flat()).toContain('@edit_bot');
-    expect((await talk('@nobody_bot')).text).toMatch(/среди ваших нет/);
-    // the question comes back with its keyboard
-    expect((await owner.req('GET', `/api/chats/${chat}`)).body.keyboard.rows.flat()).toContain('@edit_bot');
-    expect((await talk('@edit_bot')).text).toMatch(/новое имя/);
-    // choosing hid the keyboard
-    expect((await owner.req('GET', `/api/chats/${chat}`)).body.keyboard).toBeNull();
-    expect((await talk('Новое имя')).text).toMatch(/Имя бота обновлено/);
-    expect((await ok(token, 'getMyName')).name).toBe('Новое имя');
-
-    await talk('/setdescription');
-    await talk('@edit_bot');
-    await talk('Бот умеет всё');
-    expect((await ok(token, 'getMyDescription')).description).toBe('Бот умеет всё');
-    await talk('/setabouttext');
-    await talk('@edit_bot');
-    expect((await talk('Коротко о боте')).text).toMatch(/«О боте» обновлён/);
-    expect((await ok(token, 'getMyShortDescription')).short_description).toBe('Коротко о боте');
-    const info = (await owner.req('GET', `/api/bots/${id}`)).body;
-    expect(info).toMatchObject({ description: 'Бот умеет всё', about: 'Коротко о боте' });
-
-    await talk('/setcommands');
-    await talk('@edit_bot');
-    expect((await talk('start - Начать\nBAD LINE')).text).toMatch(/Не получилось разобрать строку «BAD LINE»/);
-    expect((await talk('start - Начать работу\nhelp - Справка\n/Echo — Повторить')).text).toMatch(/обновлён \(3\)/);
-    expect(await ok(token, 'getMyCommands')).toEqual([
-      { command: 'start', description: 'Начать работу' },
-      { command: 'help', description: 'Справка' },
-      { command: 'echo', description: 'Повторить' },
-    ]);
-    expect((await owner.req('GET', `/api/bots/${id}`)).body.commands).toHaveLength(3);
-    await talk('/setcommands');
-    await talk('@edit_bot');
-    await talk('/empty');
-    expect(await ok(token, 'getMyCommands')).toEqual([]);
-
-    // the picture is a photo sent to the bot father
-    await talk('/setuserpic');
-    await talk('@edit_bot');
+    // the picture: a photo the owner uploaded
     const form = multipart({}, [{ name: 'file', filename: 'ava.png', type: 'image/png', data: await png() }]);
     const up = await app.inject({ method: 'POST', url: '/api/files', payload: form.payload, headers: { ...form.headers, cookie: owner.cookie } });
     const fileId = JSON.parse(up.body).id as string;
-    const before = await lastId(owner, chat);
-    expect((await owner.req('POST', `/api/chats/${chat}/messages`, { text: '', fileIds: [fileId] })).status).toBe(200);
-    expect((await reply(owner, chat, fatherId, before))[0].text).toMatch(/Аватар бота обновлён/);
+    expect((await patch({ avatarFileId: fileId })).body.user.avatarFileId).toBe(fileId);
     expect((await owner.req('GET', `/api/users/${id}`)).body.avatarFileId).toBe(fileId);
+    expect((await patch({ avatarFileId: null })).body.user.avatarFileId).toBeNull();
+    // somebody else's file is refused
+    const other = await register('mgr_other_photo');
+    const form2 = multipart({}, [{ name: 'file', filename: 'o.png', type: 'image/png', data: await png('#aa3355') }]);
+    const up2 = await app.inject({ method: 'POST', url: '/api/files', payload: form2.payload, headers: { ...form2.headers, cookie: other.cookie } });
+    expect((await patch({ avatarFileId: JSON.parse(up2.body).id })).status).toBeGreaterThanOrEqual(400);
   });
 
-  it('deletes a bot only after the phrase, and the ТК do not come back', async () => {
-    const { owner, token, id } = await makeBot('doomed_bot');
-    const before = (await owner.req('GET', '/api/bank')).body.balance;
-    const fatherId = await botUserId(owner, 'BotFather');
-    const chat = await chatWithBot(owner, fatherId);
-    const talk = async (text: string) => {
-      const after = await lastId(owner, chat);
-      await say(owner, chat, text);
-      return (await reply(owner, chat, fatherId, after))[0];
-    };
-    // somebody wrote to the bot: that chat vanishes with it
-    const guest = await register('doomed_guest');
-    const guestChat = await chatWithBot(guest, id);
-    await say(guest, guestChat, 'привет');
-
-    await talk('/deletebot');
-    expect((await talk('@doomed_bot')).text).toMatch(/Удаление необратимо.*20 ТК/s);
-    expect((await talk('нет, не надо')).text).toMatch(/не удалён/);
-    expect((await api(token, 'getMe')).status).toBe(200);
-
-    await talk('/deletebot');
-    await talk('@doomed_bot');
-    expect((await talk('Да, я полностью уверен.')).text).toMatch(/удалён/);
+  it('shows the token to the owner and the admin only, and revokes it', async () => {
+    const { owner, id, token } = await makeBot('tok_bot');
+    const stranger = await register('mgr_stranger');
+    const a = await admin();
+    expect((await owner.req('GET', `/api/mybots/${id}`)).body.token).toBe(token);
+    expect((await a.req('GET', `/api/mybots/${id}`)).body.token).toBe(token);
+    for (const r of [await stranger.req('GET', `/api/mybots/${id}`), await stranger.req('PATCH', `/api/mybots/${id}`, { name: 'X' }), await stranger.req('DELETE', `/api/mybots/${id}`), await stranger.req('POST', `/api/mybots/${id}/revoke`)]) {
+      expect(r.status).toBe(403);
+    }
+    const revoked = await owner.req('POST', `/api/mybots/${id}/revoke`);
+    expect(revoked.body.token).not.toBe(token);
     expect((await api(token, 'getMe')).status).toBe(401);
-    expect((await owner.req('GET', '/api/resolve/doomed_bot')).status).toBe(404);
-    expect((await guest.req('GET', `/api/chats/${guestChat}`)).status).toBe(404);
-    expect((await owner.req('GET', '/api/bank')).body.balance).toBe(before);
-    // the name is free again
-    const again = createBot(getUserRow(owner.id)!, 'Again', 'doomed_bot');
-    expect(again.user.id).not.toBe(id);
+    await ok(revoked.body.token, 'getMe');
+  });
+
+  it('is run by the admin too: name, username, picture and delete', async () => {
+    const { owner, id, token } = await makeBot('adm2_bot');
+    const a = await admin();
+    expect((await a.req('PATCH', `/api/mybots/${id}`, { name: 'Админ поменял', username: 'adm2_changed_bot' })).body.user).toMatchObject({ firstName: 'Админ поменял', username: 'adm2_changed_bot' });
+    // the till is the owner's choice: the admin cannot switch it
+    expect((await a.req('PATCH', `/api/mybots/${id}`, { wallet: 'owner' })).status).toBe(403);
+    expect((await a.req('DELETE', `/api/mybots/${id}`)).status).toBe(200);
+    expect((await api(token, 'getMe')).status).toBe(401);
+    expect((await owner.req('GET', '/api/mybots')).body.bots).toHaveLength(0);
+  });
+
+  it('has a till: the owner chooses whose money it is, withdraws and reads the book', async () => {
+    const { owner, id, token } = await makeBot('till_bot');
+    const customer = await register('till_customer');
+    await fund(customer, 100);
+    const chat = await chatWithBot(customer, id);
+    await say(customer, chat, '/start');
+    const msg = await ok(token, 'sendInvoice', { chat_id: customer.id, title: 'Кофе', amount: 40 });
+    await customer.req('POST', `/api/invoices/${msg.invoice.invoice_id}/pay`);
+
+    let bot = (await owner.req('GET', `/api/mybots/${id}`)).body;
+    expect(bot).toMatchObject({ wallet: 'bot', walletBalance: 40, ownBalance: 40, paidInvoices: 1, earned: 40 });
+    const ledger = (await owner.req('GET', `/api/mybots/${id}/ledger`)).body;
+    expect(ledger.items[0]).toMatchObject({ type: 'payment', amount: 40, user: { id: customer.id } });
+
+    const before = (await owner.req('GET', '/api/bank')).body.balance;
+    expect((await owner.req('POST', `/api/mybots/${id}/withdraw`, { amount: 15 })).body).toMatchObject({ withdrawn: 15 });
+    expect((await owner.req('POST', `/api/mybots/${id}/withdraw`, {})).body.withdrawn).toBe(25);
+    expect((await owner.req('GET', '/api/bank')).body.balance).toBe(before + 40);
+    expect((await owner.req('POST', `/api/mybots/${id}/withdraw`, {})).status).toBe(400);
+    expect((await owner.req('GET', `/api/mybots/${id}/ledger`)).body.items.map((x: any) => x.type)).toEqual(['withdraw', 'withdraw', 'payment']);
+
+    // the owner's balance as the till
+    bot = (await owner.req('PATCH', `/api/mybots/${id}`, { wallet: 'owner' })).body;
+    expect(bot).toMatchObject({ wallet: 'owner', walletBalance: before + 40 });
+    expect(await ok(token, 'getMyBalance')).toMatchObject({ wallet: 'owner', balance: before + 40 });
+    expect((await owner.req('PATCH', `/api/mybots/${id}`, { wallet: 'bot' })).body.wallet).toBe('bot');
+  });
+
+  it('deletes a bot: the token dies, the till goes to the owner, the price does not come back', async () => {
+    const { owner, id, token } = await makeBot('gone_bot');
+    const customer = await register('gone_customer');
+    await fund(customer, 100);
+    const chat = await chatWithBot(customer, id);
+    await say(customer, chat, '/start');
+    const msg = await ok(token, 'sendInvoice', { chat_id: customer.id, title: 'Кофе', amount: 30 });
+    await customer.req('POST', `/api/invoices/${msg.invoice.invoice_id}/pay`);
+    const before = (await owner.req('GET', '/api/bank')).body.balance;
+    expect((await owner.req('DELETE', `/api/mybots/${id}`)).status).toBe(200);
+    expect((await owner.req('GET', '/api/bank')).body.balance).toBe(before + 30);
+    expect((await api(token, 'getMe')).status).toBe(401);
+    expect((await owner.req('GET', `/api/mybots/${id}`)).status).toBe(404);
+    expect((await owner.req('GET', '/api/resolve/gone_bot')).status).toBe(404);
   });
 });
 
@@ -976,8 +934,6 @@ describe('groups, channels and blocking', () => {
     expect((await updates(token)).map((u) => u.message.text)).toEqual(['/start', `/start@${username}`, `эй @${username}, ты тут?`, 'ответ боту']);
 
     // privacy mode off: everything is heard (but never what bots say)
-    const fatherId = await botUserId(boss, 'BotFather');
-    void fatherId;
     const { setBotPrivacy } = await import('../src/bots/manage.js');
     const { getBot } = await import('../src/bots/store.js');
     setBotPrivacy(getBot(id)!, false);
@@ -1103,7 +1059,7 @@ describe('admin and rules', () => {
     const list = (await a.req('GET', '/api/admin/bots')).body;
     const mine = list.find((b: any) => b.user.id === id);
     expect(mine).toMatchObject({ builtin: null, owner: { id: owner.id }, commands: 0, webhook: false });
-    expect(list.filter((b: any) => b.builtin).map((b: any) => b.builtin).sort()).toEqual(['botfather', 'premiumbot', 'testbot']);
+    expect(list.filter((b: any) => b.builtin).map((b: any) => b.builtin).sort()).toEqual(['premiumbot', 'testbot']);
     expect((await owner.req('GET', '/api/admin/bots')).status).toBe(403);
     expect((await a.req('DELETE', `/api/admin/bots/${id}`)).status).toBe(200);
     expect((await api(token, 'getMe')).status).toBe(401);

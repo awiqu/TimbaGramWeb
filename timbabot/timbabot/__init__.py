@@ -72,7 +72,7 @@ def _entities(entities):
 
 class TimbaBot:
     """
-    A bot. ``token`` comes from @BotFather. It always works with TimbaGram at https://timgram.ru.
+    A bot. ``token`` is on the page of the bot in Settings → Расширенные настройки → Боты. It always works with TimbaGram at https://timgram.ru.
 
     ``parse_mode`` — ``None`` (TimbaGram's own markup: ``**bold**``, ``__italic__``, ``~~strike~~``, ``\\`code\\```,
     ``||spoiler||``, ``[text](url)``), ``"HTML"``, ``"Markdown"`` or ``"MarkdownV2"`` — is the default of every send.
@@ -100,7 +100,7 @@ class TimbaBot:
         **kwargs,
     ):
         if validate_token and (not isinstance(token, str) or ":" not in token or re.search(r"\s", token)):
-            raise ValueError("Token must look like 123456:SECRET and have no spaces: ask @BotFather for it")
+            raise ValueError("Token must look like 123456:SECRET and have no spaces: copy it from the bot's page in Settings")
         self.token = token
         self.parse_mode = parse_mode
         self.threaded = threaded
@@ -892,7 +892,7 @@ class TimbaBot:
 
     def get_my_balance(self) -> types.Balance:
         """
-        What is in the bot's till: its own account, or the owner's balance when the owner chose that in @BotFather
+        What is in the bot's till: its own account, or the owner's balance when the owner chose that on the bot's page
         (``/setwallet``); ``wallet`` says which.
         """
         return types.Balance.de_json(self._call("getMyBalance"))

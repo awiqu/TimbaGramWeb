@@ -1,7 +1,7 @@
 import type { BotRow } from './store.js';
 
 /**
- * @BotFather and @testbot run inside the server. They get the very same updates as any bot (see updates.ts)
+ * @testbot and @PremiumBot run inside the server. They get the very same updates as any bot (see updates.ts)
  * and answer through the Bot API methods (see api.ts) — only the way to the bot is shorter.
  */
 export interface BuiltinUpdate {

@@ -37,7 +37,7 @@ export interface UserRow {
   phone: string | null;
   premium_until: number | null;
   badge_id: number | null;
-  /** a bot made in @BotFather (see bots/) */
+  /** a bot made by a person (see bots/) */
   is_bot: number;
 }
 
@@ -157,7 +157,7 @@ export function isBlockedBy(ownerId: number, viewerId: number): boolean {
 
 /** May `actor` add `target` to a group? (privacy "groupInvites" and blocks; the global admin always may) */
 export function canInviteUser(actor: UserRow, target: UserRow): boolean {
-  // a bot's owner decides in @BotFather whether it may be added to groups (even the admin cannot override that)
+  // a bot's owner decides whether it may be added to groups (even the admin cannot override that)
   if (target.is_bot) return !!db.prepare('SELECT 1 FROM bots WHERE user_id = ? AND can_join_groups = 1').get(target.id);
   if (actor.username.toLowerCase() === ADMIN_USERNAME) return true;
   if (isBlockedBy(target.id, actor.id)) return false;

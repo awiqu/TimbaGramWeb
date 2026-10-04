@@ -31,11 +31,19 @@ export function PremiumStar({ size = 18, className }: { size?: number | string; 
 }
 
 /** The badge after a name; nothing for everybody else. */
+/** The badges next to names are one and a half times bigger than the text they stand by. */
+const BADGE_SCALE = 1.5;
+const scaled = (size: number | string) => {
+  if (typeof size === 'number') return size * BADGE_SCALE;
+  const m = /^([\d.]+)(\D*)$/.exec(size);
+  return m ? `${+(Number(m[1]) * BADGE_SCALE).toFixed(3)}${m[2]}` : size;
+};
+
 export function PremiumBadge({ user, size = 16 }: { user: { premium?: boolean } | null | undefined; size?: number | string }) {
   if (!user?.premium) return null;
   return (
     <span className="premium-badge" title={t.premium.title}>
-      <PremiumStar size={size} />
+      <PremiumStar size={scaled(size)} />
     </span>
   );
 }

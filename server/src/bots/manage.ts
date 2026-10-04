@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import {
   ADMIN_USERNAME,
-  BOTFATHER_USERNAME,
   BOT_ABOUT_MAX,
   BOT_COMMANDS_MAX,
   BOT_COMMAND_DESC_MAX,
@@ -15,6 +14,7 @@ import {
   USERNAME_RE,
   isBotUsername,
   type BotCommandDTO,
+  type BotUsernameCheck,
 } from '@timba/shared';
 import sharp from 'sharp';
 import { payForBot } from '../bank/bank.js';
@@ -29,7 +29,7 @@ import { dropPoller } from './updates.js';
 import { type BotRow, getBot, getBuiltinBot, newToken } from './store.js';
 import { botSettings, withdraw } from './wallet.js';
 
-/** Making, changing and deleting bots (what @BotFather does, and what the admin panel may do). */
+/** Making, changing and deleting bots (what a person does in Settings → Расширенные настройки → Боты, and what the admin panel may do). */
 
 const notBot = (code: string, message = code) => new HttpError(400, code, message);
 
@@ -40,14 +40,14 @@ const notBot = (code: string, message = code) => new HttpError(400, code, messag
  */
 export function createBot(owner: UserRow, name: string, username: string): { bot: BotRow; user: UserRow; token: string; price: number } {
   const title = name.trim();
-  if (!title || title.length > BOT_NAME_MAX) throw notBot('name_invalid');
-  if (!USERNAME_RE.test(username)) throw notBot('username_invalid');
-  if (!isBotUsername(username)) throw notBot('username_not_bot');
+  if (!title || title.length > BOT_NAME_MAX) throw notBot('name_invalid', txt.bots.nameBad);
+  if (!USERNAME_RE.test(username)) throw notBot('username_invalid', txt.bots.usernameBad);
+  if (!isBotUsername(username)) throw notBot('username_not_bot', txt.bots.usernameNoBot);
   if (username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(username)) throw conflict(txt.errors.usernameTaken, 'username_taken');
   const settings = botSettings();
   if (!settings.createEnabled) throw notBot('creation_off', txt.bots.creationOff);
   const owned = (db.prepare('SELECT COUNT(*) c FROM bots WHERE owner_id = ?').get(owner.id) as { c: number }).c;
-  if (owned >= settings.maxPerUser) throw notBot('bot_limit');
+  if (owned >= settings.maxPerUser) throw notBot('bot_limit', txt.bots.botLimit(settings.maxPerUser));
 
   const t = now();
   let price = 0;
@@ -104,9 +104,26 @@ export function announceBot(userId: number) {
   toAll(EV.botUpdate, { userId });
 }
 
+/** Can this username be a bot's? (`exceptUserId`: the bot that already has it) */
+export function checkBotUsername(username: string, exceptUserId?: number): BotUsernameCheck {
+  if (!USERNAME_RE.test(username)) return 'invalid';
+  if (!isBotUsername(username)) return 'not_bot';
+  if (username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(username, undefined, exceptUserId)) return 'taken';
+  return 'ok';
+}
+
+export function setBotUsername(bot: BotRow, username: string) {
+  const r = checkBotUsername(username, bot.user_id);
+  if (r === 'invalid') throw badRequest(txt.bots.usernameBad, 'username_invalid');
+  if (r === 'not_bot') throw badRequest(txt.bots.usernameNoBot, 'username_not_bot');
+  if (r === 'taken') throw conflict(txt.errors.usernameTaken, 'username_taken');
+  db.prepare('UPDATE users SET username = ? WHERE id = ?').run(username, bot.user_id);
+  announceBot(bot.user_id);
+}
+
 export function setBotName(bot: BotRow, name: string) {
   const n = name.trim();
-  if (!n || n.length > BOT_NAME_MAX) throw badRequest(txt.bots.newBotNameBad);
+  if (!n || n.length > BOT_NAME_MAX) throw badRequest(txt.bots.nameBad);
   db.prepare('UPDATE users SET first_name = ? WHERE id = ?').run(n, bot.user_id);
   announceBot(bot.user_id);
 }
@@ -175,7 +192,7 @@ export function checkCommands(list: { command: unknown; description: unknown }[]
   return out;
 }
 
-/** The list a person writes for @BotFather: a command, a dash and a description on every line. */
+/** A list of commands written as text: a command, a dash and a description on every line. */
 export function parseCommandLines(text: string): { commands: BotCommandDTO[] } | { line: string; why: CommandsError } {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   const list: { command: string; description: string; line: string }[] = [];
@@ -198,15 +215,6 @@ export function parseCommandLines(text: string): { commands: BotCommandDTO[] } |
 // ---------- the built-in bots ----------
 
 const AVATARS: Record<string, string> = {
-  botfather: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6bb7ff"/><stop offset="1" stop-color="#2b63e0"/></linearGradient></defs>
-    <rect width="512" height="512" fill="url(#g)"/>
-    <line x1="256" y1="100" x2="256" y2="150" stroke="#fff" stroke-width="14" stroke-linecap="round"/><circle cx="256" cy="88" r="20" fill="#fff"/>
-    <rect x="86" y="215" width="28" height="80" rx="14" fill="#fff"/><rect x="398" y="215" width="28" height="80" rx="14" fill="#fff"/>
-    <rect x="122" y="150" width="268" height="212" rx="56" fill="#fff"/>
-    <circle cx="206" cy="238" r="27" fill="#2b63e0"/><circle cx="306" cy="238" r="27" fill="#2b63e0"/>
-    <rect x="200" y="298" width="112" height="22" rx="11" fill="#2b63e0"/>
-    <path d="M178 408 h156 l-14 52 h-128 z" fill="#fff" opacity=".9"/></svg>`,
   premiumbot: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffc24d"/><stop offset="1" stop-color="#ff7a1a"/></linearGradient></defs>
     <rect width="512" height="512" fill="url(#g)"/>
@@ -232,7 +240,7 @@ async function makeAvatar(user: UserRow, kind: string) {
 }
 
 interface BuiltinSpec {
-  kind: 'botfather' | 'testbot' | 'premiumbot';
+  kind: 'testbot' | 'premiumbot';
   username: string;
   name: () => string;
   about: () => string;
@@ -242,15 +250,6 @@ interface BuiltinSpec {
 }
 
 const BUILTIN: BuiltinSpec[] = [
-  {
-    kind: 'botfather',
-    username: BOTFATHER_USERNAME,
-    name: () => txt.bots.botfatherName,
-    about: () => txt.bots.botfatherAbout,
-    description: () => txt.bots.botfatherDescription,
-    commands: () => txt.bots.botfatherCommands,
-    canJoinGroups: false,
-  },
   {
     kind: 'testbot',
     username: TESTBOT_USERNAME,
@@ -272,11 +271,15 @@ const BUILTIN: BuiltinSpec[] = [
 ];
 
 /**
- * @BotFather and @testbot exist from the first start. Their texts are taken from the server's strings (so the
+ * @testbot and @PremiumBot exist from the first start. Their texts are taken from the server's strings (so the
  * admin's replacements apply after a restart). A person who already registered such a name keeps it: the
  * bot is not made, and the log says why.
  */
 export async function seedBuiltinBots() {
+  // a built-in bot that no longer exists (@BotFather was replaced by the manager in Settings) goes away with its chats
+  for (const old of db.prepare('SELECT * FROM bots WHERE builtin IS NOT NULL').all() as BotRow[]) {
+    if (!BUILTIN.some((b) => b.kind === old.builtin)) deleteBot(old);
+  }
   for (const spec of BUILTIN) {
     let bot = getBuiltinBot(spec.kind);
     if (!bot) {

@@ -29,6 +29,8 @@ import {
   Dices,
   Pencil,
   Sticker,
+  SlidersHorizontal,
+  Bot,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -71,6 +73,7 @@ import { applyLabels, clientLabelDefaults, currentLabels } from '../lib/labels';
 import type { LabelsDTO } from '@timba/shared';
 import { t } from '../strings';
 import { StickerPackEditor, StickersSettings } from './Stickers';
+import { BotCreate, BotPage, BotsHome } from './BotManager';
 
 /**
  * The settings screens. On a phone one of them fills the column; on a computer they take the whole window:
@@ -105,6 +108,10 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
     support: t.support.button,
     supportNew: t.tickets.new,
     supportTicket: t.tickets.ticketTitle(ticketId ?? 0),
+    advanced: t.settings.advanced,
+    bots: t.bots.mgr.title,
+    botNew: t.bots.mgr.newTitle,
+    bot: t.bots.mgr.rowBots,
   };
   const grouped = view === 'settings' || view === 'appearance';
   if (pane === 'menu') {
@@ -177,6 +184,10 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
         {view === 'supportNew' && <SupportNew />}
         {view === 'supportTicket' && <SupportTicket />}
         {view === 'supportNotifications' && <NotificationList kind="support" />}
+        {view === 'advanced' && <AdvancedSettings />}
+        {view === 'bots' && <BotsHome />}
+        {view === 'botNew' && <BotCreate />}
+        {view === 'bot' && <BotPageView />}
       </div>
     </>
   );
@@ -221,6 +232,28 @@ function Row({
       {!danger && <ChevronRight size={18} className="ios-chevron" />}
     </button>
   );
+}
+
+/** «Расширенные настройки»: what is for people who build things (the bots). */
+function AdvancedSettings() {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    get<{ bots: unknown[] }>('/api/mybots').then((r) => setCount(r.bots.length)).catch(() => {});
+  }, []);
+  return (
+    <>
+      <div className="bm-advanced-hint">{t.bots.mgr.advancedHint}</div>
+      <Group>
+        <Row icon={<Bot size={19} />} color="linear-gradient(135deg, #3aa0ff, #2b63e0)" label={t.bots.mgr.rowBots} value={count ? String(count) : undefined} to="bots" />
+      </Group>
+    </>
+  );
+}
+
+function BotPageView() {
+  const id = useStore((s) => s.botManageId);
+  if (!id) return null;
+  return <BotPage id={id} onGone={() => ui.setSidebar('bots')} />;
 }
 
 function SettingsHome() {
@@ -310,6 +343,7 @@ function SettingsHome() {
           badge={unreadTickets}
           to="support"
         />
+        <Row icon={<SlidersHorizontal size={18} />} color="#636366" label={t.settings.advanced} to="advanced" />
         <Row icon={<Info size={18} />} color="#5856d6" label={t.settings.about} to="about" />
         {me.isAdmin && (
           <Row icon={<ShieldAlert size={18} />} color="#af52de" label={t.settings.adminPanel} badge={adminBadge} onClick={() => ui.openAdmin()} />

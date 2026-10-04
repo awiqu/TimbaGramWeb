@@ -18,7 +18,7 @@ export interface UserDTO {
   premium: boolean;
   /** the admin's special badge: a small picture left of the name; null = none */
   badge: BadgeDTO | null;
-  /** a bot (made in @BotFather): the «БОТ» label instead of last seen, no calls and no ТК */
+  /** a bot (made in the settings): the «БОТ» label instead of last seen, no calls and no ТК */
   isBot?: boolean;
 }
 
@@ -289,7 +289,7 @@ export interface BotInfoDTO {
   canJoinGroups: boolean;
   /** in groups the bot sees only commands, replies and mentions */
   privacyMode: boolean;
-  /** @BotFather and @testbot run inside the server */
+  /** @testbot and @PremiumBot run inside the server */
   builtin: boolean;
 }
 
@@ -316,9 +316,60 @@ export interface InvoicePayResult {
   balance: number;
 }
 
+/** A bot as its owner (or the admin) sees it in the bot manager. */
+export interface MyBotDTO {
+  user: UserDTO;
+  owner: UserDTO | null;
+  builtin: string | null;
+  description: string;
+  about: string;
+  commands: BotCommandDTO[];
+  canJoinGroups: boolean;
+  privacyMode: boolean;
+  wallet: BotWallet;
+  /** what is in the till: the bot's own account or the owner's balance; -1 never runs out */
+  walletBalance: number;
+  /** the bot's own account */
+  ownBalance: number;
+  paidInvoices: number;
+  earned: number;
+  /** switched off by the admin */
+  paymentsEnabled: boolean;
+  disabled: boolean;
+  createdAt: number;
+}
+
+/** The page of one bot: the token is shown only here, to the owner and the admin. */
+export interface MyBotDetailDTO extends MyBotDTO {
+  token: string | null;
+  webhook: boolean;
+  /** updates waiting for the bot */
+  pending: number;
+}
+
+export interface MyBotsDTO {
+  bots: MyBotDTO[];
+  /** ТК a new bot costs */
+  price: number;
+  max: number;
+  createEnabled: boolean;
+}
+
+export type BotUsernameCheck = 'ok' | 'invalid' | 'not_bot' | 'taken';
+
+export interface BotLedgerItem {
+  id: number;
+  type: 'payment' | 'refund' | 'payout' | 'withdraw' | 'deposit';
+  /** + in, − out */
+  amount: number;
+  createdAt: number;
+  user: UserDTO | null;
+  message: string;
+}
+
 /** What admin sets for every bot (admin panel → Боты). */
 export interface BotSettingsDTO {
-  /** @BotFather lets people create bots */
+  /** people may create bots */
   createEnabled: boolean;
   maxPerUser: number;
   /** invoices and payouts of bots work at all */
@@ -330,7 +381,7 @@ export interface BotSettingsDTO {
   invoiceTtlHours: number;
 }
 
-/** A bot's till as the owner sees it in @BotFather. */
+/** A bot's till as the owner sees it. */
 export interface BotWalletInfo {
   wallet: BotWallet;
   /** -1: the account never runs out */
@@ -992,7 +1043,7 @@ export type BankOpKind =
   | 'casino'
   /** a multiplayer game on ТК (duel, dice): the stake or the win */
   | 'pvp'
-  /** creating a bot in @BotFather */
+  /** creating a bot */
   | 'bot'
   /** the weekly bonus of ТимбаГрам Премиум */
   | 'premium_bonus'
@@ -1096,7 +1147,7 @@ export interface BankSettings {
   startBalance: number;
   jokePrice: number;
   aiPrice: number;
-  /** ТК for creating a bot in @BotFather (not returned when it is deleted) */
+  /** ТК for creating a bot (not returned when it is deleted) */
   botPrice: number;
 }
 

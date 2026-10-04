@@ -302,11 +302,11 @@ export const txt = {
   },
 
   /**
-   * Боты. Тексты @BotFather и @testbot — их можно менять в админ-панели («Надписи»), как и остальные.
+   * Боты. Тексты встроенных ботов — их можно менять в админ-панели («Надписи»), как и остальные.
    * В тексте можно использовать разметку сообщений: **жирный**, `код`. Токен бота выводится в `...`.
    */
   bots: {
-    usernameReserved: 'Имена, оканчивающиеся на «bot», принадлежат только ботам: их создаёт @BotFather',
+    usernameReserved: 'Имена, оканчивающиеся на «bot», принадлежат только ботам: их создают в Настройках → Расширенные настройки → Боты',
     noCalls: 'Боту нельзя позвонить',
     noTransfers: 'Бот не принимает переводы ТК',
     deletedByAdmin: 'Бот удалён администратором',
@@ -346,200 +346,31 @@ export const txt = {
     nothingToWithdraw: 'В кассе бота пусто',
 
     // подписи, которые бот показывает о себе
-    botfatherName: 'BotFather',
-    botfatherAbout: 'Создаёт ботов и управляет ими',
-    botfatherDescription:
-      'BotFather — главный бот ТимбаГрама. Он создаёт новых ботов и помогает настроить их: имя, описание, аватар, команды, токен.',
     testbotName: 'Тестовый бот',
     testbotAbout: 'Делает опросы из текста',
     testbotDescription:
       'Я делаю опросы из текста. Пришлите сообщение: первая строка — вопрос, каждая следующая — вариант ответа. Я отправлю опрос обратно.',
 
     /** команды в меню слева от поля ввода: «команда - описание» */
-    botfatherCommands: [
-      'newbot - создать нового бота',
-      'mybots - ваши боты и их настройки',
-      'setname - изменить имя бота',
-      'setdescription - изменить описание бота',
-      'setabouttext - изменить текст «О боте»',
-      'setuserpic - изменить аватар бота',
-      'setcommands - изменить список команд',
-      'deletebot - удалить бота',
-      'token - показать токен бота',
-      'revoke - выпустить новый токен',
-      'setjoingroups - можно ли добавлять бота в группы',
-      'setprivacy - режим приватности в группах',
-      'wallet - касса бота: баланс, вывод, история',
-      'setwallet - чья касса: бота или ваша',
-      'cancel - отменить текущую команду',
-      'help - справка',
-    ].join('\n'),
     testbotCommands: ['start - как пользоваться', 'settings - анонимность и несколько ответов', 'help - справка'].join('\n'),
 
-    // ---------- @BotFather ----------
-    fatherHelp: (price: number) =>
-      `Привет! Я @BotFather — главный бот ТимбаГрама. С моей помощью можно создавать своих ботов и управлять ими.\n\n` +
-      `/newbot — создать нового бота (стоит ${price} ТК, при удалении бота деньги не возвращаются)\n` +
-      `/mybots — список ваших ботов и их настройки\n\n` +
-      `**Редактирование бота**\n` +
-      `/setname — изменить имя\n` +
-      `/setdescription — изменить описание («Что умеет этот бот?»)\n` +
-      `/setabouttext — изменить текст «О боте»\n` +
-      `/setuserpic — изменить аватар\n` +
-      `/setcommands — изменить команды (меню слева от поля ввода)\n` +
-      `/deletebot — удалить бота\n\n` +
-      `**Настройки бота**\n` +
-      `/token — показать токен для Bot API\n` +
-      `/revoke — отозвать токен и выпустить новый\n` +
-      `/setjoingroups — можно ли добавлять бота в группы\n` +
-      `/setprivacy — режим приватности в группах\n\n` +
-      `**Деньги бота**\n` +
-      `/wallet — касса бота: баланс, вывод на ваш счёт, история\n` +
-      `/setwallet — чьи деньги в кассе: у бота свой счёт или бот работает с вашим балансом\n\n` +
-      `/cancel — отменить текущую команду`,
-    fatherUnknown: 'Не понял вас. Список команд — /help',
-    fatherCancelled: 'Команда отменена. Ответ не нужен.',
-    fatherNoBots: 'У вас пока нет ботов. Создайте первого командой /newbot.',
-    fatherChooseBot: 'Выберите бота.',
-    fatherBotNotFound: 'Такого бота среди ваших нет. Выберите бота кнопкой или отправьте /cancel.',
-    fatherBotGone: 'Этого бота уже нет.',
-
-    newBotLimit: (max: number) => `У вас уже ${max} ботов — это максимум. Удалите ненужного командой /deletebot.`,
-    newBotNoMoney: (price: number, balance: number | string) =>
-      `Недостаточно ТК: бот стоит ${price} ТК, а на вашем счёте ${balance}. Пополнить счёт можно в «Настройки → ТимбаКоины». Когда монет хватит, отправьте /newbot снова.`,
-    newBotStart: (price: number, balance: number | string) =>
-      `Хорошо, создаём нового бота. Он стоит ${price} ТК, а при удалении бота деньги не возвращаются. У вас на счёте ${balance} ТК.\n\n` +
-      `Как назовём бота? Это имя увидят все (до 64 символов).`,
-    newBotNameBad: 'Имя не подходит: нужно от 1 до 64 символов. Попробуйте ещё раз.',
-    newBotAskUsername:
-      `Отлично. Теперь придумайте username для бота. Он должен оканчиваться на «bot», например TetrisBot или tetris_bot. ` +
-      `Допустимы латинские буквы, цифры и _ (от 3 до 32 символов, начинается с буквы).`,
-    newBotUsernameBad: 'Username не подходит: латинские буквы, цифры и _, от 3 до 32 символов, начинается с буквы. Попробуйте ещё раз.',
-    newBotUsernameNoBot: 'Username бота должен оканчиваться на «bot». Попробуйте ещё раз.',
-    newBotUsernameTaken: 'Этот username уже занят. Придумайте другой.',
-    newBotConfirm: (name: string, username: string, price: number) =>
-      `Создать бота «${name}» (@${username})?\n\nСпишем ${price} ТК. Деньги не вернутся, даже если вы потом удалите бота.`,
-    newBotConfirmYes: (price: number) => `Создать за ${price} ТК`,
-    newBotConfirmNo: 'Отмена',
-    newBotDone: (username: string, token: string) =>
-      `Готово! Поздравляю с новым ботом: @${username}.\n\n` +
-      `Токен для доступа к HTTP API:\n\`${token}\`\n\n` +
-      `Храните его в секрете: у кого токен — тот управляет ботом. Если токен попал в чужие руки, выпустите новый командой /revoke.\n\n` +
-      `Что дальше: описание (/setdescription), аватар (/setuserpic) и команды (/setcommands). ` +
-      `Писать бота можно на Python: библиотека timbabot повторяет pyTelegramBotAPI, описание Bot API — в README проекта.`,
-    newBotDoneButton: 'Открыть чат с ботом',
-    newBotCancelled: 'Создание бота отменено. Деньги не списаны.',
-    newBotFailed: 'Не получилось создать бота. Деньги не списаны. Попробуйте ещё раз: /newbot',
-
-    askNewName: (username: string) => `Хорошо. Отправьте новое имя для бота @${username}.`,
-    nameDone: 'Готово! Имя бота обновлено.',
-    askDescription: (username: string) =>
-      `Отправьте новое описание для @${username}. Оно показывается в пустом чате с ботом («Что умеет этот бот?»). До 512 символов.\n\n/empty — убрать описание.`,
-    descriptionDone: 'Готово! Описание бота обновлено.',
-    descriptionCleared: 'Готово! Описание бота удалено.',
-    askAbout: (username: string) =>
-      `Отправьте новый текст «О боте» для @${username}. Он показывается в профиле бота. До 120 символов.\n\n/empty — убрать текст.`,
-    aboutDone: 'Готово! Текст «О боте» обновлён.',
-    aboutCleared: 'Готово! Текст «О боте» удалён.',
-    askUserpic: (username: string) => `Отправьте фото для аватара @${username}.`,
-    userpicNeedPhoto: 'Нужна фотография. Отправьте её как фото или отправьте /cancel.',
-    userpicDone: 'Готово! Аватар бота обновлён.',
-    askCommands: (username: string) =>
-      `Отправьте список команд для @${username} одним сообщением — по команде на строке, в формате «команда - описание». Например:\n\n` +
-      `start - Начать работу\nhelp - Справка\n\n/empty — убрать все команды.`,
-    commandsBad: (line: string, why: string) => `Не получилось разобрать строку «${line}»: ${why}. Отправьте список ещё раз или /cancel.`,
+    // ---------- управление ботами (Настройки → Расширенные настройки → Боты) ----------
+    nameBad: 'Имя не подходит: нужно от 1 до 64 символов',
+    usernameBad: 'Username: латинские буквы, цифры и _, от 3 до 32 символов, начинается с буквы',
+    usernameNoBot: 'Username бота должен оканчиваться на «bot»',
+    botLimit: (max: number) => `У вас уже ${max} ботов — это максимум. Удалите ненужного.`,
+    botNotYours: 'Это не ваш бот',
+    botBuiltinReadonly: 'Встроенного бота нельзя изменить',
     commandsWhyFormat: 'нужен формат «команда - описание»',
     commandsWhyName: 'в названии команды допустимы строчные латинские буквы, цифры и _ (до 32 символов)',
     commandsWhyDescription: 'описание — от 1 до 256 символов',
     commandsWhyTooMany: 'команд больше 100',
     commandsWhyDuplicate: 'такая команда уже есть в списке',
-    commandsDone: (n: number) => `Готово! Список команд обновлён (${n}). Они появились в меню слева от поля ввода.`,
-    commandsCleared: 'Готово! Команды бота удалены.',
-    askDeleteConfirm: (username: string, price: number) =>
-      `Вы выбрали @${username}. Удаление необратимо: бот, его токен и переписки пропадут, а ${price} ТК за создание не вернутся. Деньги из кассы бота перейдут на ваш баланс.\n\n` +
-      `Если вы полностью уверены, отправьте фразу: Да, я полностью уверен.\n\n/cancel — отмена.`,
-    deleteConfirmPhrase: 'Да, я полностью уверен',
-    deleteDone: (username: string) => `Готово! Бот @${username} удалён.`,
-    deleteWrongPhrase: 'Фраза не совпала, бот не удалён. Отправьте /deletebot, чтобы начать заново.',
-    tokenShow: (username: string, token: string) => `Токен для @${username}:\n\`${token}\``,
-    tokenRevoked: (username: string, token: string) =>
-      `Токен для @${username} отозван. Новый токен:\n\`${token}\`\nСтарый токен больше не работает.`,
-    joinGroupsAsk: (username: string) => `Выберите, можно ли добавлять @${username} в группы.`,
-    // ---------- касса бота в @BotFather ----------
-    walletModeBot: 'Своя касса бота',
-    walletModeOwner: 'Мой баланс',
-    walletMode: (mode: string) => (mode === 'owner' ? 'баланс создателя' : 'своя касса бота'),
-    walletTitle: (username: string, mode: string, balance: number | string, own: number | string, paid: number, earned: number) =>
-      `**Касса @${username}**\n\n` +
-      `Режим: ${txt.bots.walletMode(mode)}\n` +
-      (mode === 'owner'
-        ? `Платежи идут на ваш баланс и возвраты берутся с него. Сейчас у вас ${balance} ТК.\n` +
-          (Number(own) > 0 ? `В кассе самого бота осталось ${own} ТК — их можно вывести.\n` : '')
-        : `Баланс кассы: ${balance} ТК. Платежи приходят в неё, возвраты и выплаты берутся из неё.\n`) +
-      `\nОплаченных счетов: ${paid}, принесли ${earned} ТК.`,
-    walletAsk: (username: string, mode: string) =>
-      `Сейчас у @${username}: ${txt.bots.walletMode(mode)}.\n\n` +
-      `• «Своя касса бота» — у бота свой счёт ТК: платежи пополняют его, возвраты и выплаты берутся с него. Вывести деньги себе можно командой /wallet.\n` +
-      `• «Мой баланс» — все платежи идут на ваш баланс, а возвраты и выплаты берутся с него. Бот видит ваш баланс (getMyBalance) и может тратить его на выплаты, поэтому доверяйте только своему коду.`,
-    walletOwnerDone: 'Готово! Теперь касса бота — ваш баланс.',
-    walletBotDone: 'Готово! У бота своя касса.',
-    btnWalletToggle: (mode: string) => (mode === 'owner' ? 'Перейти на свою кассу бота' : 'Перейти на мой баланс'),
-    btnWalletWithdraw: (sum: number) => `Вывести ${sum} ТК себе`,
-    btnWalletHistory: 'История кассы',
-    walletWithdrawn: (sum: number, balance: number | string) => `Выведено ${sum} ТК на ваш баланс. Теперь у вас ${balance} ТК.`,
-    walletHistoryTitle: (username: string) => `Последние операции кассы @${username}`,
-    walletHistoryEmpty: 'Операций пока нет',
-    walletHistoryLine: (sign: string, amount: number, text: string) => `${sign}${amount} ТК — ${text}`,
-    walletKindPayment: 'оплата',
-    walletKindRefund: 'возврат',
-    walletKindPayout: 'выплата',
-    walletKindWithdraw: 'вывод владельцу',
-    walletKindDeposit: 'пополнение',
-
-    joinGroupsAllow: 'Разрешить',
-    joinGroupsDeny: 'Запретить',
-    joinGroupsAllowedDone: 'Готово! Бота можно добавлять в группы.',
-    joinGroupsDeniedDone: 'Готово! Бота нельзя добавлять в группы.',
-    joinGroupsWas: (username: string, allowed: string) => `@${username}: добавление в группы — ${allowed}.`,
-    joinGroupsOn: 'разрешено',
-    joinGroupsOff: 'запрещено',
-    privacyAsk: (username: string, state: string) =>
-      `Режим приватности для @${username}: ${state}.\n\nКогда он включён, в группах бот видит только команды, ответы на свои сообщения и упоминания. ` +
-      `Когда выключен — все сообщения (но бот-администратор видит их всегда).`,
-    privacyOn: 'включён',
-    privacyOff: 'выключен',
-    privacyEnable: 'Включить',
-    privacyDisable: 'Выключить',
-    privacyEnabledDone: 'Готово! Режим приватности включён.',
-    privacyDisabledDone: 'Готово! Режим приватности выключен.',
-
-    // меню /mybots (кнопки под сообщением)
-    myBotsTitle: 'Вот ваши боты. Выберите, чтобы настроить:',
-    botMenu: (username: string, name: string, date: string) =>
-      `Вот он: @${username}\nИмя: ${name}\nСоздан: ${date}\n\nЧто сделать с ботом?`,
-    btnToken: 'Токен API',
-    btnEditName: 'Изменить имя',
-    btnEditDescription: 'Изменить описание',
-    btnEditAbout: 'Изменить «О боте»',
-    btnEditPic: 'Изменить аватар',
-    btnEditCommands: 'Изменить команды',
-    btnSettings: 'Настройки бота',
-    btnWallet: '💰 Касса',
-    btnDelete: 'Удалить бота',
-    btnBack: '« Назад',
-    btnBackToList: '« К списку ботов',
-    btnRevoke: 'Отозвать токен',
-    btnPrivacy: (state: string) => `Приватность в группах: ${state}`,
-    btnJoinGroups: (state: string) => `Добавление в группы: ${state}`,
-    btnStateOn: 'вкл',
-    btnStateOff: 'выкл',
-    btnStateYes: 'да',
-    btnStateNo: 'нет',
-    btnDeleteYes: 'Да, я полностью уверен',
-    btnDeleteNo: 'Нет, не удалять',
-    settingsTitle: (username: string) => `Настройки @${username}`,
-    deleteAsk: (username: string, price: number) =>
-      `Удалить @${username}? Бот, его токен и переписки пропадут, а ${price} ТК за создание не вернутся. Деньги из кассы бота перейдут на ваш баланс.`,
+    commandsBad: (line: string, why: string) => `Команда «${line}»: ${why}`,
+    descriptionTooLong: (max: number) => `Описание слишком длинное: до ${max} символов`,
+    aboutTooLong: (max: number) => `Текст «О боте» слишком длинный: до ${max} символов`,
+    notEnoughToCreate: (price: number, balance: number | string) => `Недостаточно ТК: бот стоит ${price} ТК, а на счёте ${balance}`,
+    walletOwnerOnly: 'Выбрать кассу может создатель бота',
 
     // ---------- @testbot ----------
     testHelp:

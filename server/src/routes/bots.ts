@@ -98,7 +98,7 @@ export default async function botRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/api/admin/bots/:id', { preHandler: requireAdmin }, async (req) => {
     const bot = getBot(intParam(req.params.id));
     if (!bot) throw notFound();
-    // @BotFather and @testbot are part of the messenger
+    // the built-in bots are part of the messenger
     if (bot.builtin) throw notFound(txt.bots.builtinKept);
     deleteBot(bot);
     return { ok: true };

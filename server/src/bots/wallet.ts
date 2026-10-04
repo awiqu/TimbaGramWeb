@@ -29,7 +29,7 @@ import { type BotRow, getBot } from './store.js';
 
 /**
  * The tills of bots and their invoices. A bot has an account like any user (it starts empty); the owner may
- * decide in @BotFather that the owner's own balance is the till instead (wallet_owner = 1): payments then go
+ * decide in the bot's settings that the owner's own balance is the till instead (wallet_owner = 1): payments then go
  * to it and refunds and payouts are taken from it. Every money move writes a row in the bank's history and
  * one in the bot's own book (bot_ledger).
  */

@@ -19,6 +19,7 @@ import { HttpError } from './errors.js';
 import adminRoutes from './routes/admin.js';
 import botApiRoutes from './routes/botapi.js';
 import botRoutes from './routes/bots.js';
+import myBotRoutes from './routes/mybots.js';
 import bankRoutes from './routes/bank.js';
 import callRoutes from './routes/calls.js';
 import supportRoutes from './routes/support.js';
@@ -116,6 +117,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(notificationRoutes);
   await app.register(stickerRoutes);
   await app.register(botRoutes);
+  await app.register(myBotRoutes);
   await app.register(botApiRoutes);
   await app.register(pvpRoutes);
   startPvpTimer();

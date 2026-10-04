@@ -49,7 +49,11 @@ export type SidebarView =
   | 'pvpMatch'
   | 'support'
   | 'supportNew'
-  | 'supportTicket';
+  | 'supportTicket'
+  | 'advanced'
+  | 'bots'
+  | 'botNew'
+  | 'bot';
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
 export type AdminTab =
   | 'stats'
@@ -115,6 +119,8 @@ interface State {
   folderTab: number | 'all';
   /** the support ticket shown in the 'supportTicket' view */
   supportTicketId: number | null;
+  /** the bot whose page is open in the bot manager */
+  botManageId: number | null;
   info: InfoTarget | null;
   adminOpen: boolean;
   adminTarget: AdminTarget;
@@ -181,6 +187,7 @@ export const useStore = create<State>(() => ({
   sidebar: 'chats',
   folderTab: loadFolderTab(),
   supportTicketId: null,
+  botManageId: null,
   info: null,
   adminOpen: false,
   adminTarget: {},
@@ -237,6 +244,7 @@ export function resetSession() {
     pendingJump: null,
     sidebar: 'chats',
     supportTicketId: null,
+    botManageId: null,
     info: null,
     adminOpen: false,
     botInfo: {},

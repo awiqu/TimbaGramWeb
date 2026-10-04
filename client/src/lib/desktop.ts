@@ -27,6 +27,9 @@ export const PARENT_VIEW: Partial<Record<SidebarView, SidebarView>> = {
   stickerPack: 'stickers',
   pvp: 'games',
   pvpMatch: 'pvp',
+  bots: 'advanced',
+  botNew: 'bots',
+  bot: 'bots',
 };
 
 /** The row of the settings menu a screen belongs to */

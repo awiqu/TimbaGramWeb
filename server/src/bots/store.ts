@@ -6,9 +6,9 @@ import { type UserRow, getUserRow } from '../serialize.js';
 /** A bot's own settings (the bot itself is a row of "users" with is_bot = 1). */
 export interface BotRow {
   user_id: number;
-  /** who made it in @BotFather; null for the built-in ones */
+  /** who made it; null for the built-in ones */
   owner_id: number | null;
-  /** 'botfather' / 'testbot': runs inside the server, has no token */
+  /** 'testbot' / 'premiumbot': runs inside the server, has no token */
   builtin: string | null;
   token: string | null;
   description: string;

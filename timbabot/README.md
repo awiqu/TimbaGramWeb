@@ -6,8 +6,8 @@ Python-библиотека для ботов **ТимбаГрам**. Повто
 pip install ./timbabot          # из корня проекта
 ```
 
-1. Откройте в мессенджере **@BotFather**, отправьте `/newbot` (20 ТК, при удалении бота деньги не возвращаются) и получите токен.
-2. Команды для меню слева от поля ввода: `/setcommands` в BotFather или `bot.set_my_commands(...)`.
+1. На timgram.ru откройте Настройки → **Расширенные настройки** → **Боты** → «Создать бота» (20 ТК, при удалении бота деньги не возвращаются). Токен — на странице бота.
+2. Команды для меню слева от поля ввода: редактор команд на странице бота или `bot.set_my_commands(...)`.
 
 ```python
 from timbabot import TimbaBot, types
@@ -34,7 +34,7 @@ bot.infinity_polling()
 - Обработчики: `message_handler(commands, regexp, func, content_types, chat_types, …)`, `edited_message_handler`, `channel_post_handler`, `callback_query_handler`, `poll_handler`, `poll_answer_handler`, `my_chat_member_handler`, `chat_member_handler`, `message_reaction_handler`; `register_next_step_handler`, `register_for_reply`, middleware (`middleware_handler`, `BaseMiddleware`), состояния (`StatesGroup`, `set_state`, `retrieve_data`), свои фильтры (`SimpleCustomFilter`, `AdvancedCustomFilter`), `CallbackData`.
 - Отправка: текст, фото, документы, аудио, видео, анимации, голосовые, видеосообщения, альбомы, стикеры, **опросы** (`send_poll`, `stop_poll`), **чек-листы** (`send_checklist`, `edit_message_checklist`), **реакции** (`set_message_reaction`), правка, удаление, пересылка, копирование, закрепление, `send_chat_action`.
 - Файлы можно передавать по `file_id`, по URL, как `bytes`, файловый объект, `types.InputFile` или кортеж `("имя.png", bytes)`.
-- **ТК:** `send_invoice` (счёт с кнопкой «Оплатить»; когда его оплатят, придёт сообщение с `content_type == "successful_payment"`), `get_invoice`, `cancel_invoice`, `refund_payment`, `get_my_balance`, `get_user_balance`, `send_coins` (выплата из кассы бота), `get_my_transactions`. Касса бота — его собственный счёт; в @BotFather командой `/setwallet` её можно заменить на баланс создателя.
+- **ТК:** `send_invoice` (счёт с кнопкой «Оплатить»; когда его оплатят, придёт сообщение с `content_type == "successful_payment"`), `get_invoice`, `cancel_invoice`, `refund_payment`, `get_my_balance`, `get_user_balance`, `send_coins` (выплата из кассы бота), `get_my_transactions`. Касса бота — его собственный счёт; на странице бота в менеджере её можно заменить на баланс создателя.
 - Управление группами и каналами: участники, права, бан, ссылки-приглашения, название и описание.
 - `get_updates`/`polling`/`infinity_polling` и вебхуки (`set_webhook`, `run_webhook`).
 - Ошибки сервера — `timbabot.ApiTelegramException` (`error_code`, `description`); `429` библиотека переждёт сама.

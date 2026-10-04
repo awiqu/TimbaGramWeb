@@ -416,6 +416,31 @@ export const adminBotSettingsSchema = z.object({
   invoiceTtlHours: z.number().int().min(1).max(24 * 365).optional(),
 });
 
+export const botCommandSchema = z.object({
+  command: z.string().min(1).max(33),
+  description: z.string().min(1).max(256),
+});
+
+export const createBotSchema = z.object({
+  name: z.string().trim().min(1, 'Введите имя бота').max(64, 'Имя бота — до 64 символов'),
+  username: z.string().trim().min(1, 'Введите username'),
+});
+
+/** Changes of a bot made in the manager; a missing field stays as it is. */
+export const myBotPatchSchema = z.object({
+  name: z.string().trim().min(1).max(64).optional(),
+  username: z.string().trim().min(1).optional(),
+  description: z.string().max(512).optional(),
+  about: z.string().max(120).optional(),
+  commands: z.array(botCommandSchema).max(100).optional(),
+  canJoinGroups: z.boolean().optional(),
+  privacyMode: z.boolean().optional(),
+  wallet: z.enum(['bot', 'owner']).optional(),
+  avatarFileId: z.string().min(1).nullable().optional(),
+});
+
+export const botWithdrawSchema = z.object({ amount: z.number().int().min(1).max(100_000_000).optional() });
+
 export const adminBotPatchSchema = z.object({
   disabled: z.boolean().optional(),
   paymentsEnabled: z.boolean().optional(),

@@ -1,7 +1,7 @@
 """A tiny shop paid in ТК: an invoice, the payment, a refund and a prize from the bot's till.
 
-The money of the bot is its till (@BotFather → /wallet): payments arrive there, refunds and payouts leave it.
-In /setwallet you may make the till your own balance instead.
+The money of the bot is its till (Настройки → Расширенные настройки → Боты → страница бота): payments arrive there, refunds and payouts leave it.
+On the same page you may make the till your own balance instead.
 
     python examples/shop_bot.py 123456:TOKEN
 """

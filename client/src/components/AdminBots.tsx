@@ -1,11 +1,13 @@
 import type { AdminBotDTO, BotSettingsDTO } from '@timba/shared';
-import { Ban, KeyRound, Trash2 } from 'lucide-react';
+import { Settings2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { del, get, patch, post, put } from '../lib/api';
+import { useNavigate } from 'react-router-dom';
+import { get, put } from '../lib/api';
 import { fullName, viewerDate } from '../lib/format';
 import { toast, toastError, ui } from '../store';
 import { t } from '../strings';
-import { Avatar, Confirm, Spinner, Toggle } from './ui';
+import { Avatar, Spinner, Toggle } from './ui';
+import { BotManageModal } from './BotManager';
 import { UserName } from './UserName';
 
 const digits = (v: string) => v.replace(/\D/g, '').slice(0, 9);
@@ -97,22 +99,19 @@ function SettingsCard() {
 
 /** Admin panel → «Боты»: every bot with its owner; the ones people made can be deleted or lose their token. */
 export default function AdminBots() {
+  const navigate = useNavigate();
   const [bots, setBots] = useState<AdminBotDTO[] | null>(null);
-  const [confirm, setConfirm] = useState<{ kind: 'delete' | 'revoke'; bot: AdminBotDTO } | null>(null);
+  const [manage, setManage] = useState<number | null>(null);
+  const openChat = (username: string) => {
+    ui.setAdminOpen(false);
+    ui.setSidebar('chats');
+    navigate(`/u/${username}`);
+  };
 
   const load = () => get<AdminBotDTO[]>('/api/admin/bots').then(setBots).catch(toastError);
   useEffect(() => {
     void load();
   }, []);
-
-  async function changeBot(b: AdminBotDTO, body: { disabled?: boolean; paymentsEnabled?: boolean }) {
-    try {
-      const r = await patch<AdminBotDTO>(`/api/admin/bots/${b.user.id}`, body);
-      setBots((list) => list?.map((x) => (x.user.id === r.user.id ? r : x)) ?? null);
-    } catch (e) {
-      toastError(e);
-    }
-  }
 
   if (!bots) return <Spinner />;
   return (
@@ -120,26 +119,18 @@ export default function AdminBots() {
       <SettingsCard />
       <p className="muted-text">{t.bots.adminHint}</p>
       {bots.length === 0 && <div className="muted-text">{t.bots.adminEmpty}</div>}
-      {bots.map((b) => (
-        <div key={b.user.id} className="admin-card admin-bot">
-          <Avatar id={b.user.id} name={fullName(b.user)} fileId={b.user.avatarFileId} size={44} />
+      {bots.map((b, i) => (
+        <div key={b.user.id} className="admin-card admin-bot bm-rise" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
+          <Avatar id={b.user.id} name={fullName(b.user)} fileId={b.user.avatarFileId} size={48} onClick={() => openChat(b.user.username)} />
           <div className="admin-bot-main">
-            <b>
+            <button className="admin-bot-name" onClick={() => openChat(b.user.username)} title={t.bots.mgr.openChat}>
               <UserName user={b.user} botTag={false} />
-            </b>
+            </button>
             <div className="muted-text small">
               @{b.user.username} · {viewerDate(b.createdAt)}
             </div>
             <div className="muted-text small">
-              {b.builtin ? (
-                t.bots.adminBuiltin
-              ) : b.owner ? (
-                <button className="link-btn" onClick={() => ui.openAdmin({ tab: 'users' })}>
-                  {t.bots.adminOwner(`@${b.owner.username}`)}
-                </button>
-              ) : (
-                t.bots.adminOwner('—')
-              )}
+              {b.builtin ? t.bots.adminBuiltin : t.bots.adminOwner(b.owner ? `@${b.owner.username}` : '—')}
               {' · '}
               {t.bots.adminCommands(b.commands)}
               {b.webhook ? ` · ${t.bots.adminWebhook}` : ''}
@@ -154,48 +145,18 @@ export default function AdminBots() {
             )}
           </div>
           {!b.builtin && (
-            <div className="admin-bot-actions">
-              <label className="admin-bot-toggle" title={t.bots.adminPayments}>
-                <small>{t.bots.adminPayments}</small>
-                <Toggle checked={b.paymentsEnabled} onChange={(on) => void changeBot(b, { paymentsEnabled: on })} />
-              </label>
-              <button
-                className={`icon-btn${b.disabled ? ' danger' : ''}`}
-                title={b.disabled ? t.bots.adminUnfreeze : `${t.bots.adminFreeze}. ${t.bots.adminFreezeHint}`}
-                onClick={() => void changeBot(b, { disabled: !b.disabled })}
-              >
-                <Ban size={20} />
-              </button>
-              <button className="icon-btn" title={t.bots.adminRevoke} onClick={() => setConfirm({ kind: 'revoke', bot: b })}>
-                <KeyRound size={20} />
-              </button>
-              <button className="icon-btn danger" title={t.bots.adminDelete} onClick={() => setConfirm({ kind: 'delete', bot: b })}>
-                <Trash2 size={20} />
-              </button>
-            </div>
+            <button className="btn small" onClick={() => setManage(b.user.id)}>
+              <Settings2 size={16} /> {t.bots.mgr.manage}
+            </button>
           )}
         </div>
       ))}
-      {confirm && (
-        <Confirm
-          title={confirm.kind === 'delete' ? t.bots.adminDeleteTitle(`@${confirm.bot.user.username}`) : t.bots.adminRevoke}
-          text={confirm.kind === 'delete' ? t.bots.adminDeleteText : undefined}
-          confirmLabel={confirm.kind === 'delete' ? t.bots.adminDelete : t.bots.adminRevoke}
-          danger
-          onClose={() => setConfirm(null)}
-          onConfirm={async () => {
-            try {
-              if (confirm.kind === 'delete') {
-                await del(`/api/admin/bots/${confirm.bot.user.id}`);
-                toast(t.bots.adminDeleted);
-              } else {
-                await post(`/api/admin/bots/${confirm.bot.user.id}/revoke`);
-                toast(t.bots.adminRevoked);
-              }
-              void load();
-            } catch (e) {
-              toastError(e);
-            }
+      {manage !== null && (
+        <BotManageModal
+          id={manage}
+          onClose={() => {
+            setManage(null);
+            void load();
           }}
         />
       )}
