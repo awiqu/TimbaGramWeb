@@ -17,6 +17,9 @@ RUN npm run build -w client && npm prune --omit=dev
 # ---------- runtime ----------
 FROM node:24-bookworm-slim
 WORKDIR /app
+
+# ffmpeg: videos are probed, get a preview frame and are made quick to start (FFMPEG=off turns it off)
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \

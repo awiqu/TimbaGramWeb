@@ -14,6 +14,7 @@ import { type FileRow, type UserRow, fileDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
 import { uploadLimitMb } from '../premium.js';
 import { txt } from '../strings.js';
+import { queueVideo } from './video.js';
 
 const PHOTO_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg']);
@@ -111,6 +112,7 @@ export async function saveUpload(req: FastifyRequest, user: UserRow) {
     `INSERT INTO files (id, uploader_id, kind, path, thumb_path, mime, size, name, width, height, duration, waveform, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, user.id, kind, rel, thumbRel, mime, size, name, width, height, duration, waveform, now());
+  if (kind === 'video') queueVideo(id);
   return fileDTO(db.prepare('SELECT * FROM files WHERE id = ?').get(id) as FileRow);
 }
 

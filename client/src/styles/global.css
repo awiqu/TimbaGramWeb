@@ -10855,3 +10855,72 @@ button.sticker-cell:active:not(:disabled) {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ================= collage of many pictures, "send as file" switch ================= */
+.media-grid.n5,
+.media-grid.n6,
+.media-grid.n7,
+.media-grid.n8,
+.media-grid.n9,
+.media-grid.n10 {
+  grid-template-columns: repeat(6, 1fr);
+}
+.media-grid.n5 .media-cell,
+.media-grid.n6 .media-cell,
+.media-grid.n7 .media-cell,
+.media-grid.n8 .media-cell,
+.media-grid.n9 .media-cell,
+.media-grid.n10 .media-cell {
+  grid-column: span 2;
+}
+/* the first ones are bigger: two in a row (5, 8) or one across the whole width (7, 10) */
+.media-grid.n5 .media-cell:nth-child(-n + 2),
+.media-grid.n8 .media-cell:nth-child(-n + 2) {
+  grid-column: span 3;
+}
+.media-grid.n7 .media-cell:first-child,
+.media-grid.n10 .media-cell:first-child {
+  grid-column: span 6;
+  aspect-ratio: 2;
+}
+
+.att-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 10px 0;
+}
+.att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 11px;
+  border-radius: 17px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: var(--fill);
+  transition: background 0.2s, color 0.2s, transform 0.25s var(--spring);
+}
+.att-chip:active {
+  transform: scale(0.95);
+}
+.att-chip.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.att-badge {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}

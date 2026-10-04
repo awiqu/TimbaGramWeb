@@ -21,6 +21,8 @@ import {
   Quote,
   Reply,
   Send,
+  LayoutGrid,
+  Rows3,
   Smile,
   Strikethrough,
   X,
@@ -100,6 +102,8 @@ export default function Composer({
   const me = useStore((s) => s.me)!;
   const [text, setText] = useState('');
   const [atts, setAtts] = useState<Attachment[]>([]);
+  /** several photos and videos: one message with a collage (true) or one message each */
+  const [grouped, setGrouped] = useState(true);
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null);
   const [editingPhoto, setEditingPhoto] = useState<Attachment | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
@@ -317,11 +321,11 @@ export default function Composer({
         toast(t.composer.fileTooLarge(file.name, maxMb), 'error');
         continue;
       }
-      const media = !asFile && isMediaFile(file);
+      const media = isMediaFile(file);
       list.push({
         key: `${Date.now()}-${Math.random()}`,
         file,
-        asFile: !media,
+        asFile: asFile || !media,
         preview: media ? URL.createObjectURL(file) : null,
         progress: 0,
         result: null,
@@ -342,7 +346,7 @@ export default function Composer({
     const next: Attachment = {
       key: `${Date.now()}-${Math.random()}`,
       file,
-      asFile: false,
+      asFile: a.asFile,
       preview: URL.createObjectURL(file),
       progress: 0,
       result: null,
@@ -357,6 +361,24 @@ export default function Composer({
     a.upload?.abort();
     if (a.preview) URL.revokeObjectURL(a.preview);
     setAtts((list) => list.filter((x) => x.key !== a.key));
+  }
+
+  /** photos and videos can go as ordinary files too: the original, untouched */
+  const mediaAtts = atts.filter((a) => a.preview);
+  const noCompress = mediaAtts.length > 0 && mediaAtts.every((a) => a.asFile);
+
+  function setNoCompress(on: boolean) {
+    const redo: Attachment[] = [];
+    const next = atts.map((a) => {
+      if (!a.preview || a.asFile === on) return a;
+      a.upload?.abort();
+      const fresh: Attachment = { ...a, key: `${Date.now()}-${Math.random()}`, asFile: on, progress: 0, result: null, error: null, upload: null };
+      redo.push(fresh);
+      return fresh;
+    });
+    setAtts(next);
+    // the same pictures go up again, in the other form
+    redo.forEach((a) => void startUpload(a));
   }
 
   const uploading = atts.some((a) => !a.result && !a.error);
@@ -389,18 +411,23 @@ export default function Composer({
     }
 
     const fileIds = readyAtts.map((a) => a.result!.id);
+    // a collage is one message; otherwise every picture goes in a message of its own (the caption with the first)
+    const groups = grouped || fileIds.length < 2 ? [fileIds] : fileIds.map((id) => [id]);
     const replyTo = reply;
     if (opts.sendAt) {
       try {
-        await post(`/api/chats/${chat.id}/scheduled`, {
-          text: body,
-          replyToId: replyTo?.id ?? null,
-          fileIds,
-          silent: !!opts.silent,
-          sendAt: opts.sendAt,
-        });
+        for (const [i, ids] of groups.entries()) {
+          await post(`/api/chats/${chat.id}/scheduled`, {
+            text: i === 0 ? body : '',
+            replyToId: i === 0 ? (replyTo?.id ?? null) : null,
+            fileIds: ids,
+            silent: !!opts.silent,
+            sendAt: opts.sendAt,
+          });
+        }
         setText('');
         setAtts([]);
+        setGrouped(true);
         onCancelReply();
         toast(t.schedule.done);
       } catch (e) {
@@ -442,26 +469,39 @@ export default function Composer({
     }
     setText('');
     setAtts([]);
+    setGrouped(true);
     onCancelReply();
     onSent();
+    let sent = 0;
     try {
-      const m = await post<MessageDTO>(`/api/chats/${chat.id}/messages`, {
-        text: body,
-        replyToId: replyTo?.id ?? null,
-        fileIds,
-        clientId,
-        threadId: threadId ?? null,
-        silent: !!opts.silent,
-      });
-      addMessage(m, { fromSelf: true });
+      for (const [i, ids] of groups.entries()) {
+        let id = clientId;
+        if (i > 0) {
+          id = `c${Date.now()}-${++pendingSeq}`;
+          rememberOwnClientId(id);
+        }
+        const m = await post<MessageDTO>(`/api/chats/${chat.id}/messages`, {
+          text: i === 0 ? body : '',
+          replyToId: i === 0 ? (replyTo?.id ?? null) : null,
+          fileIds: ids,
+          clientId: id,
+          threadId: threadId ?? null,
+          silent: !!opts.silent,
+        });
+        sent++;
+        addMessage(m, { fromSelf: true });
+      }
       // slow mode starts counting for members
       const elevated = chat.me.role === 'owner' || chat.me.role === 'admin' || me.isAdmin;
       if (!threadId && chat.type === 'group' && chat.slowMode && !elevated) {
         patchChat(chat.id, { me: { ...chat.me, slowModeUntil: Date.now() + chat.slowMode * 1000 } });
       }
     } catch (e) {
-      dropPending(chat.id, clientId);
-      setText(body);
+      // only a message that never went out gives its text back
+      if (!sent) {
+        dropPending(chat.id, clientId);
+        setText(body);
+      }
       toastError(e);
     }
   }
@@ -653,6 +693,32 @@ export default function Composer({
 
   return (
     <div className="composer-wrap">
+      {mediaAtts.length > 0 && (
+        <div className="att-bar">
+          <button
+            type="button"
+            className={`att-chip${noCompress ? ' on' : ''}`}
+            onClick={() => setNoCompress(!noCompress)}
+            aria-pressed={noCompress}
+            title={t.composer.noCompressHint}
+          >
+            <FileText size={16} />
+            {t.composer.noCompress}
+          </button>
+          {atts.length > 1 && (
+            <button
+              type="button"
+              className={`att-chip${grouped ? ' on' : ''}`}
+              onClick={() => setGrouped((g) => !g)}
+              aria-pressed={grouped}
+              title={grouped ? t.composer.collageHint : t.composer.separateHint}
+            >
+              {grouped ? <LayoutGrid size={16} /> : <Rows3 size={16} />}
+              {grouped ? t.composer.collage : t.composer.separate}
+            </button>
+          )}
+        </div>
+      )}
       {atts.length > 0 && (
         <div className="att-strip">
           {atts.map((a) => (
@@ -683,6 +749,7 @@ export default function Composer({
               <button className="att-remove" onClick={() => removeAtt(a)} aria-label={t.composer.remove}>
                 <X size={14} />
               </button>
+              {a.preview && a.asFile && <span className="att-badge">{t.composer.originalBadge}</span>}
               {a.preview && /^image\/(jpeg|png|webp)$/.test(a.file.type) && (
                 <button className="att-edit" onClick={() => setEditingPhoto(a)} aria-label={t.editor.open} title={t.editor.open}>
                   <Pencil size={13} />

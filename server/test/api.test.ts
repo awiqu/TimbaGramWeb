@@ -1,10 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { config } from '../src/config.js';
+import { config, uploadsDir } from '../src/config.js';
+import { getFile } from '../src/services/files.js';
+import { ffmpegAvailable, probeVideo, processVideo } from '../src/services/video.js';
 import { PREMIUM_WEEKLY_BONUS } from '@timba/shared';
 import { sendPremiumReminders } from '../src/bank/bank.js';
 import sharp from 'sharp';
@@ -3115,5 +3118,29 @@ describe('file sizes', () => {
     expect(bad).toMatchObject({ kind: 'video', hasThumb: false });
     const html = await upload(a, 'v3.mp4', 'video/mp4', Buffer.from('x'), { poster: 'data:text/html;base64,PGI+' });
     expect(html.hasThumb).toBe(false);
+  });
+
+  it.skipIf(!ffmpegAvailable())('makes an uploaded video light, quick to start and playable everywhere', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-video-'));
+    const src = path.join(dir, 'in.mp4');
+    // a big picture in an old codec, like the worst a phone or a screen recorder can send
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1920x1080:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '2', '-c:v', 'mpeg4', '-q:v', '2', '-c:a', 'libmp3lame', src]);
+    const a = await register('sz_ffmpeg');
+    const v = await upload(a, 'clip.mov', 'video/quicktime', fs.readFileSync(src));
+    expect(v).toMatchObject({ kind: 'video', hasThumb: false });
+
+    await processVideo(v.id);
+    const file = getFile(v.id)!;
+    expect(file).toMatchObject({ mime: 'video/mp4', name: 'clip.mp4', width: 1280, height: 720 });
+    expect(file.thumb_path).toBeTruthy();
+    const probe = await probeVideo(path.join(uploadsDir(), file.path));
+    expect(probe).toMatchObject({ vcodec: 'h264', acodec: 'aac', width: 1280, height: 720 });
+    // the index sits before the picture: the video starts without reading it all
+    const head = fs.readFileSync(path.join(uploadsDir(), file.path)).subarray(0, 4096).toString('latin1');
+    expect(head.indexOf('moov')).toBeGreaterThan(-1);
+    expect(head.indexOf('moov')).toBeLessThan(head.indexOf('mdat') === -1 ? Infinity : head.indexOf('mdat'));
+    const served = await get(a, `/api/files/${v.id}`);
+    expect(served.headers['content-type']).toContain('video/mp4');
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

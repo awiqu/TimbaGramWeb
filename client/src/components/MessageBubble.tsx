@@ -183,7 +183,7 @@ export function RichText({ text, highlight }: { text: string; highlight?: string
 export function MediaGrid({ files, onOpen }: { files: FileDTO[]; onOpen: (index: number) => void }) {
   const single = files.length === 1;
   return (
-    <div className={`media-grid n${Math.min(files.length, 4)}${single ? ' single' : ''}`}>
+    <div className={`media-grid n${Math.min(files.length, 10)}${single ? ' single' : ''}`}>
       {files.map((f, i) => {
         const ratio = f.width && f.height ? f.width / f.height : 4 / 3;
         const style = single
