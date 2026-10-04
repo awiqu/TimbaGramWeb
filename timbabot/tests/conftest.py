@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 import timbabot
+from timbabot import apihelper
 
 TOKEN = "123:ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -118,9 +119,15 @@ def server():
     s.stop()
 
 
+@pytest.fixture(autouse=True)
+def fake_address(server, monkeypatch):
+    """The library always talks to timgram.ru; the tests send it to the fake server instead."""
+    monkeypatch.setattr(apihelper, "API_URL", server.url)
+
+
 @pytest.fixture()
 def bot(server):
-    b = timbabot.TimbaBot(TOKEN, base_url=server.url, threaded=False)
+    b = timbabot.TimbaBot(TOKEN, threaded=False)
     yield b
     b.stop_polling()
 

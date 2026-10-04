@@ -236,7 +236,7 @@ def test_middleware_runs_before_handlers(bot):
 
 
 def test_class_middleware_can_cancel_and_sees_errors(server):
-    bot = timbabot.TimbaBot(TOKEN, base_url=server.url, threaded=False, use_class_middlewares=True)
+    bot = timbabot.TimbaBot(TOKEN, threaded=False, use_class_middlewares=True)
     log = []
 
     class Guard(BaseMiddleware):
@@ -327,7 +327,7 @@ def test_states_and_data(bot):
 
 
 def test_threaded_handlers_run_in_worker_threads(server):
-    bot = timbabot.TimbaBot(TOKEN, base_url=server.url, threaded=True, num_threads=2)
+    bot = timbabot.TimbaBot(TOKEN, threaded=True, num_threads=2)
     done = threading.Event()
     names = []
 

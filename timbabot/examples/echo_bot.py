@@ -1,6 +1,5 @@
 """The simplest bot: answers /start and /help, repeats everything else.
 
-    export TIMBAGRAM_URL=https://your-timbagram.example
     python examples/echo_bot.py 123456:TOKEN
 """
 import sys

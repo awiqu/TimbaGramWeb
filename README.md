@@ -177,7 +177,7 @@ npm run typecheck
 
 ## Боты
 
-Как в Telegram: бот — особый пользователь с токеном, который пишет и читает сообщения через **Bot API** (`POST|GET /bot<токен>/<метод>`, ответы `{"ok":true,"result":…}` / `{"ok":false,"error_code":…,"description":…}`). Методы, поля и типы такие же, как в Telegram, поэтому подходят и привычные библиотеки: для Python — готовая [`timbabot`](timbabot/README.md) (повторяет pyTelegramBotAPI).
+Как в Telegram: бот — особый пользователь с токеном, который пишет и читает сообщения через **Bot API** (`POST|GET /bot<токен>/<метод>`, ответы `{"ok":true,"result":…}` / `{"ok":false,"error_code":…,"description":…}`). Методы, поля и типы такие же, как в Telegram, поэтому подходят и привычные библиотеки: для Python — готовая [`timbabot`](timbabot/README.md) (повторяет pyTelegramBotAPI; адрес сервера в ней зашит — всегда https://timgram.ru, настраивать его не нужно).
 
 - **@BotFather** (встроенный) — создание и настройка своих ботов: `/newbot` (имя → username на `bot` → подтверждение), `/mybots`, `/setname`, `/setdescription`, `/setabouttext`, `/setuserpic`, `/setcommands`, `/deletebot`, `/token`, `/revoke`, `/setjoingroups`, `/setprivacy`, `/wallet`, `/setwallet`, `/cancel`, `/help`. **Создать бота стоит 20 ТК; при удалении бота деньги не возвращаются.**
 - **Меню команд** — кнопка «Меню» слева от поля ввода показывает команды бота (`/setcommands` или `setMyCommands`); нажатие отправляет команду сразу. В группах — команды всех ботов группы, повторяющиеся пишутся как `/start@бот`. Подсказки появляются и при вводе `/`.

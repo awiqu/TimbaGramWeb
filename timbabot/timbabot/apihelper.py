@@ -2,8 +2,7 @@
 """
 The HTTP layer: one function that calls a Bot API method and turns errors into exceptions.
 
-The address of the server is ``API_URL`` (the environment variable ``TIMBAGRAM_URL``, ``http://localhost:3000`` by
-default); a bot can have its own with ``TimbaBot(token, base_url="https://…")``. The methods live at
+The bot always talks to TimbaGram at ``API_URL`` (https://timgram.ru): there is no setting for it. The methods live at
 ``<server>/bot<token>/<method>`` and the files at ``<server>/file/bot<token>/<path>``.
 """
 import io
@@ -20,7 +19,8 @@ from . import types
 
 logger = logging.getLogger("timbabot")
 
-API_URL = os.environ.get("TIMBAGRAM_URL", "http://localhost:3000").rstrip("/")
+#: the messenger; the tests of the library point it at a fake server, nothing else should
+API_URL = "https://timgram.ru"
 
 proxy = None
 CONNECT_TIMEOUT = 15
@@ -85,12 +85,12 @@ def _session() -> requests.Session:
     return s
 
 
-def method_url(base_url: Optional[str], token: str, method: str) -> str:
-    return f"{(base_url or API_URL).rstrip('/')}/bot{token}/{method}"
+def method_url(token: str, method: str) -> str:
+    return f"{API_URL.rstrip('/')}/bot{token}/{method}"
 
 
-def file_url(base_url: Optional[str], token: str, file_path: str) -> str:
-    return f"{(base_url or API_URL).rstrip('/')}/file/bot{token}/{file_path}"
+def file_url(token: str, file_path: str) -> str:
+    return f"{API_URL.rstrip('/')}/file/bot{token}/{file_path}"
 
 
 def _encode(value: Any) -> str:
@@ -105,9 +105,9 @@ def _encode(value: Any) -> str:
 
 
 def call(token: str, method: str, params: Optional[Dict[str, Any]] = None, files: Optional[Dict[str, Any]] = None,
-         base_url: Optional[str] = None, timeout: Optional[float] = None) -> Any:
+         timeout: Optional[float] = None) -> Any:
     """Calls a method and returns its ``result``. Raises ``ApiTelegramException`` when the server says no."""
-    url = method_url(base_url, token, method)
+    url = method_url(token, method)
     data = {k: _encode(v) for k, v in (params or {}).items() if v is not None}
     read_timeout = READ_TIMEOUT
     if "timeout" in data:
@@ -173,9 +173,9 @@ def _file_tuple(f):
     return (os.path.basename(name) if isinstance(name, str) else "file"), f
 
 
-def download(token: str, file_path: str, base_url: Optional[str] = None) -> bytes:
+def download(token: str, file_path: str) -> bytes:
     """The content of a file by the ``file_path`` ``get_file`` returned."""
-    response = _session().get(file_url(base_url, token, file_path), timeout=(CONNECT_TIMEOUT, 300))
+    response = _session().get(file_url(token, file_path), timeout=(CONNECT_TIMEOUT, 300))
     if response.status_code != 200:
         try:
             raise ApiTelegramException("download", response, response.json())

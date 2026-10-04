@@ -3,7 +3,7 @@
 ``AsyncTimbaBot`` — the same bot for ``asyncio`` (like ``telebot.async_telebot.AsyncTeleBot``): handlers are
 ``async def`` functions and every API method is awaited::
 
-    bot = AsyncTimbaBot("123456:TOKEN", base_url="https://timbagram.example")
+    bot = AsyncTimbaBot("123456:TOKEN")
 
     @bot.message_handler(commands=["start"])
     async def start(message):
@@ -178,7 +178,7 @@ class AsyncTimbaBot(TimbaBot):
         return await self.send_message(message.chat.id, text, reply_to_message_id=message.message_id, **kwargs)
 
     async def get_file_url(self, file_id: str) -> str:  # type: ignore[override]
-        return apihelper.file_url(self.base_url, self.token, (await self.get_file(file_id)).file_path)
+        return apihelper.file_url(self.token, (await self.get_file(file_id)).file_path)
 
     async def get_me(self) -> types.User:  # type: ignore[override]
         loop = asyncio.get_running_loop()

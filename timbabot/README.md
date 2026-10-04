@@ -4,7 +4,6 @@ Python-библиотека для ботов **ТимбаГрам**. Повто
 
 ```bash
 pip install ./timbabot          # из корня проекта
-export TIMBAGRAM_URL=https://ваш-мессенджер.example   # по умолчанию http://localhost:3000
 ```
 
 1. Откройте в мессенджере **@BotFather**, отправьте `/newbot` (20 ТК, при удалении бота деньги не возвращаются) и получите токен.
@@ -13,7 +12,7 @@ export TIMBAGRAM_URL=https://ваш-мессенджер.example   # по умо
 ```python
 from timbabot import TimbaBot, types
 
-bot = TimbaBot("123456:TOKEN")          # или TimbaBot(token, base_url="https://...")
+bot = TimbaBot("123456:TOKEN")          # бот всегда работает с https://timgram.ru
 
 @bot.message_handler(commands=["start"])
 def start(message):

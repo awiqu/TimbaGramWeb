@@ -4,7 +4,7 @@ timbabot — a Python library for the TimbaGram Bot API, written the way pyTeleg
 
     import timbabot
 
-    bot = timbabot.TimbaBot("123456:TOKEN", base_url="https://timbagram.example")
+    bot = timbabot.TimbaBot("123456:TOKEN")
 
     @bot.message_handler(commands=["start", "help"])
     def send_welcome(message):
@@ -72,8 +72,7 @@ def _entities(entities):
 
 class TimbaBot:
     """
-    A bot. ``token`` comes from @BotFather; ``base_url`` is where TimbaGram runs (the environment variable
-    ``TIMBAGRAM_URL`` is the default).
+    A bot. ``token`` comes from @BotFather. It always works with TimbaGram at https://timgram.ru.
 
     ``parse_mode`` — ``None`` (TimbaGram's own markup: ``**bold**``, ``__italic__``, ``~~strike~~``, ``\\`code\\```,
     ``||spoiler||``, ``[text](url)``), ``"HTML"``, ``"Markdown"`` or ``"MarkdownV2"`` — is the default of every send.
@@ -97,14 +96,12 @@ class TimbaBot:
         disable_notification: Optional[bool] = None,
         protect_content: Optional[bool] = None,
         allow_sending_without_reply: Optional[bool] = None,
-        base_url: Optional[str] = None,
         validate_token: bool = True,
         **kwargs,
     ):
         if validate_token and (not isinstance(token, str) or ":" not in token or re.search(r"\s", token)):
             raise ValueError("Token must look like 123456:SECRET and have no spaces: ask @BotFather for it")
         self.token = token
-        self.base_url = base_url
         self.parse_mode = parse_mode
         self.threaded = threaded
         self.skip_pending = skip_pending
@@ -153,7 +150,7 @@ class TimbaBot:
     # ------------------------------------------------------------------------------------------------------------
 
     def _call(self, method: str, params: Optional[dict] = None, files: Optional[dict] = None, timeout: Optional[float] = None):
-        return apihelper.call(self.token, method, params, files, base_url=self.base_url, timeout=timeout)
+        return apihelper.call(self.token, method, params, files, timeout=timeout)
 
     def _send_params(self, chat_id, parse_mode=None, disable_notification=None, protect_content=None,
                      reply_to_message_id=None, allow_sending_without_reply=None, reply_markup=None,
@@ -1115,10 +1112,10 @@ class TimbaBot:
         return types.File.de_json(self._call("getFile", {"file_id": file_id}))
 
     def get_file_url(self, file_id: str) -> str:
-        return apihelper.file_url(self.base_url, self.token, self.get_file(file_id).file_path)
+        return apihelper.file_url(self.token, self.get_file(file_id).file_path)
 
     def download_file(self, file_path: str) -> bytes:
-        return apihelper.download(self.token, file_path, self.base_url)
+        return apihelper.download(self.token, file_path)
 
     # convenience -----------------------------------------------------------------------------------------------------
 

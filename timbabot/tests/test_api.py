@@ -34,7 +34,7 @@ def test_send_message_encodes_parameters_like_a_form(server, bot):
 
 
 def test_default_parse_mode_and_notification_settings(server):
-    b = timbabot.TimbaBot(TOKEN, base_url=server.url, parse_mode="HTML", disable_notification=True, threaded=False)
+    b = timbabot.TimbaBot(TOKEN, parse_mode="HTML", disable_notification=True, threaded=False)
     server.reply("sendMessage", message_json("x"))
     b.send_message(7, "<b>x</b>")
     assert sent(server).fields["parse_mode"] == "HTML" and sent(server).fields["disable_notification"] == "true"

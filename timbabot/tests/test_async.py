@@ -12,7 +12,7 @@ def run(coro):
 
 
 def test_api_methods_are_awaited(server):
-    bot = AsyncTimbaBot(TOKEN, base_url=server.url)
+    bot = AsyncTimbaBot(TOKEN)
     server.reply("sendMessage", message_json("ok"))
 
     async def go():
@@ -28,7 +28,7 @@ def test_api_methods_are_awaited(server):
 
 
 def test_async_handlers_and_next_step(server):
-    bot = AsyncTimbaBot(TOKEN, base_url=server.url)
+    bot = AsyncTimbaBot(TOKEN)
     server.reply("sendMessage", message_json("ok"))
     seen = []
 
@@ -54,7 +54,7 @@ def test_async_handlers_and_next_step(server):
 
 
 def test_async_polling_stops(server):
-    bot = AsyncTimbaBot(TOKEN, base_url=server.url)
+    bot = AsyncTimbaBot(TOKEN)
     server.reply_once("getUpdates", [{"update_id": 3, "message": message_json("a")}])
     server.reply("getUpdates", [])
     seen = []
