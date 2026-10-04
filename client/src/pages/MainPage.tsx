@@ -15,6 +15,7 @@ import { PvpInvitePopup } from '../components/Pvp';
 import { openMatch } from '../lib/pvp';
 import { Avatar, Modal } from '../components/ui';
 import { get, post } from '../lib/api';
+import { LIST_VIEWS, useDesktop } from '../lib/desktop';
 import { connectSocket, disconnectSocket, setNavigation, useSocketOffline } from '../lib/socket';
 import { chatMembersLabel } from '../lib/format';
 import {
@@ -48,6 +49,10 @@ export default function MainPage() {
   const location = useLocation();
   const info = useStore((s) => s.info);
   const adminOpen = useStore((s) => s.adminOpen);
+  // settings, games and the casino fill the window on a computer: no chat beside them
+  const desktop = useDesktop();
+  const sidebarView = useStore((s) => s.sidebar);
+  const wide = desktop && !LIST_VIEWS.includes(sidebarView);
 
   const threadMatch = matchPath('/c/:chatId/t/:postId', location.pathname);
   const chatMatch = matchPath('/c/:chatId', location.pathname) ?? threadMatch;
@@ -100,6 +105,12 @@ export default function MainPage() {
   useEffect(() => {
     ui.closeInfo();
   }, [chatId]);
+
+  // a chat opened from a settings screen (a profile, a push) brings the list back on a computer
+  useEffect(() => {
+    if (chatId && window.matchMedia('(min-width: 768px)').matches && !LIST_VIEWS.includes(useStore.getState().sidebar)) ui.setSidebar('chats');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatId, location.key]);
 
   // /support/:id from a push about an answer in a support ticket; bare /support (the landing page link) opens the list
   useEffect(() => {
@@ -183,7 +194,7 @@ export default function MainPage() {
       <Banners />
     <div className={`layout${chatId ? ' has-chat' : ''}${info && chatId ? ' has-info' : ''}`}>
       <Sidebar activeChatId={chatId} />
-      <main className="main">
+      {!wide && <main className="main">
         {chatId ? (
           <ChatView key={chatId} chatId={chatId} threadId={threadId} />
         ) : (
@@ -193,8 +204,8 @@ export default function MainPage() {
             </div>
           </div>
         )}
-      </main>
-      {chatId && info && <InfoPanel chatId={chatId} />}
+      </main>}
+      {!wide && chatId && info && <InfoPanel chatId={chatId} />}
       {adminOpen && <AdminPanel />}
       {joinMatch && <JoinModal token={joinMatch.params.token!} />}
       {callMatch && <JoinCallModal token={callMatch.params.token!} />}

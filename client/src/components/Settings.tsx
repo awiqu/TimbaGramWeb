@@ -47,6 +47,7 @@ import {
 } from '../lib/push';
 import { COLOR_THEMES, currentTheme, resolvedTheme } from '../lib/theme';
 import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useIsPremium, useStore } from '../store';
+import { PARENT_VIEW, sectionOf } from '../lib/desktop';
 import { AccountsGroup } from './Accounts';
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
@@ -71,22 +72,14 @@ import type { LabelsDTO } from '@timba/shared';
 import { t } from '../strings';
 import { StickerPackEditor, StickersSettings } from './Stickers';
 
-export default function Settings() {
+/**
+ * The settings screens. On a phone one of them fills the column; on a computer they take the whole window:
+ * the menu stays on the left (`pane="menu"`) and the chosen screen opens on the right (`pane="content"`).
+ */
+export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
   const view = useStore((s) => s.sidebar);
   const ticketId = useStore((s) => s.supportTicketId);
-  const parent: Partial<Record<string, SidebarView>> = {
-    bankTransfer: 'pupsobank',
-    bankAi: 'pupsobank',
-    bankHistory: 'pupsobank',
-    bankNotifications: 'pupsobank',
-    supportNotifications: 'support',
-    supportNew: 'support',
-    supportTicket: 'support',
-    stickerPack: 'stickers',
-    pvp: 'games',
-    pvpMatch: 'pvp',
-  };
-  const back = () => ui.setSidebar(parent[view] ?? 'settings');
+  const back = () => ui.setSidebar(PARENT_VIEW[view] ?? 'settings');
   const titles: Record<string, string> = {
     settings: t.settings.title,
     profile: t.settings.profile,
@@ -114,6 +107,28 @@ export default function Settings() {
     supportTicket: t.tickets.ticketTitle(ticketId ?? 0),
   };
   const grouped = view === 'settings' || view === 'appearance';
+  if (pane === 'menu') {
+    return (
+      <>
+        <div className="side-head settings-top">
+          <span className="side-title">{t.settings.title}</span>
+          <button className="head-pill" onClick={() => ui.setSidebar('profile')}>
+            {t.settings.edit}
+          </button>
+        </div>
+        <div className="side-body scroll grouped">
+          <SettingsHome />
+        </div>
+      </>
+    );
+  }
+  if (pane === 'content' && view === 'settings') {
+    return (
+      <div className="empty-main">
+        <div className="empty-pill">{t.settings.pickSection}</div>
+      </div>
+    );
+  }
   return (
     <>
       {view === 'settings' ? (
@@ -125,9 +140,13 @@ export default function Settings() {
         </div>
       ) : (
         <div className="side-head centered">
-          <button className="icon-btn" onClick={back} aria-label={t.common.back}>
-            <ArrowLeft size={22} />
-          </button>
+          {pane && !PARENT_VIEW[view] ? (
+            <span className="icon-btn" />
+          ) : (
+            <button className="icon-btn" onClick={back} aria-label={t.common.back}>
+              <ArrowLeft size={22} />
+            </button>
+          )}
           <div className="side-title">{titles[view]}</div>
           <span className="icon-btn" />
         </div>
@@ -177,18 +196,22 @@ function Row({
   danger,
   badge,
   valueClass,
+  to,
 }: {
   icon: React.ReactNode;
   color: string;
   label: string;
   value?: string;
-  onClick: () => void;
+  onClick?: () => void;
   danger?: boolean;
   badge?: number;
   valueClass?: string;
+  /** the screen this row opens: the row is marked while that screen (or one inside it) is open */
+  to?: SidebarView;
 }) {
+  const open = useStore((s) => !!to && sectionOf(s.sidebar) === to);
   return (
-    <button className={`ios-row${danger ? ' danger' : ''}`} onClick={onClick}>
+    <button className={`ios-row${danger ? ' danger' : ''}${open ? ' open' : ''}`} onClick={to ? () => ui.setSidebar(to) : onClick}>
       <span className="ios-icon" style={{ background: color }}>
         {icon}
       </span>
@@ -251,7 +274,7 @@ function SettingsHome() {
           label={t.bank.title}
           value={balance !== undefined ? t.bank.coins(balance) : undefined}
           badge={bankUnread}
-          onClick={() => ui.setSidebar('pupsobank')}
+          to="pupsobank"
         />
         <Row
           icon={<PremiumStar size={20} className="on-white" />}
@@ -259,7 +282,7 @@ function SettingsHome() {
           label={t.premium.row}
           value={bonusReady ? t.premium.bonusRow : premium ? t.premium.active : undefined}
           valueClass={bonusReady ? 'prem-bonus-row' : undefined}
-          onClick={() => ui.setSidebar('premium')}
+          to="premium"
         />
       </Group>
       <Group>
@@ -269,15 +292,15 @@ function SettingsHome() {
           icon={<MonitorSmartphone size={18} />}
           color="#ff9500"
           label={t.settings.sessions}
-          onClick={() => ui.setSidebar('sessions')}
+          to="sessions"
         />
-        <Row icon={<FolderOpen size={18} />} color="#32ade6" label={t.folders.title} onClick={() => ui.setSidebar('folders')} />
-        <Row icon={<Sticker size={18} />} color="#3d6fe0" label={t.stickers.title} onClick={() => ui.setSidebar('stickers')} />
+        <Row icon={<FolderOpen size={18} />} color="#32ade6" label={t.folders.title} to="folders" />
+        <Row icon={<Sticker size={18} />} color="#3d6fe0" label={t.stickers.title} to="stickers" />
       </Group>
       <Group>
-        <Row icon={<Bell size={18} />} color="#ff3b30" label={t.settings.notifications} onClick={() => ui.setSidebar('notifications')} />
-        <Row icon={<Lock size={18} />} color="#8e8e93" label={t.privacy.title} onClick={() => ui.setSidebar('privacy')} />
-        <Row icon={<Contrast size={18} />} color="#32ade6" label={t.settings.appearance} onClick={() => ui.setSidebar('appearance')} />
+        <Row icon={<Bell size={18} />} color="#ff3b30" label={t.settings.notifications} to="notifications" />
+        <Row icon={<Lock size={18} />} color="#8e8e93" label={t.privacy.title} to="privacy" />
+        <Row icon={<Contrast size={18} />} color="#32ade6" label={t.settings.appearance} to="appearance" />
       </Group>
       <Group>
         <Row
@@ -285,16 +308,16 @@ function SettingsHome() {
           color="#ff9f0a"
           label={t.support.button}
           badge={unreadTickets}
-          onClick={() => ui.setSidebar('support')}
+          to="support"
         />
-        <Row icon={<Info size={18} />} color="#5856d6" label={t.settings.about} onClick={() => ui.setSidebar('about')} />
+        <Row icon={<Info size={18} />} color="#5856d6" label={t.settings.about} to="about" />
         {me.isAdmin && (
           <Row icon={<ShieldAlert size={18} />} color="#af52de" label={t.settings.adminPanel} badge={adminBadge} onClick={() => ui.openAdmin()} />
         )}
       </Group>
       <Group>
-        <Row icon={<Gamepad2 size={18} />} color="#7b5cff" label={t.games.title} badge={pvpWaiting} onClick={() => ui.setSidebar('games')} />
-        <Row icon={<Dices size={18} />} color="#e0a82e" label={t.casino.title} onClick={() => ui.setSidebar('casino')} />
+        <Row icon={<Gamepad2 size={18} />} color="#7b5cff" label={t.games.title} badge={pvpWaiting} to="games" />
+        <Row icon={<Dices size={18} />} color="#e0a82e" label={t.casino.title} to="casino" />
       </Group>
       <Group>
         <Row icon={<LogOut size={18} />} color="#ff3b30" label={t.settings.logout} danger onClick={() => setConfirmLogout(true)} />

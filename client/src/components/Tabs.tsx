@@ -1,5 +1,6 @@
 import type { CallLogEntry, ChatDTO, SearchResult, UserDTO } from '@timba/shared';
 import {
+  FolderOpen,
   Info,
   Link2,
   MessageCircle,
@@ -21,6 +22,8 @@ import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
 import { startCall, useCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
+import { LIST_VIEWS } from '../lib/desktop';
+import { inFolder } from '../lib/folders';
 import { fullName, lastSeen, timeHM } from '../lib/format';
 import { joinGroupCall, useGroupCall } from '../lib/groupCall';
 import { useNotificationsUnread } from '../lib/notifications';
@@ -50,14 +53,22 @@ export function useSettingsBadge() {
   return bank + support + (isAdmin ? admin : 0) + accounts + games;
 }
 
+/** Long press on "Настройки" switches the account, as in Telegram */
+function useAccountsPress() {
+  const impersonating = useStore((s) => !!s.me?.impersonator);
+  const [accountsMenu, setAccountsMenu] = useState<{ x: number; y: number } | null>(null);
+  const press = useLongPress((x, y) => !impersonating && setAccountsMenu({ x: Math.min(x, window.innerWidth - 250), y: y - 12 }));
+  const menu = accountsMenu && <AccountsMenu x={accountsMenu.x} y={accountsMenu.y} onClose={() => setAccountsMenu(null)} />;
+  return { press, menu };
+}
+
+const countBadge = (n: number) => (n > 99 ? '99+' : n);
+
 export function TabBar() {
   const view = useStore((s) => s.sidebar);
   const unread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length);
   const settingsBadge = useSettingsBadge();
-  const impersonating = useStore((s) => !!s.me?.impersonator);
-  const [accountsMenu, setAccountsMenu] = useState<{ x: number; y: number } | null>(null);
-  // long press on "Настройки" switches the account, as in Telegram
-  const press = useLongPress((x, y) => !impersonating && setAccountsMenu({ x: Math.min(x, window.innerWidth - 250), y: y - 12 }));
+  const { press, menu } = useAccountsPress();
   const tabs: [SidebarView, string, React.ReactNode][] = [
     ['contacts', t.tabs.contacts, <UserRound size={26} key="c" />],
     ['calls', t.tabs.calls, <Phone size={25} key="p" />],
@@ -70,13 +81,75 @@ export function TabBar() {
         <button key={id} className={view === id ? 'on' : ''} onClick={() => ui.setSidebar(id)} {...(id === 'settings' ? press : {})}>
           <span className="tab-icon">
             {icon}
-            {id === 'chats' && unread > 0 && <span className="tab-badge">{unread > 99 ? '99+' : unread}</span>}
-            {id === 'settings' && settingsBadge > 0 && <span className="tab-badge">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
+            {id === 'chats' && unread > 0 && <span className="tab-badge">{countBadge(unread)}</span>}
+            {id === 'settings' && settingsBadge > 0 && <span className="tab-badge">{countBadge(settingsBadge)}</span>}
           </span>
           <span>{label}</span>
         </button>
       ))}
-      {accountsMenu && <AccountsMenu x={accountsMenu.x} y={accountsMenu.y} onClose={() => setAccountsMenu(null)} />}
+      {menu}
+    </nav>
+  );
+}
+
+/** The column on the left of a computer: the folders of the chats, contacts and calls, and the settings below. */
+export function Rail() {
+  const view = useStore((s) => s.sidebar);
+  const chatsMap = useStore((s) => s.chats);
+  const folders = useStore((s) => s.folders);
+  const folderTab = useStore((s) => s.folderTab);
+  const settingsBadge = useSettingsBadge();
+  const { press, menu } = useAccountsPress();
+  const chats = useMemo(() => Object.values(chatsMap).filter((c) => c.me.isMember), [chatsMap]);
+  const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
+  // a folder that was deleted shows as "all"
+  const current = folders.some((f) => f.id === folderTab) ? folderTab : 'all';
+  const items = [
+    { id: 'all' as const, title: t.folders.railAll, icon: <MessageCircle size={26} />, n: unreadIn(chats.filter((c) => !c.archived)) },
+    ...folders.map((f) => ({ id: f.id, title: f.title, icon: <FolderOpen size={26} />, n: unreadIn(chats.filter((c) => inFolder(c, f))) })),
+  ];
+  const badge = (n: number) => n > 0 && <span className="tab-badge">{countBadge(n)}</span>;
+  return (
+    <nav className="rail">
+      <div className="rail-list">
+        {items.map((f) => (
+          <button
+            key={f.id}
+            className={view === 'chats' && current === f.id ? 'on' : ''}
+            onClick={() => {
+              ui.setFolderTab(f.id);
+              ui.setSidebar('chats');
+            }}
+          >
+            <span className="tab-icon">
+              {f.icon}
+              {badge(f.n)}
+            </span>
+            <span className="rail-label">{f.title}</span>
+          </button>
+        ))}
+        <div className="rail-divider" />
+        <button className={view === 'contacts' ? 'on' : ''} onClick={() => ui.setSidebar('contacts')}>
+          <span className="tab-icon">
+            <Users size={26} />
+          </span>
+          <span className="rail-label">{t.tabs.contacts}</span>
+        </button>
+        <button className={view === 'calls' ? 'on' : ''} onClick={() => ui.setSidebar('calls')}>
+          <span className="tab-icon">
+            <Phone size={25} />
+          </span>
+          <span className="rail-label">{t.tabs.calls}</span>
+        </button>
+      </div>
+      <button className={!LIST_VIEWS.includes(view) ? 'on' : ''} onClick={() => ui.setSidebar('settings')} {...press}>
+        <span className="tab-icon">
+          <SettingsIcon size={26} />
+          {badge(settingsBadge)}
+        </span>
+        <span className="rail-label">{t.tabs.settings}</span>
+      </button>
+      {menu}
     </nav>
   );
 }

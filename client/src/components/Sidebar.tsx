@@ -25,6 +25,7 @@ import {
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
+import { LIST_VIEWS, useDesktop } from '../lib/desktop';
 import { chatListTime, fullName, messagePreview } from '../lib/format';
 import { inFolder, sortChats } from '../lib/folders';
 import {
@@ -47,26 +48,46 @@ import { NewCallLinkModal } from './GroupCallScreen';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
-import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, RoundPlus, TabBar } from './Tabs';
+import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, Rail, RoundPlus, TabBar } from './Tabs';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
 import { t } from '../strings';
 import { ChatTitle, UserName } from './UserName';
 
 export default function Sidebar({ activeChatId }: { activeChatId: number | null }) {
   const view = useStore((s) => s.sidebar);
-  const own = ['chats', 'contacts', 'calls', 'newGroup', 'newChannel'];
+  const desktop = useDesktop();
+  // on a computer the settings, the games and the casino take the whole window next to the rail
+  if (desktop && !LIST_VIEWS.includes(view)) {
+    return (
+      <>
+        <Rail />
+        <aside className="sidebar">
+          <Settings pane="menu" />
+        </aside>
+        <section className={`sidebar settings-content${WIDE_VIEWS.includes(view) ? ' wide' : ''}`}>
+          <Settings pane="content" />
+        </section>
+      </>
+    );
+  }
   return (
-    <aside className="sidebar">
-      {view === 'chats' && <ChatsView activeChatId={activeChatId} />}
-      {view === 'contacts' && <ContactsView />}
-      {view === 'calls' && <CallsView />}
-      {view === 'newGroup' && <NewGroup />}
-      {view === 'newChannel' && <NewChannel />}
-      {!own.includes(view) && <Settings />}
-      {ROOT_VIEWS.includes(view) && <TabBar />}
-    </aside>
+    <>
+      {desktop && <Rail />}
+      <aside className="sidebar">
+        {view === 'chats' && <ChatsView activeChatId={activeChatId} />}
+        {view === 'contacts' && <ContactsView />}
+        {view === 'calls' && <CallsView />}
+        {view === 'newGroup' && <NewGroup />}
+        {view === 'newChannel' && <NewChannel />}
+        {!LIST_VIEWS.includes(view) && <Settings />}
+        {!desktop && ROOT_VIEWS.includes(view) && <TabBar />}
+      </aside>
+    </>
   );
 }
+
+/** the screens that need more room than a settings page */
+const WIDE_VIEWS = ['games', 'casino', 'pvp', 'pvpMatch'];
 
 function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const chatsMap = useStore((s) => s.chats);
@@ -79,22 +100,9 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const [fabMenu, setFabMenu] = useState<{ x: number; y: number } | null>(null);
   const [callLink, setCallLink] = useState(false);
   const folders = useStore((s) => s.folders);
-  const [tab, setTabState] = useState<number | 'all'>(() => {
-    try {
-      const v = localStorage.getItem('folderTab');
-      return v && v !== 'all' ? Number(v) : 'all';
-    } catch {
-      return 'all';
-    }
-  });
-  const setTab = (v: number | 'all') => {
-    setTabState(v);
-    try {
-      localStorage.setItem('folderTab', String(v));
-    } catch {
-      /* ignore */
-    }
-  };
+  const desktop = useDesktop();
+  const tab = useStore((s) => s.folderTab);
+  const setTab = ui.setFolderTab;
   const [showArchive, setShowArchive] = useState(false);
   const navigate = useNavigate();
 
@@ -205,7 +213,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         )}
       </div>
 
-      {folders.length > 0 && !searching && !showArchive && (
+      {!desktop && folders.length > 0 && !searching && !showArchive && (
         <div className="folder-tabs">
           {[{ id: 'all' as const, title: t.folders.all, list: chats.filter((c) => !c.archived) }, ...folders.map((f) => ({ id: f.id, title: f.title, list: chats.filter((c) => inFolder(c, f)) }))].map((f) => {
             const n = unreadIn(f.list);

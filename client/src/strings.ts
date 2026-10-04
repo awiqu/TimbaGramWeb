@@ -436,6 +436,7 @@ export const t = {
     title: 'Папки с чатами',
     hint: 'Раскладывайте чаты по вкладкам над списком: например, отдельно работа и личное.',
     all: 'Все чаты',
+    railAll: 'Все',
     mine: 'Мои папки',
     suggested: 'Рекомендуемые',
     create: 'Создать папку',
@@ -683,6 +684,7 @@ export const t = {
 
   settings: {
     title: 'Настройки',
+    pickSection: 'Выберите раздел',
     profile: 'Мой профиль',
     appearance: 'Оформление',
     notifications: 'Уведомления',

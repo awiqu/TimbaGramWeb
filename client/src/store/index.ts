@@ -108,6 +108,8 @@ interface State {
   folders: FolderDTO[];
 
   sidebar: SidebarView;
+  /** the folder shown in the chat list: the tabs above the list on a phone, the rail on a computer */
+  folderTab: number | 'all';
   /** the support ticket shown in the 'supportTicket' view */
   supportTicketId: number | null;
   info: InfoTarget | null;
@@ -134,6 +136,15 @@ function loadDrafts(): Record<string, string> {
   }
 }
 
+function loadFolderTab(): number | 'all' {
+  try {
+    const v = localStorage.getItem('folderTab');
+    return v && v !== 'all' ? Number(v) : 'all';
+  } catch {
+    return 'all';
+  }
+}
+
 const emptyMessages = (): ChatMessages => ({ items: [], hasMore: true, hasNewer: false, loading: false, loaded: false });
 
 export const useStore = create<State>(() => ({
@@ -153,6 +164,7 @@ export const useStore = create<State>(() => ({
   pendingJump: null,
   folders: [],
   sidebar: 'chats',
+  folderTab: loadFolderTab(),
   supportTicketId: null,
   info: null,
   adminOpen: false,
@@ -872,6 +884,14 @@ export function bumpMembers(chatId: number) {
 
 export const ui = {
   setSidebar: (sidebar: SidebarView) => set({ sidebar }),
+  setFolderTab: (folderTab: number | 'all') => {
+    set({ folderTab });
+    try {
+      localStorage.setItem('folderTab', String(folderTab));
+    } catch {
+      /* ignore */
+    }
+  },
   openInfo: (info: InfoTarget) => set({ info }),
   closeInfo: () => set({ info: null }),
   setAdminOpen: (adminOpen: boolean) => set({ adminOpen }),
