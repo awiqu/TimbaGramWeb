@@ -652,6 +652,48 @@ const migrations: string[] = [
     PRIMARY KEY (bot_id, user_id)
   );
   `,
+  // v25: the bots' till. wallet_owner = 1: the owner's balance is the bot's till. The admin may freeze a bot
+  // (disabled) or switch its payments off. bot_invoices are the bills a bot sends (the Bot API's sendInvoice),
+  // bot_ledger is the bot's own book: what came in and went out of its till
+  `
+  ALTER TABLE bots ADD COLUMN wallet_owner INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE bots ADD COLUMN payments_enabled INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE bots ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE bot_invoices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id INTEGER NOT NULL REFERENCES bots(user_id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    chat_id INTEGER REFERENCES chats(id) ON DELETE SET NULL,
+    message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '',
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    fee INTEGER NOT NULL DEFAULT 0,
+    wallet_user_id INTEGER,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    paid_at INTEGER,
+    refunded_at INTEGER
+  );
+  CREATE INDEX idx_bot_invoices_bot ON bot_invoices(bot_id, id);
+  CREATE INDEX idx_bot_invoices_user ON bot_invoices(user_id, status);
+  CREATE INDEX idx_bot_invoices_message ON bot_invoices(message_id);
+
+  CREATE TABLE bot_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id INTEGER NOT NULL REFERENCES bots(user_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    invoice_id INTEGER REFERENCES bot_invoices(id) ON DELETE SET NULL,
+    message TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_bot_ledger ON bot_ledger(bot_id, id);
+  `,
 ];
 
 export function initDb(file: string): DB {

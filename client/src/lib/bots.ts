@@ -109,6 +109,7 @@ export const useButtonPending = (messageId: number, data: string | undefined) =>
 
 /** A tap on a button: a link opens (after the usual question), a text is copied, a callback goes to the bot. */
 export async function pressButton(msg: MessageDTO, btn: InlineButtonDTO) {
+  if (btn.invoiceId) return void set({ payInvoiceId: btn.invoiceId });
   if (btn.url) return askOpen(btn.url);
   if (btn.copyText !== undefined) {
     if (await copyText(btn.copyText)) toast(t.bots.copied);

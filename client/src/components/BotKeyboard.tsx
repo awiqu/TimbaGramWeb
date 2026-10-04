@@ -1,10 +1,10 @@
-import type { ChatDTO, InlineButtonDTO, MessageDTO, UserDTO } from '@timba/shared';
-import { Copy, ExternalLink, Menu, Plus } from 'lucide-react';
-import { useState } from 'react';
+import type { ChatDTO, InlineButtonDTO, InvoiceDTO, InvoicePayResult, MessageDTO, UserDTO } from '@timba/shared';
+import { Coins, Copy, ExternalLink, Menu, Plus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { type MenuCommand, commandText, pressButton, useBotInfo, useButtonPending } from '../lib/bots';
 import { fullName } from '../lib/format';
-import { post } from '../lib/api';
-import { fetchChat, toast, toastError, useStore } from '../store';
+import { get, post } from '../lib/api';
+import { fetchChat, loadBank, setBankBalance, toast, toastError, useStore } from '../store';
 import { t } from '../strings';
 import { Avatar, Modal, Spinner } from './ui';
 
@@ -34,7 +34,7 @@ function InlineButton({ msg, b, disabled }: { msg: MessageDTO; b: InlineButtonDT
       ) : (
         <>
           <span>{b.text}</span>
-          {b.url ? <ExternalLink size={12} className="inline-kb-icon" /> : b.copyText !== undefined ? <Copy size={12} className="inline-kb-icon" /> : null}
+          {b.invoiceId ? <Coins size={14} className="inline-kb-icon" /> : b.url ? <ExternalLink size={12} className="inline-kb-icon" /> : b.copyText !== undefined ? <Copy size={12} className="inline-kb-icon" /> : null}
         </>
       )}
     </button>
@@ -129,6 +129,87 @@ export function BotAlertHost() {
       }
     >
       <p className="bot-alert-text">{text}</p>
+    </Modal>
+  );
+}
+
+/** The window of a bot's invoice: who asks, for what, how much, and «Оплатить». Opens from the button under the message. */
+export function PayInvoiceHost() {
+  const id = useStore((s) => s.payInvoiceId);
+  if (!id) return null;
+  return <PayInvoiceModal id={id} onClose={() => useStore.setState({ payInvoiceId: null })} />;
+}
+
+function PayInvoiceModal({ id, onClose }: { id: number; onClose: () => void }) {
+  const [inv, setInv] = useState<InvoiceDTO | null>(null);
+  const [busy, setBusy] = useState(false);
+  const balance = useStore((s) => s.bank?.balance);
+  useEffect(() => {
+    void loadBank();
+    get<InvoiceDTO>(`/api/invoices/${id}`)
+      .then(setInv)
+      .catch((e) => {
+        toastError(e);
+        onClose();
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  const infinite = balance === -1;
+  const short = inv && balance !== undefined && !infinite && balance < inv.amount;
+  async function pay() {
+    setBusy(true);
+    try {
+      const r = await post<InvoicePayResult>(`/api/invoices/${id}/pay`);
+      setBankBalance(r.balance);
+      toast(t.bots.payDone);
+      onClose();
+    } catch (e) {
+      toastError(e);
+      get<InvoiceDTO>(`/api/invoices/${id}`).then(setInv).catch(() => {});
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={t.bots.payTitle}
+      onClose={onClose}
+      footer={
+        inv?.status === 'pending' ? (
+          <>
+            <button className="btn text" onClick={onClose}>
+              {t.common.cancel}
+            </button>
+            <button className="btn text" disabled={busy || !!short} onClick={() => void pay()}>
+              {busy ? <Spinner size={16} /> : t.bots.payButton(inv.amount)}
+            </button>
+          </>
+        ) : (
+          <button className="btn text" onClick={onClose}>
+            {t.common.close}
+          </button>
+        )
+      }
+    >
+      {!inv ? (
+        <Spinner />
+      ) : (
+        <div className="pay-invoice">
+          <Avatar id={inv.bot.id} name={fullName(inv.bot)} fileId={inv.bot.avatarFileId} size={56} />
+          <small className="muted-text">{t.bots.payFrom(fullName(inv.bot))}</small>
+          <b className="pay-invoice-title">{inv.title}</b>
+          {inv.description && <p className="muted-text">{inv.description}</p>}
+          <div className="pay-invoice-sum">{t.bank.coins(inv.amount)}</div>
+          {inv.status === 'pending' ? (
+            <small className={short ? 'danger-text' : 'muted-text'}>
+              {t.bots.payBalance}: {balance === undefined ? '…' : infinite ? '∞' : t.bank.coins(balance)}
+              {short ? ` — ${t.bots.payNotEnough}` : ''}
+            </small>
+          ) : (
+            <small className="muted-text">{t.bots.payStatus[inv.status] ?? inv.status}</small>
+          )}
+        </div>
+      )}
     </Modal>
   );
 }

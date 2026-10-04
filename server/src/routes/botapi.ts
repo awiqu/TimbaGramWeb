@@ -34,6 +34,7 @@ function fail(reply: FastifyReply, e: BotApiError) {
 function authorize(token: string): BotRow {
   const bot = getBotByToken(token);
   if (!bot) throw new BotApiError(401, 'Unauthorized');
+  if (bot.disabled) throw new BotApiError(403, 'Forbidden: the bot is disabled by the administrator');
   const owner = bot.owner_id ? getUserRow(bot.owner_id) : undefined;
   if (owner?.is_banned) throw new BotApiError(403, 'Forbidden: the bot is blocked');
   const s = getSettings();

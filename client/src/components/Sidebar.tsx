@@ -42,6 +42,7 @@ import {
   useStore,
   draftKey,
 } from '../store';
+import { DeleteChatModal } from './DeleteChat';
 import { ChatFoldersModal } from './Folders';
 import { MuteMenu } from './MuteMenu';
 import { NewCallLinkModal } from './GroupCallScreen';
@@ -397,7 +398,7 @@ const ChatItem = memo(function ChatItem({
   const draft = useStore((s) => s.drafts[draftKey(chat.id)]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [muteAt, setMuteAt] = useState<{ x: number; y: number } | null>(null);
-  const [confirm, setConfirm] = useState<'clear' | 'leave' | null>(null);
+  const [confirm, setConfirm] = useState<'clear' | 'leave' | 'delete' | null>(null);
   const [foldersOpen, setFoldersOpen] = useState(false);
   const hasFolders = useStore((s) => s.folders.length > 0);
   const navigate = useNavigate();
@@ -466,7 +467,9 @@ const ChatItem = memo(function ChatItem({
       : { label: t.sidebar.muteNotifications, icon: <BellOff size={18} />, onClick: () => setMuteAt(menu) },
   );
   items.push({ label: t.sidebar.clearHistory, icon: <Eraser size={18} />, onClick: () => setConfirm('clear') });
-  if (chat.type !== 'private') {
+  if (chat.type === 'private') {
+    items.push({ label: t.sidebar.deleteChat, icon: <Trash2 size={18} />, danger: true, onClick: () => setConfirm('delete') });
+  } else {
     items.push({
       label: chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leaveGroup,
       icon: <Trash2 size={18} />,
@@ -534,6 +537,7 @@ const ChatItem = memo(function ChatItem({
           }}
         />
       )}
+      {confirm === 'delete' && <DeleteChatModal chat={chat} onClose={() => setConfirm(null)} />}
       {confirm === 'leave' && (
         <Confirm
           title={chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leaveGroup}

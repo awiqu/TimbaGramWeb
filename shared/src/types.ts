@@ -246,6 +246,8 @@ export interface InlineButtonDTO {
   url?: string;
   /** a press copies this text */
   copyText?: string;
+  /** «Оплатить»: a press opens the payment of this invoice (only the server puts it there, for sendInvoice) */
+  invoiceId?: number;
 }
 
 export interface InlineKeyboardDTO {
@@ -291,6 +293,52 @@ export interface BotInfoDTO {
   builtin: boolean;
 }
 
+/** The tills of bots: whose money a bot's payments move. */
+export type BotWallet = 'bot' | 'owner';
+
+export type InvoiceStatus = 'pending' | 'paid' | 'cancelled' | 'refunded' | 'expired';
+
+/** A bot's invoice in ТК (the Bot API's sendInvoice). The payer sees it as a message with a button «Оплатить». */
+export interface InvoiceDTO {
+  id: number;
+  bot: UserDTO;
+  title: string;
+  description: string;
+  amount: number;
+  status: InvoiceStatus;
+  createdAt: number;
+  expiresAt: number | null;
+  paidAt: number | null;
+}
+
+export interface InvoicePayResult {
+  invoice: InvoiceDTO;
+  balance: number;
+}
+
+/** What admin sets for every bot (admin panel → Боты). */
+export interface BotSettingsDTO {
+  /** @BotFather lets people create bots */
+  createEnabled: boolean;
+  maxPerUser: number;
+  /** invoices and payouts of bots work at all */
+  paymentsEnabled: boolean;
+  /** the share of every paid invoice that goes to the cash (@admin), percent */
+  feePercent: number;
+  maxInvoice: number;
+  /** an invoice without its own term is valid this long */
+  invoiceTtlHours: number;
+}
+
+/** A bot's till as the owner sees it in @BotFather. */
+export interface BotWalletInfo {
+  wallet: BotWallet;
+  /** -1: the account never runs out */
+  balance: number;
+  /** the bot's own account (the owner's balance is not counted) */
+  ownBalance: number;
+}
+
 /** The bot's answer to a button press (answerCallbackQuery): a small toast, an alert or a link. */
 export interface BotCallbackAnswer {
   id: string;
@@ -310,6 +358,16 @@ export interface AdminBotDTO {
   /** updates waiting for the bot to pick them up */
   pending: number;
   webhook: boolean;
+  /** frozen by the admin: the token does not work, the bot hears nothing */
+  disabled: boolean;
+  /** the admin allows this bot invoices and payouts */
+  paymentsEnabled: boolean;
+  wallet: BotWallet;
+  /** the bot's own account */
+  ownBalance: number;
+  /** paid invoices and the coins they brought, over the bot's life */
+  paidInvoices: number;
+  earned: number;
 }
 
 /**
@@ -937,7 +995,17 @@ export type BankOpKind =
   /** creating a bot in @BotFather */
   | 'bot'
   /** the weekly bonus of ТимбаГрам Премиум */
-  | 'premium_bonus';
+  | 'premium_bonus'
+  /** paid a bot's invoice */
+  | 'invoice_pay'
+  /** a bot's till (or its owner) received the payment of an invoice */
+  | 'invoice_in'
+  /** an invoice was refunded: the money came back / went back */
+  | 'refund_in'
+  | 'refund_out'
+  /** a bot paid coins to a user */
+  | 'payout_in'
+  | 'payout_out';
 
 export type RouletteBet =
   | { type: 'number'; value: number; amount: number }

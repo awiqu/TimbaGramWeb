@@ -61,7 +61,7 @@ export default async function bankRoutes(app: FastifyInstance) {
     const body = parse(bankTransferSchema, req.body);
     const to = getUserRow(body.userId);
     if (!to) throw notFound(txt.errors.userNotFound);
-    // bots have no bank account of their own
+    // a bot is paid with invoices (sendInvoice), not with transfers
     if (to.is_bot) throw badRequest(txt.bots.noTransfers);
     const from = req.auth.user;
     const res = transfer(from, to, body.amount, body.message);

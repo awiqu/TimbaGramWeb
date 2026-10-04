@@ -41,6 +41,7 @@ import {
   chatDTO,
   createGroup,
   deleteChat,
+  deletePrivateChat,
   getOrCreatePrivate,
   isUsernameTaken,
   listChats,
@@ -238,6 +239,16 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (!isAdmin(user) && m?.role !== 'owner') throw forbidden(txt.errors.onlyOwnerCanDelete);
     toChat(chat.id, EV.chatRemoved, { chatId: chat.id });
     deleteChat(chat.id);
+    return { ok: true };
+  });
+
+  /** «Удалить чат» in a private chat (with a bot, too): for me, or for both people. */
+  app.post<IdParams>('/api/chats/:id/delete', async (req) => {
+    const user = req.auth.user;
+    const chat = requireView(intParam(req.params.id), user);
+    if (chat.type !== 'private') throw badRequest(txt.errors.privateOnly);
+    const { forBoth } = parse(z.object({ forBoth: z.boolean().optional() }), req.body ?? {});
+    deletePrivateChat(chat, user, !!forBoth);
     return { ok: true };
   });
 

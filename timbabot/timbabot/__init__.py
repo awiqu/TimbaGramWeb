@@ -856,6 +856,62 @@ class TimbaBot:
         params["options"] = [o.to_dict() if isinstance(o, types.InputPollOption) else o for o in options]
         return self._send("sendPoll", params, timeout=timeout)
 
+    # ------------------------------------------------------------------------------------------------------------
+    # ТК: invoices, balances, payouts
+    # ------------------------------------------------------------------------------------------------------------
+
+    def send_invoice(self, chat_id: ChatId, title: str, description: str = "", payload: str = "",
+                     amount: Optional[int] = None, prices: Optional[List[Union[types.LabeledPrice, dict]]] = None,
+                     expires_in: Optional[int] = None, disable_notification: Optional[bool] = None,
+                     reply_to_message_id: Optional[int] = None, reply_markup: Optional[Markup] = None,
+                     allow_sending_without_reply: Optional[bool] = None, timeout: Optional[float] = None,
+                     reply_parameters=None, message_thread_id=None, protect_content: Optional[bool] = None,
+                     **kwargs) -> types.Message:
+        """
+        Sends a person (a private chat) an invoice in ТК: the message has the button «Оплатить», and when it is paid the
+        bot gets a message with ``content_type == "successful_payment"`` (``message.successful_payment.invoice_payload``
+        is your ``payload``). ``amount`` is whole ТК (or ``prices`` — their sum). ``reply_markup`` adds your own buttons
+        under the pay button. ``message.invoice.invoice_id`` names the invoice for ``refund_payment`` and ``cancel_invoice``.
+        """
+        params = self._send_params(chat_id, None, disable_notification, protect_content, reply_to_message_id,
+                                   allow_sending_without_reply, reply_markup, reply_parameters, message_thread_id,
+                                   title=title, description=description, payload=payload, amount=amount,
+                                   expires_in=expires_in)
+        if prices:
+            params["prices"] = [p.to_dict() if isinstance(p, types.LabeledPrice) else p for p in prices]
+        return self._send("sendInvoice", params, timeout=timeout)
+
+    def get_invoice(self, invoice_id: int) -> types.Invoice:
+        """An invoice of this bot with its ``status``."""
+        return types.Invoice.de_json(self._call("getInvoice", {"invoice_id": invoice_id}))
+
+    def cancel_invoice(self, invoice_id: int) -> bool:
+        """Withdraws an invoice nobody paid yet."""
+        return self._call("cancelInvoice", {"invoice_id": invoice_id})
+
+    def refund_payment(self, invoice_id: int) -> bool:
+        """Gives the money of a paid invoice back to the person, out of the bot's till."""
+        return self._call("refundPayment", {"invoice_id": invoice_id})
+
+    def get_my_balance(self) -> types.Balance:
+        """
+        What is in the bot's till: its own account, or the owner's balance when the owner chose that in @BotFather
+        (``/setwallet``); ``wallet`` says which.
+        """
+        return types.Balance.de_json(self._call("getMyBalance"))
+
+    def get_user_balance(self, user_id: int) -> types.Balance:
+        """The balance of a person who wrote to the bot and did not block it (403 otherwise)."""
+        return types.Balance.de_json(self._call("getUserBalance", {"user_id": user_id}))
+
+    def send_coins(self, user_id: int, amount: int, comment: Optional[str] = None) -> bool:
+        """Pays ТК to a person out of the bot's till (a prize, a payout). The person gets a notice."""
+        return self._call("sendCoins", {"user_id": user_id, "amount": amount, "comment": comment})
+
+    def get_my_transactions(self, offset: Optional[int] = None, limit: Optional[int] = None) -> List[types.CoinTransaction]:
+        """The book of the bot's till, newest first."""
+        return [types.CoinTransaction.de_json(x) for x in self._call("getMyTransactions", {"offset": offset, "limit": limit})]
+
     def stop_poll(self, chat_id: ChatId, message_id: int, reply_markup: Optional[Markup] = None) -> types.Poll:
         """Stops a poll the bot sent: nobody can vote any more."""
         return types.Poll.de_json(self._call("stopPoll", {"chat_id": chat_id, "message_id": message_id}))

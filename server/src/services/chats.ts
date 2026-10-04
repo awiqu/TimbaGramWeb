@@ -341,6 +341,28 @@ export function createGroup(
   return getChat(chatId)!;
 }
 
+/**
+ * Someone deleted a private chat for themselves and it is written to again: they are back in it (the old
+ * messages stay hidden for them). Call before anything looks at who is in the chat.
+ */
+export function restorePrivate(chat: ChatRow) {
+  if (chat.type !== 'private' || !chat.private_key) return;
+  for (const id of chat.private_key.split(':').map(Number)) {
+    if (!getMember(chat.id, id)) addMember(chat.id, id);
+  }
+}
+
+/**
+ * «Удалить чат» in a private chat. For me: the history is hidden for me and the chat leaves my list (it comes
+ * back, empty, when somebody writes). For both: the chat and all its messages are gone for the two of them.
+ */
+export function deletePrivateChat(chat: ChatRow, user: UserRow, forBoth: boolean) {
+  if (forBoth) return deleteChat(chat.id);
+  db.prepare(`INSERT OR IGNORE INTO message_hidden (message_id, user_id) SELECT id, ? FROM messages WHERE chat_id = ?`).run(user.id, chat.id);
+  db.prepare('DELETE FROM chat_keyboards WHERE chat_id = ?').run(chat.id);
+  removeMember(chat.id, user.id);
+}
+
 export function deleteChat(chatId: number) {
   const ids = memberIds(chatId);
   db.prepare('DELETE FROM chats WHERE id = ?').run(chatId);

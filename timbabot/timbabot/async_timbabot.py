@@ -35,7 +35,8 @@ _API = (
     "unpin_all_chat_messages answer_callback_query get_chat get_chat_member get_chat_member_count "
     "get_chat_members_count get_chat_administrators leave_chat ban_chat_member kick_chat_member unban_chat_member "
     "restrict_chat_member promote_chat_member set_chat_permissions set_chat_title set_chat_description "
-    "export_chat_invite_link get_user_profile_photos get_file download_file"
+    "export_chat_invite_link get_user_profile_photos get_file download_file send_invoice get_invoice cancel_invoice "
+    "refund_payment get_my_balance get_user_balance send_coins get_my_transactions"
 ).split()
 
 

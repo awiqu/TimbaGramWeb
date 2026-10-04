@@ -9,7 +9,7 @@ import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
 import ChatView from '../components/ChatView';
 import InfoPanel from '../components/InfoPanel';
 import Sidebar from '../components/Sidebar';
-import { BotAlertHost } from '../components/BotKeyboard';
+import { BotAlertHost, PayInvoiceHost } from '../components/BotKeyboard';
 import { LinkConfirmHost } from '../components/LinkConfirm';
 import { StickerPackHost, openStickerPack } from '../components/Stickers';
 import { PvpInvitePopup } from '../components/Pvp';
@@ -216,6 +216,7 @@ export default function MainPage() {
       <StickerPackHost chatId={chatId} threadId={threadId} />
       <LinkConfirmHost />
       <BotAlertHost />
+      <PayInvoiceHost />
     </div>
       <CallScreen />
       <GroupCallScreen />

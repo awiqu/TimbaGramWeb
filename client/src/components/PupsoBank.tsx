@@ -264,9 +264,9 @@ export function TopupActions({ topup }: { topup: TopupDTO }) {
 // ---------- history ----------
 
 const opIcon = (op: BankOperation) =>
-  op.kind === 'transfer_in' ? (
+  op.kind === 'transfer_in' || op.kind === 'payout_in' || op.kind === 'refund_in' || op.kind === 'invoice_in' ? (
     <ArrowDownLeft size={20} />
-  ) : op.kind === 'transfer_out' ? (
+  ) : op.kind === 'transfer_out' || op.kind === 'payout_out' || op.kind === 'refund_out' || op.kind === 'invoice_pay' ? (
     <ArrowUpRight size={20} />
   ) : op.kind === 'joke' ? (
     <Laugh size={20} />

@@ -47,6 +47,7 @@ import {
   GroupEditModal,
 } from './GroupModals';
 import MediaViewer from './MediaViewer';
+import { DeleteChatModal } from './DeleteChat';
 import { MuteMenu } from './MuteMenu';
 import { InviteLinksModal, RequestsModal } from './Invites';
 import { StatsModal } from './Stats';
@@ -185,6 +186,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   const impersonating = useStore((s) => !!s.me?.impersonator);
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [confirmBlock, setConfirmBlock] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [manage, setManage] = useState(false);
   const [addToGroup, setAddToGroup] = useState(false);
   const profileRev = useStore((s) => s.profileRev);
@@ -364,10 +366,17 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               <UserX size={22} />
               <div>{isABot ? (user.blockedByMe ? t.bots.unblock : t.bots.block) : user.blockedByMe ? t.privacy.unblock : t.privacy.block}</div>
             </button>
+            {chat.type === 'private' && chat.peer?.id === userId && (
+              <button className="info-row danger" onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={22} />
+                <div>{t.sidebar.deleteChat}</div>
+              </button>
+            )}
           </div>
         )}
       </div>
       {manage && <AdminUserModal userId={userId} onClose={() => setManage(false)} onChanged={() => void load()} />}
+      {confirmDelete && <DeleteChatModal chat={chat} onClose={() => setConfirmDelete(false)} />}
       {addToGroup && u && <AddBotToGroupModal bot={u} onClose={() => setAddToGroup(false)} />}
       {confirmBlock && user && (
         <Confirm

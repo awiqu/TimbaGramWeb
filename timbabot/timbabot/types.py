@@ -291,6 +291,20 @@ class InputPollOption(Dictionaryable, JsonSerializable):
         return json.dumps(self.to_dict())
 
 
+class LabeledPrice(Dictionaryable, JsonSerializable):
+    """A line of an invoice (``send_invoice(prices=[...])``); the invoice costs the sum of its lines."""
+
+    def __init__(self, label: str, amount: int, **kwargs):
+        self.label = label
+        self.amount = amount
+
+    def to_dict(self) -> dict:
+        return {"label": self.label, "amount": self.amount}
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict())
+
+
 class InputChecklistTask(Dictionaryable, JsonSerializable):
     def __init__(self, id: int, text: str, **kwargs):
         self.id = id
@@ -624,11 +638,40 @@ class LinkPreviewOptions(Dictionaryable, JsonSerializable):
         return json.dumps(self.to_dict())
 
 
+class Invoice(_Model):
+    """A bill in ТК (``send_invoice``). ``status``: ``pending``, ``paid``, ``cancelled``, ``refunded`` or ``expired``."""
+
+    _fields = (
+        "invoice_id", "title", "description", "currency", "total_amount", "invoice_payload", "status", "date",
+        "expire_date", "paid_date", "chat_id", "message_id",
+    )
+
+
+class SuccessfulPayment(_Model):
+    """A person paid an invoice (``content_type == "successful_payment"``): the amount and your own ``invoice_payload``."""
+
+    _fields = ("currency", "total_amount", "invoice_id", "invoice_payload")
+
+
+class Balance(_Model):
+    """``get_my_balance`` / ``get_user_balance``: ``balance`` is -1 and ``infinite`` true for an account that never runs out."""
+
+    _fields = ("balance", "infinite", "currency", "wallet", "user_id")
+
+
+class CoinTransaction(_Model):
+    """One line of the bot's till (``get_my_transactions``): ``type`` is payment, refund, payout or withdraw; ``amount`` is signed."""
+
+    _fields = ("id", "type", "amount", "date", "user", "invoice_id", "comment")
+    _nested = {"user": lambda v: User.de_json(v)}
+
+
 class Message(_Model):
     """
     A message. ``content_type`` tells what is in it: ``text``, ``photo``, ``video``, ``document``, ``audio``, ``voice``,
     ``video_note``, ``animation``, ``sticker``, ``poll``, ``checklist``, ``new_chat_members``, ``left_chat_member``,
-    ``checklist_tasks_done``, ``checklist_tasks_added``.
+    ``checklist_tasks_done``, ``checklist_tasks_added``, ``invoice`` (an invoice the bot sent) and
+    ``successful_payment`` (a person paid one).
 
     An album is one message: ``photo``/``video`` hold the first picture, ``attachments`` lists them all
     and ``media_group_id`` is set.
@@ -639,7 +682,7 @@ class Message(_Model):
         "reply_to_message", "text", "entities", "caption", "caption_entities", "photo", "video", "document", "audio",
         "voice", "video_note", "animation", "sticker", "poll", "checklist", "media_group_id", "attachments",
         "new_chat_members", "left_chat_member", "checklist_tasks_done", "checklist_tasks_added", "reply_markup",
-        "message_thread_id",
+        "message_thread_id", "invoice", "successful_payment",
     )
     _nested = {
         "from": lambda v: User.de_json(v),
@@ -664,10 +707,12 @@ class Message(_Model):
         "checklist_tasks_done": lambda v: ChecklistTasksDone.de_json(v),
         "checklist_tasks_added": lambda v: ChecklistTasksAdded.de_json(v),
         "reply_markup": lambda v: InlineKeyboardMarkup.de_json(v),
+        "invoice": lambda v: Invoice.de_json(v),
+        "successful_payment": lambda v: SuccessfulPayment.de_json(v),
     }
 
     _CONTENT = (
-        "text", "audio", "document", "animation", "photo", "sticker", "video", "video_note", "voice", "poll",
+        "successful_payment", "invoice", "text", "audio", "document", "animation", "photo", "sticker", "video", "video_note", "voice", "poll",
         "checklist", "new_chat_members", "left_chat_member", "checklist_tasks_done", "checklist_tasks_added",
     )
 

@@ -138,6 +138,7 @@ export function inlineToApi(kb: InlineKeyboardDTO) {
         ...(b.callbackData !== undefined ? { callback_data: b.callbackData } : {}),
         ...(b.url !== undefined ? { url: b.url } : {}),
         ...(b.copyText !== undefined ? { copy_text: { text: b.copyText } } : {}),
+        ...(b.invoiceId !== undefined ? { pay: true } : {}),
       })),
     ),
   };

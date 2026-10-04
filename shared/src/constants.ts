@@ -65,6 +65,18 @@ export const isBotUsername = (username: string) => /bot$/i.test(username);
 /** кнопки ответа ботам ждут не дольше */
 export const BOT_CALLBACK_WAIT_MS = 15_000;
 
+/**
+ * Счета ботов в ТК. Лимиты Telegram'а для счетов: заголовок до 32 знаков, описание до 255, payload до 128 байт.
+ * Админ меняет максимальную сумму, комиссию и срок жизни счёта (вкладка «Боты»).
+ */
+export const BOT_INVOICE_TITLE_MAX = 32;
+export const BOT_INVOICE_DESCRIPTION_MAX = 255;
+export const BOT_INVOICE_PAYLOAD_MAX = 128;
+export const BOT_INVOICE_MAX_AMOUNT = 100_000;
+/** счёт без срока действует так долго, часов */
+export const BOT_INVOICE_TTL_HOURS = 24 * 7;
+export const BOT_FEE_PERCENT = 0;
+
 /** auto-delete timer of a chat, seconds */
 export const AUTO_DELETE_OPTIONS = [86400, 7 * 86400, 30 * 86400];
 /** slow mode in groups, seconds (0 = off) */

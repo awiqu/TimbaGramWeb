@@ -313,6 +313,37 @@ export const txt = {
     payMessage: (username: string) => `Создание бота @${username}`,
     buttonOutdated: 'Эта кнопка уже недействительна',
     builtinKept: 'Встроенных ботов удалить нельзя',
+    creationOff: 'Создание ботов сейчас отключено администратором',
+    botDisabled: 'бот отключён администратором',
+
+    // ---------- касса и счета ----------
+    paymentsOff: 'Платежи ботов отключены',
+    invoiceNotFound: 'Счёт не найден',
+    invoiceNotPending: 'Этот счёт уже нельзя оплатить',
+    invoiceExpired: 'Срок оплаты счёта истёк',
+    invoicePayButton: (amount: number) => `Оплатить ${amount} ТК`,
+    invoiceHeader: (title: string) => `🧾 **Счёт: ${title}**`,
+    invoiceStatus: {
+      pending: (amount: number) => `К оплате: **${amount} ТК**`,
+      paid: (amount: number) => `✅ Оплачено: ${amount} ТК`,
+      cancelled: () => '🚫 Счёт отменён',
+      refunded: (amount: number) => `↩️ Деньги возвращены: ${amount} ТК`,
+      expired: () => '⌛ Срок оплаты истёк',
+    } as Record<string, (amount: number) => string>,
+    invoicePaid: (title: string, amount: number) => `Счёт «${title}» оплачен: ${amount} ТК`,
+    ledgerPayment: (title: string) => `Оплата: ${title}`,
+    refundNotice: (bot: string, amount: number, title: string) => `Бот @${bot} вернул вам ${amount} ТК за «${title}».`,
+    payoutNotice: (bot: string, amount: number, comment: string) =>
+      `Бот @${bot} отправил вам ${amount} ТК${comment ? `: ${comment}` : ''}.`,
+    payoutMessage: (comment: string) => comment || 'Выплата от бота',
+    refundMessage: (title: string) => `Возврат: ${title}`,
+    withdrawMessage: (bot: string) => `Вывод из кассы @${bot}`,
+    depositMessage: (bot: string) => `Касса @${bot}`,
+    noFundsOnBot: 'На балансе бота не хватает ТК',
+    amountBad: (max: number) => `Сумма — целое число от 1 до ${max} ТК`,
+    notYourInvoice: 'Это чужой счёт',
+    walletBanned: 'Счёт получателя заморожен',
+    nothingToWithdraw: 'В кассе бота пусто',
 
     // подписи, которые бот показывает о себе
     botfatherName: 'BotFather',
@@ -338,6 +369,8 @@ export const txt = {
       'revoke - выпустить новый токен',
       'setjoingroups - можно ли добавлять бота в группы',
       'setprivacy - режим приватности в группах',
+      'wallet - касса бота: баланс, вывод, история',
+      'setwallet - чья касса: бота или ваша',
       'cancel - отменить текущую команду',
       'help - справка',
     ].join('\n'),
@@ -360,6 +393,9 @@ export const txt = {
       `/revoke — отозвать токен и выпустить новый\n` +
       `/setjoingroups — можно ли добавлять бота в группы\n` +
       `/setprivacy — режим приватности в группах\n\n` +
+      `**Деньги бота**\n` +
+      `/wallet — касса бота: баланс, вывод на ваш счёт, история\n` +
+      `/setwallet — чьи деньги в кассе: у бота свой счёт или бот работает с вашим балансом\n\n` +
       `/cancel — отменить текущую команду`,
     fatherUnknown: 'Не понял вас. Список команд — /help',
     fatherCancelled: 'Команда отменена. Ответ не нужен.',
@@ -420,7 +456,7 @@ export const txt = {
     commandsDone: (n: number) => `Готово! Список команд обновлён (${n}). Они появились в меню слева от поля ввода.`,
     commandsCleared: 'Готово! Команды бота удалены.',
     askDeleteConfirm: (username: string, price: number) =>
-      `Вы выбрали @${username}. Удаление необратимо: бот, его токен и переписки пропадут, а ${price} ТК за создание не вернутся.\n\n` +
+      `Вы выбрали @${username}. Удаление необратимо: бот, его токен и переписки пропадут, а ${price} ТК за создание не вернутся. Деньги из кассы бота перейдут на ваш баланс.\n\n` +
       `Если вы полностью уверены, отправьте фразу: Да, я полностью уверен.\n\n/cancel — отмена.`,
     deleteConfirmPhrase: 'Да, я полностью уверен',
     deleteDone: (username: string) => `Готово! Бот @${username} удалён.`,
@@ -429,6 +465,37 @@ export const txt = {
     tokenRevoked: (username: string, token: string) =>
       `Токен для @${username} отозван. Новый токен:\n\`${token}\`\nСтарый токен больше не работает.`,
     joinGroupsAsk: (username: string) => `Выберите, можно ли добавлять @${username} в группы.`,
+    // ---------- касса бота в @BotFather ----------
+    walletModeBot: 'Своя касса бота',
+    walletModeOwner: 'Мой баланс',
+    walletMode: (mode: string) => (mode === 'owner' ? 'баланс создателя' : 'своя касса бота'),
+    walletTitle: (username: string, mode: string, balance: number | string, own: number | string, paid: number, earned: number) =>
+      `**Касса @${username}**\n\n` +
+      `Режим: ${txt.bots.walletMode(mode)}\n` +
+      (mode === 'owner'
+        ? `Платежи идут на ваш баланс и возвраты берутся с него. Сейчас у вас ${balance} ТК.\n` +
+          (Number(own) > 0 ? `В кассе самого бота осталось ${own} ТК — их можно вывести.\n` : '')
+        : `Баланс кассы: ${balance} ТК. Платежи приходят в неё, возвраты и выплаты берутся из неё.\n`) +
+      `\nОплаченных счетов: ${paid}, принесли ${earned} ТК.`,
+    walletAsk: (username: string, mode: string) =>
+      `Сейчас у @${username}: ${txt.bots.walletMode(mode)}.\n\n` +
+      `• «Своя касса бота» — у бота свой счёт ТК: платежи пополняют его, возвраты и выплаты берутся с него. Вывести деньги себе можно командой /wallet.\n` +
+      `• «Мой баланс» — все платежи идут на ваш баланс, а возвраты и выплаты берутся с него. Бот видит ваш баланс (getMyBalance) и может тратить его на выплаты, поэтому доверяйте только своему коду.`,
+    walletOwnerDone: 'Готово! Теперь касса бота — ваш баланс.',
+    walletBotDone: 'Готово! У бота своя касса.',
+    btnWalletToggle: (mode: string) => (mode === 'owner' ? 'Перейти на свою кассу бота' : 'Перейти на мой баланс'),
+    btnWalletWithdraw: (sum: number) => `Вывести ${sum} ТК себе`,
+    btnWalletHistory: 'История кассы',
+    walletWithdrawn: (sum: number, balance: number | string) => `Выведено ${sum} ТК на ваш баланс. Теперь у вас ${balance} ТК.`,
+    walletHistoryTitle: (username: string) => `Последние операции кассы @${username}`,
+    walletHistoryEmpty: 'Операций пока нет',
+    walletHistoryLine: (sign: string, amount: number, text: string) => `${sign}${amount} ТК — ${text}`,
+    walletKindPayment: 'оплата',
+    walletKindRefund: 'возврат',
+    walletKindPayout: 'выплата',
+    walletKindWithdraw: 'вывод владельцу',
+    walletKindDeposit: 'пополнение',
+
     joinGroupsAllow: 'Разрешить',
     joinGroupsDeny: 'Запретить',
     joinGroupsAllowedDone: 'Готово! Бота можно добавлять в группы.',
@@ -457,6 +524,7 @@ export const txt = {
     btnEditPic: 'Изменить аватар',
     btnEditCommands: 'Изменить команды',
     btnSettings: 'Настройки бота',
+    btnWallet: '💰 Касса',
     btnDelete: 'Удалить бота',
     btnBack: '« Назад',
     btnBackToList: '« К списку ботов',
@@ -471,7 +539,7 @@ export const txt = {
     btnDeleteNo: 'Нет, не удалять',
     settingsTitle: (username: string) => `Настройки @${username}`,
     deleteAsk: (username: string, price: number) =>
-      `Удалить @${username}? Бот, его токен и переписки пропадут, а ${price} ТК за создание не вернутся.`,
+      `Удалить @${username}? Бот, его токен и переписки пропадут, а ${price} ТК за создание не вернутся. Деньги из кассы бота перейдут на ваш баланс.`,
 
     // ---------- @testbot ----------
     testHelp:
@@ -549,6 +617,7 @@ export const txt = {
     chatNotFound: 'Чат не найден',
     noAccess: 'Нет доступа к этому чату',
     groupsOnly: 'Доступно только в группах',
+    privateOnly: 'Доступно только в личных чатах',
     notAGroup: 'Это не группа',
     publicLinkRequired: 'Для публичной группы нужна ссылка (@имя)',
     linkTaken: 'Эта ссылка уже занята',

@@ -1,4 +1,4 @@
-import { BOT_ABOUT_MAX, BOT_DESCRIPTION_MAX, BOT_MAX_PER_USER, BOT_NAME_MAX, USERNAME_RE, ADMIN_USERNAME, isBotUsername } from '@timba/shared';
+import { BOT_ABOUT_MAX, BOT_DESCRIPTION_MAX, BOT_NAME_MAX, USERNAME_RE, ADMIN_USERNAME, isBotUsername } from '@timba/shared';
 import { balanceOfUser, bankSettings, ensureAccount } from '../bank/bank.js';
 import { config } from '../config.js';
 import { HttpError } from '../errors.js';
@@ -23,6 +23,7 @@ import {
   setBotPrivacy,
 } from './manage.js';
 import { clearState, getState, setState } from './state.js';
+import { botSettings, setWalletMode, transactionsOf, walletInfo, walletOf, withdraw, earnings } from './wallet.js';
 import { type BotRow, getBot, ownBots } from './store.js';
 
 /**
@@ -52,8 +53,8 @@ const dateOf = (ms: number) => new Date(ms).toLocaleDateString(txt.locale);
 
 // ---------- commands ----------
 
-type Pick = 'setname' | 'setdescription' | 'setabouttext' | 'setuserpic' | 'setcommands' | 'deletebot' | 'token' | 'revoke' | 'setjoingroups' | 'setprivacy';
-const PICKS = new Set<string>(['setname', 'setdescription', 'setabouttext', 'setuserpic', 'setcommands', 'deletebot', 'token', 'revoke', 'setjoingroups', 'setprivacy']);
+type Pick = 'wallet' | 'setwallet' | 'setname' | 'setdescription' | 'setabouttext' | 'setuserpic' | 'setcommands' | 'deletebot' | 'token' | 'revoke' | 'setjoingroups' | 'setprivacy';
+const PICKS = new Set<string>(['wallet', 'setwallet', 'setname', 'setdescription', 'setabouttext', 'setuserpic', 'setcommands', 'deletebot', 'token', 'revoke', 'setjoingroups', 'setprivacy']);
 
 export async function botfather(bot: BotRow, update: BuiltinUpdate) {
   if (update.message) await onMessage(bot, update.message as Json);
@@ -90,6 +91,7 @@ async function onMessage(bot: BotRow, m: Json) {
       return deleteAnswer(bot, user, chatId, st.data, text);
     case 'joingroups':
     case 'privacy':
+    case 'walletmode':
       return toggleAnswer(bot, user, chatId, kind, st.data, text);
     default:
       clearState(bot, user.id);
@@ -118,7 +120,9 @@ async function command(bot: BotRow, user: UserRow, chatId: number, name: string)
 
 async function startNewBot(bot: BotRow, user: UserRow, chatId: number) {
   const price = bankSettings().botPrice;
-  if (ownBots(user.id).length >= BOT_MAX_PER_USER) return say(bot, chatId, txt.bots.newBotLimit(BOT_MAX_PER_USER));
+  const settings = botSettings();
+  if (!settings.createEnabled) return say(bot, chatId, txt.bots.creationOff);
+  if (ownBots(user.id).length >= settings.maxPerUser) return say(bot, chatId, txt.bots.newBotLimit(settings.maxPerUser));
   const balance = money(user);
   if (balance !== '∞' && balance < price) return say(bot, chatId, txt.bots.newBotNoMoney(price, balance));
   setState(bot, user.id, 'newbot:name');
@@ -171,7 +175,11 @@ async function finishNewBot(bot: BotRow, user: UserRow, chatId: number, messageI
     }
     if (code === 'bot_limit') {
       clearState(bot, user.id);
-      return say(bot, chatId, txt.bots.newBotLimit(BOT_MAX_PER_USER));
+      return say(bot, chatId, txt.bots.newBotLimit(botSettings().maxPerUser));
+    }
+    if (code === 'creation_off') {
+      clearState(bot, user.id);
+      return say(bot, chatId, txt.bots.creationOff);
     }
     clearState(bot, user.id);
     console.error('botfather: newbot', e);
@@ -231,6 +239,12 @@ async function afterPick(bot: BotRow, user: UserRow, chatId: number, action: Pic
       return ask('edit:commands', txt.bots.askCommands(u));
     case 'deletebot':
       return ask('delete:confirm', txt.bots.askDeleteConfirm(u, bankSettings().botPrice));
+    case 'wallet':
+      clearState(bot, user.id);
+      return say(bot, chatId, walletText(target, targetUser), inline(walletRows(target)));
+    case 'setwallet':
+      setState(bot, user.id, 'walletmode:choose', { botId: target.user_id });
+      return say(bot, chatId, txt.bots.walletAsk(u, walletOf(target)), replyKeyboard([[txt.bots.walletModeBot, txt.bots.walletModeOwner]]));
     case 'token':
       clearState(bot, user.id);
       return say(bot, chatId, txt.bots.tokenShow(u, target.token ?? ''), removeKeyboard);
@@ -331,6 +345,13 @@ async function toggleAnswer(bot: BotRow, user: UserRow, chatId: number, kind: st
     return say(bot, chatId, txt.bots.fatherBotGone, removeKeyboard);
   }
   const x = text.toLowerCase();
+  if (kind === 'walletmode') {
+    const owner = x === txt.bots.walletModeOwner.toLowerCase();
+    if (!owner && x !== txt.bots.walletModeBot.toLowerCase()) return say(bot, chatId, txt.bots.walletAsk(t.user.username, walletOf(t.bot)));
+    setWalletMode(t.bot, owner ? 'owner' : 'bot');
+    clearState(bot, user.id);
+    return say(bot, chatId, owner ? txt.bots.walletOwnerDone : txt.bots.walletBotDone, removeKeyboard);
+  }
   if (kind === 'joingroups') {
     if (x === txt.bots.joinGroupsAllow.toLowerCase()) setBotJoinGroups(t.bot, true);
     else if (x === txt.bots.joinGroupsDeny.toLowerCase()) setBotJoinGroups(t.bot, false);
@@ -348,13 +369,50 @@ async function toggleAnswer(bot: BotRow, user: UserRow, chatId: number, kind: st
 // ---------- the buttons of /mybots ----------
 
 const botMenuRows = (id: number): Button[][] => [
-  [{ text: txt.bots.btnToken, callback_data: `t:${id}` }],
+  [{ text: txt.bots.btnToken, callback_data: `t:${id}` }, { text: txt.bots.btnWallet, callback_data: `w:${id}` }],
   [{ text: txt.bots.btnEditName, callback_data: `e:${id}:name` }, { text: txt.bots.btnEditDescription, callback_data: `e:${id}:description` }],
   [{ text: txt.bots.btnEditAbout, callback_data: `e:${id}:about` }, { text: txt.bots.btnEditPic, callback_data: `e:${id}:userpic` }],
   [{ text: txt.bots.btnEditCommands, callback_data: `e:${id}:commands` }, { text: txt.bots.btnSettings, callback_data: `s:${id}` }],
   [{ text: txt.bots.btnDelete, callback_data: `d:${id}` }],
   [{ text: txt.bots.btnBackToList, callback_data: 'l' }],
 ];
+
+// ---------- the till of a bot ----------
+
+const coins = (n: number) => (n === -1 ? '∞' : n);
+
+function walletText(b: BotRow, u: UserRow) {
+  const w = walletInfo(b);
+  const e = earnings(b.user_id);
+  return txt.bots.walletTitle(u.username, w.wallet, coins(w.balance), coins(w.ownBalance), e.paid, e.earned);
+}
+
+function walletRows(b: BotRow): Button[][] {
+  const w = walletInfo(b);
+  const rows: Button[][] = [];
+  if (w.ownBalance > 0) rows.push([{ text: txt.bots.btnWalletWithdraw(w.ownBalance), callback_data: `ww:${b.user_id}` }]);
+  rows.push([{ text: txt.bots.btnWalletToggle(w.wallet), callback_data: `wm:${b.user_id}` }]);
+  rows.push([{ text: txt.bots.btnWalletHistory, callback_data: `wh:${b.user_id}` }]);
+  rows.push([{ text: txt.bots.btnBack, callback_data: `b:${b.user_id}` }]);
+  return rows;
+}
+
+const KIND_TEXT: Record<string, () => string> = {
+  payment: () => txt.bots.walletKindPayment,
+  refund: () => txt.bots.walletKindRefund,
+  payout: () => txt.bots.walletKindPayout,
+  withdraw: () => txt.bots.walletKindWithdraw,
+  deposit: () => txt.bots.walletKindDeposit,
+};
+
+function walletHistory(b: BotRow, u: UserRow) {
+  const list = transactionsOf(b, 0, 15);
+  if (!list.length) return `${txt.bots.walletHistoryTitle(u.username)}\n\n${txt.bots.walletHistoryEmpty}`;
+  const lines = list.map((x) =>
+    txt.bots.walletHistoryLine(x.amount >= 0 ? '+' : '−', Math.abs(x.amount), `${(KIND_TEXT[x.type] ?? (() => x.type))()}${x.user ? ` @${x.user.username}` : ''}`),
+  );
+  return `${txt.bots.walletHistoryTitle(u.username)}\n\n${lines.join('\n')}`;
+}
 
 const settingsRows = (t: { bot: BotRow }): Button[][] => [
   [{ text: txt.bots.btnPrivacy(t.bot.privacy_mode ? txt.bots.btnStateOn : txt.bots.btnStateOff), callback_data: `sp:${t.bot.user_id}` }],
@@ -410,6 +468,27 @@ async function onCallback(bot: BotRow, q: Json) {
       break;
     case 'rv':
       await edit(txt.bots.tokenRevoked(u, revokeToken(t.bot)), [[{ text: txt.bots.btnBack, callback_data: `b:${t.bot.user_id}` }]]);
+      break;
+    case 'w':
+      await edit(walletText(t.bot, t.user), walletRows(t.bot));
+      break;
+    case 'wm':
+      setWalletMode(t.bot, walletOf(t.bot) === 'owner' ? 'bot' : 'owner');
+      await edit(walletText(getBot(t.bot.user_id)!, t.user), walletRows(getBot(t.bot.user_id)!));
+      break;
+    case 'ww': {
+      let sum = 0;
+      try {
+        sum = withdraw(t.bot, user);
+      } catch {
+        /* the till is empty */
+      }
+      await edit(walletText(t.bot, t.user), walletRows(t.bot));
+      if (sum) await say(bot, chatId, txt.bots.walletWithdrawn(sum, money(user)));
+      break;
+    }
+    case 'wh':
+      await edit(walletHistory(t.bot, t.user), [[{ text: txt.bots.btnBack, callback_data: `w:${t.bot.user_id}` }]]);
       break;
     case 's':
       await edit(txt.bots.settingsTitle(u), settingsRows(t));

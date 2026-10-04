@@ -398,3 +398,16 @@ def test_skip_pending_forgets_the_old_updates(server, bot):
     bot.skip_updates()
     assert bot.last_update_id == 5
     assert server.calls_of("getUpdates")[-1].fields["offset"] == "6"
+
+
+def test_successful_payment_has_its_own_content_type(bot):
+    seen = []
+
+    @bot.message_handler(content_types=["successful_payment"])
+    def paid(m):
+        seen.append((m.successful_payment.invoice_payload, m.successful_payment.total_amount, m.reply_to_message.message_id))
+
+    payment = message_json(None, message_id=9, successful_payment={"currency": "TK", "total_amount": 30, "invoice_id": 4, "invoice_payload": "order-1"},
+                           reply_to_message=message_json("🧾 Счёт", message_id=8))
+    feed(bot, update_json(1, message=payment))
+    assert seen == [("order-1", 30, 8)]

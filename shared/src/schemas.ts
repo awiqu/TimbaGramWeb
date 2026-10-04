@@ -407,6 +407,20 @@ export const adminBankSettingsSchema = z.object({
   botPrice: z.number().int().min(0).max(1_000_000).optional(),
 });
 
+export const adminBotSettingsSchema = z.object({
+  createEnabled: z.boolean().optional(),
+  maxPerUser: z.number().int().min(0).max(1000).optional(),
+  paymentsEnabled: z.boolean().optional(),
+  feePercent: z.number().int().min(0).max(90).optional(),
+  maxInvoice: z.number().int().min(1).max(10_000_000).optional(),
+  invoiceTtlHours: z.number().int().min(1).max(24 * 365).optional(),
+});
+
+export const adminBotPatchSchema = z.object({
+  disabled: z.boolean().optional(),
+  paymentsEnabled: z.boolean().optional(),
+});
+
 export const bankTopupSchema = z.object({
   amount: z.number().int('Только целое число').min(1, 'Сумма должна быть больше нуля').max(BANK_TOPUP_MAX),
 });

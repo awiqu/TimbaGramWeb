@@ -35,6 +35,7 @@ bot.infinity_polling()
 - Обработчики: `message_handler(commands, regexp, func, content_types, chat_types, …)`, `edited_message_handler`, `channel_post_handler`, `callback_query_handler`, `poll_handler`, `poll_answer_handler`, `my_chat_member_handler`, `chat_member_handler`, `message_reaction_handler`; `register_next_step_handler`, `register_for_reply`, middleware (`middleware_handler`, `BaseMiddleware`), состояния (`StatesGroup`, `set_state`, `retrieve_data`), свои фильтры (`SimpleCustomFilter`, `AdvancedCustomFilter`), `CallbackData`.
 - Отправка: текст, фото, документы, аудио, видео, анимации, голосовые, видеосообщения, альбомы, стикеры, **опросы** (`send_poll`, `stop_poll`), **чек-листы** (`send_checklist`, `edit_message_checklist`), **реакции** (`set_message_reaction`), правка, удаление, пересылка, копирование, закрепление, `send_chat_action`.
 - Файлы можно передавать по `file_id`, по URL, как `bytes`, файловый объект, `types.InputFile` или кортеж `("имя.png", bytes)`.
+- **ТК:** `send_invoice` (счёт с кнопкой «Оплатить»; когда его оплатят, придёт сообщение с `content_type == "successful_payment"`), `get_invoice`, `cancel_invoice`, `refund_payment`, `get_my_balance`, `get_user_balance`, `send_coins` (выплата из кассы бота), `get_my_transactions`. Касса бота — его собственный счёт; в @BotFather командой `/setwallet` её можно заменить на баланс создателя.
 - Управление группами и каналами: участники, права, бан, ссылки-приглашения, название и описание.
 - `get_updates`/`polling`/`infinity_polling` и вебхуки (`set_webhook`, `run_webhook`).
 - Ошибки сервера — `timbabot.ApiTelegramException` (`error_code`, `description`); `429` библиотека переждёт сама.
@@ -43,7 +44,7 @@ bot.infinity_polling()
 
 ## Примеры
 
-`examples/echo_bot.py`, `examples/poll_bot.py` (то же, что делает @testbot: строки текста → опрос), `examples/keyboard_bot.py` (кнопки, клавиатура ответов, чек-лист, реакции).
+`examples/shop_bot.py` (счёт в ТК, оплата, подарок из кассы), `examples/echo_bot.py`, `examples/poll_bot.py` (то же, что делает @testbot: строки текста → опрос), `examples/keyboard_bot.py` (кнопки, клавиатура ответов, чек-лист, реакции).
 
 ## Тесты
 

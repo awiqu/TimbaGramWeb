@@ -11411,7 +11411,10 @@ button.sticker-cell:active:not(:disabled) {
 }
 .admin-bot-actions {
   display: flex;
-  gap: 2px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 8px;
 }
 
 .link-btn {
@@ -11422,4 +11425,33 @@ button.sticker-cell:active:not(:disabled) {
 }
 .link-btn:hover {
   text-decoration: underline;
+}
+
+/* bot invoices and settings */
+.pay-invoice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  padding: 4px 0 8px;
+}
+.pay-invoice p {
+  margin: 0;
+}
+.pay-invoice-title {
+  font-size: 1.15rem;
+}
+.pay-invoice-sum {
+  font-size: 1.6rem;
+  font-weight: 700;
+  margin: 6px 0 2px;
+}
+.admin-bot-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-bot-toggle small {
+  color: var(--text-secondary, var(--muted));
 }

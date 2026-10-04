@@ -31,7 +31,7 @@ import {
   userDTO,
   usersByIds,
 } from '../serialize.js';
-import { serviceMessage, touchChat } from './chats.js';
+import { restorePrivate, serviceMessage, touchChat } from './chats.js';
 import { resolveSticker } from './stickers.js';
 import { txt } from '../strings.js';
 
@@ -281,6 +281,7 @@ export function sendMessage(
   },
 ) {
   const chat = requireView(chatId, user);
+  restorePrivate(chat);
   if (input.threadId) return sendComment(chat, user, input as typeof input & { threadId: number });
   const me = membership(chat, user);
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
@@ -313,6 +314,7 @@ export function sendPrepared(
     sticker?: { sticker: string; emoji: string; packId: number | null };
   },
 ) {
+  restorePrivate(chat);
   const me = membership(chat, user);
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   if ((input.files.length || input.sticker) && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);

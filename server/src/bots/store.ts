@@ -22,6 +22,12 @@ export interface BotRow {
   webhook_secret: string | null;
   webhook_error: string | null;
   webhook_error_at: number | null;
+  /** 1: the owner's balance is the bot's till (otherwise the bot has its own account) */
+  wallet_owner: number;
+  /** the admin lets the bot send invoices and pay out */
+  payments_enabled: number;
+  /** the admin froze the bot */
+  disabled: number;
   created_at: number;
 }
 
@@ -109,6 +115,7 @@ export const ALL_UPDATES = [...DEFAULT_UPDATES, 'message_reaction', 'chat_member
 export type UpdateKind = (typeof ALL_UPDATES)[number];
 
 export function wantsUpdate(bot: BotRow, kind: UpdateKind): boolean {
+  if (bot.disabled) return false;
   if (!bot.allowed_updates) return (DEFAULT_UPDATES as readonly string[]).includes(kind);
   try {
     return (JSON.parse(bot.allowed_updates) as string[]).includes(kind);

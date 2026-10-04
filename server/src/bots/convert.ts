@@ -275,6 +275,13 @@ export function apiMessage(row: MessageRow, botId: number, opts: { shallow?: boo
     if (entities.length) m.entities = entities;
   }
   if (row.reply_markup) m.reply_markup = inlineToApi(JSON.parse(row.reply_markup));
+  if (sender?.is_bot) {
+    // an invoice the bot sent: the Message carries it, like Telegram's `invoice`
+    const inv = db
+      .prepare('SELECT id, title, description, amount, status FROM bot_invoices WHERE message_id = ?')
+      .get(row.id) as { id: number; title: string; description: string; amount: number; status: string } | undefined;
+    if (inv) m.invoice = { invoice_id: inv.id, title: inv.title, description: inv.description, currency: 'TK', total_amount: inv.amount, status: inv.status };
+  }
   return m;
 }
 

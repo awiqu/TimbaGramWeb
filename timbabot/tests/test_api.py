@@ -273,3 +273,36 @@ def test_get_updates_and_webhooks(server, bot):
     assert bot.get_webhook_info().pending_update_count == 2
     bot.delete_webhook(drop_pending_updates=True)
     assert sent(server, "deleteWebhook").fields["drop_pending_updates"] == "true"
+
+
+def test_invoices_balances_and_payouts(server, bot):
+    inv = {"invoice_id": 4, "title": "Кофе", "description": "", "currency": "TK", "total_amount": 30, "status": "pending"}
+    server.reply("sendInvoice", message_json("🧾 Счёт", invoice=inv))
+    m = bot.send_invoice(7, "Кофе", "Чашка", "order-1", amount=30, expires_in=3600,
+                         reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("Меню", callback_data="m")))
+    c = sent(server, "sendInvoice")
+    assert (c.fields["title"], c.fields["payload"], c.fields["amount"], c.fields["expires_in"]) == ("Кофе", "order-1", "30", "3600")
+    assert c.json("reply_markup")["inline_keyboard"][0][0]["callback_data"] == "m"
+    assert m.content_type == "invoice" and m.invoice.invoice_id == 4 and m.invoice.total_amount == 30
+
+    bot.send_invoice(7, "Набор", prices=[types.LabeledPrice("Кофе", 20), {"label": "Сироп", "amount": 5}])
+    assert sent(server, "sendInvoice").json("prices") == [{"label": "Кофе", "amount": 20}, {"label": "Сироп", "amount": 5}]
+    assert "amount" not in sent(server, "sendInvoice").fields
+
+    server.reply("getInvoice", {**inv, "status": "paid"})
+    assert bot.get_invoice(4).status == "paid"
+    assert bot.cancel_invoice(4) is True and bot.refund_payment(4) is True
+    assert sent(server, "refundPayment").fields["invoice_id"] == "4"
+
+    server.reply("getMyBalance", {"balance": 90, "infinite": False, "wallet": "owner", "currency": "TK"})
+    b = bot.get_my_balance()
+    assert (b.balance, b.wallet, b.infinite) == (90, "owner", False)
+    server.reply("getUserBalance", {"user_id": 7, "balance": -1, "infinite": True, "currency": "TK"})
+    assert bot.get_user_balance(7).infinite is True
+    assert bot.send_coins(7, 5, "приз") is True
+    assert (sent(server, "sendCoins").fields["amount"], sent(server, "sendCoins").fields["comment"]) == ("5", "приз")
+    server.reply("getMyTransactions", [{"id": 1, "type": "payment", "amount": 30, "date": 1,
+                                        "user": {"id": 7, "is_bot": False, "first_name": "А"}, "invoice_id": 4}])
+    tx = bot.get_my_transactions(limit=10)
+    assert tx[0].type == "payment" and tx[0].user.id == 7 and tx[0].invoice_id == 4
+    assert sent(server, "getMyTransactions").fields["limit"] == "10"

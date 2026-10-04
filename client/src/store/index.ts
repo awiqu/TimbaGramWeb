@@ -136,6 +136,8 @@ interface State {
   botPending: Record<string, true>;
   /** the bot answered a button with an alert */
   botAlert: string | null;
+  /** the invoice whose payment window is open */
+  payInvoiceId: number | null;
   /** t.me/bot?start=…: the person asked to start this bot chat with a parameter */
   botStart: { chatId: number; payload: string } | null;
 }
@@ -192,6 +194,7 @@ export const useStore = create<State>(() => ({
   chatBots: {},
   botPending: {},
   botAlert: null,
+  payInvoiceId: null,
   botStart: null,
 }));
 
@@ -240,6 +243,7 @@ export function resetSession() {
     chatBots: {},
     botPending: {},
     botAlert: null,
+    payInvoiceId: null,
     botStart: null,
   });
 }

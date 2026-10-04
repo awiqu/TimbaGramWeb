@@ -8,7 +8,6 @@ import {
   BOT_COMMAND_DESC_MIN,
   BOT_COMMAND_RE,
   BOT_DESCRIPTION_MAX,
-  BOT_MAX_PER_USER,
   BOT_NAME_MAX,
   EV,
   TESTBOT_USERNAME,
@@ -27,6 +26,7 @@ import { newUploadPath, registerFile } from '../services/files.js';
 import { txt } from '../strings.js';
 import { dropPoller } from './updates.js';
 import { type BotRow, getBot, getBuiltinBot, newToken } from './store.js';
+import { botSettings, withdraw } from './wallet.js';
 
 /** Making, changing and deleting bots (what @BotFather does, and what the admin panel may do). */
 
@@ -43,8 +43,10 @@ export function createBot(owner: UserRow, name: string, username: string): { bot
   if (!USERNAME_RE.test(username)) throw notBot('username_invalid');
   if (!isBotUsername(username)) throw notBot('username_not_bot');
   if (username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(username)) throw conflict(txt.errors.usernameTaken, 'username_taken');
+  const settings = botSettings();
+  if (!settings.createEnabled) throw notBot('creation_off', txt.bots.creationOff);
   const owned = (db.prepare('SELECT COUNT(*) c FROM bots WHERE owner_id = ?').get(owner.id) as { c: number }).c;
-  if (owned >= BOT_MAX_PER_USER) throw notBot('bot_limit');
+  if (owned >= settings.maxPerUser) throw notBot('bot_limit');
 
   const t = now();
   let price = 0;
@@ -67,6 +69,15 @@ export function deleteBot(bot: BotRow) {
   const user = getUserRow(bot.user_id);
   if (!user) return;
   dropPoller(bot.user_id);
+  // what is in the bot's own till goes to the owner (the price of creation does not come back, the earnings do)
+  const owner = bot.owner_id ? getUserRow(bot.owner_id) : undefined;
+  if (owner) {
+    try {
+      withdraw(bot, owner);
+    } catch {
+      /* nothing there */
+    }
+  }
   const privateIds = (
     db
       .prepare(`SELECT c.id FROM chats c JOIN chat_members m ON m.chat_id = c.id WHERE m.user_id = ? AND c.type = 'private'`)

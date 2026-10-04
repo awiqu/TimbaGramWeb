@@ -100,22 +100,23 @@ export function cashUser(): UserRow {
 
 const getAccount = (userId: number) => db.prepare('SELECT * FROM bank_accounts WHERE user_id = ?').get(userId) as AccountRow | undefined;
 
-function addOp(userId: number, kind: BankOpKind, amount: number, peer?: UserRow | null, message = '', peerName?: string) {
+export function addOp(userId: number, kind: BankOpKind, amount: number, peer?: UserRow | null, message = '', peerName?: string) {
   db.prepare(
     `INSERT INTO bank_ops (user_id, kind, amount, peer_id, peer_name, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(userId, kind, amount, peer?.id ?? null, peerName ?? peer?.username ?? null, message, now());
 }
 
 /** Change a balance; an infinite one stays infinite. */
-const move = (userId: number, delta: number) =>
+export const move = (userId: number, delta: number) =>
   db.prepare('UPDATE bank_accounts SET balance = balance + ? WHERE user_id = ? AND balance != ?').run(delta, userId, INFINITE);
 
-const infinite = (userId: number) => getAccount(userId)?.balance === INFINITE;
+export const infinite = (userId: number) => getAccount(userId)?.balance === INFINITE;
 
 /** Open the account with the starting balance; returns true when it was just opened. */
 export function ensureAccount(u: UserRow): boolean {
   if (getAccount(u.id)) return false;
-  const start = bankSettings().startBalance;
+  // a bot's till starts empty
+  const start = u.is_bot ? 0 : bankSettings().startBalance;
   return db.transaction(() => {
     const res = db.prepare('INSERT OR IGNORE INTO bank_accounts (user_id, balance, created_at) VALUES (?, ?, ?)').run(u.id, start, now());
     if (res.changes && start) addOp(u.id, 'start', start);
@@ -123,7 +124,7 @@ export function ensureAccount(u: UserRow): boolean {
   })();
 }
 
-function requireActive(u: UserRow): AccountRow {
+export function requireActive(u: UserRow): AccountRow {
   ensureAccount(u);
   const acc = getAccount(u.id)!;
   if (acc.banned) throw forbidden(txt.bank.banned, 'bank_banned');
@@ -135,7 +136,7 @@ export const balanceOfUser = (u: UserRow) => getAccount(u.id)?.balance ?? 0;
 /** ТК held while УмныйТим writes an answer: they may be needed to pay for it. */
 const reserved = new Map<number, number>();
 /** What the user may spend right now. */
-const spendable = (userId: number) =>
+export const spendable = (userId: number) =>
   infinite(userId) ? Number.POSITIVE_INFINITY : (getAccount(userId)?.balance ?? 0) - (reserved.get(userId) ?? 0);
 
 export function bankInfo(u: UserRow): BankInfo {

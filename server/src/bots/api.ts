@@ -15,7 +15,7 @@ import { db, now } from '../db.js';
 import { HttpError } from '../errors.js';
 import { type ChatRow, NO_RIGHTS, canActOn, getMember, isChannel, membership, parsePerms, requireRight } from '../permissions.js';
 import { toChat, toChatExcept } from '../realtime.js';
-import { type FileRow, type MessageRow, type UserRow, displayName, getMessageRow, getUserRow, messageDTO } from '../serialize.js';
+import { type FileRow, type MessageRow, type UserRow, displayName, getMessageRow, getUserRow, isBlockedBy, messageDTO } from '../serialize.js';
 import { broadcastChat, removeMember, serviceMessage } from '../services/chats.js';
 import { refreshChecklist, createChecklist } from '../services/cards.js';
 import { deleteMessages, editMessage, forwardMessages, sendPrepared, setPinned } from '../services/messages.js';
@@ -33,6 +33,7 @@ import { parseReplyMarkup, type ParsedMarkup } from './markup.js';
 import { checkCommands, setBotAbout, setBotCommands, setBotDescription, setBotName } from './manage.js';
 import { botCommands, type BotRow } from './store.js';
 import { answerCallback, getUpdates, setWebhook, webhookInfo } from './updates.js';
+import { InvoiceError, apiInvoice, cancelInvoice, createInvoice, getInvoice, payout, refundInvoice, transactionsOf, walletInfo } from './wallet.js';
 
 /**
  * The methods of the Bot API, named and shaped like Telegram's: `POST /bot<token>/sendMessage` with
@@ -174,6 +175,117 @@ function sendMessageMethod(c: BotCall) {
   if (text.length > MAX_MESSAGE_LENGTH) throw badReq('message is too long');
   return sendOut(c, chat, p, { text: text.trim(), files: [] });
 }
+
+// ---------- money: invoices, balances, payouts ----------
+
+/** The person of a private chat with a bot. */
+function peerOfPrivate(chat: ChatRow, bot: UserRow): UserRow {
+  const row = db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ?').get(chat.id, bot.id) as { user_id: number } | undefined;
+  const user = row ? getUserRow(row.user_id) : undefined;
+  if (!user) throw badReq('chat not found');
+  return user;
+}
+
+const invoiceSchema = z
+  .object({
+    ...replyFields,
+    title: Str,
+    description: Str.optional(),
+    payload: Str.optional(),
+    amount: Int.optional(),
+    total_amount: Int.optional(),
+    prices: Json(z.array(z.object({ label: Str, amount: Int }).passthrough())).optional(),
+    expires_in: Int.optional(),
+  })
+  .passthrough();
+
+function sendInvoiceMethod(c: BotCall) {
+  const p = parseParams(invoiceSchema, c.params);
+  const chat = resolveChat(c.bot, p.chat_id);
+  if (chat.type !== 'private') throw badReq('invoices can be sent to private chats only');
+  const payer = peerOfPrivate(chat, c.user);
+  const amount = p.amount ?? p.total_amount ?? p.prices?.reduce((sum, x) => sum + x.amount, 0);
+  if (amount === undefined) throw badReq('amount is empty');
+  const mk = parseReplyMarkup(p.reply_markup);
+  if (mk && mk.kind !== 'inline') throw badReq('only an inline keyboard can be set on an invoice');
+  try {
+    const inv = createInvoice(c.bot, c.user, payer, chat, {
+      title: p.title,
+      description: p.description ?? '',
+      payload: p.payload ?? '',
+      amount,
+      expiresIn: p.expires_in,
+      silent: p.disable_notification,
+      replyToId: replyTarget(chat, p),
+      extraRows: mk?.kind === 'inline' ? mk.keyboard.rows : [],
+    });
+    return apiMessage(getMessageRow(inv.message_id!)!, c.bot.user_id);
+  } catch (e) {
+    if (e instanceof InvoiceError) throw badReq(e.message);
+    throw e;
+  }
+}
+
+const invoiceRefSchema = z.object({ invoice_id: Int }).passthrough();
+
+const ownInvoice = (c: BotCall) => {
+  const inv = getInvoice(parseParams(invoiceRefSchema, c.params).invoice_id);
+  if (!inv || inv.bot_id !== c.bot.user_id) throw badReq('invoice not found');
+  return inv;
+};
+
+/** A person the bot may talk about: one who wrote to it and did not block it. */
+function knownUser(c: BotCall, raw: unknown): UserRow {
+  const chat = resolveChat(c.bot, typeof raw === 'string' ? Number(raw) : raw);
+  if (chat.type !== 'private') throw badReq('user not found');
+  const user = peerOfPrivate(chat, c.user);
+  if (isBlockedBy(user.id, c.user.id)) throw forbiddenReq('bot was blocked by the user');
+  return user;
+}
+
+const balanceOf = (userId: number) => (db.prepare('SELECT balance FROM bank_accounts WHERE user_id = ?').get(userId) as { balance: number } | undefined)?.balance ?? 0;
+
+const payoutSchema = z.object({ user_id: Int, amount: Int, comment: Str.optional() }).passthrough();
+
+const MONEY: Record<string, Method> = {
+  sendinvoice: sendInvoiceMethod,
+  getinvoice: (c) => apiInvoice(ownInvoice(c)),
+  cancelinvoice: (c) => {
+    cancelInvoice(c.bot, ownInvoice(c).id);
+    return true;
+  },
+  refundpayment: (c) => {
+    refundInvoice(c.bot, ownInvoice(c).id);
+    return true;
+  },
+  getmybalance: (c) => {
+    const w = walletInfo(c.bot);
+    return { balance: w.balance, infinite: w.balance === -1, wallet: w.wallet, currency: 'TK' };
+  },
+  getuserbalance: (c) => {
+    const p = parseParams(z.object({ user_id: Int }).passthrough(), c.params);
+    const user = knownUser(c, p.user_id);
+    const balance = balanceOf(user.id);
+    return { user_id: user.id, balance, infinite: balance === -1, currency: 'TK' };
+  },
+  sendcoins: (c) => {
+    const p = parseParams(payoutSchema, c.params);
+    payout(c.bot, knownUser(c, p.user_id), p.amount, p.comment ?? '');
+    return true;
+  },
+  getmytransactions: (c) => {
+    const p = parseParams(z.object({ offset: Int.optional(), limit: IntIn(1, 100).optional() }).passthrough(), c.params);
+    return transactionsOf(c.bot, p.offset ?? 0, p.limit ?? 50).map((x) => ({
+      id: x.id,
+      type: x.type,
+      amount: x.amount,
+      date: x.date,
+      ...(x.user ? { user: apiUser(x.user) } : {}),
+      ...(x.invoice_id ? { invoice_id: x.invoice_id } : {}),
+      ...(x.message ? { comment: x.message } : {}),
+    }));
+  },
+};
 
 const mediaSchema = z
   .object({
@@ -894,6 +1006,8 @@ const METHODS: Record<string, Method> = {
     answerCallback(c.bot.user_id, p.callback_query_id, { text: p.text?.slice(0, 200), show_alert: p.show_alert, url: p.url });
     return true;
   },
+
+  ...MONEY,
 
   // sending
   sendmessage: sendMessageMethod,
