@@ -338,15 +338,22 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   );
 }
 
+interface SharedItem {
+  messageId: number;
+  senderId: number | null;
+  createdAt: number;
+  file: FileDTO;
+}
+
 function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label: string; node: React.ReactNode } }) {
   const [tab, setTab] = useState<'extra' | 'media' | 'file' | 'voice'>(extraTab ? 'extra' : 'media');
-  const [items, setItems] = useState<{ messageId: number; file: FileDTO }[] | null>(null);
+  const [items, setItems] = useState<SharedItem[] | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
 
   useEffect(() => {
     if (tab === 'extra') return;
     setItems(null);
-    get<{ messageId: number; file: FileDTO }[]>(`/api/chats/${chatId}/media?kind=${tab}`)
+    get<SharedItem[]>(`/api/chats/${chatId}/media?kind=${tab}`)
       .then(setItems)
       .catch(toastError);
   }, [tab, chatId]);
@@ -411,7 +418,12 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
         </div>
       )}
       {viewer !== null && items && (
-        <MediaViewer files={items.map((x) => x.file)} index={viewer} onClose={() => setViewer(null)} />
+        <MediaViewer
+          files={items.map((x) => x.file)}
+          index={viewer}
+          meta={items.map((x) => ({ senderId: x.senderId, at: x.createdAt, chatId, messageId: x.messageId }))}
+          onClose={() => setViewer(null)}
+        />
       )}
     </div>
   );

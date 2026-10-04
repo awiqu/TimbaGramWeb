@@ -515,6 +515,22 @@ export const t = {
   viewer: {
     counter: (i: number, n: number) => `${i} из ${n}`,
     download: 'Скачать',
+    forward: 'Переслать',
+    unknownAuthor: 'Неизвестно',
+    sec: 'сек',
+    videoFailed: 'Не удалось воспроизвести видео',
+    play: 'Воспроизвести',
+    pause: 'Пауза',
+    replay: 'Повторить',
+    seek: 'Перемотка',
+    mute: 'Выключить звук',
+    unmute: 'Включить звук',
+    volume: 'Громкость',
+    speed: 'Скорость',
+    normalSpeed: 'Обычная',
+    pip: 'Картинка в картинке',
+    fullscreen: 'На весь экран',
+    exitFullscreen: 'Выйти из полноэкранного режима',
   },
 
   info: {

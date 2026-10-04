@@ -167,3 +167,10 @@ export function mutedUntilLabel(until: number): string {
   if (isSameDay(until, Date.now())) return time;
   return `${d.toLocaleDateString(t.locale, { day: 'numeric', month: 'short' })}, ${time}`;
 }
+
+/** "30 нояб. 2025, 12:28" — the date under a photo in the viewer. */
+export function viewerDate(ts: number) {
+  const d = new Date(ts);
+  const date = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }).replace(' г.', '');
+  return `${date}, ${timeHM(ts)}`;
+}

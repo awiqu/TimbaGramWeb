@@ -245,7 +245,7 @@ interface Props {
   onMenu: (x: number, y: number, m: MessageDTO) => void;
   onToggleSelect: (m: MessageDTO) => void;
   onReplyClick: (id: number) => void;
-  onOpenMedia: (files: FileDTO[], index: number) => void;
+  onOpenMedia: (files: FileDTO[], index: number, msg: MessageDTO) => void;
   onSwipeReply: (m: MessageDTO) => void;
   onUserClick: (userId: number) => void;
   canReact: boolean;
@@ -436,7 +436,7 @@ function MessageBubble({
               <span>{msg.replyTo.text || t.message.fallback}</span>
             </div>
           )}
-          {media.length > 0 && <MediaGrid files={media} onOpen={(i) => !selectionMode && onOpenMedia(media, i)} />}
+          {media.length > 0 && <MediaGrid files={media} onOpen={(i) => !selectionMode && onOpenMedia(media, i, msg)} />}
           {files.map((f) => (
             <FileRow key={f.id} f={f} />
           ))}

@@ -57,7 +57,7 @@ import {
 import Composer, { type ComposerHandle } from './Composer';
 import ForwardDialog from './ForwardDialog';
 import { GroupCallBanner } from './GroupCallScreen';
-import MediaViewer from './MediaViewer';
+import MediaViewer, { type ViewerMeta } from './MediaViewer';
 import MessageBubble from './MessageBubble';
 import { pollVoted, retractVote, stopPoll } from './Poll';
 import { QuickReactions, ReactorsModal } from './Reactions';
@@ -119,7 +119,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const [remindMsg, setRemindMsg] = useState<MessageDTO | null>(null);
   const [forwardIds, setForwardIds] = useState<number[] | null>(null);
   const [deleteIds, setDeleteIds] = useState<number[] | null>(null);
-  const [viewer, setViewer] = useState<{ files: FileDTO[]; index: number } | null>(null);
+  const [viewer, setViewer] = useState<{ files: FileDTO[]; index: number; meta: ViewerMeta[] } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [showDown, setShowDown] = useState(false);
   const [pinIndex, setPinIndex] = useState(0);
@@ -310,7 +310,21 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     setMenu({ x, y, msg });
   }, []);
 
-  const onOpenMedia = useCallback((files: FileDTO[], index: number) => setViewer({ files, index }), []);
+  const onOpenMedia = useCallback(
+    (files: FileDTO[], index: number, msg: MessageDTO) =>
+      setViewer({
+        files,
+        index,
+        meta: files.map(() => ({
+          senderId: msg.senderId,
+          senderName: msg.signature ?? msg.sender?.firstName,
+          at: msg.createdAt,
+          chatId: msg.chatId,
+          messageId: msg.id,
+        })),
+      }),
+    [],
+  );
   const onSwipeReply = useCallback(
     (m: MessageDTO) => {
       if (m.id > 0 && canWrite) {
@@ -811,7 +825,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           onDelete={(forAll) => doDelete(deleteIds, forAll)}
         />
       )}
-      {viewer && <MediaViewer files={viewer.files} index={viewer.index} onClose={() => setViewer(null)} />}
+      {viewer && <MediaViewer files={viewer.files} index={viewer.index} meta={viewer.meta} onClose={() => setViewer(null)} />}
       {readersMsg && <ReadersModal msg={readersMsg} onClose={() => setReadersMsg(null)} />}
       {reactorsMsg && <ReactorsModal msg={reactorsMsg} onClose={() => setReactorsMsg(null)} />}
       {stopPollMsg && (

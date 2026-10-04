@@ -320,6 +320,43 @@ describe('channels', () => {
     expect((await admin.req('POST', `/api/admin/groups/${g.body.id}/boost`, { mode: 'add', count: 5 })).status).toBe(400);
   });
 
+  it('the shared media list names the sender and the time, but keeps channel authors hidden', async () => {
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: { r: 10, g: 90, b: 200 } } })
+      .png()
+      .toBuffer();
+    const boundary = '----m';
+    const upload = async (c: Client) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/files',
+        payload: Buffer.concat([
+          Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="p.png"\r\nContent-Type: image/png\r\n\r\n`),
+          png,
+          Buffer.from(`\r\n--${boundary}--\r\n`),
+        ]),
+        headers: { cookie: c.cookie, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      });
+      expect(r.statusCode).toBe(200);
+      return JSON.parse(r.body).id as string;
+    };
+
+    // a private chat: both sides see who sent it
+    const pm = (await owner.req('POST', '/api/chats/private', { userId: sub.id })).body;
+    await owner.req('POST', `/api/chats/${pm.id}/messages`, { fileIds: [await upload(owner)] });
+    const priv = (await sub.req('GET', `/api/chats/${pm.id}/media?kind=media`)).body;
+    expect(priv).toHaveLength(1);
+    expect(priv[0]).toMatchObject({ senderId: owner.id });
+    expect(typeof priv[0].createdAt).toBe('number');
+
+    // a channel: subscribers do not learn who posted, the author does
+    const ch = (await owner.req('POST', '/api/chats/channel', { title: 'Pics', isPublic: true, publicUsername: 'picschan' })).body;
+    await sub.req('POST', `/api/chats/${ch.id}/join`);
+    await owner.req('POST', `/api/chats/${ch.id}/messages`, { fileIds: [await upload(owner)] });
+    expect((await sub.req('GET', `/api/chats/${ch.id}/media?kind=media`)).body[0].senderId).toBeNull();
+    expect((await owner.req('GET', `/api/chats/${ch.id}/media?kind=media`)).body[0].senderId).toBe(owner.id);
+  });
+
   it('only admins post, authors are hidden, subscribers are hidden', async () => {
     const c = await owner.req('POST', '/api/chats/channel', {
       title: 'News',

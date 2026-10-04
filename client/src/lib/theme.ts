@@ -112,7 +112,7 @@ export function applyPrefs(p: Prefs) {
   root.style.setProperty('--accent', th.accent);
   root.style.setProperty('--font-size', `${p.fontSize ?? 15}px`);
   root.style.setProperty('--wallpaper', mode === 'dark' ? th.dark : th.light);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#1c1c1d' : '#ffffff');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#17181c' : '#ffffff');
 }
 
 media.addEventListener('change', () => applyPrefs(loadLocalPrefs()));

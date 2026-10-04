@@ -548,17 +548,23 @@ export function setPinned(chatId: number, messageId: number, user: UserRow, pinn
 }
 
 export function sharedMedia(chatId: number, viewer: UserRow, kind: 'media' | 'file' | 'voice', before?: number) {
-  requireView(chatId, viewer);
+  const chat = requireView(chatId, viewer);
   const kinds = kind === 'media' ? "('photo','video')" : kind === 'voice' ? "('voice','round')" : "('file')";
   const rows = db
     .prepare(
-      `SELECT f.*, m.id AS message_id FROM message_files mf
+      `SELECT f.*, m.id AS message_id, m.sender_id AS sender_id, m.created_at AS message_at FROM message_files mf
        JOIN messages m ON m.id = mf.message_id JOIN files f ON f.id = mf.file_id
        WHERE m.chat_id = ? AND m.thread_id IS NULL AND f.kind IN ${kinds} AND m.id < ?
        AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
        ORDER BY m.id DESC, mf.position LIMIT 60`,
     )
-    .all(chatId, before ?? Number.MAX_SAFE_INTEGER, viewer.id) as (FileRow & { message_id: number })[];
+    .all(chatId, before ?? Number.MAX_SAFE_INTEGER, viewer.id) as (FileRow & {
+    message_id: number;
+    sender_id: number | null;
+    message_at: number;
+  })[];
+  // in channels the author stays hidden
+  if (chat.type === 'channel') for (const r of rows) if (r.sender_id !== viewer.id) r.sender_id = null;
   return rows;
 }
 

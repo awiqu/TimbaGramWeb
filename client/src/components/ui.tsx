@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fileUrl } from '../lib/api';
 import { avatarColor, initials } from '../lib/format';
@@ -60,18 +60,93 @@ export function Modal({
   wide?: boolean;
   className?: string;
 }) {
+  const [leaving, setLeaving] = useState(false);
+  const leavingRef = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeCb = useRef(onClose);
+  closeCb.current = onClose;
+  const backdrop = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; t: number; dy: number; vy: number } | null>(null);
+
+  // the box fades out before it is gone; a close the parent does on its own just unmounts it
+  const requestClose = useCallback((after = 160) => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    setLeaving(true);
+    timer.current = setTimeout(() => closeCb.current(), after);
+  }, []);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [requestClose]);
+
+  // on a phone the box is a sheet: pull the handle down to dismiss it
+  const grabDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' || leavingRef.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { y: e.clientY, t: performance.now(), dy: 0, vy: 0 };
+    if (sheet.current) {
+      sheet.current.style.animation = 'none';
+      sheet.current.style.transition = 'none';
+    }
+  };
+  const grabMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || !sheet.current) return;
+    const now = performance.now();
+    const dy = Math.max(0, e.clientY - d.y);
+    d.vy = (dy - d.dy) / Math.max(1, now - d.t);
+    d.dy = dy;
+    d.t = now;
+    sheet.current.style.transform = `translateY(${dy}px)`;
+    if (backdrop.current) backdrop.current.style.opacity = String(1 - Math.min(1, dy / (sheet.current.offsetHeight || 400)) * 0.9);
+  };
+  const grabUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    const el = sheet.current;
+    if (!d || !el) return;
+    if (d.dy > 90 || d.vy > 0.6) {
+      el.style.transition = 'transform 0.22s var(--ease)';
+      el.style.transform = 'translateY(100%)';
+      if (backdrop.current) {
+        backdrop.current.style.transition = 'opacity 0.22s ease';
+        backdrop.current.style.opacity = '0';
+      }
+      leavingRef.current = true;
+      timer.current = setTimeout(() => closeCb.current(), 200);
+    } else {
+      el.style.transition = 'transform 0.35s var(--spring)';
+      el.style.transform = '';
+      if (backdrop.current) {
+        backdrop.current.style.transition = 'opacity 0.25s ease';
+        backdrop.current.style.opacity = '';
+      }
+    }
+  };
+
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${wide ? ' wide' : ''} ${className ?? ''}`}>
+    <div
+      ref={backdrop}
+      className={`modal-backdrop${leaving ? ' leaving' : ''}`}
+      onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
+    >
+      <div ref={sheet} className={`modal${wide ? ' wide' : ''} ${className ?? ''}`}>
+        <div className="modal-grab" onPointerDown={grabDown} onPointerMove={grabMove} onPointerUp={grabUp} onPointerCancel={grabUp}>
+          <i />
+        </div>
         {title !== undefined && (
           <div className="modal-head">
             <div className="modal-title">{title}</div>
-            <button className="icon-btn" onClick={onClose} aria-label={t.common.close}>
+            <button className="icon-btn" onClick={() => requestClose()} aria-label={t.common.close}>
               <X size={20} />
             </button>
           </div>
