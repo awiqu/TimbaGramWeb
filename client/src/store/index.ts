@@ -64,7 +64,8 @@ export type AdminTab =
   | 'access'
   | 'features'
   | 'messages'
-  | 'labels';
+  | 'labels'
+  | 'uploads';
 /** where the admin panel opens: a section (none = the section list), optionally the chats of one user */
 export interface AdminTarget {
   tab?: AdminTab;

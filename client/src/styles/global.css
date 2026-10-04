@@ -10924,3 +10924,226 @@ button.sticker-cell:active:not(:disabled) {
   backdrop-filter: blur(8px);
   pointer-events: none;
 }
+
+/* upload progress in megabytes */
+.att-progress {
+  flex-direction: column;
+  gap: 3px;
+}
+.att-mb {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+.att-status {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 14px 0;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.att-status-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill);
+  overflow: hidden;
+}
+.att-status-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.25s var(--ease);
+}
+
+/* ================= admin: uploaded files ================= */
+.upl-tab {
+  max-width: 900px;
+}
+.upl-tab > .settings-caption:first-child {
+  margin-top: 0;
+}
+.upl-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-bottom: 10px;
+}
+.upl-link {
+  color: var(--accent);
+  font-size: 14px;
+}
+.upl-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.upl-kind {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg-3);
+  color: var(--text-2);
+  transition: background 0.2s, color 0.2s, transform 0.25s var(--spring);
+}
+.upl-kind:active {
+  transform: scale(0.97);
+}
+.upl-kind span {
+  color: var(--text);
+  font-weight: 600;
+}
+.upl-kind small {
+  font-variant-numeric: tabular-nums;
+}
+.upl-kind.on {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.upl-tools {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  background: var(--bg);
+  padding: 8px 0 6px;
+}
+.upl-selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.upl-selects select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-3);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.upl-sort {
+  flex: 1 1 170px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.upl-sort select {
+  flex: 1;
+}
+.upl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.upl-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  transition: background 0.2s, border-color 0.2s;
+}
+.upl-row.on {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.upl-check {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 2px solid var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  transition: background 0.2s, border-color 0.2s, transform 0.25s var(--spring);
+}
+.upl-check:active {
+  transform: scale(0.85);
+}
+.upl-check.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.upl-thumb {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-3);
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.upl-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.upl-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.upl-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upl-meta {
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upl-meta b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.upl-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.upl-badges:empty {
+  display: none;
+}
+.upl-badges span {
+  padding: 1px 8px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: var(--bg-3);
+  color: var(--text-2);
+}
+.upl-badges span.warn {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+.upl-bar .btn.danger-outline {
+  box-shadow: none;
+}

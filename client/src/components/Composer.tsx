@@ -79,6 +79,9 @@ const isMediaFile = (f: File) => /^image\/(jpeg|png|webp|gif)$/.test(f.type) || 
 
 let pendingSeq = 0;
 
+/** bytes as megabytes with one decimal: "12.3" */
+const mb = (bytes: number) => (bytes / 1048576).toFixed(1);
+
 export default function Composer({
   chat,
   reply,
@@ -382,6 +385,10 @@ export default function Composer({
   }
 
   const uploading = atts.some((a) => !a.result && !a.error);
+  // the whole queue: what has gone up and what is left
+  const totalBytes = atts.reduce((n, a) => n + (a.error ? 0 : a.file.size), 0);
+  const uploadedBytes = atts.reduce((n, a) => n + (a.error ? 0 : a.result ? a.file.size : a.progress * a.file.size), 0);
+  const uploadFraction = totalBytes ? uploadedBytes / totalBytes : 0;
   const readyAtts = atts.filter((a) => a.result);
   const canSubmit = editing
     ? text.trim().length > 0 || editing.attachments.length > 0
@@ -719,6 +726,14 @@ export default function Composer({
           )}
         </div>
       )}
+      {uploading && (
+        <div className="att-status">
+          <div className="att-status-bar">
+            <i style={{ width: `${Math.round(uploadFraction * 100)}%` }} />
+          </div>
+          <span>{t.composer.uploadStatus(mb(uploadedBytes), mb(totalBytes), mb(totalBytes - uploadedBytes))}</span>
+        </div>
+      )}
       {atts.length > 0 && (
         <div className="att-strip">
           {atts.map((a) => (
@@ -739,6 +754,10 @@ export default function Composer({
               {!a.result && !a.error && (
                 <div className="att-progress">
                   <ProgressRing value={a.progress} size={36} />
+                  {/* before the upload starts the photo is shrunk and the video is looked at */}
+                  <small className="att-mb">
+                    {a.upload ? `${mb(a.progress * a.file.size)} / ${mb(a.file.size)} ${t.composer.mb}` : t.composer.preparing}
+                  </small>
                 </div>
               )}
               {a.result && (

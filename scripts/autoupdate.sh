@@ -48,7 +48,7 @@ main() {
   # ждём, пока приложение начнёт отвечать (до 90 секунд)
   local i
   for i in $(seq 1 30); do
-    if docker exec timbagram node -e "fetch('http://localhost:3000/api/app/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+    if timeout 15 docker exec timbagram node -e "fetch('http://localhost:3000/api/app/status',{signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
       log "обновлено, приложение отвечает"
       notify "✅ TimbaGram обновлён" "Новая версия ${after:7:12} запущена."
       docker image prune -f >/dev/null 2>&1 || true

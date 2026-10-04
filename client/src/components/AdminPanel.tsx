@@ -22,6 +22,7 @@ import {
   UsersRound,
   X,
   LifeBuoy,
+  HardDrive,
   Medal,
   Type,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import { refreshSupportBadge, useSupport } from '../lib/support';
 import AdminBadges from './AdminBadges';
 import AdminBank from './AdminBank';
 import AdminLabels from './AdminLabels';
+import AdminUploads from './AdminUploads';
 import { BoostModal } from './GroupModals';
 import AdminPremium from './AdminPremium';
 import { PremiumStar } from './Premium';
@@ -237,6 +239,15 @@ const sections = (): Section[] => [
       { label: t.admin.sectionAnnouncement, anchor: 'announcement' },
       { label: t.admin.sectionBroadcast, anchor: 'broadcast' },
     ],
+  },
+  {
+    id: 'uploads',
+    group: 'app',
+    label: t.admin.tabUploads,
+    hint: t.admin.hintUploads,
+    icon: <HardDrive size={18} />,
+    color: '#8e8e93',
+    items: [{ label: t.uploads.title }, { label: t.uploads.deleteSelected }, { label: t.uploads.sorts.size! }],
   },
   {
     id: 'labels',
@@ -453,6 +464,7 @@ export default function AdminPanel() {
               {shown === 'badges' && <AdminBadges />}
               {shown === 'support' && <AdminSupport />}
               {shown === 'labels' && <AdminLabels />}
+              {shown === 'uploads' && <AdminUploads />}
               {(shown === 'payments' || shown === 'brand' || shown === 'access' || shown === 'features' || shown === 'messages') && (
                 <SystemTab key={shown} part={shown} />
               )}

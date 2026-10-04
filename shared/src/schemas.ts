@@ -573,3 +573,19 @@ export const adminAwardSchema = z.object({
   caption: z.string().trim().max(AWARD_CAPTION_MAX, `Подпись — до ${AWARD_CAPTION_MAX} символов`).default(''),
   awardedAt: z.number().int().positive().optional(),
 });
+
+export const adminUploadsFilterSchema = z.object({
+  kind: z.enum(['photo', 'video', 'file', 'voice', 'round']).optional(),
+  q: z.string().max(100).optional(),
+  chatId: z.number().int().positive().optional(),
+  usage: z.enum(['attached', 'avatar', 'sticker', 'unused']).optional(),
+});
+
+/** Delete the listed files, or everything the filter finds (`all`). */
+export const adminUploadsDeleteSchema = z
+  .object({
+    ids: z.array(z.string().max(64)).max(1000).optional(),
+    all: z.boolean().optional(),
+    filter: adminUploadsFilterSchema.optional(),
+  })
+  .refine((v) => (v.ids && v.ids.length > 0) || v.all, 'Nothing to delete');

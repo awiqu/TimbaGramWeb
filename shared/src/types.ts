@@ -1063,3 +1063,43 @@ export interface LeaderboardDTO {
   /** who led the game in the month before (and got the award) */
   previous: { period: string; user: UserDTO } | null;
 }
+
+/** Admin panel → «Файлы»: one uploaded file with where it is used. */
+export interface AdminUploadDTO {
+  id: string;
+  kind: FileKind;
+  mime: string;
+  size: number;
+  name: string;
+  hasThumb: boolean;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  createdAt: number;
+  uploader: { id: number; username: string; name: string } | null;
+  /** the chat of the latest message it was sent in; null: it is in no message */
+  chat: { id: number; type: ChatType; title: string } | null;
+  messageId: number | null;
+  /** how many messages show it */
+  uses: number;
+  isAvatar: boolean;
+  /** a sticker file: kept, the stickers would break */
+  isSticker: boolean;
+}
+
+export interface AdminUploadsPage {
+  items: AdminUploadDTO[];
+  /** all that fit the filter, not only this page */
+  total: number;
+  totalBytes: number;
+}
+
+export interface AdminUploadsSummary {
+  byKind: { kind: FileKind; count: number; bytes: number }[];
+  byChat: { chatId: number; type: ChatType; title: string; count: number; bytes: number }[];
+  /** in no message, no avatar and no sticker pack */
+  unused: { count: number; bytes: number };
+}
+
+export type AdminUploadSort = 'date' | 'size' | 'kind' | 'name' | 'chat' | 'uploader';
+export type AdminUploadUsage = 'attached' | 'avatar' | 'sticker' | 'unused';

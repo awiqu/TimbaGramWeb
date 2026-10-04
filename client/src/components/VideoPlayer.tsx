@@ -72,7 +72,8 @@ export default function VideoPlayer({
 
   const [playing, setPlaying] = useState(false);
   const [ended, setEnded] = useState(false);
-  const [waiting, setWaiting] = useState(true);
+  // true only while a started video stalls: iOS loads nothing before the first play, so "loading" must not be the start state
+  const [waiting, setWaiting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [muted, setMuted] = useState(!!prefs.current.muted);
   const [volume, setVolume] = useState(prefs.current.volume ?? 1);
@@ -157,7 +158,10 @@ export default function VideoPlayer({
     if (!v) return;
     if (v.paused || v.ended) {
       if (v.ended) v.currentTime = 0;
-      void v.play().catch(() => setPlaying(false));
+      void v.play().catch(() => {
+        setPlaying(false);
+        setWaiting(false);
+      });
     } else v.pause();
   }, []);
 
@@ -307,14 +311,19 @@ export default function VideoPlayer({
     }
     lastTap.current = { t: now, x };
     tapTimer.current = setTimeout(() => {
-      if (ui && !video.current?.paused) {
+      const v = video.current;
+      if (v?.paused) {
+        // a tap on a stopped video starts it
+        toggle();
+        poke();
+      } else if (ui) {
         setRateOpen(false);
         showUi(false);
       } else poke();
     }, 240);
   };
 
-  const showCenter = !playing && !waiting && !failed;
+  const showCenter = !playing && !failed;
   const VolIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
   return (
@@ -339,13 +348,14 @@ export default function VideoPlayer({
         }}
         onPause={() => {
           setPlaying(false);
+          setWaiting(false);
           sync();
           showUi(true);
         }}
         onPlaying={() => setWaiting(false)}
         onWaiting={() => setWaiting(true)}
         onCanPlay={() => setWaiting(false)}
-        onSeeking={() => setWaiting(true)}
+        onSeeking={() => setWaiting(!video.current?.paused)}
         onSeeked={() => {
           setWaiting(false);
           sync();
@@ -380,7 +390,7 @@ export default function VideoPlayer({
         </div>
       )}
 
-      {waiting && !failed && <div className="vp-wait" />}
+      {waiting && playing && !failed && <div className="vp-wait" />}
       {failed && <div className="vp-fail">{t.viewer.videoFailed}</div>}
       <div className={`vp-center${showCenter ? ' on' : ''}`}>
         <button

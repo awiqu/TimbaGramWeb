@@ -3120,6 +3120,57 @@ describe('file sizes', () => {
     expect(html.hasThumb).toBe(false);
   });
 
+  it('lists every upload for the admin, sorts and filters them, and deletes one, several or all', async () => {
+    const sharp = (await import('sharp')).default;
+    const admin = await sharedAdmin();
+    const a = await register('up_a');
+    const b = await register('up_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#339' } }).png().toBuffer();
+    const photo = await upload(a, 'pic.png', 'image/png', png);
+    const doc = await upload(a, 'notes.txt', 'text/plain', Buffer.from('x'.repeat(5000)));
+    const loose = await upload(a, 'unsent.txt', 'text/plain', Buffer.from('y'));
+    const photoMsg = (await a.req('POST', `/api/chats/${chat.id}/messages`, { fileIds: [photo.id] })).body;
+    const docMsg = (await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'read me', fileIds: [doc.id] })).body;
+
+    // only the admin
+    expect((await a.req('GET', '/api/admin/uploads')).status).toBe(403);
+    expect((await a.req('POST', '/api/admin/uploads/delete', { ids: [photo.id] })).status).toBe(403);
+
+    const all = (await admin.req('GET', '/api/admin/uploads?q=up_a&sort=size&order=desc')).body;
+    expect(all.total).toBe(3);
+    expect(all.items[0].id).toBe(doc.id); // 5000 bytes: the biggest comes first
+    expect(all.items.at(-1).id).toBe(loose.id); // 1 byte
+    expect(all.items[0]).toMatchObject({ id: doc.id, size: 5000, uses: 1 });
+    expect(all.items[0].chat).toMatchObject({ id: chat.id, type: 'private' });
+    expect(all.items[0].chat.title).toContain('up_a');
+    expect(all.items[0].uploader).toMatchObject({ id: a.id, username: 'up_a' });
+    const asc = (await admin.req('GET', '/api/admin/uploads?q=up_a&sort=size&order=asc')).body;
+    expect(asc.items[0].size).toBeLessThanOrEqual(asc.items[1].size);
+    expect((await admin.req('GET', '/api/admin/uploads?q=up_a&kind=photo')).body.items.map((x: { id: string }) => x.id)).toEqual([photo.id]);
+    expect((await admin.req('GET', `/api/admin/uploads?chatId=${chat.id}`)).body.total).toBe(2);
+    const unused = (await admin.req('GET', '/api/admin/uploads?q=up_a&usage=unused')).body;
+    expect(unused.items.map((x: { id: string }) => x.id)).toEqual([loose.id]);
+    const sum = (await admin.req('GET', '/api/admin/uploads/summary')).body;
+    expect(sum.byChat.find((c: { chatId: number }) => c.chatId === chat.id)).toMatchObject({ count: 2 });
+    expect(sum.unused.count).toBeGreaterThanOrEqual(1);
+
+    // a picture that was a whole message takes the message with it; a file with a caption leaves the caption
+    expect((await admin.req('POST', '/api/admin/uploads/delete', { ids: [photo.id] })).body).toMatchObject({ deleted: 1, skipped: 0 });
+    expect((await get(a, `/api/files/${photo.id}`)).statusCode).toBe(404);
+    const msgs = (await a.req('GET', `/api/chats/${chat.id}/messages`)).body as { id: number }[];
+    expect(msgs.some((m) => m.id === photoMsg.id)).toBe(false);
+
+    expect((await admin.req('POST', '/api/admin/uploads/delete', { ids: [doc.id] })).body.deleted).toBe(1);
+    const left = ((await a.req('GET', `/api/chats/${chat.id}/messages`)).body as { id: number; text: string; attachments: unknown[] }[]).find((m) => m.id === docMsg.id)!;
+    expect(left).toMatchObject({ text: 'read me', attachments: [] });
+
+    // "delete all" by a filter
+    expect((await admin.req('POST', '/api/admin/uploads/delete', { all: true, filter: { usage: 'unused', q: 'up_a' } })).body.deleted).toBe(1);
+    expect((await admin.req('GET', '/api/admin/uploads?q=up_a')).body.total).toBe(0);
+    expect((await admin.req('POST', '/api/admin/uploads/delete', {})).status).toBe(400);
+  });
+
   it.skipIf(!ffmpegAvailable())('makes an uploaded video light, quick to start and playable everywhere', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-video-'));
     const src = path.join(dir, 'in.mp4');

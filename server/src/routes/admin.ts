@@ -1,4 +1,4 @@
-import type { AdminBadgeDTO, AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
+import type { AdminUploadSort, AdminBadgeDTO, AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
 import {
   ADMIN_USERNAME,
   EV,
@@ -16,11 +16,14 @@ import {
   adminAwardSchema,
   adminBadgeSchema,
   adminTagSchema,
+  adminUploadsDeleteSchema,
+  adminUploadsFilterSchema,
   adminUserBadgeSchema,
   banDeviceSchema,
   banUserSchema,
   deleteMessagesSchema,
 } from '@timba/shared';
+import { deleteUploads, listUploads, uploadIds, uploadsSummary } from '../services/uploads.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   ADMIN_RETURN_COOKIE,
@@ -471,6 +474,28 @@ export default async function adminRoutes(app: FastifyInstance) {
       toChat(chatId, EV.messageDelete, { chatId, ids: mids });
     }
     return { ok: true };
+  });
+
+  // ---------- uploaded files ----------
+  const uploadSorts = new Set(['date', 'size', 'kind', 'name', 'chat', 'uploader']);
+  app.get<{ Querystring: Record<string, string | undefined> }>('/api/admin/uploads', async (req) => {
+    const q = req.query;
+    const filter = parse(adminUploadsFilterSchema, {
+      kind: q.kind || undefined,
+      q: q.q || undefined,
+      chatId: q.chatId ? Number(q.chatId) : undefined,
+      usage: q.usage || undefined,
+    });
+    const sort = (uploadSorts.has(q.sort ?? '') ? q.sort : 'date') as AdminUploadSort;
+    const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 100);
+    return listUploads(filter, sort, q.order !== 'asc', Math.max(Number(q.offset) || 0, 0), limit);
+  });
+
+  app.get('/api/admin/uploads/summary', async () => uploadsSummary());
+
+  app.post('/api/admin/uploads/delete', async (req) => {
+    const body = parse(adminUploadsDeleteSchema, req.body);
+    return deleteUploads(body.all ? uploadIds(body.filter ?? {}) : (body.ids ?? []));
   });
 
   // ---------- groups & channels ----------
