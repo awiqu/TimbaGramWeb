@@ -10,6 +10,7 @@ import {
   BOT_NAME_MAX,
   EV,
   PREMIUMBOT_USERNAME,
+  WEATHERBOT_USERNAME,
   TESTBOT_USERNAME,
   USERNAME_RE,
   isBotUsername,
@@ -215,6 +216,12 @@ export function parseCommandLines(text: string): { commands: BotCommandDTO[] } |
 // ---------- the built-in bots ----------
 
 const AVATARS: Record<string, string> = {
+  weatherbot: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#57b8ff"/><stop offset="1" stop-color="#2b7bd8"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#g)"/>
+    <g stroke="#ffd84d" stroke-width="16" stroke-linecap="round"><line x1="190" y1="70" x2="190" y2="96"/><line x1="94" y1="166" x2="120" y2="166"/><line x1="122" y1="98" x2="140" y2="116"/><line x1="258" y1="98" x2="240" y2="116"/></g>
+    <circle cx="190" cy="166" r="52" fill="#ffd84d"/>
+    <path d="M150 400 a62 62 0 0 1 8-124 a84 84 0 0 1 160 -6 a60 60 0 0 1 22 130 z" fill="#fff"/></svg>`,
   premiumbot: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffc24d"/><stop offset="1" stop-color="#ff7a1a"/></linearGradient></defs>
     <rect width="512" height="512" fill="url(#g)"/>
@@ -240,7 +247,7 @@ async function makeAvatar(user: UserRow, kind: string) {
 }
 
 interface BuiltinSpec {
-  kind: 'testbot' | 'premiumbot';
+  kind: 'testbot' | 'premiumbot' | 'weatherbot';
   username: string;
   name: () => string;
   about: () => string;
@@ -267,6 +274,15 @@ const BUILTIN: BuiltinSpec[] = [
     description: () => txt.bots.premiumbotDescription,
     commands: () => txt.bots.premiumbotCommands,
     canJoinGroups: false,
+  },
+  {
+    kind: 'weatherbot',
+    username: WEATHERBOT_USERNAME,
+    name: () => txt.bots.weather.name,
+    about: () => txt.bots.weather.about,
+    description: () => txt.bots.weather.description,
+    commands: () => txt.bots.weather.commands,
+    canJoinGroups: true,
   },
 ];
 

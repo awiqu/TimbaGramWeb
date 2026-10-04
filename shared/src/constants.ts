@@ -59,6 +59,8 @@ export const BOT_BUTTON_TEXT_MAX = 64;
 export const BOT_UPDATES_TTL_MS = 24 * 3600_000;
 export const BOT_UPDATES_MAX = 5000;
 export const TESTBOT_USERNAME = 'testbot';
+/** встроенный бот погоды: прогноз для Архангельска каждое утро */
+export const WEATHERBOT_USERNAME = 'WeatherBot';
 /** встроенный магазин ТимбаГрам Премиума: продаёт Премиум за ТК */
 export const PREMIUMBOT_USERNAME = 'PremiumBot';
 /** что продаёт @PremiumBot: на сколько дней и за сколько ТК */

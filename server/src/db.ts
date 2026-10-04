@@ -694,6 +694,22 @@ const migrations: string[] = [
   );
   CREATE INDEX idx_bot_ledger ON bot_ledger(bot_id, id);
   `,
+  // v26: who gets the daily forecast of the built-in weather bot, and how. chat_key is the Bot API's chat id:
+  // the person's id for a private chat, minus the group's id for a group
+  `
+  CREATE TABLE weather_chats (
+    chat_key INTEGER PRIMARY KEY,
+    type TEXT NOT NULL,
+    title TEXT,
+    manager_id INTEGER,
+    manager_username TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    time TEXT NOT NULL DEFAULT '08:00',
+    level INTEGER NOT NULL DEFAULT 2,
+    fields TEXT NOT NULL DEFAULT '{}',
+    last_sent TEXT
+  );
+  `,
 ];
 
 export function initDb(file: string): DB {
