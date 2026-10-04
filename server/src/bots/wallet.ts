@@ -62,10 +62,22 @@ export function updateBotSettings(patch: Partial<BotSettingsDTO>): BotSettingsDT
 
 // ---------- the till ----------
 
+/**
+ * A built-in bot may finish a payment itself: the hook runs inside the transaction of the payment, so the
+ * goods (a month of Премиум) and the money move together or not at all.
+ */
+export type PaidHook = (user: UserRow, invoice: InvoiceRow) => void;
+const paidHooks = new Map<string, PaidHook>();
+export const registerPaidHook = (kind: string, hook: PaidHook) => void paidHooks.set(kind, hook);
+
+/** The shop of Премиум sells for the messenger itself: its money goes to the cash (@admin), with no fee. */
+const sellsForMessenger = (bot: Pick<BotRow, 'builtin'>) => bot.builtin === 'premiumbot';
+
 export const walletOf = (bot: Pick<BotRow, 'wallet_owner' | 'owner_id'>): BotWallet => (bot.wallet_owner && bot.owner_id ? 'owner' : 'bot');
 
 /** The user whose account is the till of the bot. */
 export function walletUser(bot: BotRow): UserRow {
+  if (sellsForMessenger(bot)) return cashUser();
   const id = walletOf(bot) === 'owner' ? bot.owner_id! : bot.user_id;
   const u = getUserRow(id);
   if (!u) throw notFound(txt.errors.userNotFound);
@@ -317,7 +329,7 @@ export function payInvoice(user: UserRow, invoiceId: number): InvoicePayResult {
   if (accountBanned(wallet.id)) throw forbidden(txt.bots.walletBanned);
   const cash = cashUser();
   ensureAccount(cash);
-  const fee = Math.floor((inv.amount * botSettings().feePercent) / 100);
+  const fee = sellsForMessenger(bot) ? 0 : Math.floor((inv.amount * botSettings().feePercent) / 100);
   db.transaction(() => {
     if (spendable(user.id) < inv!.amount) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
     move(user.id, -inv!.amount);
@@ -330,6 +342,7 @@ export function payInvoice(user: UserRow, invoiceId: number): InvoicePayResult {
     }
     db.prepare(`UPDATE bot_invoices SET status = 'paid', fee = ?, wallet_user_id = ?, paid_at = ? WHERE id = ?`).run(fee, wallet.id, now(), inv!.id);
     ledger(bot.user_id, 'payment', inv!.amount - fee, user.id, inv!.id, txt.bots.ledgerPayment(inv!.title));
+    if (bot.builtin) paidHooks.get(bot.builtin)?.(user, getInvoice(inv!.id)!);
   })();
   const paid = getInvoice(inv.id)!;
   refreshMessage(paid);

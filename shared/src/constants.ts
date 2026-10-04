@@ -60,6 +60,14 @@ export const BOT_UPDATES_TTL_MS = 24 * 3600_000;
 export const BOT_UPDATES_MAX = 5000;
 export const BOTFATHER_USERNAME = 'BotFather';
 export const TESTBOT_USERNAME = 'testbot';
+/** встроенный магазин ТимбаГрам Премиума: продаёт Премиум за ТК */
+export const PREMIUMBOT_USERNAME = 'PremiumBot';
+/** что продаёт @PremiumBot: на сколько дней и за сколько ТК */
+export const PREMIUM_SHOP: readonly { days: number; price: number }[] = [
+  { days: 1, price: 30 },
+  { days: 7, price: 199 },
+  { days: 30, price: 499 },
+];
 /** логины, оканчивающиеся на bot, принадлежат только ботам */
 export const isBotUsername = (username: string) => /bot$/i.test(username);
 /** кнопки ответа ботам ждут не дольше */

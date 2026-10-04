@@ -10,6 +10,7 @@ import {
   BOT_DESCRIPTION_MAX,
   BOT_NAME_MAX,
   EV,
+  PREMIUMBOT_USERNAME,
   TESTBOT_USERNAME,
   USERNAME_RE,
   isBotUsername,
@@ -206,6 +207,10 @@ const AVATARS: Record<string, string> = {
     <circle cx="206" cy="238" r="27" fill="#2b63e0"/><circle cx="306" cy="238" r="27" fill="#2b63e0"/>
     <rect x="200" y="298" width="112" height="22" rx="11" fill="#2b63e0"/>
     <path d="M178 408 h156 l-14 52 h-128 z" fill="#fff" opacity=".9"/></svg>`,
+  premiumbot: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffc24d"/><stop offset="1" stop-color="#ff7a1a"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#g)"/>
+    <path d="M256 78 L300 196 L426 204 L328 284 L360 408 L256 340 L152 408 L184 284 L86 204 L212 196 Z" fill="#fff"/></svg>`,
   testbot: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5be0a8"/><stop offset="1" stop-color="#1c9d6c"/></linearGradient></defs>
     <rect width="512" height="512" fill="url(#g)"/>
@@ -227,7 +232,7 @@ async function makeAvatar(user: UserRow, kind: string) {
 }
 
 interface BuiltinSpec {
-  kind: 'botfather' | 'testbot';
+  kind: 'botfather' | 'testbot' | 'premiumbot';
   username: string;
   name: () => string;
   about: () => string;
@@ -254,6 +259,15 @@ const BUILTIN: BuiltinSpec[] = [
     description: () => txt.bots.testbotDescription,
     commands: () => txt.bots.testbotCommands,
     canJoinGroups: true,
+  },
+  {
+    kind: 'premiumbot',
+    username: PREMIUMBOT_USERNAME,
+    name: () => txt.bots.premiumbotName,
+    about: () => txt.bots.premiumbotAbout,
+    description: () => txt.bots.premiumbotDescription,
+    commands: () => txt.bots.premiumbotCommands,
+    canJoinGroups: false,
   },
 ];
 

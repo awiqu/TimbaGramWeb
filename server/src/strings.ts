@@ -559,6 +559,31 @@ export const txt = {
     testOn: '✅',
     testOff: '❌',
     testSaved: 'Сохранено',
+
+    // ---------- @PremiumBot ----------
+    premiumbotName: 'ТимбаГрам Премиум',
+    premiumbotAbout: 'Продаёт Премиум за ТК',
+    premiumbotDescription:
+      'Здесь можно купить ТимбаГрам Премиум за ТК: на 1 день, 7 дней или 30 дней. Нажмите /start, выберите срок и оплатите счёт.',
+    premiumbotCommands: ['start - купить Премиум', 'help - что даёт Премиум'].join('\n'),
+    premiumPerks:
+      `Что даёт Премиум: значок у имени, игры в Настройках → «Игры», казино, дуэли в «Мультиплеере», ` +
+      `свои стикерпаки, в 4 раза больше лимит загрузки файлов и еженедельный бонус в ТК.`,
+    /** «1 день», «7 дней» */
+    premiumDays: (d: number) => (d % 10 === 1 && d % 100 !== 11 ? `${d} день` : d % 10 >= 2 && d % 10 <= 4 && (d % 100 < 12 || d % 100 > 14) ? `${d} дня` : `${d} дней`),
+    premiumMenu: (status: string, balance: number | string) =>
+      `⭐ **ТимбаГрам Премиум**\n\n${txt.bots.premiumPerks}\n\n` +
+      `${status}\nНа вашем счёте: ${balance} ТК.\n\nВыберите срок — я выставлю счёт:`,
+    premiumStatusOn: (until: string) => `Сейчас Премиум активен ${until}. Покупка продлит его.`,
+    premiumStatusOff: 'Сейчас Премиума нет.',
+    premiumButton: (days: number, price: number) => `${txt.bots.premiumDays(days)} — ${price} ТК`,
+    premiumInvoiceTitle: (days: number) => `Премиум на ${txt.bots.premiumDays(days)}`,
+    premiumInvoiceDescription: 'ТимбаГрам Премиум: значок, игры, казино, больше места для файлов, еженедельный бонус',
+    premiumInvoiceSent: 'Счёт выставлен: нажмите «Оплатить»',
+    premiumForever: 'У вас уже бессрочный Премиум: покупать нечего.',
+    premiumDone: (until: string) => `⭐ Оплата прошла! ТимбаГрам Премиум активен ${until}. Спасибо!`,
+    premiumPaymentMessage: (days: number) => `Премиум на ${txt.bots.premiumDays(days)}`,
+    premiumUnknown: 'Выберите срок Премиума кнопкой под сообщением. Чтобы показать кнопки снова, отправьте /start.',
   },
 
   /** Выгрузка переписки в текстовый файл */

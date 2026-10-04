@@ -467,3 +467,143 @@ describe('what the admin controls', () => {
     expect(plain.status).toBeGreaterThanOrEqual(401);
   });
 });
+
+describe('@PremiumBot', () => {
+  const DAY = 86400_000;
+
+  async function customer(name: string, money: number) {
+    const u = await register(name);
+    await setBalance(u.id, money);
+    const botId = (await u.req('GET', '/api/resolve/PremiumBot')).body.user.id as number;
+    const chat = (await u.req('POST', '/api/chats/private', { userId: botId })).body.id as number;
+    const messages = async () => (await u.req('GET', `/api/chats/${chat}/messages?limit=100`)).body as any[];
+    const say = (text: string) => u.req('POST', `/api/chats/${chat}/messages`, { text });
+    const fromBot = async (n: number, after = 0) =>
+      waitFor(async () => {
+        const list = (await messages()).filter((m) => m.senderId === botId && m.id > after);
+        return list.length >= n ? list : undefined;
+      });
+    return { u, botId, chat, messages, say, fromBot };
+  }
+
+  const premiumUntil = async (id: number) => {
+    const { getUserRow } = await import('../src/serialize.js');
+    return getUserRow(id)!.premium_until;
+  };
+
+  /** Opens the menu, presses the button of a tariff and returns the invoice message the bot sent. */
+  async function order(c: Awaited<ReturnType<typeof customer>>, days: number) {
+    await c.say('/start');
+    const menu = (await c.fromBot(1)).at(-1)!;
+    const before = (await c.messages()).at(-1)!.id;
+    const press = await c.u.req('POST', `/api/messages/${menu.id}/callback`, { data: `buy:${days}` });
+    expect(press.status).toBe(200);
+    const list = await c.fromBot(1, before);
+    return list.find((m) => m.replyMarkup?.rows.flat().some((b: any) => b.invoiceId)) ?? list.at(-1)!;
+  }
+
+  it('is a built-in bot with a picture and two commands, and sells three tariffs', async () => {
+    const c = await customer('prem1', 1000);
+    const info = (await c.u.req('GET', `/api/bots/${c.botId}`)).body;
+    expect(info.builtin).toBe(true);
+    expect(info.commands.map((x: any) => x.command)).toEqual(['start', 'help']);
+    expect(info.canJoinGroups).toBe(false);
+    await c.say('/start');
+    const menu = (await c.fromBot(1))[0]!;
+    expect(menu.text).toContain('Сейчас Премиума нет');
+    expect(menu.text).toContain('1000 ТК');
+    expect(menu.replyMarkup.rows.flat().map((b: any) => b.text)).toEqual(['1 день — 30 ТК', '7 дней — 199 ТК', '30 дней — 499 ТК']);
+    await c.say('/help');
+    expect((await c.fromBot(2))[1]!.text).toContain('Что даёт Премиум');
+    await c.say('привет');
+    expect((await c.fromBot(3))[2]!.text).toContain('кнопкой');
+  });
+
+  it('bills the tariff, adds the days when it is paid and keeps the money in the cash', async () => {
+    const adm = await admin();
+    await setBalance(adm.id, 0);
+    const c = await customer('prem2', 600);
+    expect(await premiumUntil(c.u.id)).toBeNull();
+    const invoice = await order(c, 7);
+    expect(invoice.text).toContain('Премиум на 7 дней');
+    expect(invoice.text).toContain('199 ТК');
+    const inv = invoice.replyMarkup.rows[0][0];
+    expect(inv.text).toBe('Оплатить 199 ТК');
+
+    const paid = await c.u.req('POST', `/api/invoices/${inv.invoiceId}/pay`);
+    expect(paid.status).toBe(200);
+    expect(paid.body.balance).toBe(401);
+    const until = (await premiumUntil(c.u.id))!;
+    expect(until - Date.now()).toBeGreaterThan(7 * DAY - 60_000);
+    expect(until - Date.now()).toBeLessThanOrEqual(7 * DAY);
+    expect(await balance(adm)).toBe(199);
+
+    // the bot says thanks, and the badge shows up for everybody
+    const thanks = (await c.fromBot(3)).at(-1)!;
+    expect(thanks.text).toContain('Оплата прошла');
+    expect(((await c.u.req('GET', '/api/auth/me')).body as any).premium).toBe(true);
+
+    // a second purchase adds to what is left
+    const again = await order(c, 1);
+    await c.u.req('POST', `/api/invoices/${again.replyMarkup.rows[0][0].invoiceId}/pay`);
+    expect((await premiumUntil(c.u.id))! - until).toBe(DAY);
+    expect(await balance(c.u)).toBe(401 - 30);
+    expect(await balance(adm)).toBe(229);
+    await setBalance(adm.id, -1);
+  });
+
+  it('sells nothing without enough ТК, and a new choice replaces the old bill', async () => {
+    const c = await customer('prem3', 100);
+    const first = await order(c, 30);
+    const id1 = first.replyMarkup.rows[0][0].invoiceId;
+    const poor = await c.u.req('POST', `/api/invoices/${id1}/pay`);
+    expect(poor.status).toBe(400);
+    expect(await premiumUntil(c.u.id)).toBeNull();
+    expect(await balance(c.u)).toBe(100);
+
+    const second = await order(c, 1);
+    expect(second.text).toContain('Премиум на 1 день');
+    expect((await c.u.req('POST', `/api/invoices/${id1}/pay`)).status).toBe(409);
+    expect((await c.u.req('POST', `/api/invoices/${second.replyMarkup.rows[0][0].invoiceId}/pay`)).status).toBe(200);
+    expect(await balance(c.u)).toBe(70);
+    expect((await premiumUntil(c.u.id))! - Date.now()).toBeLessThanOrEqual(DAY);
+  });
+
+  it('does not sell to somebody with Премиум forever, nor while payments are off, nor an unknown tariff', async () => {
+    const adm = await admin();
+    const c = await customer('prem4', 1000);
+    const { extendPremium } = await import('../src/premium.js');
+    await c.say('/start');
+    const menu = (await c.fromBot(1))[0]!;
+    const press = async (data: string) => (await c.u.req('POST', `/api/messages/${menu.id}/callback`, { data })).status;
+
+    // a button that is not on the message never reaches the bot
+    expect(await press('buy:3')).toBe(400);
+    expect(await press('nope')).toBe(400);
+
+    await adm.req('PUT', '/api/admin/bots/settings', { paymentsEnabled: false });
+    try {
+      expect(await press('buy:7')).toBe(200);
+      await new Promise((r) => setTimeout(r, 200));
+      expect((await c.messages()).filter((m) => m.replyMarkup?.rows.flat().some((b: any) => b.invoiceId))).toHaveLength(0);
+    } finally {
+      await adm.req('PUT', '/api/admin/bots/settings', { paymentsEnabled: true });
+    }
+
+    extendPremium(c.u.id, null);
+    expect(await press('buy:7')).toBe(200);
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await c.messages()).filter((m) => m.replyMarkup?.rows.flat().some((b: any) => b.invoiceId))).toHaveLength(0);
+    expect(await balance(c.u)).toBe(1000);
+  });
+
+  it('is listed in the admin panel as a built-in bot with what it earned', async () => {
+    const adm = await admin();
+    const list = (await adm.req('GET', '/api/admin/bots')).body as any[];
+    const shop = list.find((b) => b.builtin === 'premiumbot');
+    expect(shop).toBeTruthy();
+    expect(shop.user.username).toBe('PremiumBot');
+    expect(shop.paidInvoices).toBeGreaterThanOrEqual(2);
+    expect((await adm.req('DELETE', `/api/admin/bots/${shop.user.id}`)).status).toBe(404);
+  });
+});

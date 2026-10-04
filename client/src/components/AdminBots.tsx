@@ -146,9 +146,10 @@ export default function AdminBots() {
               {b.pending ? ` · ${t.bots.adminPending(b.pending)}` : ''}
               {b.disabled ? ` · ${t.bots.adminFrozen}` : ''}
             </div>
-            {!b.builtin && (
+            {(!b.builtin || b.paidInvoices > 0) && (
               <div className="muted-text small">
-                {t.bots.adminWallet(b.wallet, b.ownBalance === -1 ? '∞' : b.ownBalance)} · {t.bots.adminEarned(b.paidInvoices, b.earned)}
+                {!b.builtin && `${t.bots.adminWallet(b.wallet, b.ownBalance === -1 ? '∞' : b.ownBalance)} · `}
+                {t.bots.adminEarned(b.paidInvoices, b.earned)}
               </div>
             )}
           </div>
