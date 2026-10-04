@@ -306,3 +306,15 @@ def test_invoices_balances_and_payouts(server, bot):
     tx = bot.get_my_transactions(limit=10)
     assert tx[0].type == "payment" and tx[0].user.id == 7 and tx[0].invoice_id == 4
     assert sent(server, "getMyTransactions").fields["limit"] == "10"
+
+
+def test_user_by_username(server, bot):
+    server.reply("getUserByUsername", {"id": 9, "is_bot": False, "first_name": "Аня", "username": "Anya", "is_premium": True})
+    u = bot.get_user_by_username("@Anya")
+    assert sent(server, "getUserByUsername").fields["username"] == "@Anya"
+    assert isinstance(u, types.User) and (u.id, u.username, u.is_bot, u.is_premium, u.full_name) == (9, "Anya", False, True, "Аня")
+
+    server.error("getUserByUsername", 400, "Bad Request: user not found")
+    with pytest.raises(apihelper.ApiTelegramException) as e:
+        bot.get_user_by_username("nobody")
+    assert e.value.error_code == 400 and "user not found" in e.value.description

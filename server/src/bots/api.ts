@@ -11,11 +11,12 @@ import {
   type AdminRights,
 } from '@timba/shared';
 import { z } from 'zod';
+import { rateLimit } from '../auth.js';
 import { db, now } from '../db.js';
 import { HttpError } from '../errors.js';
 import { type ChatRow, NO_RIGHTS, canActOn, getMember, isChannel, membership, parsePerms, requireRight } from '../permissions.js';
 import { toChat, toChatExcept } from '../realtime.js';
-import { type FileRow, type MessageRow, type UserRow, displayName, getMessageRow, getUserRow, isBlockedBy, messageDTO } from '../serialize.js';
+import { type FileRow, type MessageRow, type UserRow, displayName, getMessageRow, getUserByUsername, getUserRow, isBlockedBy, messageDTO } from '../serialize.js';
 import { broadcastChat, removeMember, serviceMessage } from '../services/chats.js';
 import { refreshChecklist, createChecklist } from '../services/cards.js';
 import { deleteMessages, editMessage, forwardMessages, sendPrepared, setPinned } from '../services/messages.js';
@@ -246,6 +247,20 @@ function knownUser(c: BotCall, raw: unknown): UserRow {
 const balanceOf = (userId: number) => (db.prepare('SELECT balance FROM bank_accounts WHERE user_id = ?').get(userId) as { balance: number } | undefined)?.balance ?? 0;
 
 const payoutSchema = z.object({ user_id: Int, amount: Int, comment: Str.optional() }).passthrough();
+
+/**
+ * getUserByUsername: a person's public profile by @username (what the app's search shows: id, name, username,
+ * Премиум). Banned accounts are not found. A bot may look up 120 names a minute.
+ */
+function getUserByUsernameMethod(c: BotCall) {
+  const p = parseParams(z.object({ username: Str }).passthrough(), c.params);
+  rateLimit(`botlookup:${c.bot.user_id}`, 120, 60_000);
+  const name = p.username.trim().replace(/^@/, '');
+  if (!name) throw badReq('username is empty');
+  const user = getUserByUsername(name);
+  if (!user || user.is_banned) throw badReq('user not found');
+  return apiUser(user);
+}
 
 const MONEY: Record<string, Method> = {
   sendinvoice: sendInvoiceMethod,
@@ -1050,6 +1065,7 @@ const METHODS: Record<string, Method> = {
 
   // chats
   getchat: getChatMethod,
+  getuserbyusername: getUserByUsernameMethod,
   getchatmember: getChatMemberMethod,
   getchatmembercount: memberCountMethod,
   getchatmemberscount: memberCountMethod,

@@ -483,6 +483,43 @@ describe('Bot API basics', () => {
   });
 });
 
+describe('looking people up', () => {
+  it('finds a person by @username, any case, and says so when there is nobody', async () => {
+    const { token } = await makeBot('find_bot');
+    const target = await register('FindMeNow');
+    for (const name of ['FindMeNow', '@findmenow', ' @FINDMENOW ']) {
+      expect(await ok(token, 'getUserByUsername', { username: name })).toEqual({ id: target.id, is_bot: false, first_name: 'FindMeNow', username: 'FindMeNow' });
+    }
+    // a bot is a user, too
+    expect(await ok(token, 'getUserByUsername', { username: 'testbot' })).toMatchObject({ is_bot: true, username: 'testbot' });
+    // Премиум shows
+    const { extendPremium } = await import('../src/premium.js');
+    extendPremium(target.id, 5);
+    expect((await ok(token, 'getUserByUsername', { username: 'findmenow' })).is_premium).toBe(true);
+
+    for (const [params, text] of [[{ username: 'nobody_here_at_all' }, /user not found/], [{ username: '@' }, /username is empty/], [{}, /username is empty/]] as const) {
+      const r = await api(token, 'getUserByUsername', params as Record<string, unknown>);
+      expect(r.status).toBe(400);
+      expect(r.body.description).toMatch(text);
+    }
+    // an account the admin banned is not found
+    const { db } = await import('../src/db.js');
+    db.prepare('UPDATE users SET is_banned = 1 WHERE id = ?').run(target.id);
+    expect((await api(token, 'getUserByUsername', { username: 'FindMeNow' })).status).toBe(400);
+    db.prepare('UPDATE users SET is_banned = 0 WHERE id = ?').run(target.id);
+  });
+
+  it('answers GET with a query string and limits how fast a bot may look people up', async () => {
+    const { token } = await makeBot('limit_find_bot');
+    const r = await app.inject({ method: 'GET', url: `/bot${token}/getUserByUsername?username=testbot` });
+    expect(JSON.parse(r.body)).toMatchObject({ ok: true, result: { username: 'testbot' } });
+    let last = { status: 200, body: {} as any };
+    for (let i = 0; i < 125 && last.status === 200; i++) last = await api(token, 'getUserByUsername', { username: 'testbot' });
+    expect(last.status).toBe(429);
+    expect(last.body.parameters.retry_after).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('updates', () => {
   it('hands out messages with an offset, waits for new ones and keeps what is not confirmed', async () => {
     const { token, id } = await makeBot('poll_bot');

@@ -1045,6 +1045,15 @@ class TimbaBot:
     def get_chat(self, chat_id: ChatId) -> types.Chat:
         return types.Chat.de_json(self._call("getChat", {"chat_id": chat_id}))
 
+    def get_user_by_username(self, username: str) -> types.User:
+        """
+        A person's public profile by ``@username`` (the ``@`` and the letter case do not matter): ``id``, names,
+        ``is_bot``, ``is_premium``. The ``id`` is what other methods take as ``user_id`` (and, for a private chat,
+        as ``chat_id`` once the person has written to the bot). Raises ``ApiTelegramException`` with code 400 and
+        ``user not found`` when there is nobody by that name. A bot may look up 120 names a minute.
+        """
+        return types.User.de_json(self._call("getUserByUsername", {"username": username}))
+
     def get_chat_member(self, chat_id: ChatId, user_id: int) -> types.ChatMember:
         return types.ChatMember.de_json(self._call("getChatMember", {"chat_id": chat_id, "user_id": user_id}))
 
