@@ -18,8 +18,11 @@ RUN npm run build -w client && npm prune --omit=dev
 FROM node:24-bookworm-slim
 WORKDIR /app
 
-# ffmpeg: videos are probed, get a preview frame and are made quick to start (FFMPEG=off turns it off)
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+# ffmpeg: videos are probed, get a preview frame and are made quick to start (FFMPEG=off turns it off).
+# Two static binaries (~170 MB) instead of the apt package with its 260 dependencies (~500 MB): the disk of a small VPS is tight.
+COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /ffprobe /usr/local/bin/
+# the build stops here if the binaries are not what the server needs, instead of shipping a messenger that silently skips videos
+RUN ffprobe -version >/dev/null && ffmpeg -hide_banner -encoders | grep -q ' libx264 ' && ffmpeg -hide_banner -encoders | grep -q ' aac '
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
