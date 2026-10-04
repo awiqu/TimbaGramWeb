@@ -95,6 +95,7 @@ export async function saveUpload(req: FastifyRequest, user: UserRow) {
     duration = num('duration');
     if (duration && kind === 'voice') duration = Math.min(duration, VOICE_MAX_SECONDS);
     if (duration && kind === 'round') duration = Math.min(duration, ROUND_MAX_SECONDS);
+    if (kind === 'video') thumbRel = await savePoster(fieldValue(part.fields, 'poster'), month, id);
     if (kind === 'voice') {
       try {
         const w = waveformSchema.safeParse(JSON.parse(fieldValue(part.fields, 'waveform') ?? 'null'));
@@ -111,6 +112,57 @@ export async function saveUpload(req: FastifyRequest, user: UserRow) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, user.id, kind, rel, thumbRel, mime, size, name, width, height, duration, waveform, now());
   return fileDTO(db.prepare('SELECT * FROM files WHERE id = ?').get(id) as FileRow);
+}
+
+/** The first frame of a video, which the browser cut out before the upload ("data:image/jpeg;base64,…"). */
+async function savePoster(dataUrl: string | undefined, month: string, id: string): Promise<string | null> {
+  const m = dataUrl && dataUrl.length < 600_000 ? /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl) : null;
+  if (!m) return null;
+  try {
+    const rel = `${month}/${id}_t.webp`;
+    // sharp decodes and re-encodes it: whatever was sent, only a picture is left
+    await sharp(Buffer.from(m[1]!, 'base64'))
+      .resize(720, 720, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toFile(path.join(uploadsDir(), rel));
+    return rel;
+  } catch {
+    return null;
+  }
+}
+
+/** A photo as big as the viewer needs: a few hundred KB instead of the several MB the camera made. */
+const PREVIEW_SIDE = 1920;
+const previews = new Map<string, Promise<string | null>>();
+
+/** Path of the viewer-sized copy of a photo, made on first request (null: the original is small enough). */
+export function previewPath(f: FileRow): Promise<string | null> {
+  if (f.kind !== 'photo' || f.mime === 'image/gif' || f.mime === 'image/webp') return Promise.resolve(null);
+  const parsed = path.parse(f.path);
+  const rel = path.posix.join(parsed.dir, `${parsed.name}_p.webp`);
+  const abs = path.join(uploadsDir(), rel);
+  if (fs.existsSync(abs)) return Promise.resolve(rel);
+  if (f.size < 350 * 1024 && Math.max(f.width ?? 0, f.height ?? 0) <= PREVIEW_SIDE) return Promise.resolve(null);
+  let job = previews.get(f.id);
+  if (!job) {
+    const tmp = `${abs}.${process.pid}.tmp`;
+    job = sharp(path.join(uploadsDir(), f.path), { animated: false })
+      .rotate()
+      .resize(PREVIEW_SIDE, PREVIEW_SIDE, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toFile(tmp)
+      .then(() => {
+        fs.renameSync(tmp, abs);
+        return rel;
+      })
+      .catch(() => {
+        fs.rmSync(tmp, { force: true });
+        return null;
+      })
+      .finally(() => previews.delete(f.id));
+    previews.set(f.id, job);
+  }
+  return job;
 }
 
 export function getFile(id: string): FileRow | undefined {

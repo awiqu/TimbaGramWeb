@@ -3048,3 +3048,72 @@ describe('multiplayer: board games, counter and rock-paper-scissors', () => {
     expect(after.moves.find((x: { by: number }) => x.by === t.p2.id).auto).toBe(true);
   });
 });
+
+describe('file sizes', () => {
+  async function upload(c: Client, name: string, mime: string, data: Buffer, fields: Record<string, string> = {}) {
+    const boundary = '----sz';
+    const head = Object.entries(fields)
+      .map(([k, v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`)
+      .join('');
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/files',
+      payload: Buffer.concat([
+        Buffer.from(head),
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${mime}\r\n\r\n`),
+        data,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]),
+      headers: { cookie: c.cookie, 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+    expect(r.statusCode).toBe(200);
+    return JSON.parse(r.body) as { id: string; kind: string; hasThumb: boolean };
+  }
+  const get = (c: Client, url: string) => app.inject({ method: 'GET', url, headers: { cookie: c.cookie } });
+
+  it('serves a viewer-sized copy of a big photo, and the original of a small one', async () => {
+    const sharp = (await import('sharp')).default;
+    const a = await register('sz_photo');
+    // noise does not compress: a "camera" picture of a few MB
+    const raw = Buffer.alloc(3000 * 2000 * 3);
+    for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+    const big = await sharp(raw, { raw: { width: 3000, height: 2000, channels: 3 } }).jpeg({ quality: 90 }).toBuffer();
+    const bigFile = await upload(a, 'big.jpg', 'image/jpeg', big);
+    expect(bigFile.kind).toBe('photo');
+
+    const preview = await get(a, `/api/files/${bigFile.id}?preview=1`);
+    expect(preview.statusCode).toBe(200);
+    expect(preview.headers['content-type']).toContain('image/webp');
+    const meta = await sharp(preview.rawPayload).metadata();
+    expect(Math.max(meta.width!, meta.height!)).toBe(1920);
+    expect(preview.rawPayload.length).toBeLessThan(big.length);
+    // the original stays reachable
+    const orig = await get(a, `/api/files/${bigFile.id}`);
+    expect(orig.headers['content-type']).toContain('image/jpeg');
+    expect(orig.rawPayload.length).toBe(big.length);
+
+    const tiny = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#09c' } }).jpeg().toBuffer();
+    const tinyFile = await upload(a, 'tiny.jpg', 'image/jpeg', tiny);
+    const same = await get(a, `/api/files/${tinyFile.id}?preview=1`);
+    expect(same.headers['content-type']).toContain('image/jpeg');
+    expect(same.rawPayload.length).toBe(tiny.length);
+  });
+
+  it('keeps the frame the browser cut out of a video as its preview picture', async () => {
+    const sharp = (await import('sharp')).default;
+    const a = await register('sz_video');
+    const frame = await sharp({ create: { width: 320, height: 180, channels: 3, background: '#c30' } }).jpeg().toBuffer();
+    const poster = `data:image/jpeg;base64,${frame.toString('base64')}`;
+    const v = await upload(a, 'v.mp4', 'video/mp4', Buffer.from('not really a video'), { duration: '3', poster });
+    expect(v).toMatchObject({ kind: 'video', hasThumb: true });
+    const thumb = await get(a, `/api/files/${v.id}?thumb=1`);
+    expect(thumb.headers['content-type']).toContain('image/webp');
+    expect((await sharp(thumb.rawPayload).metadata()).width).toBe(320);
+
+    // garbage in the field is ignored, the video still goes through
+    const bad = await upload(a, 'v2.mp4', 'video/mp4', Buffer.from('x'), { poster: 'data:image/jpeg;base64,AAAA' });
+    expect(bad).toMatchObject({ kind: 'video', hasThumb: false });
+    const html = await upload(a, 'v3.mp4', 'video/mp4', Buffer.from('x'), { poster: 'data:text/html;base64,PGI+' });
+    expect(html.hasThumb).toBe(false);
+  });
+});

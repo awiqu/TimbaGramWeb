@@ -27,7 +27,8 @@ import {
 } from 'lucide-react';
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { type Upload, get, patch, post, uploadFile, videoMeta } from '../lib/api';
+import { type Upload, get, patch, post, uploadFile } from '../lib/api';
+import { compressImage, videoInfo } from '../lib/media';
 import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
 import {
@@ -282,8 +283,10 @@ export default function Composer({
     setAtts((list) => list.map((a) => (a.key === key ? { ...a, ...patchA } : a)));
 
   async function startUpload(a: Attachment) {
-    const meta = !a.asFile && a.file.type.startsWith('video/') ? await videoMeta(a.file) : undefined;
-    const up = uploadFile(a.file, { asFile: a.asFile, meta }, (p) => updateAtt(a.key, { progress: p }));
+    // a photo is shrunk first (a camera picture is several MB); a video brings its size and a frame to show in the chat
+    const file = !a.asFile ? await compressImage(a.file) : a.file;
+    const meta = !a.asFile && file.type.startsWith('video/') ? await videoInfo(file) : undefined;
+    const up = uploadFile(file, { asFile: a.asFile, meta }, (p) => updateAtt(a.key, { progress: p }));
     updateAtt(a.key, { upload: up });
     try {
       const result = await up.promise;

@@ -56,7 +56,7 @@ function PhotoSlide({ f }: { f: FileDTO }) {
           if (el?.complete && el.naturalWidth) setLoaded(true);
         }}
         className={`viewer-zoom${loaded ? ' on' : ''}`}
-        src={fileUrl(f.id)}
+        src={fileUrl(f.id, { preview: true })}
         alt=""
         draggable={false}
         onLoad={() => setLoaded(true)}

@@ -203,7 +203,11 @@ export function MediaGrid({ files, onOpen }: { files: FileDTO[]; onOpen: (index:
               <img src={fileUrl(f.id, { thumb: f.hasThumb })} alt="" loading="lazy" draggable={false} />
             ) : (
               <>
-                <video src={`${fileUrl(f.id)}#t=0.1`} preload="metadata" muted playsInline />
+                {f.hasThumb ? (
+                  <img src={fileUrl(f.id, { thumb: true })} alt="" loading="lazy" draggable={false} />
+                ) : (
+                  <video src={`${fileUrl(f.id)}#t=0.1`} preload="metadata" muted playsInline />
+                )}
                 <span className="play-btn">
                   <Play size={22} fill="#fff" />
                 </span>

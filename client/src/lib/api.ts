@@ -50,8 +50,8 @@ export const patch = <T>(url: string, body: unknown) => api<T>('PATCH', url, bod
 export const put = <T>(url: string, body: unknown) => api<T>('PUT', url, body);
 export const del = <T>(url: string) => api<T>('DELETE', url);
 
-export const fileUrl = (id: string, opts: { thumb?: boolean; download?: boolean } = {}) => {
-  const q = opts.thumb ? '?thumb=1' : opts.download ? '?download=1' : '';
+export const fileUrl = (id: string, opts: { thumb?: boolean; download?: boolean; preview?: boolean } = {}) => {
+  const q = opts.thumb ? '?thumb=1' : opts.download ? '?download=1' : opts.preview ? '?preview=1' : '';
   return `${API_BASE}/api/files/${id}${q}`;
 };
 
@@ -97,21 +97,4 @@ export function uploadFile(
     xhr.send(fd);
   });
   return { promise, abort: () => xhr.abort() };
-}
-
-/** Read width/height/duration of a local video file before upload. */
-export function videoMeta(file: File): Promise<{ width?: number; height?: number; duration?: number }> {
-  return new Promise((resolve) => {
-    const v = document.createElement('video');
-    const url = URL.createObjectURL(file);
-    const done = (r: { width?: number; height?: number; duration?: number }) => {
-      URL.revokeObjectURL(url);
-      resolve(r);
-    };
-    v.preload = 'metadata';
-    v.onloadedmetadata = () => done({ width: v.videoWidth, height: v.videoHeight, duration: v.duration });
-    v.onerror = () => done({});
-    setTimeout(() => done({}), 4000);
-    v.src = url;
-  });
 }

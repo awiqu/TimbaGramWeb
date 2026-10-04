@@ -402,7 +402,11 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
                 <img src={fileUrl(it.file.id, { thumb: it.file.hasThumb })} alt="" loading="lazy" />
               ) : (
                 <>
-                  <video src={`${fileUrl(it.file.id)}#t=0.1`} preload="metadata" muted playsInline />
+                  {it.file.hasThumb ? (
+                    <img src={fileUrl(it.file.id, { thumb: true })} alt="" loading="lazy" />
+                  ) : (
+                    <video src={`${fileUrl(it.file.id)}#t=0.1`} preload="metadata" muted playsInline />
+                  )}
                   <span className="media-badge">{duration(it.file.duration) || t.info.video}</span>
                 </>
               )}
