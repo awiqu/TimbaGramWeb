@@ -9,10 +9,11 @@ COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
 COPY client/package.json client/
+COPY docs/package.json docs/
 RUN npm ci
 
 COPY . .
-RUN npm run build -w client && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev
 
 # ---------- runtime ----------
 FROM node:24-bookworm-slim

@@ -1,0 +1,20 @@
+/* Brand: the teal of the app logo, darkened so text on it passes contrast. */
+:root {
+  --vp-c-brand-1: #0b8068;
+  --vp-c-brand-2: #0f9d7e;
+  --vp-c-brand-3: #0f9d7e;
+  --vp-c-brand-soft: rgba(15, 157, 126, 0.12);
+  --vp-font-family-base: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+.dark {
+  --vp-c-brand-1: #3ed3ad;
+  --vp-c-brand-2: #1fb994;
+  --vp-c-brand-3: #14a384;
+  --vp-c-brand-soft: rgba(62, 211, 173, 0.14);
+}
+.VPHome .VPHero .name,
+.VPHome .VPHero .text { letter-spacing: -0.02em; }
+.VPImage.logo { border-radius: 8px; }
+.VPFeature { border-radius: 8px; }
+.custom-block { border-radius: 6px; }
+table { display: table; width: 100%; }
