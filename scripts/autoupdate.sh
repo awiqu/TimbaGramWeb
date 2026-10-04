@@ -24,7 +24,11 @@ main() {
   before=$(docker image inspect "$image" --format '{{.Id}}' 2>/dev/null || echo none)
 
   # нет сети или реестр недоступен — просто попробуем через 2 минуты
-  docker compose pull -q >/dev/null 2>&1 || exit 0
+  if ! docker compose pull -q >/dev/null 2>&1; then
+    # не скачалось: нет сети или не хватает места; во втором случае помогает убрать неиспользуемые образы
+    docker image prune -af >/dev/null 2>&1 || true
+    docker compose pull -q >/dev/null 2>&1 || exit 0
+  fi
   after=$(docker image inspect "$image" --format '{{.Id}}' 2>/dev/null || echo none)
   # из cron тишина, а при ручном запуске понятно, что проверка прошла
   if [ "$after" = "$before" ]; then

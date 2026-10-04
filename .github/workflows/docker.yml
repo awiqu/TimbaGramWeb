@@ -98,7 +98,15 @@ jobs:
             "${VPS_USER:-root}@$VPS_HOST" "DIR='${VPS_PATH:-/root/TimbaGramWeb}' bash -s" <<'REMOTE'
           set -e
           cd "$DIR"
-          docker compose pull -q
+          # на маленьком диске новый образ может не уместиться рядом со старым: сначала убираем мусор прошлых обновлений
+          docker image prune -f >/dev/null 2>&1 || true
+          docker builder prune -f >/dev/null 2>&1 || true
+          if ! docker compose pull -q; then
+            echo "Не скачалось (вероятно, не хватает места), чищу неиспользуемые образы и пробую ещё раз"
+            df -h / /var/lib/docker /var/snap/docker 2>/dev/null || true
+            docker image prune -af >/dev/null 2>&1 || true
+            docker compose pull -q
+          fi
           docker compose up -d
           # ждём, пока приложение начнёт отвечать (до 90 секунд)
           for i in $(seq 1 30); do
