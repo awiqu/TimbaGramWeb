@@ -6,6 +6,7 @@ import {
   Ban,
   Banknote,
   BarChart3,
+  Bot,
   Bell,
   Crown,
   Download,
@@ -19,6 +20,7 @@ import {
   RefreshCw,
   Shield,
   ShieldCheck,
+  Terminal,
   Timer,
   ShieldOff,
   Trash2,
@@ -50,6 +52,8 @@ import { InviteLinksModal, RequestsModal } from './Invites';
 import { StatsModal } from './Stats';
 import { FileRow } from './MessageBubble';
 import { AdminUserModal } from './AdminUser';
+import { AddBotToGroupModal } from './BotKeyboard';
+import { useBotInfo } from '../lib/bots';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './ui';
 import { t } from '../strings';
@@ -182,6 +186,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [manage, setManage] = useState(false);
+  const [addToGroup, setAddToGroup] = useState(false);
   const profileRev = useStore((s) => s.profileRev);
   const navigate = useNavigate();
 
@@ -198,6 +203,9 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   const u = base ? { ...base, ...(cached ?? {}) } : null;
   const isPeerOfChat = chat.type === 'private' && chat.peer?.id === userId;
   const saved = userId === meId;
+  // a bot: its commands and description instead of a phone and calls
+  const isABot = !!u?.isBot;
+  const botInfo = useBotInfo(userId, isABot);
 
   if (!u) {
     return (
@@ -218,7 +226,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           </h2>
           <ProfileTags tags={user?.tags} />
           {!saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>}
-          {!saved && !impersonating && !user?.blockedByMe && (
+          {!saved && !impersonating && !user?.blockedByMe && !isABot && (
             <div className="profile-actions">
               <button onClick={() => void startCall(u, false)}>
                 <Phone size={22} />
@@ -253,14 +261,52 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               <Info size={22} />
               <div>
                 <div className="pre-wrap">{u.bio}</div>
-                <small>{t.info.bio}</small>
+                <small>{isABot ? t.bots.about : t.info.bio}</small>
+              </div>
+            </div>
+          )}
+          {isABot && botInfo?.description && (
+            <div className="info-row">
+              <MessageCircle size={22} />
+              <div>
+                <div className="pre-wrap">{botInfo.description}</div>
+                <small>{t.bots.description}</small>
+              </div>
+            </div>
+          )}
+          {isABot && botInfo && botInfo.commands.length > 0 && (
+            <div className="info-row">
+              <Terminal size={22} />
+              <div>
+                <div className="bot-info-commands">
+                  {botInfo.commands.map((c) => (
+                    <div key={c.command}>
+                      <b>/{c.command}</b> — {c.description}
+                    </div>
+                  ))}
+                </div>
+                <small>{t.bots.commands}</small>
+              </div>
+            </div>
+          )}
+          {isABot && botInfo && (
+            <div className="info-row">
+              <Bot size={22} />
+              <div>
+                <div>{botInfo.privacyMode ? t.bots.privacyOn : t.bots.privacyOff}</div>
               </div>
             </div>
           )}
           {isPeerOfChat && !saved && <NotificationsRow chat={chat} />}
           {isPeerOfChat && <AutoDeleteRow chat={chat} />}
           {isPeerOfChat && <ExportRow chat={chat} />}
-          {!saved && (
+          {isABot && !impersonating && (
+            <button className="info-row accent-text" onClick={() => setAddToGroup(true)}>
+              <UserPlus size={22} />
+              <div>{t.bots.addToGroup}</div>
+            </button>
+          )}
+          {!saved && !isABot && (
             <button
               className="info-row"
               onClick={() => {
@@ -316,12 +362,13 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               }}
             >
               <UserX size={22} />
-              <div>{user.blockedByMe ? t.privacy.unblock : t.privacy.block}</div>
+              <div>{isABot ? (user.blockedByMe ? t.bots.unblock : t.bots.block) : user.blockedByMe ? t.privacy.unblock : t.privacy.block}</div>
             </button>
           </div>
         )}
       </div>
       {manage && <AdminUserModal userId={userId} onClose={() => setManage(false)} onChanged={() => void load()} />}
+      {addToGroup && u && <AddBotToGroupModal bot={u} onClose={() => setAddToGroup(false)} />}
       {confirmBlock && user && (
         <Confirm
           title={t.privacy.blockTitle}

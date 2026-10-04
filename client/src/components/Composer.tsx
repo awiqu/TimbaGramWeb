@@ -15,6 +15,7 @@ import {
   FileText,
   Image,
   Italic,
+  Keyboard,
   Link2,
   Paperclip,
   Pencil,
@@ -30,6 +31,7 @@ import {
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type Upload, get, patch, post, uploadFile } from '../lib/api';
+import { type MenuCommand, commandText, useChatCommands } from '../lib/bots';
 import { compressImage, videoInfo } from '../lib/media';
 import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
@@ -47,6 +49,7 @@ import {
   toastError,
   useStore,
 } from '../store';
+import { BotCommandList, BotMenuButton, ReplyKeyboard } from './BotKeyboard';
 import { ScheduleModal, ScheduledListModal } from './Scheduled';
 import { ChecklistCreateModal, CoinsModal, FundCreateModal } from './Cards';
 import { LinkEditModal } from './LinkConfirm';
@@ -138,9 +141,34 @@ export default function Composer({
   // ТК, fundraisers and checklists: not in comments, channels or chats with the built-in accounts
   const savedChat = chat.type === 'private' && chat.peer?.id === me.id;
   const canCards = !threadId && chat.type !== 'channel' && chat.me.canSend;
-  const canCoins = canCards && !savedChat;
+  // a bot has no account to send ТК to
+  const peerBot = chat.type === 'private' && chat.peer?.isBot ? chat.peer : null;
+  const canCoins = canCards && !savedChat && !peerBot;
   const canFund = canCards && chat.type === 'group';
   const [cardModal, setCardModal] = useState<'coins' | 'fund' | 'checklist' | null>(null);
+  // bots: the «Меню» of commands, the «/» suggestions and the keyboard under the input field
+  const { commands, multi } = useChatCommands(chat);
+  const canMenu = !threadId && !editing && commands.length > 0;
+  const withBotName = chat.type !== 'private' && multi;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [kbOpen, setKbOpen] = useState(true);
+  const botKeyboard = !threadId && chat.keyboard?.type === 'keyboard' ? chat.keyboard : null;
+  const [slashIdx, setSlashIdx] = useState(0);
+  useEffect(() => {
+    if (botKeyboard) setKbOpen(true);
+  }, [botKeyboard?.messageId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!menuOpen) return;
+    const away = (e: MouseEvent | TouchEvent) => {
+      if (!(e.target as HTMLElement).closest('.bot-menu-pop, .bot-menu-btn')) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('touchstart', away);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('touchstart', away);
+    };
+  }, [menuOpen]);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -529,6 +557,41 @@ export default function Composer({
     }
   }
 
+  /** A message sent by one tap: a keyboard button or a command of the menu. */
+  async function quickSend(body: string) {
+    if (slowLeft) {
+      toast(t.composer.slowMode(slowLeft), 'error');
+      return;
+    }
+    const replyTo = reply;
+    const clientId = `c${Date.now()}-${++pendingSeq}`;
+    rememberOwnClientId(clientId);
+    onCancelReply();
+    try {
+      const m = await post<MessageDTO>(`/api/chats/${chat.id}/messages`, {
+        text: body,
+        replyToId: replyTo?.id ?? null,
+        clientId,
+        threadId: threadId ?? null,
+      });
+      addMessage(m, { fromSelf: true });
+      onSent();
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  // «/» at the start of an empty field suggests the commands of the bots
+  const slashMatch = canMenu ? /^\/([A-Za-z0-9_]*)$/.exec(text) : null;
+  const slashItems: MenuCommand[] = slashMatch
+    ? commands.filter((c) => c.command.startsWith(slashMatch[1]!.toLowerCase())).slice(0, 8)
+    : [];
+  function pickSlash(c: MenuCommand) {
+    setText(`${commandText(c, withBotName)} `);
+    setSlashIdx(0);
+    setTimeout(() => taRef.current?.focus(), 0);
+  }
+
   function detectMention(value: string, caret: number) {
     if (!canMention) return;
     const m = /(^|\s)@([a-zA-Z0-9_]{0,32})$/.exec(value.slice(0, caret));
@@ -620,6 +683,21 @@ export default function Composer({
       if (e.code === 'KeyK' && !e.shiftKey && !e.altKey && e.currentTarget.selectionStart !== e.currentTarget.selectionEnd) {
         e.preventDefault();
         startLink();
+        return;
+      }
+    }
+    if (slashItems.length) {
+      // a command typed in full is just sent with Enter
+      const typed = slashItems.some((c) => text === `/${c.command}`);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const d = e.key === 'ArrowDown' ? 1 : -1;
+        setSlashIdx((i) => (i + d + slashItems.length) % slashItems.length);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !typed && !e.shiftKey)) {
+        e.preventDefault();
+        pickSlash(slashItems[Math.min(slashIdx, slashItems.length - 1)]!);
         return;
       }
     }
@@ -797,6 +875,24 @@ export default function Composer({
           ))}
         </div>
       )}
+      {slashItems.length > 0 && (
+        <div className="mention-popup bot-slash">
+          <BotCommandList commands={slashItems} showBot={withBotName} active={Math.min(slashIdx, slashItems.length - 1)} onPick={pickSlash} />
+        </div>
+      )}
+      {menuOpen && canMenu && (
+        <div className="bot-menu-pop">
+          <BotCommandList
+            commands={commands}
+            showBot={withBotName}
+            onPick={(c) => {
+              setMenuOpen(false);
+              void quickSend(commandText(c, withBotName));
+            }}
+          />
+        </div>
+      )}
+      {botKeyboard && kbOpen && !editing && <ReplyKeyboard chat={chat} onPress={(txt) => void quickSend(txt)} />}
       {stickersOpen && !editing && <StickerPanel onPick={(s) => void pickSticker(s)} onClose={() => setStickersOpen(false)} />}
       {bar}
       {/* floats over the chat (a portal, the composer clips its content): a bar that pushed the field down made a phone drop the selection it was shown for */}
@@ -828,7 +924,8 @@ export default function Composer({
         document.body,
         )}
       {linkAt && <LinkEditModal label={text.slice(linkAt.a, linkAt.b)} onClose={() => setLinkAt(null)} onSubmit={addLink} />}
-      <div className={`composer${!canMedia && !canPolls && !canCards ? ' text-only' : ''}`}>
+      <div className={`composer${!canMedia && !canPolls && !canCards ? ' text-only' : ''}${canMenu ? ' has-bot-menu' : ''}`}>
+        {canMenu && !recorder.state && !sendingRec && <BotMenuButton commands={commands} open={menuOpen} onToggle={() => setMenuOpen((v) => !v)} />}
         {!editing && (canMedia || canPolls || canCards) && (
           <button
             className="icon-btn"
@@ -857,6 +954,8 @@ export default function Composer({
           placeholder={
             editing
               ? t.composer.editPlaceholder
+              : !threadId && chat.keyboard?.placeholder
+                ? chat.keyboard.placeholder
               : threadId
                 ? t.comments.placeholder
                 : chat.type === 'channel'
@@ -891,6 +990,17 @@ export default function Composer({
             onClick={() => setStickersOpen((v) => !v)}
           >
             <Smile size={22} />
+          </button>
+        )}
+        {botKeyboard && !editing && !recorder.state && !sendingRec && (
+          <button
+            className={`icon-btn${kbOpen ? ' accent' : ''}`}
+            aria-label={kbOpen ? t.bots.keyboardHide : t.bots.keyboardShow}
+            title={kbOpen ? t.bots.keyboardHide : t.bots.keyboardShow}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setKbOpen((v) => !v)}
+          >
+            <Keyboard size={22} />
           </button>
         )}
         {!threadId && chat.scheduledCount > 0 && !editing && (

@@ -25,6 +25,7 @@ import {
   useStore,
 } from '../store';
 import { API_BASE, get } from './api';
+import { bindBotEvents } from './bots';
 import { bindCallEvents } from './call';
 import { bindGroupCallEvents } from './groupCall';
 import { bindSupportEvents } from './support';
@@ -153,6 +154,7 @@ export function connectSocket() {
   bindNotificationEvents(s);
   bindStickerEvents(s);
   bindPvpEvents(s);
+  bindBotEvents(s);
   s.on(EV.appStatus, (status: AppStatus) => {
     const st = useStore.getState();
     const prev = st.status;

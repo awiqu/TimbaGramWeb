@@ -1,6 +1,7 @@
 import type { AdminChatDTO, AdminGroupDTO, AdminStats, AdminUserDTO, AppStatus, ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
 import {
   ArrowLeft,
+  Bot,
   Coins,
   BarChart3,
   ChevronRight,
@@ -36,6 +37,7 @@ import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../s
 import { refreshSupportBadge, useSupport } from '../lib/support';
 import AdminBadges from './AdminBadges';
 import AdminBank from './AdminBank';
+import AdminBots from './AdminBots';
 import AdminLabels from './AdminLabels';
 import AdminUploads from './AdminUploads';
 import { BoostModal } from './GroupModals';
@@ -144,6 +146,15 @@ const sections = (): Section[] => [
     color: '#ff9500',
     items: [],
     flush: true,
+  },
+  {
+    id: 'bots',
+    group: 'people',
+    label: t.admin.tabBots,
+    hint: t.admin.hintBots,
+    icon: <Bot size={18} />,
+    color: '#0a84ff',
+    items: [{ label: t.bots.adminTitle }, { label: t.bots.adminDelete }, { label: t.bots.adminRevoke }],
   },
   {
     id: 'bank',
@@ -465,6 +476,7 @@ export default function AdminPanel() {
               {shown === 'support' && <AdminSupport />}
               {shown === 'labels' && <AdminLabels />}
               {shown === 'uploads' && <AdminUploads />}
+              {shown === 'bots' && <AdminBots />}
               {(shown === 'payments' || shown === 'brand' || shown === 'access' || shown === 'features' || shown === 'messages') && (
                 <SystemTab key={shown} part={shown} />
               )}

@@ -5,6 +5,7 @@ import { Fragment, memo, type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
+import { InlineKeyboard } from './BotKeyboard';
 import { PollView } from './Poll';
 import { ChecklistCard, FundCard, TranscribeButton, TransferCard } from './Cards';
 import { ReactionChips } from './Reactions';
@@ -403,6 +404,7 @@ function MessageBubble({
         </div>
       )}
       <div className="swipe-wrap" ref={rowRef}>
+        <div className={`bubble-stack${msg.replyMarkup?.rows.length ? ' has-kb' : ''}`}>
         <div
           className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}`}
           onContextMenu={press.onContextMenu}
@@ -502,6 +504,8 @@ function MessageBubble({
               <ChevronRight size={18} />
             </button>
           )}
+        </div>
+        <InlineKeyboard msg={msg} disabled={selectionMode} />
         </div>
         <span className="swipe-icon">
           <Reply size={18} />

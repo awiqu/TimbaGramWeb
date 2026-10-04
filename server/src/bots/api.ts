@@ -70,7 +70,10 @@ const parseJson = (v: unknown) => {
   return v;
 };
 const toNum = (v: unknown) => (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v);
-const toBool = (v: unknown) => (v === 'true' || v === '1' || v === 1 ? true : v === 'false' || v === '0' || v === 0 ? false : v);
+const toBool = (v: unknown) => {
+  const s = typeof v === 'string' ? v.toLowerCase() : v;
+  return s === 'true' || s === '1' || s === 1 ? true : s === 'false' || s === '0' || s === 0 ? false : v;
+};
 const toStr = (v: unknown) => (typeof v === 'number' ? String(v) : v);
 
 const Int = z.preprocess(toNum, z.number().int());

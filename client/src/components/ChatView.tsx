@@ -36,6 +36,7 @@ import { startCall } from '../lib/call';
 import { joinGroupCall } from '../lib/groupCall';
 import { watchChat } from '../lib/socket';
 import {
+  addMessage,
   consumeMention,
   feedKey,
   fetchChat,
@@ -66,6 +67,7 @@ import ChatSearch from './ChatSearch';
 import { MuteMenu } from './MuteMenu';
 import { ScheduleModal } from './Scheduled';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Spinner } from './ui';
+import { BotIntro } from './BotKeyboard';
 import { t } from '../strings';
 import { UserName } from './UserName';
 import { RequestsModal } from './Invites';
@@ -154,7 +156,14 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const readChat = () => !inThread && markRead(chatId);
   // the header's call buttons: a person (not a bot or "Избранное") or a group we are in
   const canCall =
-    !impersonating && ((chat.type === 'private' && !!peer && !saved) || (isGroup && chat.me.isMember));
+    !impersonating && ((chat.type === 'private' && !!peer && !peer.isBot && !saved) || (isGroup && chat.me.isMember));
+  // a bot: «Запустить» in an empty chat (or when a link asked to start it with a parameter), the keyboard it asked for
+  const botPeer = chat.type === 'private' && peer?.isBot ? peer : null;
+  const botStart = useStore((s) => s.botStart);
+  const startPayload = botStart?.chatId === chatId ? botStart.payload : '';
+  const needsStart = !!botPeer && !inThread && (!chat.lastMessage || botStart?.chatId === chatId);
+  const forceMsgId = !inThread && chat.keyboard?.type === 'force_reply' ? chat.keyboard.messageId : 0;
+  const forcedFor = useRef(0);
   const call = (video: boolean) => {
     if (isGroup) void joinGroupCall({ chatId }, { video });
     else if (peer) void startCall(peer, video);
@@ -468,6 +477,27 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     subtitle = <span className={peer.online ? 'accent' : ''}>{lastSeen(peer)}</span>;
   }
 
+  // a bot asked for an answer to its message (ForceReply): the reply to it is already prepared
+  useEffect(() => {
+    if (!forceMsgId || forcedFor.current === forceMsgId) return;
+    const m = items.find((x) => x.id === forceMsgId);
+    if (m) {
+      forcedFor.current = forceMsgId;
+      setReply(m);
+    }
+  }, [forceMsgId, items]);
+
+  async function startBot() {
+    try {
+      const m = await post<MessageDTO>(`/api/chats/${chatId}/messages`, { text: startPayload ? `/start ${startPayload}` : '/start' });
+      addMessage(m, { fromSelf: true });
+      useStore.setState({ botStart: null });
+      void scrollToBottom();
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   const pins = inThread ? [] : chat.pinned;
   const pin = pins[Math.min(pinIndex, pins.length - 1)];
 
@@ -583,7 +613,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
             />
             <div className="chat-head-text">
               <div className="chat-head-title">
-                {!saved && chat.type === 'private' ? <UserName user={peer} name={chat.title} /> : chat.title}
+                {!saved && chat.type === 'private' ? <UserName user={peer} name={chat.title} botTag={false} /> : chat.title}
               </div>
               <div className="chat-head-sub">{subtitle}</div>
             </div>
@@ -677,7 +707,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           )}
           {msgs?.loaded && !items.length && !inThread && (
             <div className="empty-chat">
-              <div className="empty-pill">{saved ? t.chat.savedEmpty : isChannel ? t.chat.channelEmpty : t.chat.empty}</div>
+              {botPeer ? <BotIntro bot={botPeer} /> : <div className="empty-pill">{saved ? t.chat.savedEmpty : isChannel ? t.chat.channelEmpty : t.chat.empty}</div>}
             </div>
           )}
           {rendered}
@@ -728,6 +758,10 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         ) : chat.peerBlocked && chat.peer ? (
           <button className="join-btn danger-text" onClick={() => void setBlocked(chat.peer!.id, false)}>
             {t.privacy.unblock}
+          </button>
+        ) : needsStart && chat.me.canSend ? (
+          <button className="join-btn bot-start" onClick={() => void startBot()}>
+            {t.bots.start}
           </button>
         ) : chat.me.canSend ? (
           <Composer
