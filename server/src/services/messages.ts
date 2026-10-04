@@ -14,6 +14,7 @@ import {
   requireView,
   rightsOf,
 } from '../permissions.js';
+import { botHooks } from '../bots/hooks.js';
 import { notifyNewMessage } from '../push.js';
 import { chatDTO } from './chats.js';
 import { toChat, toChatExcept, toUser } from '../realtime.js';
@@ -153,6 +154,8 @@ export function insertMessage(
     extraId?: number | null;
     /** kind "sticker": "tg:<key>" or the picture's file id */
     sticker?: string;
+    /** a bot's inline keyboard: JSON of InlineKeyboardDTO */
+    replyMarkup?: string | null;
   },
 ): MessageRow {
   const t = now();
@@ -160,8 +163,8 @@ export function insertMessage(
     const res = db
       .prepare(
         `INSERT INTO messages (chat_id, sender_id, kind, text, reply_to_id, forwarded_from_id, forwarded_from_name,
-           signature, poll_id, thread_id, created_at, silent, expires_at, extra_id, sticker)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           signature, poll_id, thread_id, created_at, silent, expires_at, extra_id, sticker, reply_markup)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         chat.id,
@@ -180,6 +183,7 @@ export function insertMessage(
         chat.auto_delete ? t + chat.auto_delete * 1000 : null,
         data.extraId ?? null,
         data.sticker ?? null,
+        data.replyMarkup ?? null,
       );
     const mid = Number(res.lastInsertRowid);
     const ins = db.prepare('INSERT INTO message_files (message_id, file_id, position) VALUES (?, ?, ?)');
@@ -238,6 +242,7 @@ export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, 
   toChatExcept(chat.id, sender.id, EV.messageNew, pub);
   toUser(sender.id, EV.messageNew, own);
   notifyNewMessage(chat, sender, pub, mentionedIn(row.id));
+  botHooks.newMessage(chat, sender, row);
   return own;
 }
 
@@ -271,6 +276,8 @@ export function sendMessage(
     threadId?: number | null;
     silent?: boolean;
     stickerId?: string | null;
+    /** a bot's inline keyboard: JSON of InlineKeyboardDTO */
+    replyMarkup?: string | null;
   },
 ) {
   const chat = requireView(chatId, user);
@@ -284,9 +291,42 @@ export function sendMessage(
   const row = insertMessage(chat, user, {
     replyToId: replyTarget(chat, input.replyToId),
     silent: input.silent,
+    replyMarkup: input.replyMarkup,
     ...messageContent(input, user),
   });
   return publishMessage(chat, user, row, input.clientId);
+}
+
+/**
+ * Send a message whose files are already rows of "files" (a bot sends a file it got in a chat, or one it
+ * uploaded itself), or a sticker. The same rules as for a person: may write, may send media, blocks, slow mode.
+ */
+export function sendPrepared(
+  chat: ChatRow,
+  user: UserRow,
+  input: {
+    text: string;
+    files: FileRow[];
+    replyToId?: number | null;
+    silent?: boolean;
+    replyMarkup?: string | null;
+    sticker?: { sticker: string; emoji: string; packId: number | null };
+  },
+) {
+  const me = membership(chat, user);
+  if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
+  if ((input.files.length || input.sticker) && !me.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
+  assertNotBlocked(chat, user);
+  assertSlowMode(chat, user);
+  const row = insertMessage(chat, user, {
+    text: input.sticker ? input.sticker.emoji : input.text,
+    files: input.sticker ? [] : input.files,
+    replyToId: replyTarget(chat, input.replyToId),
+    silent: input.silent,
+    replyMarkup: input.replyMarkup,
+    ...(input.sticker ? { kind: 'sticker' as const, sticker: input.sticker.sticker, extraId: input.sticker.packId } : {}),
+  });
+  return publishMessage(chat, user, row);
 }
 
 /** Text with files, or a sticker alone (its emoji becomes the text). */
@@ -375,6 +415,7 @@ export function editMessage(messageId: number, user: UserRow, text: string) {
   db.prepare('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?').run(trimmed, now(), m.id);
   const row = getMessageRow(m.id)!;
   toChat(m.chat_id, EV.messageEdit, messageDTO(row));
+  botHooks.editedMessage(chat, user, row);
   return messageDTO(row, user.id);
 }
 

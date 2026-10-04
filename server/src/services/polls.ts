@@ -3,6 +3,7 @@ import { EV } from '@timba/shared';
 import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
+import { botHooks } from '../bots/hooks.js';
 import { assertSlowMode, getMember, isChannel, membership, requireView } from '../permissions.js';
 import { toChat, toUser } from '../realtime.js';
 import { type PollRow, type UserRow, getMessageRow, pollsDTO, userDTO, usersByIds } from '../serialize.js';
@@ -20,6 +21,8 @@ export interface CreatePollInput {
   closePeriod: number | null;
   replyToId?: number | null;
   clientId?: string;
+  /** a bot's inline keyboard: JSON of InlineKeyboardDTO */
+  replyMarkup?: string | null;
 }
 
 function getPoll(id: number): PollRow | undefined {
@@ -39,6 +42,7 @@ function broadcastPoll(pollId: number, actorId?: number) {
   if (!pub) return;
   for (const chatId of pollChats(pollId)) toChat(chatId, EV.pollUpdate, pub);
   if (actorId !== undefined) toUser(actorId, EV.pollUpdate, pollsDTO([pollId], actorId).get(pollId));
+  botHooks.pollChanged(pollId);
 }
 
 export function createPoll(chatId: number, user: UserRow, input: CreatePollInput) {
@@ -73,6 +77,7 @@ export function createPoll(chatId: number, user: UserRow, input: CreatePollInput
     files: [],
     replyToId: replyTarget(chat, input.replyToId),
     pollId: Number(res.lastInsertRowid),
+    replyMarkup: input.replyMarkup,
   });
   return publishMessage(chat, user, row, input.clientId);
 }
@@ -109,6 +114,7 @@ export function votePoll(messageId: number, user: UserRow, options: number[]) {
     const ins = db.prepare('INSERT INTO poll_votes (poll_id, user_id, option_idx, created_at) VALUES (?, ?, ?, ?)');
     for (const i of picked) ins.run(poll.id, user.id, i, t);
   })();
+  botHooks.pollAnswer(poll.id, user, picked);
   broadcastPoll(poll.id, user.id);
   return pollsDTO([poll.id], user.id).get(poll.id)!;
 }

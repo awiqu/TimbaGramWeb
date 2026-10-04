@@ -2,6 +2,7 @@ import type { ReactionDTO, ReactionsEvent, ReactorDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
+import { botHooks } from '../bots/hooks.js';
 import { forbidden, notFound } from '../errors.js';
 import { getMember, requireView } from '../permissions.js';
 import { toChat } from '../realtime.js';
@@ -20,6 +21,9 @@ export function setReaction(messageId: number, user: UserRow, emoji: string | nu
   const { m, chat } = requireReactable(messageId, user);
   if (!getMember(chat.id, user.id) && !isAdmin(user)) throw forbidden(txt.errors.notMember);
   if (chat.type !== 'private' && !chat.reactions_enabled) throw forbidden(txt.errors.reactionsOff);
+  const before = (
+    db.prepare('SELECT emoji FROM message_reactions WHERE message_id = ? AND user_id = ?').get(m.id, user.id) as { emoji: string } | undefined
+  )?.emoji ?? null;
   if (emoji) {
     db.prepare(
       `INSERT INTO message_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)
@@ -30,6 +34,7 @@ export function setReaction(messageId: number, user: UserRow, emoji: string | nu
   }
   const ev: ReactionsEvent = { chatId: chat.id, messageId: m.id, reactions: messageDTO(m).reactions, userId: user.id, emoji };
   toChat(chat.id, EV.reactions, ev);
+  if (before !== emoji) botHooks.reaction(chat, user, m, before, emoji);
   return messageDTO(m, user.id).reactions;
 }
 

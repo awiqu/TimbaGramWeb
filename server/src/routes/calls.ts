@@ -43,7 +43,7 @@ export default async function callRoutes(app: FastifyInstance) {
   /** Everybody who can be written to or called, for the "Контакты" tab. */
   app.get('/api/contacts', async (req) => {
     const rows = db
-      .prepare('SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND id != ? ORDER BY first_name, last_name, username')
+      .prepare('SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND is_bot = 0 AND id != ? ORDER BY first_name, last_name, username')
       .all(req.auth.user.id) as UserRow[];
     return rows.map((u) => userDTOFor(u, req.auth.user.id));
   });

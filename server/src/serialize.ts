@@ -3,6 +3,7 @@ import type {
   ChecklistDTO,
   FundDTO,
   FileDTO,
+  InlineKeyboardDTO,
   FileKind,
   LastSeenApprox,
   MessageDTO,
@@ -36,6 +37,8 @@ export interface UserRow {
   phone: string | null;
   premium_until: number | null;
   badge_id: number | null;
+  /** a bot made in @BotFather (see bots/) */
+  is_bot: number;
 }
 
 export interface FileRow {
@@ -75,6 +78,8 @@ export interface MessageRow {
   extra_id: number | null;
   /** kind "sticker": "tg:<key>" or the image's file id */
   sticker: string | null;
+  /** a bot's inline keyboard under the message: JSON of InlineKeyboardDTO */
+  reply_markup: string | null;
 }
 
 export interface PollRow {
@@ -138,6 +143,8 @@ export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean } 
     lastSeenApprox: hideSeen ? (opts.blocked ? 'long' : lastSeenApprox(online, r.last_seen_at ?? r.created_at)) : null,
     premium: isPremium(r),
     badge: badgeOf(r.badge_id),
+    // a bot has no last seen: the app shows «бот» instead
+    ...(r.is_bot ? { isBot: true, online: false, lastSeenAt: null, lastSeenApprox: null } : {}),
   };
 }
 
@@ -150,6 +157,8 @@ export function isBlockedBy(ownerId: number, viewerId: number): boolean {
 
 /** May `actor` add `target` to a group? (privacy "groupInvites" and blocks; the global admin always may) */
 export function canInviteUser(actor: UserRow, target: UserRow): boolean {
+  // a bot's owner decides in @BotFather whether it may be added to groups (even the admin cannot override that)
+  if (target.is_bot) return !!db.prepare('SELECT 1 FROM bots WHERE user_id = ? AND can_join_groups = 1').get(target.id);
   if (actor.username.toLowerCase() === ADMIN_USERNAME) return true;
   if (isBlockedBy(target.id, actor.id)) return false;
   return parsePrivacy(target).groupInvites !== 'nobody';
@@ -467,6 +476,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       ...(r.kind === 'checklist' && r.extra_id && checklists.has(r.extra_id) ? { checklist: checklists.get(r.extra_id) } : {}),
       ...(r.kind === 'sticker' && r.sticker ? { sticker: messageSticker(r, livePacks) } : {}),
       ...(r.expires_at ? { expiresAt: r.expires_at } : {}),
+      ...(r.reply_markup ? { replyMarkup: JSON.parse(r.reply_markup) as InlineKeyboardDTO } : {}),
     };
   });
 }

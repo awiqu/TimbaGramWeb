@@ -93,6 +93,7 @@ function start(uid: number, socket: Socket, data: { userId?: unknown; video?: un
   if (!me || !peer || peer.id === uid || peer.is_banned || socket.data.stealth) {
     return fail(txt.errors.callUnavailable);
   }
+  if (peer.is_bot) return fail(txt.bots.noCalls);
   if (isBlockedBy(uid, peer.id)) return fail(txt.errors.youBlocked);
   if (isBlockedBy(peer.id, uid)) return fail(txt.errors.callUnavailable);
   if (callOfUser.has(uid) || inGroupCall(uid)) return fail(txt.errors.callYouBusy);

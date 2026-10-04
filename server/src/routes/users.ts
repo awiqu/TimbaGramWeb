@@ -5,6 +5,7 @@ import { requireAuth } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import type { ChatRow } from '../permissions.js';
+import { botHooks } from '../bots/hooks.js';
 import { toUser } from '../realtime.js';
 import {
   type UserRow,
@@ -91,8 +92,9 @@ export default async function userRoutes(app: FastifyInstance) {
     const other = getUserRow(intParam(req.params.id));
     if (!other) throw notFound(txt.errors.userNotFound);
     if (other.id === me.id) throw badRequest(txt.errors.cannotBlockSelf);
-    db.prepare('INSERT OR IGNORE INTO user_blocks (user_id, blocked_id, created_at) VALUES (?, ?, ?)').run(me.id, other.id, now());
+    const res = db.prepare('INSERT OR IGNORE INTO user_blocks (user_id, blocked_id, created_at) VALUES (?, ?, ?)').run(me.id, other.id, now());
     blockChanged(me, other);
+    if (res.changes && other.is_bot) botHooks.blocked(me, other, true);
     return { ok: true };
   });
 
@@ -100,8 +102,9 @@ export default async function userRoutes(app: FastifyInstance) {
     const me = req.auth.user;
     const other = getUserRow(intParam(req.params.id));
     if (!other) throw notFound(txt.errors.userNotFound);
-    db.prepare('DELETE FROM user_blocks WHERE user_id = ? AND blocked_id = ?').run(me.id, other.id);
+    const res = db.prepare('DELETE FROM user_blocks WHERE user_id = ? AND blocked_id = ?').run(me.id, other.id);
     blockChanged(me, other);
+    if (res.changes && other.is_bot) botHooks.blocked(me, other, false);
     return { ok: true };
   });
 

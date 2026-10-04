@@ -1,3 +1,5 @@
+import { deleteBot } from '../bots/manage.js';
+import { ownBots } from '../bots/store.js';
 import type { AdminUploadSort, AdminBadgeDTO, AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
 import {
   ADMIN_USERNAME,
@@ -141,6 +143,8 @@ function deleteUser(u: UserRow, wipeMessages: boolean) {
   toUser(u.id, EV.sessionRevoked, {});
   disconnectUser(u.id);
   closeAccount(u);
+  // the bots the person made go with them (nobody could manage them any more)
+  for (const { bot } of ownBots(u.id)) deleteBot(bot);
 
   const privateIds = (
     db
@@ -239,7 +243,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       .all(t - 7 * DAY) as { sender_id: number; c: number }[];
     const topUsers = usersByIds(top.map((r) => r.sender_id));
     return {
-      users: count('SELECT COUNT(*) c FROM users WHERE bot IS NULL'),
+      users: count('SELECT COUNT(*) c FROM users WHERE bot IS NULL AND is_bot = 0'),
       bannedUsers: count('SELECT COUNT(*) c FROM users WHERE is_banned = 1'),
       groups: count(`SELECT COUNT(*) c FROM chats WHERE type = 'group'`),
       channels: count(`SELECT COUNT(*) c FROM chats WHERE type = 'channel'`),
@@ -549,7 +553,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.post('/api/admin/broadcast', async (req) => {
     const { text } = parse(adminBroadcastSchema, req.body);
     const admin = req.auth.user;
-    const users = db.prepare('SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND id != ?').all(admin.id) as UserRow[];
+    const users = db.prepare('SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND is_bot = 0 AND id != ?').all(admin.id) as UserRow[];
     for (const u of users) {
       const chat = getOrCreatePrivate(admin, u);
       broadcastChat(chat.id);

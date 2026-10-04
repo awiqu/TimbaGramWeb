@@ -62,6 +62,8 @@ export const config = {
   turnSecret: (process.env.TURN_SECRET ?? '').trim(),
   turnUsername: (process.env.TURN_USERNAME ?? '').trim(),
   turnPassword: (process.env.TURN_PASSWORD ?? '').trim(),
+  /** bots: webhooks and files "by link" may point to internal addresses (a bot on the same machine); off by default */
+  botAllowPrivate: process.env.BOT_ALLOW_PRIVATE_URLS === '1',
   gigachatScope: process.env.GIGACHAT_SCOPE?.trim() || 'GIGACHAT_API_PERS',
   /** optional PEM with the Russian Trusted Root CA; set = GigaChat certificates are verified */
   gigachatCaFile: process.env.GIGACHAT_CA_FILE?.trim() || '',

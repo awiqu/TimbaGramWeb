@@ -10,6 +10,7 @@ import {
 import { LABEL_MAX } from './labels.js';
 import {
   BOOST_MAX,
+  BOT_CALLBACK_DATA_MAX,
   STICKER_PACK_TITLE_MAX,
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
@@ -403,6 +404,7 @@ export const adminBankSettingsSchema = z.object({
   startBalance: z.number().int().min(0).max(1_000_000).optional(),
   jokePrice: z.number().int().min(0).max(1_000_000).optional(),
   aiPrice: z.number().int().min(0).max(1_000_000).optional(),
+  botPrice: z.number().int().min(0).max(1_000_000).optional(),
 });
 
 export const bankTopupSchema = z.object({
@@ -589,3 +591,8 @@ export const adminUploadsDeleteSchema = z
     filter: adminUploadsFilterSchema.optional(),
   })
   .refine((v) => (v.ids && v.ids.length > 0) || v.all, 'Nothing to delete');
+
+/** A press of a button under a bot's message: the data of the button (callback_data) */
+export const botCallbackSchema = z.object({
+  data: z.string().min(1).max(BOT_CALLBACK_DATA_MAX * 4),
+});
