@@ -175,6 +175,24 @@ npm run typecheck
 
 Тариф: 3 ТК (меняется в админ-панели) за каждые 100 000 **выходных** токенов, оплата вперёд. У каждого счёта ведётся счётчик токенов ответа; оплачено всегда до ближайшей сотни тысяч сверху: перед первым вопросом списываются 3 ТК за первые 100 000, а как только счётчик перешёл 100 000 (например, 101 000) — сразу списывается следующий блок, за 200 000. Длина ответа (`max_tokens`) ограничивается тем, на что хватает денег: остаток оплаченных токенов плюс блоки, которые можно купить на баланс (но не больше `AI_MAX_TOKENS`, по умолчанию 8192). Пока ЧатБот пишет ответ, эти деньги зарезервированы. Если денег нет даже на следующий блок, ЧатБот не отвечает, пока баланс не пополнят.
 
+## Боты
+
+Как в Telegram: бот — особый пользователь с токеном, который пишет и читает сообщения через **Bot API** (`POST|GET /bot<токен>/<метод>`, ответы `{"ok":true,"result":…}` / `{"ok":false,"error_code":…,"description":…}`). Методы, поля и типы такие же, как в Telegram, поэтому подходят и привычные библиотеки: для Python — готовая [`timbabot`](timbabot/README.md) (повторяет pyTelegramBotAPI).
+
+- **@BotFather** (встроенный) — создание и настройка своих ботов: `/newbot` (имя → username на `bot` → подтверждение), `/mybots`, `/setname`, `/setdescription`, `/setabouttext`, `/setuserpic`, `/setcommands`, `/deletebot`, `/token`, `/revoke`, `/setjoingroups`, `/setprivacy`, `/cancel`, `/help`. **Создать бота стоит 20 ТК; при удалении бота деньги не возвращаются.**
+- **Меню команд** — кнопка «Меню» слева от поля ввода показывает команды бота (`/setcommands` или `setMyCommands`); нажатие отправляет команду сразу. В группах — команды всех ботов группы, повторяющиеся пишутся как `/start@бот`. Подсказки появляются и при вводе `/`.
+- **@testbot** (встроенный) — присылает опрос из текста: первая строка — вопрос, каждая следующая строка — вариант ответа. `/settings` — анонимность и несколько ответов.
+- **Кнопки** — `InlineKeyboardMarkup` (callback_data, url, copy_text; `answerCallbackQuery` с текстом или окном-предупреждением), `ReplyKeyboardMarkup`, `ReplyKeyboardRemove`, `ForceReply`.
+- **Обновления** — `getUpdates` (длинный опрос; одновременно только один) или вебхук (`setWebhook`, `secret_token`; адреса внутри сети запрещены, пока не задан `BOT_ALLOW_PRIVATE_URLS=1`). `allowed_updates` как в Telegram: по умолчанию не приходят `message_reaction` и `chat_member`. Типы: `message`, `edited_message`, `channel_post`, `edited_channel_post`, `callback_query`, `poll`, `poll_answer`, `my_chat_member`, `chat_member`, `message_reaction`.
+- **Методы** — `getMe`, `sendMessage`, `sendPhoto`, `sendDocument`, `sendAudio`, `sendVideo`, `sendAnimation`, `sendVoice`, `sendVideoNote`, `sendMediaGroup`, `sendSticker`, `sendPoll`, `stopPoll`, `sendChecklist`, `editMessageChecklist`, `setMessageReaction`, `editMessageText/Caption/ReplyMarkup`, `deleteMessage(s)`, `forwardMessage(s)`, `copyMessage(s)`, `sendChatAction`, `pin/unpinChatMessage`, `unpinAllChatMessages`, `getChat`, `getChatMember`, `getChatMemberCount`, `getChatAdministrators`, `banChatMember`, `unbanChatMember`, `restrictChatMember`, `promoteChatMember`, `setChatPermissions`, `setChatTitle`, `setChatDescription`, `exportChatInviteLink`, `leaveChat`, `getUserProfilePhotos`, `getFile` (+ скачивание `GET /file/bot<токен>/<file_path>`), `setMyCommands`, `getMyCommands`, `deleteMyCommands`, `setMyName`, `setMyDescription`, `setMyShortDescription` и парные `get…`, `setWebhook`, `deleteWebhook`, `getWebhookInfo`. Параметры принимаются JSON, формой, в query и как multipart (загрузка файлов).
+- **Идентификаторы** — `chat.id` личного чата равен id собеседника, группы и канала — отрицательное число; `file_id` — id файла в мессенджере; альбом — **одно** сообщение с несколькими вложениями (`media_group_id`).
+- **Форматирование** — `parse_mode` HTML, Markdown, MarkdownV2 или `entities`; без них текст идёт как есть, в родной разметке мессенджера (`**жирный**`, `__курсив__`).
+- **Группы** — бота можно добавить в группу (профиль бота → «Добавить в группу», если разрешено `/setjoingroups`). С включённым режимом приватности (`/setprivacy`) бот видит только команды, ответы ему и упоминания. Админ канала с правом публикации получает `channel_post`.
+- **Админ-панель → Боты** — все боты и их владельцы; удалить бота или отозвать его токен. Все тексты ботов (`txt.bots.*`, `t.bots.*`) меняются во вкладке «Надписи».
+- **Не поддерживается:** inline-режим, платежи, геолокация, контакты, игры, Web Apps.
+
+Запуск без Docker с вебхуками на локальный адрес: `BOT_ALLOW_PRIVATE_URLS=1 npm start`.
+
 ## Поддержка
 
 Настройки → **Поддержка** — обращения (тикеты). При первом входе сразу открывается форма: тип (проблема, вопрос, ТимбаКоины и оплата, предложение, жалоба, другое) и описание. Потом там список обращений со статусами «Открыто», «Ждёт оператора», «Закрыто» и счётчиком новых ответов. Внутри обращения — переписка (только текст) и кнопка **«Позвать оператора»** внизу.

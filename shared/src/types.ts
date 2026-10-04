@@ -18,6 +18,8 @@ export interface UserDTO {
   premium: boolean;
   /** the admin's special badge: a small picture left of the name; null = none */
   badge: BadgeDTO | null;
+  /** a bot (made in @BotFather): the «БОТ» label instead of last seen, no calls and no ТК */
+  isBot?: boolean;
 }
 
 /** A special badge the admin made: the picture is /api/badges/<id>/image?v=<v> (about 1em high next to a name) */
@@ -231,6 +233,83 @@ export interface MessageDTO {
   checklist?: ChecklistDTO;
   /** kind "sticker"; the text holds its emoji */
   sticker?: StickerDTO;
+  /** a bot's buttons under the message */
+  replyMarkup?: InlineKeyboardDTO;
+}
+
+/** One button of a bot's keyboard under a message: a callback, a link or a text to copy. */
+export interface InlineButtonDTO {
+  text: string;
+  /** a press goes to the bot as a callback query with this data */
+  callbackData?: string;
+  /** a press opens this address (the app asks first, like for any link) */
+  url?: string;
+  /** a press copies this text */
+  copyText?: string;
+}
+
+export interface InlineKeyboardDTO {
+  rows: InlineButtonDTO[][];
+}
+
+/**
+ * The keyboard a bot put under the input field (ReplyKeyboardMarkup), or a request to answer its message (ForceReply).
+ * It belongs to the chat: the latest one stays until the bot removes it.
+ */
+export interface ChatKeyboardDTO {
+  type: 'keyboard' | 'force_reply';
+  rows: string[][];
+  /** the keyboard is smaller than the system one */
+  resize: boolean;
+  /** hide after the first press */
+  oneTime: boolean;
+  /** grey text in the empty input field */
+  placeholder: string;
+  /** the bot's message the keyboard came with (force_reply: answered with a reply to it) */
+  messageId: number;
+  botId: number;
+}
+
+export interface BotCommandDTO {
+  command: string;
+  description: string;
+}
+
+/** What a bot looks like in its profile and in the «Меню» of the chat. */
+export interface BotInfoDTO {
+  userId: number;
+  /** «Что умеет этот бот?» — shown in an empty chat */
+  description: string;
+  /** the short «О боте» line */
+  about: string;
+  commands: BotCommandDTO[];
+  /** may be added to groups */
+  canJoinGroups: boolean;
+  /** in groups the bot sees only commands, replies and mentions */
+  privacyMode: boolean;
+  /** @BotFather and @testbot run inside the server */
+  builtin: boolean;
+}
+
+/** The bot's answer to a button press (answerCallbackQuery): a small toast, an alert or a link. */
+export interface BotCallbackAnswer {
+  id: string;
+  text?: string;
+  alert?: boolean;
+  url?: string;
+}
+
+/** A bot in the admin panel */
+export interface AdminBotDTO {
+  user: UserDTO;
+  owner: UserDTO | null;
+  builtin: string | null;
+  commands: number;
+  canJoinGroups: boolean;
+  createdAt: number;
+  /** updates waiting for the bot to pick them up */
+  pending: number;
+  webhook: boolean;
 }
 
 /**
@@ -400,6 +479,8 @@ export interface ChatDTO {
   boostSubscribers: number;
   /** the viewer's scheduled messages waiting in this chat */
   scheduledCount: number;
+  /** the keyboard a bot showed under the input field */
+  keyboard?: ChatKeyboardDTO | null;
   me: MyMembership;
   createdAt: number;
   lastActivityAt: number;
@@ -853,6 +934,8 @@ export type BankOpKind =
   | 'casino'
   /** a multiplayer game on ТК (duel, dice): the stake or the win */
   | 'pvp'
+  /** creating a bot in @BotFather */
+  | 'bot'
   /** the weekly bonus of ТимбаГрам Премиум */
   | 'premium_bonus';
 
@@ -945,6 +1028,8 @@ export interface BankSettings {
   startBalance: number;
   jokePrice: number;
   aiPrice: number;
+  /** ТК for creating a bot in @BotFather (not returned when it is deleted) */
+  botPrice: number;
 }
 
 export interface AdminBankAccount {

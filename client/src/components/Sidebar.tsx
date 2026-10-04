@@ -491,7 +491,7 @@ const ChatItem = memo(function ChatItem({
             <span className="chat-item-title">
               {chat.type === 'group' && <Users size={14} className="title-icon" />}
               {chat.type === 'channel' && <Megaphone size={14} className="title-icon" />}
-              {!saved && chat.type === 'private' ? <UserName user={peer} name={chat.title} /> : chat.title}
+              {!saved && chat.type === 'private' ? <UserName user={peer} name={chat.title} botTag={false} /> : chat.title}
               {chat.me.notificationsMuted && <BellOff size={13} className="muted-icon" />}
             </span>
             {mine && !saved && chat.type !== 'channel' && (

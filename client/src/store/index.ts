@@ -2,6 +2,7 @@ import type {
   AccountDTO,
   AppStatus,
   BankInfo,
+  BotInfoDTO,
   ChatDTO,
   FolderDTO,
   MeDTO,
@@ -65,7 +66,8 @@ export type AdminTab =
   | 'features'
   | 'messages'
   | 'labels'
-  | 'uploads';
+  | 'uploads'
+  | 'bots';
 /** where the admin panel opens: a section (none = the section list), optionally the chats of one user */
 export interface AdminTarget {
   tab?: AdminTab;
@@ -126,6 +128,16 @@ interface State {
   /** every account signed in on this browser, the open one first */
   accounts: AccountDTO[];
   toasts: Toast[];
+  /** bots seen so far: their commands, description and settings (lib/bots.ts) */
+  botInfo: Record<number, BotInfoDTO>;
+  /** the bots of each group: user ids */
+  chatBots: Record<number, number[]>;
+  /** buttons under bot messages waiting for the bot's answer: "<messageId>|<data>" */
+  botPending: Record<string, true>;
+  /** the bot answered a button with an alert */
+  botAlert: string | null;
+  /** t.me/bot?start=…: the person asked to start this bot chat with a parameter */
+  botStart: { chatId: number; payload: string } | null;
 }
 
 const DRAFTS_KEY = 'tg_drafts';
@@ -176,6 +188,11 @@ export const useStore = create<State>(() => ({
   updateAvailable: null,
   accounts: [],
   toasts: [],
+  botInfo: {},
+  chatBots: {},
+  botPending: {},
+  botAlert: null,
+  botStart: null,
 }));
 
 const set = useStore.setState;
@@ -219,6 +236,11 @@ export function resetSession() {
     supportTicketId: null,
     info: null,
     adminOpen: false,
+    botInfo: {},
+    chatBots: {},
+    botPending: {},
+    botAlert: null,
+    botStart: null,
   });
 }
 

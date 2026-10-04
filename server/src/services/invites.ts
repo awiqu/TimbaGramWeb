@@ -1,3 +1,4 @@
+import { botHooks } from '../bots/hooks.js';
 import type { InviteLinkDTO, JoinRequestDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { db, now } from '../db.js';
@@ -85,7 +86,8 @@ export function joinByLink(chat: ChatRow, user: UserRow, invite: InviteRow | nul
   addMember(chat.id, user.id);
   if (invite) db.prepare('UPDATE chat_invites SET uses = uses + 1 WHERE token = ?').run(invite.token);
   cancelRequest(chat.id, user.id);
-  if (!isChannel(chat)) serviceMessage(chat.id, user.id, txt.service.joinedByLink(displayName(user)));
+  const sm = !isChannel(chat) ? serviceMessage(chat.id, user.id, txt.service.joinedByLink(displayName(user))) : null;
+  botHooks.membersAdded(chat, user, [user], sm?.id ?? null);
 }
 
 /** An admin lets somebody in or turns them down. */
@@ -99,7 +101,8 @@ export function decideRequest(chat: ChatRow, admin: UserRow, userId: number, app
   if (approve && target && !target.is_banned && !isChatBanned(chat.id, userId) && !getMember(chat.id, userId)) {
     addMember(chat.id, userId);
     if (req.invite_token) db.prepare('UPDATE chat_invites SET uses = uses + 1 WHERE token = ?').run(req.invite_token);
-    if (!isChannel(chat)) serviceMessage(chat.id, admin.id, txt.service.requestApproved(displayName(admin), displayName(target)));
+    const sm = !isChannel(chat) ? serviceMessage(chat.id, admin.id, txt.service.requestApproved(displayName(admin), displayName(target))) : null;
+    botHooks.membersAdded(chat, admin, [target], sm?.id ?? null);
     toUser(userId, EV.membersChanged, { chatId: chat.id });
     notifyUser(userId, {
       title: txt.joinRequests.approvedTitle,

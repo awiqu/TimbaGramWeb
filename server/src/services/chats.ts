@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
-import type { ChatDTO, MemberDTO, MessageDTO } from '@timba/shared';
+import type { ChatDTO, ChatKeyboardDTO, MemberDTO, MessageDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
+import { botHooks } from '../bots/hooks.js';
 import { badRequest, conflict } from '../errors.js';
 import {
   type ChatRow,
@@ -57,6 +58,15 @@ function pinnedFor(chatId: number, viewerId: number): MessageDTO[] {
     )
     .all(chatId, viewerId) as MessageRow[];
   return messagesDTO(rows, viewerId);
+}
+
+/** The keyboard a bot put under the input field of the chat (null = none). */
+export function chatKeyboard(chatId: number): ChatKeyboardDTO | null {
+  const r = db.prepare('SELECT bot_id, message_id, markup FROM chat_keyboards WHERE chat_id = ?').get(chatId) as
+    | { bot_id: number; message_id: number | null; markup: string }
+    | undefined;
+  if (!r) return null;
+  return { ...(JSON.parse(r.markup) as Omit<ChatKeyboardDTO, 'messageId' | 'botId'>), messageId: r.message_id ?? 0, botId: r.bot_id };
 }
 
 export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
@@ -153,6 +163,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     scheduledCount: (
       db.prepare('SELECT COUNT(*) c FROM scheduled_messages WHERE chat_id = ? AND user_id = ?').get(chat.id, viewer.id) as { c: number }
     ).c,
+    keyboard: chat.type === 'channel' ? null : chatKeyboard(chat.id),
     me,
     createdAt: chat.created_at,
     lastActivityAt: chat.last_activity_at,
@@ -232,7 +243,7 @@ export function touchChat(chatId: number, t = now()) {
 }
 
 /** Insert a service message ("X added Y") and broadcast it. */
-export function serviceMessage(chatId: number, actorId: number | null, text: string) {
+export function serviceMessage(chatId: number, actorId: number | null, text: string): MessageRow {
   const t = now();
   const res = db
     .prepare(`INSERT INTO messages (chat_id, sender_id, kind, text, created_at) VALUES (?, ?, 'service', ?, ?)`)
@@ -240,6 +251,7 @@ export function serviceMessage(chatId: number, actorId: number | null, text: str
   touchChat(chatId, t);
   const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(res.lastInsertRowid) as MessageRow;
   toChat(chatId, EV.messageNew, messageDTO(row));
+  return row;
 }
 
 export function getOrCreatePrivate(a: UserRow, b: UserRow): ChatRow {
@@ -316,13 +328,15 @@ export function createGroup(
     }
     addMember(chatId, u.id);
   }
+  let addedMessageId: number | null = null;
   if (others.size && !channel) {
-    serviceMessage(
+    addedMessageId = serviceMessage(
       chatId,
       owner.id,
       txt.service.added(displayName(owner), [...others.values()].map(displayName).join(', ')),
-    );
+    ).id;
   }
+  if (others.size) botHooks.membersAdded(getChat(chatId)!, owner, [...others.values()], addedMessageId);
   broadcastChat(chatId);
   return getChat(chatId)!;
 }

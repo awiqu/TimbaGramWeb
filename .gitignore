@@ -4,3 +4,7 @@ client/dist/
 .env
 *.log
 .claude/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/

@@ -1,0 +1,281 @@
+import fs from 'node:fs';
+import {
+  ADMIN_USERNAME,
+  BOTFATHER_USERNAME,
+  BOT_ABOUT_MAX,
+  BOT_COMMANDS_MAX,
+  BOT_COMMAND_DESC_MAX,
+  BOT_COMMAND_DESC_MIN,
+  BOT_COMMAND_RE,
+  BOT_DESCRIPTION_MAX,
+  BOT_MAX_PER_USER,
+  BOT_NAME_MAX,
+  EV,
+  TESTBOT_USERNAME,
+  USERNAME_RE,
+  isBotUsername,
+  type BotCommandDTO,
+} from '@timba/shared';
+import sharp from 'sharp';
+import { payForBot } from '../bank/bank.js';
+import { db, now } from '../db.js';
+import { HttpError, badRequest, conflict } from '../errors.js';
+import { toAll, toChat } from '../realtime.js';
+import { type UserRow, getUserRow, userDTO } from '../serialize.js';
+import { broadcastChat, deleteChat, isUsernameTaken, removeMember } from '../services/chats.js';
+import { newUploadPath, registerFile } from '../services/files.js';
+import { txt } from '../strings.js';
+import { dropPoller } from './updates.js';
+import { type BotRow, getBot, getBuiltinBot, newToken } from './store.js';
+
+/** Making, changing and deleting bots (what @BotFather does, and what the admin panel may do). */
+
+const notBot = (code: string, message = code) => new HttpError(400, code, message);
+
+/**
+ * Create a bot owned by `owner`: ТК are paid (the admin sets the price), the account and the token are made.
+ * Errors carry a `code` the caller can tell apart: name_invalid, username_invalid, username_not_bot,
+ * username_taken, bot_limit, insufficient_funds.
+ */
+export function createBot(owner: UserRow, name: string, username: string): { bot: BotRow; user: UserRow; token: string; price: number } {
+  const title = name.trim();
+  if (!title || title.length > BOT_NAME_MAX) throw notBot('name_invalid');
+  if (!USERNAME_RE.test(username)) throw notBot('username_invalid');
+  if (!isBotUsername(username)) throw notBot('username_not_bot');
+  if (username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(username)) throw conflict(txt.errors.usernameTaken, 'username_taken');
+  const owned = (db.prepare('SELECT COUNT(*) c FROM bots WHERE owner_id = ?').get(owner.id) as { c: number }).c;
+  if (owned >= BOT_MAX_PER_USER) throw notBot('bot_limit');
+
+  const t = now();
+  let price = 0;
+  const id = db.transaction(() => {
+    price = payForBot(owner, txt.bots.payMessage(username));
+    // the password hash is not one: nobody can sign in as a bot, it works through its token
+    const res = db
+      .prepare(`INSERT INTO users (username, first_name, password_hash, created_at, is_bot) VALUES (?, ?, '!', ?, 1)`)
+      .run(username, title, t);
+    const uid = Number(res.lastInsertRowid);
+    db.prepare('INSERT INTO bots (user_id, owner_id, token, created_at) VALUES (?, ?, ?, ?)').run(uid, owner.id, newToken(uid), t);
+    return uid;
+  })();
+  const bot = getBot(id)!;
+  return { bot, user: getUserRow(id)!, token: bot.token!, price };
+}
+
+/** The bot is gone for good: its token stops working, private chats with it disappear, it leaves every group. */
+export function deleteBot(bot: BotRow) {
+  const user = getUserRow(bot.user_id);
+  if (!user) return;
+  dropPoller(bot.user_id);
+  const privateIds = (
+    db
+      .prepare(`SELECT c.id FROM chats c JOIN chat_members m ON m.chat_id = c.id WHERE m.user_id = ? AND c.type = 'private'`)
+      .all(user.id) as { id: number }[]
+  ).map((r) => r.id);
+  for (const id of privateIds) deleteChat(id);
+  const groups = (
+    db.prepare(`SELECT chat_id FROM chat_members WHERE user_id = ?`).all(user.id) as { chat_id: number }[]
+  ).map((r) => r.chat_id);
+  for (const chatId of groups) removeMember(chatId, user.id);
+  db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+  for (const chatId of groups) {
+    toChat(chatId, EV.membersChanged, { chatId });
+    broadcastChat(chatId);
+  }
+}
+
+/** Everybody sees the new name, picture or commands. */
+export function announceBot(userId: number) {
+  const u = getUserRow(userId);
+  if (!u) return;
+  toAll(EV.userUpdate, userDTO(u));
+  toAll(EV.botUpdate, { userId });
+}
+
+export function setBotName(bot: BotRow, name: string) {
+  const n = name.trim();
+  if (!n || n.length > BOT_NAME_MAX) throw badRequest(txt.bots.newBotNameBad);
+  db.prepare('UPDATE users SET first_name = ? WHERE id = ?').run(n, bot.user_id);
+  announceBot(bot.user_id);
+}
+
+export function setBotDescription(bot: BotRow, text: string) {
+  db.prepare('UPDATE bots SET description = ? WHERE user_id = ?').run(text.trim().slice(0, BOT_DESCRIPTION_MAX), bot.user_id);
+  announceBot(bot.user_id);
+}
+
+/** «О боте»: the short line in the profile (it is the bio of the bot's account). */
+export function setBotAbout(bot: BotRow, text: string) {
+  db.prepare('UPDATE users SET bio = ? WHERE id = ?').run(text.trim().slice(0, BOT_ABOUT_MAX), bot.user_id);
+  announceBot(bot.user_id);
+}
+
+export function setBotAvatar(bot: BotRow, fileId: string | null) {
+  db.prepare('UPDATE users SET avatar_file_id = ? WHERE id = ?').run(fileId, bot.user_id);
+  announceBot(bot.user_id);
+}
+
+export function setBotCommands(bot: BotRow, commands: BotCommandDTO[]) {
+  db.prepare('UPDATE bots SET commands = ? WHERE user_id = ?').run(JSON.stringify(commands), bot.user_id);
+  announceBot(bot.user_id);
+}
+
+export function setBotPrivacy(bot: BotRow, privacyMode: boolean) {
+  db.prepare('UPDATE bots SET privacy_mode = ? WHERE user_id = ?').run(privacyMode ? 1 : 0, bot.user_id);
+  announceBot(bot.user_id);
+}
+
+export function setBotJoinGroups(bot: BotRow, can: boolean) {
+  db.prepare('UPDATE bots SET can_join_groups = ? WHERE user_id = ?').run(can ? 1 : 0, bot.user_id);
+  announceBot(bot.user_id);
+}
+
+/** A new token: the old one stops working at once. */
+export function revokeToken(bot: BotRow): string {
+  const token = newToken(bot.user_id);
+  db.prepare('UPDATE bots SET token = ? WHERE user_id = ?').run(token, bot.user_id);
+  dropPoller(bot.user_id);
+  return token;
+}
+
+// ---------- commands ----------
+
+export type CommandsError = 'format' | 'name' | 'description' | 'tooMany' | 'duplicate';
+
+/** One command of the Bot API's BotCommand: a name in lower case without "/" and a description. */
+export function checkCommand(rawName: unknown, rawDescription: unknown): BotCommandDTO | CommandsError {
+  const command = String(rawName ?? '').trim().replace(/^\//, '').toLowerCase();
+  const description = String(rawDescription ?? '').trim();
+  if (!BOT_COMMAND_RE.test(command)) return 'name';
+  if (description.length < BOT_COMMAND_DESC_MIN || description.length > BOT_COMMAND_DESC_MAX) return 'description';
+  return { command, description };
+}
+
+export function checkCommands(list: { command: unknown; description: unknown }[]): BotCommandDTO[] | CommandsError {
+  if (list.length > BOT_COMMANDS_MAX) return 'tooMany';
+  const out: BotCommandDTO[] = [];
+  for (const c of list) {
+    const r = checkCommand(c.command, c.description);
+    if (typeof r === 'string') return r;
+    if (out.some((x) => x.command === r.command)) return 'duplicate';
+    out.push(r);
+  }
+  return out;
+}
+
+/** The list a person writes for @BotFather: a command, a dash and a description on every line. */
+export function parseCommandLines(text: string): { commands: BotCommandDTO[] } | { line: string; why: CommandsError } {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const list: { command: string; description: string; line: string }[] = [];
+  for (const line of lines) {
+    const m = /^\/?([^\s\-–—]+)\s*[-–—]\s*(.+)$/.exec(line);
+    if (!m) return { line, why: 'format' };
+    list.push({ command: m[1]!, description: m[2]!, line });
+  }
+  if (list.length > BOT_COMMANDS_MAX) return { line: '', why: 'tooMany' };
+  const seen = new Set<string>();
+  for (const c of list) {
+    const r = checkCommand(c.command, c.description);
+    if (typeof r === 'string') return { line: c.line, why: r };
+    if (seen.has(r.command)) return { line: c.line, why: 'duplicate' };
+    seen.add(r.command);
+  }
+  return { commands: list.map((c) => checkCommand(c.command, c.description) as BotCommandDTO) };
+}
+
+// ---------- the built-in bots ----------
+
+const AVATARS: Record<string, string> = {
+  botfather: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6bb7ff"/><stop offset="1" stop-color="#2b63e0"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#g)"/>
+    <line x1="256" y1="100" x2="256" y2="150" stroke="#fff" stroke-width="14" stroke-linecap="round"/><circle cx="256" cy="88" r="20" fill="#fff"/>
+    <rect x="86" y="215" width="28" height="80" rx="14" fill="#fff"/><rect x="398" y="215" width="28" height="80" rx="14" fill="#fff"/>
+    <rect x="122" y="150" width="268" height="212" rx="56" fill="#fff"/>
+    <circle cx="206" cy="238" r="27" fill="#2b63e0"/><circle cx="306" cy="238" r="27" fill="#2b63e0"/>
+    <rect x="200" y="298" width="112" height="22" rx="11" fill="#2b63e0"/>
+    <path d="M178 408 h156 l-14 52 h-128 z" fill="#fff" opacity=".9"/></svg>`,
+  testbot: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5be0a8"/><stop offset="1" stop-color="#1c9d6c"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#g)"/>
+    <rect x="100" y="120" width="312" height="62" rx="31" fill="#fff"/>
+    <rect x="100" y="225" width="226" height="62" rx="31" fill="#fff" opacity=".82"/>
+    <rect x="100" y="330" width="150" height="62" rx="31" fill="#fff" opacity=".66"/>
+    <circle cx="372" cy="151" r="19" fill="#1c9d6c"/></svg>`,
+};
+
+async function makeAvatar(user: UserRow, kind: string) {
+  const dest = newUploadPath('avatar.png');
+  await sharp(Buffer.from(AVATARS[kind]!)).png().toFile(dest.abs);
+  const row = await registerFile(
+    user,
+    { id: dest.id, rel: dest.rel, abs: dest.abs, month: dest.month, ext: dest.ext, name: 'avatar.png', mime: 'image/png', size: fs.statSync(dest.abs).size },
+    {},
+  );
+  db.prepare('UPDATE users SET avatar_file_id = ? WHERE id = ?').run(row.id, user.id);
+}
+
+interface BuiltinSpec {
+  kind: 'botfather' | 'testbot';
+  username: string;
+  name: () => string;
+  about: () => string;
+  description: () => string;
+  commands: () => string;
+  canJoinGroups: boolean;
+}
+
+const BUILTIN: BuiltinSpec[] = [
+  {
+    kind: 'botfather',
+    username: BOTFATHER_USERNAME,
+    name: () => txt.bots.botfatherName,
+    about: () => txt.bots.botfatherAbout,
+    description: () => txt.bots.botfatherDescription,
+    commands: () => txt.bots.botfatherCommands,
+    canJoinGroups: false,
+  },
+  {
+    kind: 'testbot',
+    username: TESTBOT_USERNAME,
+    name: () => txt.bots.testbotName,
+    about: () => txt.bots.testbotAbout,
+    description: () => txt.bots.testbotDescription,
+    commands: () => txt.bots.testbotCommands,
+    canJoinGroups: true,
+  },
+];
+
+/**
+ * @BotFather and @testbot exist from the first start. Their texts are taken from the server's strings (so the
+ * admin's replacements apply after a restart). A person who already registered such a name keeps it: the
+ * bot is not made, and the log says why.
+ */
+export async function seedBuiltinBots() {
+  for (const spec of BUILTIN) {
+    let bot = getBuiltinBot(spec.kind);
+    if (!bot) {
+      if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(spec.username)) {
+        console.warn(`  ⚠ Имя @${spec.username} занято обычным аккаунтом — встроенный бот не создан. Освободите имя и перезапустите сервер.`);
+        continue;
+      }
+      db.transaction(() => {
+        const res = db
+          .prepare(`INSERT INTO users (username, first_name, password_hash, created_at, is_bot) VALUES (?, ?, '!', ?, 1)`)
+          .run(spec.username, spec.name(), now());
+        db.prepare('INSERT INTO bots (user_id, builtin, created_at) VALUES (?, ?, ?)').run(Number(res.lastInsertRowid), spec.kind, now());
+      })();
+      bot = getBuiltinBot(spec.kind)!;
+    }
+    const commands = parseCommandLines(spec.commands());
+    db.prepare('UPDATE users SET first_name = ?, bio = ? WHERE id = ?').run(spec.name(), spec.about(), bot.user_id);
+    db.prepare('UPDATE bots SET description = ?, commands = ?, can_join_groups = ? WHERE user_id = ?').run(
+      spec.description(),
+      JSON.stringify('commands' in commands ? commands.commands : []),
+      spec.canJoinGroups ? 1 : 0,
+      bot.user_id,
+    );
+    const user = getUserRow(bot.user_id)!;
+    if (!user.avatar_file_id) await makeAvatar(user, spec.kind);
+  }
+}

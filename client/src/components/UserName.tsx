@@ -2,9 +2,10 @@ import type { BadgeDTO, ChatDTO, UserDTO } from '@timba/shared';
 import { badgeUrl } from '../lib/api';
 import { fullName } from '../lib/format';
 import { useStore } from '../store';
+import { t } from '../strings';
 import { PremiumBadge } from './Premium';
 
-type NameUser = Pick<UserDTO, 'id' | 'firstName' | 'lastName' | 'username'> & { premium?: boolean; badge?: BadgeDTO | null };
+type NameUser = Pick<UserDTO, 'id' | 'firstName' | 'lastName' | 'username'> & { premium?: boolean; badge?: BadgeDTO | null; isBot?: boolean };
 
 /** The admin's badge: a small picture the size of a letter. */
 export function UserBadge({ badge }: { badge: BadgeDTO }) {
@@ -29,7 +30,18 @@ const known = (s: StoreState, id: number) => (s.me?.id === id ? s.me : s.users[i
  * Use it wherever a name stands on its own (lists, headers, message authors) so no place misses a badge.
  * `name` replaces the text (a chat title, "Избранное"); the badges still follow the user.
  */
-export function UserName({ user, name, size = '1.05em' }: { user: NameUser | null | undefined; name?: string; size?: number | string }) {
+export function UserName({
+  user,
+  name,
+  size = '1.05em',
+  botTag = true,
+}: {
+  user: NameUser | null | undefined;
+  name?: string;
+  size?: number | string;
+  /** the small «бот» label after the name of a bot */
+  botTag?: boolean;
+}) {
   const id = user?.id ?? 0;
   const liveBadge = useStore((s) => known(s, id)?.badge);
   const livePremium = useStore((s) => known(s, id)?.premium);
@@ -42,6 +54,7 @@ export function UserName({ user, name, size = '1.05em' }: { user: NameUser | nul
       {badge && <UserBadge badge={badge} />}
       {text}
       {premium && <PremiumBadge user={{ premium: true }} size={size} />}
+      {botTag && user.isBot && <span className="bot-tag">{t.bots.tag}</span>}
     </span>
   );
 }
@@ -56,5 +69,5 @@ export function UserNameById({ id, name, size }: { id: number | null | undefined
 export function ChatTitle({ chat }: { chat: Pick<ChatDTO, 'type' | 'title' | 'peer'> }) {
   const meId = useStore((s) => s.me?.id);
   if (chat.type !== 'private' || !chat.peer || chat.peer.id === meId) return <>{chat.title}</>;
-  return <UserName user={chat.peer} name={chat.title} />;
+  return <UserName user={chat.peer} name={chat.title} botTag={false} />;
 }

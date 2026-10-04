@@ -16,9 +16,9 @@ import { uploadLimitMb } from '../premium.js';
 import { txt } from '../strings.js';
 import { queueVideo } from './video.js';
 
-const PHOTO_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-const VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg']);
-const AUDIO_MIME = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/x-m4a', 'audio/wav']);
+export const PHOTO_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+export const VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg']);
+export const AUDIO_MIME = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/x-m4a', 'audio/wav']);
 /** "audio/webm;codecs=opus" -> "audio/webm" */
 const baseMime = (m: string) => m.split(';')[0]!.trim().toLowerCase();
 
@@ -27,40 +27,104 @@ function fieldValue(fields: Record<string, unknown>, name: string): string | und
   return f && typeof f.value === 'string' ? f.value : undefined;
 }
 
+/** A file already on the disk that no row of "files" knows yet. */
+export interface PendingUpload {
+  id: string;
+  /** relative to the uploads folder */
+  rel: string;
+  abs: string;
+  month: string;
+  ext: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** a row was made from it */
+  used?: boolean;
+}
+
+/** How the file is meant to be shown. */
+export interface RegisterOptions {
+  asFile?: boolean;
+  as?: string;
+  width?: number | null;
+  height?: number | null;
+  duration?: number | null;
+  /** a frame of a video: "data:image/jpeg;base64,…" */
+  poster?: string;
+  /** JSON of WAVEFORM_BARS levels */
+  waveform?: string;
+}
+
+/** Where a new upload goes: <month>/<id><ext>. */
+export function newUploadPath(filename: string) {
+  const id = nanoid(21);
+  const ext = path
+    .extname(filename || '')
+    .toLowerCase()
+    .replace(/[^.a-z0-9]/g, '')
+    .slice(0, 10);
+  const month = new Date().toISOString().slice(0, 7);
+  fs.mkdirSync(path.join(uploadsDir(), month), { recursive: true });
+  const rel = `${month}/${id}${ext}`;
+  return { id, ext, month, rel, abs: path.join(uploadsDir(), rel) };
+}
+
+/** Writes an incoming stream to the disk; a file over `maxMb` is thrown away. */
+export async function writeUpload(
+  file: NodeJS.ReadableStream & { truncated?: boolean },
+  filename: string,
+  mimetype: string,
+  maxMb: number,
+): Promise<PendingUpload> {
+  const dest = newUploadPath(filename);
+  await pipeline(file, fs.createWriteStream(dest.abs));
+  if (file.truncated) {
+    fs.rmSync(dest.abs, { force: true });
+    throw new HttpError(413, 'too_large', txt.errors.fileLargerThan(maxMb));
+  }
+  return {
+    id: dest.id,
+    rel: dest.rel,
+    abs: dest.abs,
+    month: dest.month,
+    ext: dest.ext,
+    name: (filename || `file${dest.ext}`).slice(0, 200),
+    mime: baseMime(mimetype || 'application/octet-stream'),
+    size: fs.statSync(dest.abs).size,
+  };
+}
+
 export async function saveUpload(req: FastifyRequest, user: UserRow) {
   if (!getSettings().uploadsEnabled && !isAdmin(user)) throw forbidden(txt.errors.uploadsOff);
   const maxMb = uploadLimitMb(user);
   const maxBytes = maxMb * 1024 * 1024;
   const part = await req.file({ limits: { fileSize: maxBytes, files: 1 } });
   if (!part) throw badRequest(txt.errors.noFile);
+  const pending = await writeUpload(part.file, part.filename, part.mimetype, maxMb);
+  const num = (n: string) => {
+    const v = Number(fieldValue(part.fields, n));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  };
+  const row = await registerFile(user, pending, {
+    asFile: fieldValue(part.fields, 'asFile') === '1',
+    as: fieldValue(part.fields, 'as'),
+    width: num('width'),
+    height: num('height'),
+    duration: num('duration'),
+    poster: fieldValue(part.fields, 'poster'),
+    waveform: fieldValue(part.fields, 'waveform'),
+  });
+  return fileDTO(row);
+}
 
-  const id = nanoid(21);
-  const ext = path
-    .extname(part.filename || '')
-    .toLowerCase()
-    .replace(/[^.a-z0-9]/g, '')
-    .slice(0, 10);
-  const month = new Date().toISOString().slice(0, 7);
-  const dir = path.join(uploadsDir(), month);
-  fs.mkdirSync(dir, { recursive: true });
-  const rel = `${month}/${id}${ext}`;
-  const abs = path.join(uploadsDir(), rel);
-
-  await pipeline(part.file, fs.createWriteStream(abs));
-  if (part.file.truncated) {
-    fs.rmSync(abs, { force: true });
-    throw new HttpError(413, 'too_large', txt.errors.fileLargerThan(maxMb));
-  }
-  const size = fs.statSync(abs).size;
-  const asFile = fieldValue(part.fields, 'asFile') === '1';
-  const as = fieldValue(part.fields, 'as');
-  const mime = baseMime(part.mimetype || 'application/octet-stream');
-
+/** What kind of file it turned out to be (the thumbnail of a photo, the size of a video…) and the row for it. */
+export async function registerFile(user: UserRow, up: PendingUpload, o: RegisterOptions): Promise<FileRow> {
+  const { id, month, rel, abs, size, mime, name } = up;
   let kind: FileKind = 'file';
-  if (as === 'voice' && (AUDIO_MIME.has(mime) || mime === 'video/webm')) kind = 'voice';
-  else if (as === 'round' && VIDEO_MIME.has(mime)) kind = 'round';
-  else if (!asFile && PHOTO_MIME.has(mime)) kind = 'photo';
-  else if (!asFile && VIDEO_MIME.has(mime)) kind = 'video';
+  if (o.as === 'voice' && (AUDIO_MIME.has(mime) || mime === 'video/webm')) kind = 'voice';
+  else if (o.as === 'round' && VIDEO_MIME.has(mime)) kind = 'round';
+  else if (!o.asFile && PHOTO_MIME.has(mime)) kind = 'photo';
+  else if (!o.asFile && VIDEO_MIME.has(mime)) kind = 'video';
 
   let width: number | null = null;
   let height: number | null = null;
@@ -87,19 +151,15 @@ export async function saveUpload(req: FastifyRequest, user: UserRow) {
       thumbRel = null;
     }
   } else if (kind === 'video' || kind === 'round' || kind === 'voice') {
-    const num = (n: string) => {
-      const v = Number(fieldValue(part.fields, n));
-      return Number.isFinite(v) && v > 0 ? v : null;
-    };
-    width = kind === 'voice' ? null : num('width');
-    height = kind === 'voice' ? null : num('height');
-    duration = num('duration');
+    width = kind === 'voice' ? null : (o.width ?? null);
+    height = kind === 'voice' ? null : (o.height ?? null);
+    duration = o.duration ?? null;
     if (duration && kind === 'voice') duration = Math.min(duration, VOICE_MAX_SECONDS);
     if (duration && kind === 'round') duration = Math.min(duration, ROUND_MAX_SECONDS);
-    if (kind === 'video') thumbRel = await savePoster(fieldValue(part.fields, 'poster'), month, id);
+    if (kind === 'video') thumbRel = await savePoster(o.poster, month, id);
     if (kind === 'voice') {
       try {
-        const w = waveformSchema.safeParse(JSON.parse(fieldValue(part.fields, 'waveform') ?? 'null'));
+        const w = waveformSchema.safeParse(JSON.parse(o.waveform ?? 'null'));
         if (w.success) waveform = JSON.stringify(w.data);
       } catch {
         /* no waveform */
@@ -107,13 +167,13 @@ export async function saveUpload(req: FastifyRequest, user: UserRow) {
     }
   }
 
-  const name = (part.filename || `file${ext}`).slice(0, 200);
   db.prepare(
     `INSERT INTO files (id, uploader_id, kind, path, thumb_path, mime, size, name, width, height, duration, waveform, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, user.id, kind, rel, thumbRel, mime, size, name, width, height, duration, waveform, now());
+  up.used = true;
   if (kind === 'video') queueVideo(id);
-  return fileDTO(db.prepare('SELECT * FROM files WHERE id = ?').get(id) as FileRow);
+  return db.prepare('SELECT * FROM files WHERE id = ?').get(id) as FileRow;
 }
 
 /** The first frame of a video, which the browser cut out before the upload ("data:image/jpeg;base64,…"). */

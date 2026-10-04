@@ -11,7 +11,7 @@ import type {
   BankSettings,
   TopupKind,
 } from '@timba/shared';
-import { ADMIN_USERNAME, PREMIUM_DAYS, PREMIUM_WEEKLY_BONUS, isPremiumForever, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE } from '@timba/shared';
+import { ADMIN_USERNAME, PREMIUM_DAYS, PREMIUM_WEEKLY_BONUS, isPremiumForever, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE, BOT_CREATE_PRICE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
 import { db, now } from '../db.js';
@@ -55,7 +55,12 @@ interface OpRow {
 
 // ---------- settings ----------
 
-const DEFAULT_SETTINGS: BankSettings = { startBalance: BANK_START_BALANCE, jokePrice: BANK_JOKE_PRICE, aiPrice: BANK_AI_PRICE };
+const DEFAULT_SETTINGS: BankSettings = {
+  startBalance: BANK_START_BALANCE,
+  jokePrice: BANK_JOKE_PRICE,
+  aiPrice: BANK_AI_PRICE,
+  botPrice: BOT_CREATE_PRICE,
+};
 
 /**
  * Stored as JSON under "bank". The price of УмныйТим is kept as aiBlockPrice (ТК per 100k output
@@ -68,6 +73,7 @@ export function bankSettings(): BankSettings {
     startBalance: stored.startBalance ?? DEFAULT_SETTINGS.startBalance,
     jokePrice: stored.jokePrice ?? DEFAULT_SETTINGS.jokePrice,
     aiPrice: stored.aiBlockPrice ?? DEFAULT_SETTINGS.aiPrice,
+    botPrice: stored.botPrice ?? DEFAULT_SETTINGS.botPrice,
   };
 }
 
@@ -77,8 +83,9 @@ export function updateBankSettings(patch: Partial<BankSettings>): BankSettings {
     startBalance: patch.startBalance ?? cur.startBalance,
     jokePrice: patch.jokePrice ?? cur.jokePrice,
     aiPrice: patch.aiPrice ?? cur.aiPrice,
+    botPrice: patch.botPrice ?? cur.botPrice,
   };
-  const stored = { startBalance: next.startBalance, jokePrice: next.jokePrice, aiBlockPrice: next.aiPrice };
+  const stored = { startBalance: next.startBalance, jokePrice: next.jokePrice, aiBlockPrice: next.aiPrice, botPrice: next.botPrice };
   db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bank', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(
     JSON.stringify(stored),
   );
@@ -165,7 +172,7 @@ export function transfer(from: UserRow, to: UserRow, amount: number, message: st
 }
 
 /** Pay `price` (the coins are gone); call inside a transaction after checking the balance. */
-function pay(u: UserRow, kind: 'joke' | 'ai', price: number, message = '') {
+function pay(u: UserRow, kind: 'joke' | 'ai' | 'bot', price: number, message = '') {
   move(u.id, -price);
   addOp(u.id, kind, -price, null, message);
 }
@@ -217,6 +224,22 @@ export function pvpPay(u: UserRow, amount: number, peer: UserRow, message: strin
     move(u.id, amount);
     addOp(u.id, 'pvp', amount, peer, message);
   })();
+}
+
+/**
+ * A new bot costs ТК (the admin sets the price); the coins are gone for good, deleting the bot brings nothing back.
+ * Run it inside the transaction that creates the bot, so a failed creation costs nothing.
+ */
+export function payForBot(u: UserRow, message: string): number {
+  requireActive(u);
+  const price = bankSettings().botPrice;
+  if (price > 0) {
+    db.transaction(() => {
+      if (spendable(u.id) < price) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
+      pay(u, 'bot', price, message);
+    })();
+  }
+  return price;
 }
 
 export function buyJoke(u: UserRow) {

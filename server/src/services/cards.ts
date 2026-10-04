@@ -1,5 +1,6 @@
 import { CHECKLIST_MAX_ITEMS, EV } from '@timba/shared';
 import { transfer } from '../bank/bank.js';
+import { botHooks } from '../bots/hooks.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { type ChatRow, assertSlowMode, getMember, membership, requireView, rightsOf } from '../permissions.js';
@@ -24,8 +25,8 @@ function requireWriter(chatId: number, user: UserRow): ChatRow {
   return chat;
 }
 
-function postCard(chat: ChatRow, user: UserRow, kind: CardKind, extraId: number, text: string, clientId?: string) {
-  const row = insertMessage(chat, user, { text, files: [], kind, extraId });
+function postCard(chat: ChatRow, user: UserRow, kind: CardKind, extraId: number, text: string, clientId?: string, replyMarkup?: string | null) {
+  const row = insertMessage(chat, user, { text, files: [], kind, extraId, replyMarkup });
   return publishMessage(chat, user, row, clientId);
 }
 
@@ -34,6 +35,9 @@ function refreshCard(kind: CardKind, extraId: number) {
   const rows = db.prepare('SELECT * FROM messages WHERE kind = ? AND extra_id = ?').all(kind, extraId) as MessageRow[];
   for (const r of rows) toChat(r.chat_id, EV.messageEdit, messageDTO(r));
 }
+
+/** Everybody sees the checklist as it is now (a bot edited it). */
+export const refreshChecklist = (id: number) => refreshCard('checklist', id);
 
 function cardMessage(kind: CardKind, extraId: number): MessageRow {
   const r = db.prepare('SELECT * FROM messages WHERE kind = ? AND extra_id = ? ORDER BY id LIMIT 1').get(kind, extraId) as
@@ -53,6 +57,7 @@ export function sendChatTransfer(
   const chat = requireWriter(chatId, user);
   const to = getUserRow(input.toUserId);
   if (!to || !getMember(chat.id, to.id)) throw notFound(txt.errors.memberNotFound);
+  if (to.is_bot) throw badRequest(txt.bots.noTransfers);
   // balance, freezes and self-transfers are checked by the bank
   transfer(user, to, input.amount, input.comment);
   const res = db
@@ -130,7 +135,7 @@ const getChecklist = (id: number) => db.prepare('SELECT * FROM checklists WHERE 
 export function createChecklist(
   chatId: number,
   user: UserRow,
-  input: { title: string; items: string[]; othersCanAdd: boolean; clientId?: string },
+  input: { title: string; items: string[]; othersCanAdd: boolean; clientId?: string; replyMarkup?: string | null },
 ) {
   const chat = requireWriter(chatId, user);
   const id = db.transaction(() => {
@@ -142,7 +147,7 @@ export function createChecklist(
     input.items.forEach((text, i) => ins.run(cid, i, text, user.id));
     return cid;
   })();
-  return postCard(chat, user, 'checklist', id, '', input.clientId);
+  return postCard(chat, user, 'checklist', id, '', input.clientId, input.replyMarkup);
 }
 
 /** Members tick items off (or back on); the list shows who did it. */
@@ -163,6 +168,7 @@ export function toggleChecklistItem(checklistId: number, itemId: number, user: U
   if (item.done_by) db.prepare('UPDATE checklist_items SET done_by = NULL, done_at = NULL WHERE id = ?').run(item.id);
   else db.prepare('UPDATE checklist_items SET done_by = ?, done_at = ? WHERE id = ?').run(user.id, now(), item.id);
   refreshCard('checklist', list.id);
+  botHooks.checklistChanged(list.id, user, item.done_by ? { done: [], undone: [item.id], added: [] } : { done: [item.id], undone: [], added: [] });
   return messageDTO(cardMessage('checklist', list.id), user.id);
 }
 
@@ -175,7 +181,8 @@ export function addChecklistItem(checklistId: number, user: UserRow, text: strin
     p: number;
   });
   if (count.c >= CHECKLIST_MAX_ITEMS) throw badRequest(txt.errors.checklistFull);
-  db.prepare('INSERT INTO checklist_items (checklist_id, position, text, added_by) VALUES (?, ?, ?, ?)').run(list.id, count.p + 1, text, user.id);
+  const added = db.prepare('INSERT INTO checklist_items (checklist_id, position, text, added_by) VALUES (?, ?, ?, ?)').run(list.id, count.p + 1, text, user.id);
   refreshCard('checklist', list.id);
+  botHooks.checklistChanged(list.id, user, { done: [], undone: [], added: [Number(added.lastInsertRowid)] });
   return messageDTO(cardMessage('checklist', list.id), user.id);
 }

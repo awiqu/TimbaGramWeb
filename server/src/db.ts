@@ -602,6 +602,56 @@ const migrations: string[] = [
   );
   CREATE INDEX idx_user_awards_user ON user_awards(user_id, awarded_at);
   `,
+  // v24: bots, as in Telegram. A bot is a user with is_bot = 1; its settings live in "bots", the events for it
+  // in "bot_updates" (what getUpdates hands out), the keyboard it shows under the input field in "chat_keyboards"
+  `
+  ALTER TABLE users ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE messages ADD COLUMN reply_markup TEXT;
+
+  CREATE TABLE bots (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    builtin TEXT UNIQUE,
+    token TEXT UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    commands TEXT NOT NULL DEFAULT '[]',
+    can_join_groups INTEGER NOT NULL DEFAULT 1,
+    privacy_mode INTEGER NOT NULL DEFAULT 1,
+    allowed_updates TEXT,
+    webhook_url TEXT,
+    webhook_secret TEXT,
+    webhook_error TEXT,
+    webhook_error_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_bots_owner ON bots(owner_id);
+
+  CREATE TABLE bot_updates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id INTEGER NOT NULL REFERENCES bots(user_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_bot_updates ON bot_updates(bot_id, id);
+
+  CREATE TABLE chat_keyboards (
+    chat_id INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+    bot_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER,
+    markup TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE bot_states (
+    bot_id INTEGER NOT NULL REFERENCES bots(user_id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    state TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, user_id)
+  );
+  `,
 ];
 
 export function initDb(file: string): DB {

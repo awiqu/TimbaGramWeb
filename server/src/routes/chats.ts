@@ -32,6 +32,7 @@ import {
   requireView,
   rightsOf,
 } from '../permissions.js';
+import { botHooks } from '../bots/hooks.js';
 import { toChat, toUser } from '../realtime.js';
 import { type UserRow, canInviteUser, displayName, fileDTO, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import {
@@ -83,8 +84,8 @@ function requireGroup(id: number): ChatRow {
 }
 
 /** Service messages about members ("X joined") exist only in groups — channels keep quiet about subscribers. */
-function memberEvent(chat: ChatRow, actorId: number, text: string) {
-  if (!isChannel(chat)) serviceMessage(chat.id, actorId, text);
+function memberEvent(chat: ChatRow, actorId: number, text: string): number | null {
+  return !isChannel(chat) ? serviceMessage(chat.id, actorId, text).id : null;
 }
 
 function requireTargetUser(id: number): UserRow {
@@ -250,7 +251,8 @@ export default async function chatRoutes(app: FastifyInstance) {
       return { ok: true };
     }
     removeMember(chat.id, user.id);
-    memberEvent(chat, user.id, txt.service.left(displayName(user)));
+    const sid = memberEvent(chat, user.id, txt.service.left(displayName(user)));
+    botHooks.memberLeft(chat, user, user, false, sid);
     membersChanged(chat.id);
     return { ok: true };
   });
@@ -268,7 +270,8 @@ export default async function chatRoutes(app: FastifyInstance) {
         return { requested: true };
       }
       addMember(chat.id, user.id);
-      memberEvent(chat, user.id, txt.service.joined(displayName(user)));
+      const sid = memberEvent(chat, user.id, txt.service.joined(displayName(user)));
+      botHooks.membersAdded(chat, user, [user], sid);
       membersChanged(chat.id);
     }
     return chatDTO(chat, user);
@@ -416,7 +419,8 @@ export default async function chatRoutes(app: FastifyInstance) {
       added.push(u);
     }
     if (added.length) {
-      memberEvent(chat, user.id, txt.service.added(displayName(user), added.map(displayName).join(', ')));
+      const sid = memberEvent(chat, user.id, txt.service.added(displayName(user), added.map(displayName).join(', ')));
+      botHooks.membersAdded(chat, user, added, sid);
       membersChanged(chat.id);
     }
     return { added: added.length, restricted };
@@ -464,7 +468,8 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (target.role === 'owner') handOverOwnership(chat.id, target.user_id);
     removeMember(chat.id, target.user_id);
     const tu = requireTargetUser(target.user_id);
-    memberEvent(chat, user.id, txt.service.kicked(displayName(user), displayName(tu)));
+    const sid = memberEvent(chat, user.id, txt.service.kicked(displayName(user), displayName(tu)));
+    botHooks.memberLeft(chat, user, tu, true, sid);
     membersChanged(chat.id);
     return { ok: true };
   });
@@ -483,7 +488,8 @@ export default async function chatRoutes(app: FastifyInstance) {
     ).run(chat.id, tu.id, user.id, until, now());
     if (target?.role === 'owner') handOverOwnership(chat.id, tu.id);
     if (target) removeMember(chat.id, tu.id);
-    memberEvent(chat, user.id, txt.service.banned(displayName(user), displayName(tu), formatUntil(until)));
+    const sid = memberEvent(chat, user.id, txt.service.banned(displayName(user), displayName(tu), formatUntil(until)));
+    if (target) botHooks.memberLeft(chat, user, tu, true, sid);
     membersChanged(chat.id);
     return { ok: true };
   });

@@ -36,6 +36,35 @@ export const WAVEFORM_BARS = 48;
 
 export const CHECKLIST_MAX_ITEMS = 30;
 
+/**
+ * Боты, как в Telegram: создаёт их @BotFather. Создание стоит ТК (цену меняет админ), при удалении бота
+ * деньги не возвращаются. Бот — особый пользователь, чей username заканчивается на «bot».
+ */
+export const BOT_CREATE_PRICE = 20;
+export const BOT_MAX_PER_USER = 20;
+export const BOT_NAME_MAX = 64;
+/** «О боте» (about): короткий текст в профиле */
+export const BOT_ABOUT_MAX = 120;
+/** описание — «Что умеет этот бот?» в пустом чате */
+export const BOT_DESCRIPTION_MAX = 512;
+export const BOT_COMMANDS_MAX = 100;
+export const BOT_COMMAND_RE = /^[a-z0-9_]{1,32}$/;
+export const BOT_COMMAND_DESC_MIN = 1;
+export const BOT_COMMAND_DESC_MAX = 256;
+export const BOT_CALLBACK_DATA_MAX = 64;
+/** кнопок под сообщением и в клавиатуре (как в Telegram) */
+export const BOT_BUTTONS_MAX = 100;
+export const BOT_BUTTON_TEXT_MAX = 64;
+/** обновления ждут бота в очереди столько же, сколько в Telegram */
+export const BOT_UPDATES_TTL_MS = 24 * 3600_000;
+export const BOT_UPDATES_MAX = 5000;
+export const BOTFATHER_USERNAME = 'BotFather';
+export const TESTBOT_USERNAME = 'testbot';
+/** логины, оканчивающиеся на bot, принадлежат только ботам */
+export const isBotUsername = (username: string) => /bot$/i.test(username);
+/** кнопки ответа ботам ждут не дольше */
+export const BOT_CALLBACK_WAIT_MS = 15_000;
+
 /** auto-delete timer of a chat, seconds */
 export const AUTO_DELETE_OPTIONS = [86400, 7 * 86400, 30 * 86400];
 /** slow mode in groups, seconds (0 = off) */
@@ -130,6 +159,10 @@ export const EV = {
   /** the user's sticker packs changed (another tab added or edited one) */
   stickersUpdate: 'stickers:update',
   pvp: 'pvp:update',
+  /** бот ответил на нажатие кнопки под сообщением (answerCallbackQuery) */
+  botCallbackAnswer: 'bot:callback',
+  /** у бота изменились команды, описание или настройки */
+  botUpdate: 'bot:update',
 } as const;
 
 /** an unanswered call stops ringing after this long */

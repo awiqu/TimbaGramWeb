@@ -9,6 +9,7 @@ import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
 import ChatView from '../components/ChatView';
 import InfoPanel from '../components/InfoPanel';
 import Sidebar from '../components/Sidebar';
+import { BotAlertHost } from '../components/BotKeyboard';
 import { LinkConfirmHost } from '../components/LinkConfirm';
 import { StickerPackHost, openStickerPack } from '../components/Stickers';
 import { PvpInvitePopup } from '../components/Pvp';
@@ -165,6 +166,9 @@ export default function MainPage() {
         if (r.type === 'user') {
           const c = await post<ChatDTO>('/api/chats/private', { userId: r.user.id });
           upsertChat(c);
+          // «?start=…» on a bot's link: the Start button sends the parameter along
+          const payload = new URLSearchParams(location.search).get('start');
+          if (r.user.isBot && payload) useStore.setState({ botStart: { chatId: c.id, payload: payload.slice(0, 64) } });
           navigate(`/c/${c.id}`, { replace: true });
         } else {
           upsertChat(r.chat);
@@ -211,6 +215,7 @@ export default function MainPage() {
       {callMatch && <JoinCallModal token={callMatch.params.token!} />}
       <StickerPackHost chatId={chatId} threadId={threadId} />
       <LinkConfirmHost />
+      <BotAlertHost />
     </div>
       <CallScreen />
       <GroupCallScreen />

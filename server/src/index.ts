@@ -7,6 +7,7 @@ import { startReminderTimer } from './services/reminders.js';
 import { startPollTimer } from './services/polls.js';
 import { attachSocket } from './socket.js';
 import { startPremiumBonusTimer } from './bank/bank.js';
+import { startBotTimer } from './bots/index.js';
 
 const app = await buildApp({ logger: true });
 attachSocket(app.server);
@@ -16,6 +17,7 @@ startExpiryTimer();
 startScheduledTimer();
 startReminderTimer();
 startPremiumBonusTimer();
+startBotTimer();
 await app.listen({ port: config.port, host: config.host });
 
 const lan = Object.values(os.networkInterfaces())

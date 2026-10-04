@@ -1,5 +1,6 @@
 import {
   ADMIN_USERNAME,
+  isBotUsername,
   type AccountDTO,
   EV,
   MAX_ACCOUNTS,
@@ -146,6 +147,8 @@ export default async function authRoutes(app: FastifyInstance) {
     if (body.username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(body.username)) {
       throw conflict(txt.errors.usernameTaken, 'username_taken');
     }
+    // «…bot» is for bots only, so nobody passes for one
+    if (isBotUsername(body.username)) throw conflict(txt.bots.usernameReserved, 'username_reserved');
     if (body.phone && phoneTaken(body.phone)) throw conflict(txt.errors.phoneTaken, 'phone_taken');
     const res = db
       .prepare('INSERT INTO users (username, first_name, last_name, password_hash, created_at, phone) VALUES (?, ?, ?, ?, ?, ?)')
@@ -164,7 +167,8 @@ export default async function authRoutes(app: FastifyInstance) {
     // guessing one account's password from many addresses is slowed down too
     rateLimit(`login-user:${body.username.toLowerCase()}`, 30, 10 * 60_000);
     const user = getUserByUsername(body.username);
-    if (!user || !(await verifyPassword(user.password_hash, body.password))) {
+    // bots have no password: they work through their token
+    if (!user || user.is_bot || !(await verifyPassword(user.password_hash, body.password))) {
       throw new HttpError(401, 'invalid_credentials', txt.errors.invalidCredentials);
     }
     assertAccess(user);
@@ -268,6 +272,7 @@ export default async function authRoutes(app: FastifyInstance) {
       if (body.username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(body.username, undefined, user.id)) {
         throw conflict(txt.errors.usernameTaken, 'username_taken');
       }
+      if (isBotUsername(body.username) && !user.is_bot) throw conflict(txt.bots.usernameReserved, 'username_reserved');
     }
     if (body.avatarFileId) requireOwnPhoto(body.avatarFileId, user);
     if (body.phone !== undefined) {
