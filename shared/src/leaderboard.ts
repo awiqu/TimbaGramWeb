@@ -26,6 +26,7 @@ export interface ScoreGame {
 /** Games with a result. Clicker, hangman, sudoku, boards against the bot and the like have none. */
 export const SCORE_GAMES: readonly ScoreGame[] = [
   { id: 'tetris', unit: 'points', min: 1, max: 5_000_000, caption: 'тетрису' },
+  { id: 'subway', unit: 'points', min: 1, max: 10_000_000, caption: 'Тимба Серфу' },
   { id: 'helix', unit: 'level', min: 1, max: 9999, caption: 'Helix Jump' },
   { id: 'paper', unit: 'percent', min: 0.1, max: 100, caption: 'Paper.io' },
   { id: 'flappy', unit: 'points', min: 1, max: 100_000, caption: 'Флэппи Бёрду' },

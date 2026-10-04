@@ -18,8 +18,10 @@ import { Tetris } from './Tetris';
 // three.js is big: the 3D games load it only when opened
 const HelixJump = lazy(() => import('./Helix'));
 const PaperIo = lazy(() => import('./Paper'));
+const SubwaySurf = lazy(() => import('./Subway'));
 
 const GAMES: { id: string; icon: string; color: string; C: ComponentType }[] = [
+  { id: 'subway', icon: '🚇', color: '#ff9500', C: SubwaySurf },
   { id: 'helix', icon: '🌀', color: '#ff5f9e', C: HelixJump },
   { id: 'tetris', icon: '🧱', color: '#3478f6', C: Tetris },
   { id: 'paper', icon: '🟦', color: '#00c7be', C: PaperIo },

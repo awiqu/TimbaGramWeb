@@ -2793,6 +2793,10 @@ describe('monthly rating of the games', () => {
       [a.id, 60],
     ]);
     expect(mines.me).toEqual({ rank: 2, score: 60 });
+
+    // the 3D runner is rated by points: metres plus ten for a coin
+    expect((await a.req('POST', '/api/games/score', { game: 'subway', score: 1234 })).status).toBe(200);
+    expect((await a.req('GET', '/api/games/subway/leaderboard')).body.entries[0]).toMatchObject({ score: 1234 });
   });
 
   it('gives the leader of a finished month an award of the 7th degree, once', async () => {
