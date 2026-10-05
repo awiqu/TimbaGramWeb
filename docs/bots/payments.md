@@ -47,7 +47,7 @@ def paid(message):
 
 ## Пример
 
-Готовый магазин: [`examples/shop_bot.py`](/bots/examples#shop-bot).
+Пример магазина: [Примеры](/bots/examples#shop-bot).
 
 ::: tip Безопасность
 Проверяйте `payload` и сумму при получении `successful_payment`, а не доверяйте тексту сообщения. Лимит `send_coins` ограничивается балансом кассы.

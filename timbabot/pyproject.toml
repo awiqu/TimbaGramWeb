@@ -5,10 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "timbabot"
 version = "1.0.0"
-description = "Bot API library for TimbaGramWeb, shaped like pyTelegramBotAPI"
+description = "Bot API library for Python, shaped like pyTelegramBotAPI"
 readme = "README.md"
 requires-python = ">=3.8"
 dependencies = ["requests>=2.25"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
 
 [project.optional-dependencies]
 test = ["pytest"]

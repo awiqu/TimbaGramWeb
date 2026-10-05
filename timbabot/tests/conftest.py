@@ -121,7 +121,7 @@ def server():
 
 @pytest.fixture(autouse=True)
 def fake_address(server, monkeypatch):
-    """The library always talks to timgram.ru; the tests send it to the fake server instead."""
+    """The library always talks to the address in API_URL; the tests send it to the fake server instead."""
     monkeypatch.setattr(apihelper, "API_URL", server.url)
 
 
