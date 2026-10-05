@@ -4,11 +4,9 @@
 
 ## Установка
 
-```bash
-pip install timbabot
-```
+Нужен Python 3.8 или новее. Библиотека `requests` поставится сама.
 
-Нужен Python 3.8 или новее, библиотека `requests` поставится сама.
+<!--@include: ../snippets/install-lib.md-->
 
 ## Создание бота
 

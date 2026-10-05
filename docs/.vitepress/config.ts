@@ -84,6 +84,7 @@ export default defineConfig({
   titleTemplate: ':title — TimbaGram',
   description: 'Инструкция по мессенджеру TimbaGram: регистрация, установка на телефон, чаты, звонки, игры. Отдельный раздел для создателей ботов.',
   base: '/site/',
+  srcExclude: ['snippets/**'],
   outDir: '../client/dist/site',
   cleanUrls: false,
   // lastUpdated would run git in the Docker build, which has no git (and no history)
