@@ -44,7 +44,7 @@ const guide = [
 
 const bots = [
   {
-    text: 'Введение',
+    text: 'Начало',
     items: [
       { text: 'Что такое боты', link: '/bots/' },
       { text: 'Быстрый старт', link: '/bots/quickstart' },
@@ -53,7 +53,7 @@ const bots = [
     ],
   },
   {
-    text: 'Библиотека timbabot',
+    text: 'Библиотека для Python',
     items: [
       { text: 'Установка и запуск', link: '/bots/library' },
       { text: 'Обработчики', link: '/bots/handlers' },
@@ -69,7 +69,7 @@ const bots = [
   {
     text: 'Bot API',
     items: [
-      { text: 'Обзор', link: '/api/' },
+      { text: 'Как устроен API', link: '/api/' },
       { text: 'Методы', link: '/api/methods' },
       { text: 'Обновления и вебхуки', link: '/api/updates' },
       { text: 'Форматирование текста', link: '/api/formatting' },
@@ -82,8 +82,9 @@ export default defineConfig({
   lang: 'ru-RU',
   title: 'TimbaGram',
   titleTemplate: ':title — TimbaGram',
-  description: 'Документация мессенджера TimbaGram и библиотеки timbabot для создания ботов.',
+  description: 'Инструкция по мессенджеру TimbaGram: регистрация, установка на телефон, чаты, звонки, игры. Отдельный раздел для создателей ботов.',
   base: '/site/',
+  srcExclude: ['snippets/**'],
   outDir: '../client/dist/site',
   cleanUrls: false,
   // lastUpdated would run git in the Docker build, which has no git (and no history)
@@ -91,23 +92,21 @@ export default defineConfig({
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/site/logo.svg' }],
     ['meta', { name: 'theme-color', content: '#0f9d7e' }],
-    ['meta', { property: 'og:title', content: 'TimbaGram — документация' }],
+    ['meta', { property: 'og:title', content: 'TimbaGram — инструкция' }],
     ['meta', { property: 'og:image', content: '/api/icon/512' }],
   ],
   themeConfig: {
     logo: '/logo.svg',
     siteTitle: 'TimbaGram',
     nav: [
-      { text: 'Руководство', link: '/guide/getting-started', activeMatch: '/guide/' },
-      { text: 'Боты', link: '/bots/', activeMatch: '/bots/' },
-      { text: 'Bot API', link: '/api/', activeMatch: '/api/' },
+      { text: 'Начало', link: '/guide/getting-started', activeMatch: '/guide/' },
+      { text: 'Установка', link: '/guide/install' },
+      { text: 'Боты', link: '/bots/', activeMatch: '/(bots|api)/' },
       { text: 'Что нового', link: '/changelog' },
       { text: 'FAQ', link: '/faq' },
       { text: 'Открыть приложение', link: '/', target: '_self' },
     ],
     sidebar: { '/guide/': guide, '/bots/': bots, '/api/': bots },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/awiqu/TimbaGramWeb' }],
-    editLink: { pattern: 'https://github.com/awiqu/TimbaGramWeb/edit/main/docs/:path', text: 'Предложить правку' },
     search: {
       provider: 'local',
       options: {

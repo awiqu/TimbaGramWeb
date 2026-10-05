@@ -1,18 +1,18 @@
 # timbabot
 
-Python-библиотека для ботов **ТимбаГрам**. Повторяет [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI): те же классы, обработчики и имена методов, поэтому код для `telebot` переносится заменой импорта.
+Python-библиотека для ботов. Повторяет [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI): те же классы, обработчики и имена методов, поэтому код для `telebot` переносится заменой импорта.
 
 ```bash
-pip install ./timbabot          # из корня проекта
+pip install timbabot-1.0.0-py3-none-any.whl   # скачанный файл, команда для вашей ОС есть в инструкции
 ```
 
-1. На timgram.ru откройте Настройки → **Расширенные настройки** → **Боты** → «Создать бота» (20 ТК, при удалении бота деньги не возвращаются). Токен — на странице бота.
+1. В приложении откройте Настройки → **Расширенные настройки** → **Боты** → «Создать бота» (20 ТК, при удалении бота деньги не возвращаются). Токен — на странице бота.
 2. Команды для меню слева от поля ввода: редактор команд на странице бота или `bot.set_my_commands(...)`.
 
 ```python
 from timbabot import TimbaBot, types
 
-bot = TimbaBot("123456:TOKEN")          # бот всегда работает с https://timgram.ru
+bot = TimbaBot("123456:TOKEN")
 
 @bot.message_handler(commands=["start"])
 def start(message):
@@ -40,14 +40,4 @@ bot.infinity_polling()
 - `get_updates`/`polling`/`infinity_polling` и вебхуки (`set_webhook`, `run_webhook`).
 - Ошибки сервера — `timbabot.ApiTelegramException` (`error_code`, `description`); `429` библиотека переждёт сама.
 
-Отличия от Telegram: нет inline-режима, платежей, геолокации и контактов; альбом — одно сообщение; текст без `parse_mode` идёт в родной разметке ТимбаГрама (`**жирный**`, `__курсив__`).
-
-## Примеры
-
-`examples/shop_bot.py` (счёт в ТК, оплата, подарок из кассы), `examples/echo_bot.py`, `examples/poll_bot.py` (то же, что делает @testbot: строки текста → опрос), `examples/keyboard_bot.py` (кнопки, клавиатура ответов, чек-лист, реакции).
-
-## Тесты
-
-```bash
-pip install -e ".[test]" && pytest
-```
+Отличия от Telegram: нет inline-режима, платежей, геолокации и контактов; альбом — одно сообщение; текст без `parse_mode` идёт в родной разметке мессенджера (`**жирный**`, `__курсив__`).

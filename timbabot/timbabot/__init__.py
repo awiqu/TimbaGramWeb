@@ -72,7 +72,7 @@ def _entities(entities):
 
 class TimbaBot:
     """
-    A bot. ``token`` is on the page of the bot in Settings → Расширенные настройки → Боты. It always works with TimbaGram at https://timgram.ru.
+    A bot. ``token`` is on the page of the bot in Settings → Расширенные настройки → Боты. The server address is fixed in ``apihelper.API_URL``.
 
     ``parse_mode`` — ``None`` (TimbaGram's own markup: ``**bold**``, ``__italic__``, ``~~strike~~``, ``\\`code\\```,
     ``||spoiler||``, ``[text](url)``), ``"HTML"``, ``"Markdown"`` or ``"MarkdownV2"`` — is the default of every send.

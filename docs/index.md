@@ -1,69 +1,56 @@
 ---
 layout: home
-title: Документация
+title: Инструкция
 titleTemplate: TimbaGram
 
 hero:
   name: TimbaGram
-  text: Мессенджер для своих
-  tagline: Чаты, группы и каналы, звонки, кружки, игры и своя валюта. Работает в браузере и ставится как приложение. Для разработчиков есть Bot API и Python-библиотека timbabot.
+  text: Как начать пользоваться
+  tagline: Регистрация, установка на телефон и компьютер, чаты, звонки, игры.
   image:
     src: /logo.svg
     alt: TimbaGram
   actions:
     - theme: brand
-      text: Руководство
+      text: Зарегистрироваться
       link: /guide/getting-started
     - theme: alt
-      text: Создать бота
-      link: /bots/quickstart
+      text: Установить на телефон
+      link: /guide/install
     - theme: alt
       text: Открыть timgram.ru
       link: https://timgram.ru/
 
 features:
   - title: Чаты и каналы
-    details: Личные чаты, группы с ролями, каналы с комментариями, реакции, ответы свайпом, пересылка, закрепы, отложенная отправка, автоудаление.
+    details: Личные сообщения, группы, каналы, реакции, закрепы.
     link: /guide/chats
-    linkText: Про чаты
+    linkText: Как пользоваться
   - title: Звонки
-    details: Аудио и видео один на один, групповые звонки до 10 человек, показ экрана.
+    details: Аудио и видео, группы до 10 человек, показ экрана.
     link: /guide/calls
-    linkText: Про звонки
-  - title: Фото, видео и кружки
-    details: Просмотр жестами, свой видеоплеер, редактор фото, голосовые с расшифровкой и видеосообщения.
+    linkText: Как позвонить
+  - title: Фото, видео, кружки
+    details: Отправка, просмотр, редактор фото, голосовые.
     link: /guide/media
-    linkText: Про медиа
+    linkText: Как отправить
   - title: ТимбаКоины
-    details: "Внутренняя валюта: переводы в чате, промокоды, оплата ботов, магазин Премиума."
+    details: Переводы, промокоды, оплата ботов.
     link: /guide/coins
     linkText: Про ТК
-  - title: Игры и казино
-    details: Тимба Серф, кликер, тетрис, змейка, Helix Jump, Paper.io, дуэли и кости на ТК, рейтинг месяца.
+  - title: Игры
+    details: Тимба Серф, кликер, тетрис, дуэли на ТК.
     link: /guide/games
-    linkText: Про игры
-  - title: Боты и Bot API
-    details: API по образцу Telegram и библиотека timbabot, совместимая с pyTelegramBotAPI. Опросы, кнопки, счета в ТК, вебхуки.
+    linkText: Во что играть
+  - title: Боты
+    details: Создание своего бота и инструкции для разработчиков.
     link: /bots/
-    linkText: Про ботов
+    linkText: Раздел для ботов
 ---
 
 ## С чего начать
 
-| Вы хотите | Куда идти |
-| --- | --- |
-| Зарегистрироваться и разобраться с интерфейсом | [Быстрый старт](/guide/getting-started) |
-| Поставить TimbaGram на телефон или компьютер | [Установка как приложения](/guide/install) |
-| Написать бота за 5 минут | [Быстрый старт для ботов](/bots/quickstart) |
-| Перенести бота из Telegram | [Библиотека timbabot](/bots/library) |
-| Найти метод API | [Справочник методов](/api/methods) |
-| Узнать, что изменилось | [Что нового](/changelog) |
-
-## Из чего состоит проект
-
-- **Приложение** на React: одно и то же на телефоне и компьютере (на ПК слева колонка с папками, контактами и звонками).
-- **Сервер** на Node.js, Fastify и Socket.IO, данные в SQLite.
-- **Bot API** по адресу `https://timgram.ru/bot<токен>/<метод>`, формат ответов как у Telegram.
-- **timbabot** — Python-библиотека для ботов, лежит в каталоге `timbabot/` репозитория.
-
-Исходный код: [github.com/awiqu/TimbaGramWeb](https://github.com/awiqu/TimbaGramWeb).
+1. [Зарегистрируйтесь](/guide/getting-started) на timgram.ru.
+2. [Добавьте TimbaGram на главный экран](/guide/install): так приходят уведомления.
+3. Найдите друзей по `@имени` и напишите им.
+4. Включите [уведомления](/guide/notifications) и выберите [оформление](/guide/themes).

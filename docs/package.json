@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vitepress dev",
-    "build": "vitepress build",
+    "build": "vitepress build && node ../scripts/pack-timbabot.mjs",
     "preview": "vitepress preview"
   },
   "devDependencies": {

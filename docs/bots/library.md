@@ -1,14 +1,12 @@
 # Библиотека timbabot
 
-**timbabot** повторяет [pyTelegramBotAPI](https://github.com/eternnoir/pyTelegramBotAPI): те же классы, декораторы и имена методов. `TeleBot` — синоним `TimbaBot`, модули названы как у telebot, так что можно написать `import timbabot as telebot`.
+**timbabot** — библиотека для Python, устроенная как pyTelegramBotAPI (telebot): те же классы, декораторы и имена методов. `TeleBot` — синоним `TimbaBot`, модули названы как у telebot, поэтому код для Telegram переносится заменой импорта: `import timbabot as telebot`.
 
 ## Установка
 
-```bash
-pip install ./timbabot
-```
+Нужен Python 3.8 или новее. Библиотека `requests` поставится сама.
 
-Требуется Python 3.8+ и `requests`. Версия библиотеки — 1.0.0.
+<!--@include: ../snippets/install-lib.md-->
 
 ## Создание бота
 
@@ -18,7 +16,7 @@ from timbabot import TimbaBot
 bot = TimbaBot("123456:TOKEN", parse_mode=None)
 ```
 
-Токен без пробелов вида `123456:SECRET`, иначе будет `ValueError`. Адрес сервера зашит: `https://timgram.ru`.
+Токен — строка вида `123456:SECRET` без пробелов, иначе будет `ValueError`. Адрес `https://timgram.ru` зашит в библиотеку, указывать его не нужно.
 
 Основные параметры конструктора:
 

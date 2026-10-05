@@ -2,7 +2,7 @@
 """
 The HTTP layer: one function that calls a Bot API method and turns errors into exceptions.
 
-The bot always talks to TimbaGram at ``API_URL`` (https://timgram.ru): there is no setting for it. The methods live at
+The bot always talks to the server in ``API_URL``: there is no setting for it. The methods live at
 ``<server>/bot<token>/<method>`` and the files at ``<server>/file/bot<token>/<path>``.
 """
 import io
