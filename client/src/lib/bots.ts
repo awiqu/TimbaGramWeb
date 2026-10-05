@@ -92,6 +92,11 @@ export const commandText = (c: MenuCommand, inGroup: boolean) => `/${c.command}$
 // ---------- buttons under messages ----------
 
 const waiters = new Map<string, { key: string; timer: ReturnType<typeof setTimeout> }>();
+/**
+ * A fast bot (the built-in ones) answers before the reply to the press has even reached the app: the answer comes
+ * over the socket first and the id of the press after it. Such answers wait here for their press.
+ */
+const earlyAnswers = new Map<string, number>();
 
 const pendingKey = (messageId: number, data: string) => `${messageId}|${data}`;
 const clearPending = (key: string) =>
@@ -122,6 +127,7 @@ export async function pressButton(msg: MessageDTO, btn: InlineButtonDTO) {
   set((s) => ({ botPending: { ...s.botPending, [key]: true } }));
   try {
     const { id } = await post<{ id: string }>(`/api/messages/${msg.id}/callback`, { data });
+    if (earlyAnswers.delete(id)) return clearPending(key); // already answered
     // the bot may never answer: the button does not spin for ever
     waiters.set(id, { key, timer: setTimeout(() => finish(id), BOT_CALLBACK_WAIT_MS) });
   } catch (e) {
@@ -140,7 +146,12 @@ function finish(callbackId: string) {
 }
 
 function onAnswer(a: BotCallbackAnswer) {
-  finish(a.id);
+  if (waiters.has(a.id)) finish(a.id);
+  else {
+    const now = Date.now();
+    for (const [id, at] of earlyAnswers) if (now - at > 60_000) earlyAnswers.delete(id);
+    earlyAnswers.set(a.id, now);
+  }
   if (a.alert && a.text) set({ botAlert: a.text });
   else if (a.text) toast(a.text);
   if (a.url) askOpen(a.url);
