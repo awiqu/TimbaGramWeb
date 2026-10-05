@@ -1,20 +1,22 @@
 # Примеры
 
-Готовые боты лежат в каталоге [`timbabot/examples`](https://github.com/awiqu/TimbaGramWeb/tree/main/timbabot/examples). Запуск: `python examples/echo_bot.py 123456:TOKEN`.
+В папке `timbabot/examples` лежат четыре готовых бота. Запуск: `python examples/echo_bot.py 123456:ТОКЕН`.
 
 | Файл | Что показывает |
 | --- | --- |
-| `echo_bot.py` | Минимальный бот: повторяет сообщения |
-| `poll_bot.py` | То же, что делает @testbot: строки текста превращаются в опрос |
+| `echo_bot.py` | Минимальный бот, повторяет сообщения |
+| `poll_bot.py` | Делает то же, что @testbot: строки текста становятся опросом |
 | `keyboard_bot.py` | Кнопки, клавиатура ответов, чек-лист, реакции, `CallbackData` |
 | `shop_bot.py` | Счёт в ТК, оплата, возврат, подарок из кассы |
 
 ## Эхо-бот
 
+Повторяет всё, что ему написали.
+
 ```python
 from timbabot import TimbaBot
 
-bot = TimbaBot("123456:TOKEN")
+bot = TimbaBot("123456:ТОКЕН")
 
 @bot.message_handler(func=lambda m: True)
 def echo(message):
@@ -24,6 +26,8 @@ bot.infinity_polling()
 ```
 
 ## Опрос из текста
+
+Первая строка сообщения становится вопросом, остальные — вариантами ответа.
 
 ```python
 @bot.message_handler(content_types=["text"])
@@ -35,6 +39,8 @@ def make_poll(message):
 ```
 
 ## Магазин {#shop-bot}
+
+Команда `/buy` выставляет счёт на 30 ТК, а после оплаты бот благодарит.
 
 ```python
 @bot.message_handler(commands=["buy"])
@@ -48,10 +54,4 @@ def paid(message):
     bot.send_message(message.chat.id, f"Спасибо! Оплачено {pay.total_amount} ТК.")
 ```
 
-## Тесты
-
-Библиотека покрыта тестами:
-
-```bash
-cd timbabot && pip install -e ".[test]" && pytest
-```
+Подробнее о счетах: [Оплата в ТК](/bots/payments).
