@@ -7,13 +7,15 @@ import type { BuiltinUpdate } from './builtin.js';
 import { BotApiError } from './errors.js';
 import { clearState, getState, setState } from './state.js';
 import { type BotRow, getBuiltinBot } from './store.js';
-import { CITY, WeatherError, arkTime, deps, getWeather } from './weather/data.js';
+import { type City, cityById, findCities, placeOf } from './weather/cities.js';
+import { type Place, WeatherError, deps, localTime } from './weather/data.js';
 import { DEFAULT_FIELDS, FIELDS, LEVELS, type View, escapeHtml, renderView } from './weather/render.js';
 
 /**
- * @WeatherBot: the weather of Архангельск (MET Norway, with Open-Meteo as the spare). Commands show today, tomorrow,
- * the week or a detailed day; once a day it sends the forecast to everybody who wrote to it and to the groups it was
- * added to. Every chat sets its own time, level of detail and figures; a group is set up by the person who added the bot.
+ * @WeatherBot («Погода»): the weather of the city a chat has chosen (MET Norway, with Open-Meteo as the spare). Commands
+ * show today, tomorrow, the week or a detailed day; once a day it sends the forecast to everybody who wrote to it
+ * and to the groups it was added to. Every chat sets its own city (found by name), time (of that city), level of
+ * detail and figures; a group is set up by the person who added the bot.
  */
 
 type Json = Record<string, unknown>;
@@ -32,6 +34,8 @@ const w = () => txt.bots.weather;
 
 export interface ChatCfg {
   key: number;
+  /** null until the person has chosen one */
+  city: Place | null;
   type: 'private' | 'group';
   title: string | null;
   managerId: number | null;
@@ -54,6 +58,12 @@ interface Row {
   level: number;
   fields: string;
   last_sent: string | null;
+  city_id: number | null;
+  city_name: string | null;
+  city_label: string | null;
+  city_lat: number | null;
+  city_lon: number | null;
+  city_tz: string | null;
 }
 
 function fromRow(r: Row): ChatCfg {
@@ -65,6 +75,10 @@ function fromRow(r: Row): ChatCfg {
   }
   return {
     key: r.chat_key,
+    city:
+      r.city_id !== null && r.city_name && r.city_lat !== null && r.city_lon !== null && r.city_tz
+        ? { id: r.city_id, name: r.city_name, label: r.city_label ?? undefined, lat: r.city_lat, lon: r.city_lon, tz: r.city_tz }
+        : null,
     type: r.type === 'group' ? 'group' : 'private',
     title: r.title,
     managerId: r.manager_id,
@@ -88,12 +102,17 @@ export function allCfgs(): ChatCfg[] {
 
 export function saveCfg(c: ChatCfg) {
   db.prepare(
-    `INSERT INTO weather_chats (chat_key, type, title, manager_id, manager_username, enabled, time, level, fields, last_sent)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO weather_chats (chat_key, type, title, manager_id, manager_username, enabled, time, level, fields, last_sent,
+       city_id, city_name, city_label, city_lat, city_lon, city_tz)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(chat_key) DO UPDATE SET type = excluded.type, title = excluded.title, manager_id = excluded.manager_id,
        manager_username = excluded.manager_username, enabled = excluded.enabled, time = excluded.time, level = excluded.level,
-       fields = excluded.fields, last_sent = excluded.last_sent`,
-  ).run(c.key, c.type, c.title, c.managerId, c.managerUsername, c.enabled ? 1 : 0, c.time, c.level, JSON.stringify(c.fields), c.lastSent);
+       fields = excluded.fields, last_sent = excluded.last_sent, city_id = excluded.city_id, city_name = excluded.city_name,
+       city_label = excluded.city_label, city_lat = excluded.city_lat, city_lon = excluded.city_lon, city_tz = excluded.city_tz`,
+  ).run(
+    c.key, c.type, c.title, c.managerId, c.managerUsername, c.enabled ? 1 : 0, c.time, c.level, JSON.stringify(c.fields), c.lastSent,
+    c.city?.id ?? null, c.city?.name ?? null, c.city?.label ?? null, c.city?.lat ?? null, c.city?.lon ?? null, c.city?.tz ?? null,
+  );
 }
 
 const forget = (key: number) => db.prepare('DELETE FROM weather_chats WHERE chat_key = ?').run(key).changes > 0;
@@ -101,6 +120,7 @@ const forget = (key: number) => db.prepare('DELETE FROM weather_chats WHERE chat
 export function newCfg(key: number, type: ChatCfg['type'], title: string | null, manager?: UserRow | null): ChatCfg {
   return {
     key,
+    city: null,
     type,
     title,
     managerId: manager?.id ?? null,
@@ -147,10 +167,11 @@ const minutesOf = (value: string) => {
   return h * 60 + m;
 };
 
-/** A new time of the mailing. If it has already passed today, the first one is tomorrow. */
+/** A new time of the mailing (or a new city, which has its own clock). If it has already passed today, the first one is tomorrow. */
 function setTime(c: ChatCfg, value: string) {
   c.time = value;
-  const now = arkTime(deps.now());
+  if (!c.city) return void (c.lastSent = null);
+  const now = localTime(deps.now(), c.city.tz);
   c.lastSent = value <= now.time ? now.date : null;
 }
 
@@ -181,13 +202,25 @@ interface Screen {
   markup: Json;
 }
 
-function mainMenu(uid: number): Screen {
+/** A chat looks at the weather of its city; every caller has made sure there is one. */
+const look = (c: ChatCfg & { city: Place }) => ({ level: c.level, fields: c.fields, place: c.city });
+
+/** «Which city?»: the next thing the person writes is searched for among the cities. */
+function needCity(bot: BotRow, uid: number, key: number): Screen {
+  setState(bot, uid, 'city', { key });
+  return { text: key === uid ? w().cityFirst : w().cityPrompt, markup: keyboard([]) };
+}
+
+function mainMenu(bot: BotRow, uid: number): Screen {
+  const c = settingsOf(uid);
+  if (!c.city) return needCity(bot, uid, uid);
   const groups = managedGroups(uid);
   return {
-    text: w().menuTitle(CITY, statusLine(settingsOf(uid))),
+    text: w().menuTitle(escapeHtml(c.city.name), statusLine(c)),
     markup: keyboard([
       [{ text: w().btnToday, callback_data: 'v:today' }, { text: w().btnTomorrow, callback_data: 'v:tomorrow' }],
       [{ text: w().btnWeek, callback_data: 'v:week' }, { text: w().btnDetails, callback_data: 'v:details' }],
+      [{ text: w().btnCity(c.city.name), callback_data: `x:${uid}:ci` }],
       [{ text: w().btnMine, callback_data: `x:${uid}:menu` }],
       [{ text: w().btnGroups(groups.length), callback_data: 'gl' }],
     ]),
@@ -205,6 +238,7 @@ function settingsMenu(key: number): Screen {
   const c = settingsOf(key);
   const group = c.type === 'group';
   const rows: Button[][] = [
+    [{ text: w().btnCity(c.city?.name ?? w().noCity), callback_data: `x:${key}:ci` }],
     [{ text: w().btnEnabled(mark(c.enabled)), callback_data: `x:${key}:en` }],
     [{ text: w().btnTime(c.time), callback_data: `x:${key}:menu` }],
     [-60, -30, 30, 60].map((delta) => ({ text: `${delta < 0 ? '−' : '+'}${Math.abs(delta) === 60 ? '1 ч' : '30 м'}`, callback_data: `x:${key}:tm:${delta}` })),
@@ -216,7 +250,7 @@ function settingsMenu(key: number): Screen {
   if (group) rows.push([{ text: w().btnUnlink, callback_data: `x:${key}:un` }]);
   rows.push([{ text: w().btnBack, callback_data: group ? 'gl' : 'm' }]);
   const target = w().settingsTarget(group ? escapeHtml(c.title || String(key)) : null);
-  return { text: w().settingsText(target, statusLine(c)), markup: keyboard(rows) };
+  return { text: w().settingsText(target, c.city ? escapeHtml(c.city.label ?? c.city.name) : w().noCity, statusLine(c)), markup: keyboard(rows) };
 }
 
 function unlinkMenu(key: number): Screen {
@@ -264,12 +298,15 @@ async function onMessage(bot: BotRow, m: Json) {
   const private_ = chat.type === 'private';
   if (private_) ensurePrivate(from);
 
-  // the answer to «Ввести время вручную»
+  // the answer to «Ввести время вручную» or to «Какой город?»
   if (private_) {
     const st = getState(bot, from.id);
     if (st?.state === 'time') {
       clearState(bot, from.id);
       if (!text.startsWith('/')) return onTimeInput(bot, from.id, Number(st.data.key), text);
+    } else if (st?.state === 'city') {
+      if (!text.startsWith('/')) return onCityInput(bot, from.id, Number(st.data.key), text);
+      clearState(bot, from.id);
     }
   }
 
@@ -277,8 +314,16 @@ async function onMessage(bot: BotRow, m: Json) {
   if (!cmd) return;
   if (cmd in COMMAND_VIEWS) {
     const view = COMMAND_VIEWS[cmd]!;
+    const cfg = settingsOf(chat.id);
+    if (!cfg.city) {
+      if (private_) {
+        const s = needCity(bot, from.id, from.id);
+        return void (await say(bot, chat.id, s.text));
+      }
+      return void (await say(bot, chat.id, w().groupNoCity(cfg.managerUsername ? w().groupManager(`@${cfg.managerUsername}`) : '')));
+    }
     try {
-      const body = await renderView(view, settingsOf(chat.id));
+      const body = await renderView(view, look({ ...cfg, city: cfg.city }));
       await say(bot, chat.id, body, private_ ? navMarkup(view) : undefined);
     } catch (e) {
       if (!(e instanceof WeatherError)) throw e;
@@ -287,12 +332,18 @@ async function onMessage(bot: BotRow, m: Json) {
     }
     return;
   }
-  if (cmd === 'help') return void (await say(bot, chat.id, w().help(CITY, DEFAULT_TIME)));
-  if (private_ && ['start', 'settings', 'menu'].includes(cmd)) {
-    const s = mainMenu(from.id);
-    return void (await say(bot, chat.id, cmd === 'start' ? `${w().help(CITY, DEFAULT_TIME)}\n\n${s.text}` : s.text, s.markup));
+  if (cmd === 'help') return void (await say(bot, chat.id, w().help(DEFAULT_TIME)));
+  if (private_ && cmd === 'city') {
+    const query = text.replace(/^\/\S+\s*/, '');
+    if (query) return onCityInput(bot, from.id, from.id, query);
+    setState(bot, from.id, 'city', { key: from.id });
+    return void (await say(bot, chat.id, w().cityPrompt));
   }
-  if (!private_ && cmd === 'settings') {
+  if (private_ && ['start', 'settings', 'menu'].includes(cmd)) {
+    const s = mainMenu(bot, from.id);
+    return void (await say(bot, chat.id, cmd === 'start' ? `${w().help(DEFAULT_TIME)}\n\n${s.text}` : s.text, s.markup));
+  }
+  if (!private_ && (cmd === 'settings' || cmd === 'city')) {
     const c = getCfg(chat.id);
     const who = c?.managerUsername ? w().groupManager(`@${c.managerUsername}`) : '';
     await say(bot, chat.id, w().groupSettingsHint(who));
@@ -308,6 +359,15 @@ async function onTimeInput(bot: BotRow, uid: number, key: number, text: string) 
   saveCfg(c);
   const s = settingsMenu(key);
   await say(bot, uid, `${w().timeDone(value)}\n\n${s.text}`, s.markup);
+}
+
+/** The name of a city came in: the cities that fit, to pick from (the person may also write another name). */
+async function onCityInput(bot: BotRow, uid: number, key: number, text: string) {
+  if (!canManage(key, uid)) return void clearState(bot, uid);
+  const found = await findCities(text.slice(0, 80));
+  if (!found.length) return void (await say(bot, uid, w().cityNotFound(escapeHtml(text.slice(0, 40)))));
+  const rows: Button[][] = found.map((c) => [{ text: c.label ?? c.name, callback_data: `x:${key}:cs:${c.id}` }]);
+  await say(bot, uid, w().cityPick, keyboard(rows));
 }
 
 type Action = Screen & { notice?: string };
@@ -329,9 +389,20 @@ async function settingsAction(bot: BotRow, key: number, parts: string[], uid: nu
   } else if (action === 'f' && parts[1] && parts[1] in FIELDS) {
     c.fields[parts[1]] = !c.fields[parts[1]];
     saveCfg(c);
+  } else if (action === 'cs') {
+    const city = cityById(Number(parts[1]));
+    if (!city) return { ...settingsMenu(key), notice: w().cityLost };
+    const first = !c.city;
+    c.city = placeOf(city);
+    setTime(c, c.time); // the clock of the new city: no mailing twice, none missed
+    saveCfg(c);
+    clearState(bot, uid);
+    notice = w().cityDone(city.name);
+    return { ...(first && c.type === 'private' ? mainMenu(bot, uid) : settingsMenu(key)), notice };
   } else if (action === 'test') {
+    if (!c.city) return { ...settingsMenu(key), notice: w().cityNeeded };
     try {
-      await api(bot, 'sendMessage', { chat_id: key, text: await renderView('today', c), parse_mode: 'HTML' });
+      await api(bot, 'sendMessage', { chat_id: key, text: await renderView('today', look({ ...c, city: c.city })), parse_mode: 'HTML' });
       notice = w().sent;
     } catch (e) {
       if (e instanceof WeatherError) notice = w().serviceDown;
@@ -350,23 +421,25 @@ async function settingsAction(bot: BotRow, key: number, parts: string[], uid: nu
 
 async function route(bot: BotRow, data: string, uid: number): Promise<Action> {
   const [action, ...rest] = data.split(':');
-  if (action === 'm') return mainMenu(uid);
+  if (action === 'm') return mainMenu(bot, uid);
   if (action === 'gl') return groupsMenu(uid);
   if (action === 'v' && rest[0] && VIEWS.has(rest[0])) {
+    const cfg = settingsOf(uid);
+    if (!cfg.city) return needCity(bot, uid, uid);
     try {
-      return { text: await renderView(rest[0] as View, settingsOf(uid)), markup: navMarkup(rest[0]) };
+      return { text: await renderView(rest[0] as View, look({ ...cfg, city: cfg.city })), markup: navMarkup(rest[0]) };
     } catch (e) {
       if (!(e instanceof WeatherError)) throw e;
       console.error('weather unavailable:', e.message);
-      return { ...mainMenu(uid), notice: w().serviceDown };
+      return { ...mainMenu(bot, uid), notice: w().serviceDown };
     }
   }
   if (action === 'x' && rest.length >= 2) {
     const key = Number(rest[0]);
-    if (!Number.isInteger(key) || !canManage(key, uid)) return { ...mainMenu(uid), notice: w().noAccess };
+    if (!Number.isInteger(key) || !canManage(key, uid)) return { ...mainMenu(bot, uid), notice: w().noAccess };
     return settingsAction(bot, key, rest.slice(1), uid);
   }
-  return mainMenu(uid);
+  return mainMenu(bot, uid);
 }
 
 async function onCallback(bot: BotRow, q: Json) {
@@ -385,6 +458,15 @@ async function onCallback(bot: BotRow, q: Json) {
     await answer();
     setState(bot, uid, 'time', { key });
     await say(bot, uid, w().timePrompt);
+    return;
+  }
+  if (parts[0] === 'x' && parts.length === 3 && parts[2] === 'ci') {
+    // the city is typed as a separate message
+    const key = Number(parts[1]);
+    if (!Number.isInteger(key) || !canManage(key, uid)) return void (await answer(w().noAccessShort));
+    await answer();
+    setState(bot, uid, 'city', { key });
+    await say(bot, uid, w().cityPrompt);
     return;
   }
   let result: Action;
@@ -423,8 +505,8 @@ function onMyChatMember(bot: BotRow, u: Json) {
     const manager = actor ? getUserRow(actor.id) : undefined;
     saveCfg(newCfg(chat.id, 'group', chat.title ?? null, manager));
     const name = manager ? (manager.username ? `@${manager.username}` : escapeHtml(fullName(manager))) : '';
-    void say(bot, chat.id, w().groupHello(CITY, DEFAULT_TIME, manager ? w().groupManagerIs(name) : ' '));
-    if (manager) void say(bot, manager.id, w().managerNotice(escapeHtml(chat.title ?? '')));
+    void say(bot, chat.id, w().groupHello(manager ? w().groupManagerIs(name) : ''));
+    if (manager) void say(bot, manager.id, w().managerNotice(escapeHtml(chat.title ?? '')), keyboard([[{ text: w().btnCityPick, callback_data: `x:${chat.id}:ci` }]]));
   } else if (newStatus === 'left' || newStatus === 'kicked') {
     forget(chat.id);
   }
@@ -441,21 +523,26 @@ export async function tickWeather() {
   try {
     const bot = getBuiltinBot('weatherbot');
     if (!bot) return;
-    const now = arkTime(deps.now());
-    const minutes = now.hour * 60 + now.minutes;
-    const due = allCfgs().filter((c) => c.enabled && c.lastSent !== now.date && minutes - minutesOf(c.time) >= 0 && minutes - minutesOf(c.time) <= CATCHUP_MINUTES);
-    if (!due.length) return;
-    try {
-      await getWeather();
-    } catch (e) {
-      console.error('mailing waits: weather unavailable:', e instanceof Error ? e.message : e);
-      return; // the next round, while the window is open
-    }
-    for (const c of due) {
+    // «now» is different in every city: the mailing of a chat is due by the clock of its own city
+    const ms = deps.now();
+    const due = allCfgs().flatMap((c) => {
+      if (!c.enabled || !c.city) return [];
+      const now = localTime(ms, c.city.tz);
+      const late = now.hour * 60 + now.minutes - minutesOf(c.time);
+      return c.lastSent !== now.date && late >= 0 && late <= CATCHUP_MINUTES ? [{ c, city: c.city, date: now.date }] : [];
+    });
+    let down = 0;
+    for (const { c, city, date } of due) {
       try {
-        await api(bot, 'sendMessage', { chat_id: c.key, text: await renderView('today', c), parse_mode: 'HTML' });
+        await api(bot, 'sendMessage', { chat_id: c.key, text: await renderView('today', look({ ...c, city })), parse_mode: 'HTML' });
+        down = 0;
       } catch (e) {
-        if (e instanceof WeatherError) return;
+        if (e instanceof WeatherError) {
+          // this city waits for the next round, while the window is open; three in a row mean the services are down
+          console.error(`mailing waits: weather unavailable for ${city.name}:`, e.message);
+          if (++down >= 3) return;
+          continue;
+        }
         if (e instanceof BotApiError) {
           if (e.code === 403 || /not found/i.test(e.description)) {
             // the bot was blocked, the group is gone
@@ -468,7 +555,7 @@ export async function tickWeather() {
           continue; // later
         }
       }
-      c.lastSent = now.date;
+      c.lastSent = date;
       saveCfg(c);
     }
   } finally {

@@ -1,4 +1,4 @@
-import { CITY, type ArkTime, type Weather, arkTime, deps, getWeather, modeCode } from './data.js';
+import { type LocalTime, type Place, type Weather, deps, getWeather, localTime, modeCode } from './data.js';
 
 /** How a forecast is written down (HTML: <b>, <i>, <code>). */
 
@@ -223,13 +223,14 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export interface Look {
   level: number;
   fields: Record<string, boolean>;
+  place: Place;
 }
 
 /** The weather for day №i in the chat's own way (level and fields may be replaced). */
-export function renderDay(w: Weather, i: number, cfg: Look, now: ArkTime = arkTime(deps.now())): string {
+export function renderDay(w: Weather, i: number, cfg: Look, now: LocalTime = localTime(deps.now(), cfg.place.tz)): string {
   const d = dayData(w, i);
   const [emoji, text] = codeInfo(d.code);
-  const head = `${emoji} <b>${CITY} — ${dayTitle(i, d.date)}</b>`;
+  const head = `${emoji} <b>${escapeHtml(cfg.place.name)} — ${dayTitle(i, d.date)}</b>`;
   const keys = Object.keys(FIELDS).filter((k) => cfg.fields[k]);
   if (cfg.level === 1) return `${head}\n${[capitalize(text), ...keys.map((k) => fieldShort(k, d)).filter(Boolean)].join(' · ')}`;
   const lines = [head, capitalize(text), ...(keys.map((k) => fieldLine(k, d)).filter(Boolean) as string[])];
@@ -240,8 +241,8 @@ export function renderDay(w: Weather, i: number, cfg: Look, now: ArkTime = arkTi
   return lines.join('\n');
 }
 
-export function renderWeek(w: Weather): string {
-  const lines = [`📅 <b>${CITY} — на неделю</b>`];
+export function renderWeek(w: Weather, place: Place): string {
+  const lines = [`📅 <b>${escapeHtml(place.name)} — на неделю</b>`];
   for (let i = 0; i < w.daily.time.length; i++) {
     const d = dayData(w, i);
     const [emoji] = codeInfo(d.code);
@@ -255,9 +256,9 @@ export function renderWeek(w: Weather): string {
 }
 
 /** Everything known about a day: the figures, the parts of the day and the forecast by hours. */
-export function renderDetails(w: Weather, i: number, now: ArkTime = arkTime(deps.now())): string {
+export function renderDetails(w: Weather, i: number, place: Place, now: LocalTime = localTime(deps.now(), place.tz)): string {
   const allFields = Object.fromEntries(Object.keys(FIELDS).map((k) => [k, true]));
-  const full = renderDay(w, i, { level: 3, fields: allFields }, now);
+  const full = renderDay(w, i, { level: 3, fields: allFields, place }, now);
   const nl = full.indexOf('\n');
   const lines = [full.slice(0, nl), full.slice(nl + 1)];
   if (i === 0) {
@@ -287,9 +288,9 @@ export function renderDetails(w: Weather, i: number, now: ArkTime = arkTime(deps
 export type View = 'today' | 'tomorrow' | 'week' | 'details' | 'details1';
 
 export async function renderView(view: View, cfg: Look): Promise<string> {
-  const w = await getWeather();
+  const w = await getWeather(cfg.place);
   if (view === 'today') return renderDay(w, 0, cfg);
   if (view === 'tomorrow') return renderDay(w, 1, cfg);
-  if (view === 'week') return renderWeek(w);
-  return renderDetails(w, view === 'details1' ? 1 : 0);
+  if (view === 'week') return renderWeek(w, cfg.place);
+  return renderDetails(w, view === 'details1' ? 1 : 0, cfg.place);
 }

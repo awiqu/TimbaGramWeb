@@ -13,6 +13,7 @@ import { BotAlertHost, PayInvoiceHost } from '../components/BotKeyboard';
 import { LinkConfirmHost } from '../components/LinkConfirm';
 import { StickerPackHost, openStickerPack } from '../components/Stickers';
 import { PvpInvitePopup } from '../components/Pvp';
+import { IncomingPopup } from '../components/IncomingPopup';
 import { openMatch } from '../lib/pvp';
 import { Avatar, Modal } from '../components/ui';
 import { get, post } from '../lib/api';
@@ -221,6 +222,7 @@ export default function MainPage() {
       <CallScreen />
       <GroupCallScreen />
       <PvpInvitePopup />
+      <IncomingPopup activeChatId={chatId} />
     </div>
   );
 }

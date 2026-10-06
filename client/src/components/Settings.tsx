@@ -2,6 +2,7 @@ import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/s
 import { APP_NAME, APP_VERSION, PREMIUM_UPLOAD_FACTOR } from '@timba/shared';
 import {
   ArrowLeft,
+  BookOpen,
   Coins,
   Heart,
   Bell,
@@ -343,6 +344,7 @@ function SettingsHome() {
           badge={unreadTickets}
           to="support"
         />
+        <Row icon={<BookOpen size={18} />} color="#30b0c7" label={t.settings.help} onClick={() => window.open('/site/', '_blank', 'noopener')} />
         <Row icon={<SlidersHorizontal size={18} />} color="#636366" label={t.settings.advanced} to="advanced" />
         <Row icon={<Info size={18} />} color="#5856d6" label={t.settings.about} to="about" />
         {me.isAdmin && (

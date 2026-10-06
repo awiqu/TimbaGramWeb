@@ -16,6 +16,7 @@ import type {
 import { MESSAGES_PAGE } from '@timba/shared';
 import { create } from 'zustand';
 import { ApiError, del, get, post, put, setApiErrorHook } from '../lib/api';
+import { showIncoming } from '../lib/incoming';
 import { applyPrefs, currentTheme, loadLocalPrefs, saveLocalPrefs } from '../lib/theme';
 import { t } from '../strings';
 
@@ -709,8 +710,10 @@ function notifyIncoming(m: MessageDTO) {
   if (!chat || !chat.me.isMember || m.silent) return;
   // a mention rings even in a muted chat
   if (chat.me.notificationsMuted && !(s.me && mentionsMe(m, s.me))) return;
-  if (s.prefs.notifySound === false) return;
-  if (document.visibilityState === 'visible' && document.hasFocus() && activeChat() === m.chatId) return;
+  const seen = document.visibilityState === 'visible' && document.hasFocus() && activeChat() === m.chatId;
+  // the app is open on another screen: a card over it, like a push
+  if (document.visibilityState === 'visible' && activeChat() !== m.chatId) showIncoming(m);
+  if (s.prefs.notifySound === false || seen) return;
   void import('../lib/push').then((p) => p.playNotificationSound());
 }
 

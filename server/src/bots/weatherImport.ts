@@ -6,6 +6,7 @@ import { getUserRow } from '../serialize.js';
 import { addMember, getOrCreatePrivate } from '../services/chats.js';
 import { getBuiltinBot } from './store.js';
 import { type ChatCfg, fullName, getCfg, newCfg, parseTime, saveCfg } from './weatherbot.js';
+import { ARKHANGELSK } from './weather/data.js';
 import { DEFAULT_FIELDS, FIELDS, LEVELS } from './weather/render.js';
 
 /**
@@ -76,7 +77,7 @@ export function importWeatherData(data: unknown): ImportResult {
       }
       db.transaction(() => {
         getOrCreatePrivate(user, botUser);
-        saveCfg({ ...newCfg(key, 'private', fullName(user)), ...settings });
+        saveCfg({ ...newCfg(key, 'private', fullName(user)), city: ARKHANGELSK, ...settings });
       })();
       result.imported.push(rawKey);
       continue;
@@ -95,7 +96,7 @@ export function importWeatherData(data: unknown): ImportResult {
     const manager = managerId && getMember(chat.id, managerId) ? getUserRow(managerId) : undefined;
     db.transaction(() => {
       if (!getMember(chat.id, bot.user_id)) addMember(chat.id, bot.user_id);
-      saveCfg({ ...newCfg(key, 'group', chat.title, manager), ...settings });
+      saveCfg({ ...newCfg(key, 'group', chat.title, manager), city: ARKHANGELSK, ...settings });
     })();
     result.imported.push(rawKey);
   }

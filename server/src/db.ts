@@ -710,6 +710,18 @@ const migrations: string[] = [
     last_sent TEXT
   );
   `,
+  // v27: every chat of the weather bot has a city of its own (null until chosen). The ones that subscribed
+  // when the bot knew only Архангельск keep it; last_sent is a date in the city's time zone
+  `
+  ALTER TABLE weather_chats ADD COLUMN city_id INTEGER;
+  ALTER TABLE weather_chats ADD COLUMN city_name TEXT;
+  ALTER TABLE weather_chats ADD COLUMN city_label TEXT;
+  ALTER TABLE weather_chats ADD COLUMN city_lat REAL;
+  ALTER TABLE weather_chats ADD COLUMN city_lon REAL;
+  ALTER TABLE weather_chats ADD COLUMN city_tz TEXT;
+  UPDATE weather_chats SET city_id = 581049, city_name = 'Архангельск', city_label = 'Архангельск, Архангельская область',
+    city_lat = 64.5461, city_lon = 40.5518, city_tz = 'Europe/Moscow';
+  `,
 ];
 
 export function initDb(file: string): DB {

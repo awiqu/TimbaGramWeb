@@ -1,0 +1,93 @@
+import { type RefObject, useEffect, useRef } from 'react';
+
+/** Where a swipe must not start: sliders, the text field, players, anything that handles horizontal drags itself. */
+const IGNORE = 'input, textarea, select, video, audio, canvas, [contenteditable="true"], .voice-wave, .vp-controls, .vp-surface, .recording-bar, .no-swipe';
+/** The phone layout: a chat takes the whole screen (the same breakpoint as in global.css) */
+const PHONE = '(max-width: 767px)';
+
+const MIN_DISTANCE = 90;
+
+/** A block that scrolls sideways (a code block, a wide table) keeps its own swipes. */
+function scrollsSideways(target: EventTarget | null, root: HTMLElement): boolean {
+  for (let el = target as HTMLElement | null; el && el !== root; el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth + 2 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
+  }
+  return false;
+}
+
+/**
+ * Swipe to the right closes the chat on a phone, like the back arrow: the screen follows the finger and either
+ * leaves or comes back. A swipe to the left (reply to a message) and vertical scrolling are left alone.
+ */
+export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => void, enabled: boolean) {
+  const back = useRef(onBack);
+  back.current = onBack;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !enabled) return;
+    let s: { x: number; y: number; mode: 'wait' | 'swipe' | 'none'; dx: number } | null = null;
+
+    const reset = (animate: boolean) => {
+      el.style.transition = animate ? 'transform .2s' : '';
+      el.style.transform = '';
+      if (animate) setTimeout(() => (el.style.transition = ''), 200);
+    };
+
+    const onStart = (e: TouchEvent) => {
+      s = null;
+      if (e.touches.length !== 1 || !window.matchMedia(PHONE).matches) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(IGNORE) || scrollsSideways(target, el)) return;
+      const t = e.touches[0]!;
+      s = { x: t.clientX, y: t.clientY, mode: 'wait', dx: 0 };
+    };
+
+    const onMove = (e: TouchEvent) => {
+      if (!s || s.mode === 'none') return;
+      const t = e.touches[0]!;
+      const dx = t.clientX - s.x;
+      const dy = t.clientY - s.y;
+      if (s.mode === 'wait') {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        s.mode = dx > 0 && dx > Math.abs(dy) * 1.5 ? 'swipe' : 'none';
+        if (s.mode === 'none') return;
+      }
+      s.dx = Math.max(0, dx);
+      if (e.cancelable) e.preventDefault();
+      el.style.transition = '';
+      el.style.transform = `translateX(${s.dx}px)`;
+    };
+
+    const onEnd = () => {
+      const cur = s;
+      s = null;
+      if (cur?.mode !== 'swipe') return;
+      if (cur.dx >= Math.min(MIN_DISTANCE, window.innerWidth * 0.3)) {
+        el.style.transition = 'transform .15s';
+        el.style.transform = `translateX(${window.innerWidth}px)`;
+        setTimeout(() => {
+          back.current();
+          reset(false);
+        }, 120);
+      } else reset(true);
+    };
+
+    const onCancel = () => {
+      if (s?.mode === 'swipe') reset(true);
+      s = null;
+    };
+
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onCancel);
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onCancel);
+      reset(false);
+    };
+  }, [ref, enabled]);
+}

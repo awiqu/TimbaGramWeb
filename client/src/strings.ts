@@ -766,6 +766,7 @@ export const t = {
     about: 'О приложении',
     adminPanel: 'Админ-панель',
     advanced: 'Расширенные настройки',
+    help: 'Справка',
     logout: 'Выйти',
     logoutTitle: 'Выход',
     logoutText: 'Вы действительно хотите выйти из аккаунта?',

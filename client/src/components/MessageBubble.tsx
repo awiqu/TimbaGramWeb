@@ -26,6 +26,17 @@ const URL_RE = new RegExp(
 /** A tapped #hashtag opens the search in the current chat (ChatView listens). */
 export const openHashtag = (tag: string) => window.dispatchEvent(new CustomEvent('tg-hashtag', { detail: tag }));
 
+/** The places of this app a link may lead to; everything else on our own address (the /site help, files) is a real page. */
+const APP_PATH_RE = /^\/(?:c\/\d+(?:\/(?:m\/\d+|t\/\d+))?|u\/[\w]+(?:\/\d+)?|join\/[\w-]+|call\/[\w-]+|addstickers\/[\w-]+|support(?:\/\d+)?|notifications\/\w+|premium|games\/pvp(?:\/\d+)?)\/?$/;
+
+/** The path inside the app for our own link, null for any other address (those open in a new tab). */
+export function appPath(url: string): string | null {
+  if (!url.startsWith(`${location.origin}/`)) return null;
+  const rest = url.slice(location.origin.length);
+  const path = rest.split(/[?#]/)[0]!;
+  return APP_PATH_RE.test(path) ? rest : null;
+}
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Wrap words that start with a search term in <mark>. */
@@ -66,10 +77,11 @@ function linkify(text: string, highlight: string | undefined, key: string): Reac
   for (const m of text.matchAll(URL_RE)) {
     const i = m.index!;
     if (i > last) out.push(marked(text.slice(last, i), highlight, `${key}h${i}`));
-    if (m[1] && m[1].startsWith(`${location.origin}/`)) {
+    const inApp = m[1] ? appPath(m[1]) : null;
+    if (m[1] && inApp) {
       // our own links (a message, an invite, a sticker pack) open right here, not in a new tab
       out.push(
-        <Link key={`${key}a${i}`} to={m[1].slice(location.origin.length)} onClick={(e) => e.stopPropagation()}>
+        <Link key={`${key}a${i}`} to={inApp} onClick={(e) => e.stopPropagation()}>
           {m[1]}
         </Link>,
       );
@@ -130,11 +142,20 @@ export const askOpenLink = (url: string) => window.dispatchEvent(new CustomEvent
 
 /** [text](url): our own addresses open right here, any other asks first. */
 function TextLink({ url, children }: { url: string; children: ReactNode }) {
-  if (url.startsWith(`${location.origin}/`)) {
+  const inApp = appPath(url);
+  if (inApp) {
     return (
-      <Link to={url.slice(location.origin.length)} onClick={(e) => e.stopPropagation()}>
+      <Link to={inApp} onClick={(e) => e.stopPropagation()}>
         {children}
       </Link>
+    );
+  }
+  if (url.startsWith(`${location.origin}/`)) {
+    // our own page that is not part of the app (the help at /site): no warning about «another site»
+    return (
+      <a href={url} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>
+        {children}
+      </a>
     );
   }
   return (

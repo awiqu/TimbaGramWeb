@@ -4,9 +4,10 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { allCfgs, getCfg, parseTime, tickWeather } from '../src/bots/weatherbot.js';
+import { allCfgs, getCfg, newCfg, parseTime, saveCfg, tickWeather } from '../src/bots/weatherbot.js';
 import { importWeatherData, importWeatherSeed } from '../src/bots/weatherImport.js';
-import { arkTime, deps, metnoCode, resetWeather } from '../src/bots/weather/data.js';
+import { allCities, cityById, findCities, searchLocal } from '../src/bots/weather/cities.js';
+import { ARKHANGELSK, type Place, deps, localTime, metnoCode, resetWeather } from '../src/bots/weather/data.js';
 import { escapeHtml, mm, pyRound, temp } from '../src/bots/weather/render.js';
 import { config } from '../src/config.js';
 import { db } from '../src/db.js';
@@ -44,7 +45,7 @@ const DAY = 86400_000;
 
 /** A week of Open-Meteo data starting today (Архангельск): today is +3…+9, light rain, wind 7.2 m/s from the east. */
 function openMeteo(now = Date.now()) {
-  const days = Array.from({ length: 7 }, (_, i) => arkTime(now + i * DAY).date);
+  const days = Array.from({ length: 7 }, (_, i) => localTime(now + i * DAY, 'Europe/Moscow').date);
   const hourly: Record<string, (string | number | null)[]> = { time: [] };
   const names = ['temperature_2m', 'apparent_temperature', 'precipitation_probability', 'precipitation', 'weather_code', 'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'relative_humidity_2m', 'surface_pressure'];
   for (const n of names) hourly[n] = [];
@@ -90,6 +91,8 @@ function openMeteo(now = Date.now()) {
 interface Fakes {
   metno?: 'fail' | unknown;
   openmeteo?: 'fail' | unknown;
+  /** the Open-Meteo geocoder: by default it knows no place */
+  geocoder?: 'fail' | unknown;
   calls?: string[];
 }
 
@@ -97,6 +100,10 @@ interface Fakes {
 function fakeServices(f: Fakes = {}) {
   return (async (url: string) => {
     f.calls?.push(url);
+    if (url.includes('geocoding-api')) {
+      const g = f.geocoder ?? { generationtime_ms: 1 };
+      return g === 'fail' ? new Response('down', { status: 503 }) : new Response(JSON.stringify(g), { status: 200 });
+    }
     const body = url.includes('api.met.no/weatherapi/locationforecast') ? f.metno ?? 'fail' : url.includes('api.met.no/weatherapi/sunrise') ? sunBody() : url.includes('open-meteo') ? (f.openmeteo ?? openMeteo()) : 'fail';
     if (body === 'fail') return new Response('down', { status: 503 });
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -163,9 +170,10 @@ async function waitFor<T>(fn: () => Promise<T | undefined | false> | T | undefin
   }
 }
 
-/** A person with an open chat with the bot. */
-async function person(name: string) {
+/** A person with an open chat with the bot; they have chosen `city` already (null: the very first start). */
+async function person(name: string, city: Place | null = ARKHANGELSK) {
   const u = await register(name);
+  if (city) saveCfg({ ...newCfg(u.id, 'private', name), city });
   const botId = (await u.req('GET', '/api/resolve/WeatherBot')).body.user.id as number;
   const chat = (await u.req('POST', '/api/chats/private', { userId: botId })).body.id as number;
   const messages = async () => (await u.req('GET', `/api/chats/${chat}/messages?limit=100`)).body as any[];
@@ -225,7 +233,8 @@ describe('@WeatherBot', () => {
     expect((await u.req('GET', `/api/users/${id}`)).body.avatarFileId).toBeTruthy();
     const info = (await u.req('GET', `/api/bots/${id}`)).body;
     expect(info).toMatchObject({ builtin: true, canJoinGroups: true });
-    expect(info.commands.map((c: any) => c.command)).toEqual(['start', 'weather', 'tomorrow', 'week', 'details', 'help']);
+    expect(info.commands.map((c: any) => c.command)).toEqual(['start', 'weather', 'tomorrow', 'week', 'details', 'city', 'help']);
+    expect((await u.req('GET', `/api/users/${id}`)).body.firstName).toBe('Погода');
   });
 
   it('shows today, tomorrow, the week and a detailed day', async () => {
@@ -259,7 +268,7 @@ describe('@WeatherBot', () => {
     expect(p.buttons(details).map((b) => b.text)).toContain('🔎 Подробно на завтра');
 
     await p.say('/help');
-    expect((await p.botSays(5)).text).toContain('Погода в городе Архангельск');
+    expect((await p.botSays(5)).text).toContain('Присылаю прогноз для выбранного города');
     // an ordinary text and somebody else's command get no answer
     await p.say('привет');
     await p.say('/week@other_bot');
@@ -287,19 +296,28 @@ describe('@WeatherBot', () => {
   });
 
   it('subscribes everybody who writes to it and sets up the mailing with buttons', async () => {
-    const p = await person('wx_setup');
+    const p = await person('wx_setup', null);
     expect(getCfg(p.u.id)).toBeUndefined();
+    // the first start: the city comes first
     await p.say('/start');
-    const menu = await p.botSays(1);
-    expect(menu.text).toContain('Погода в городе Архангельск');
+    expect((await p.botSays(1)).text).toContain('Для начала выберите город');
+    expect(getCfg(p.u.id)).toMatchObject({ type: 'private', enabled: true, city: null });
+    await p.say('архангельск');
+    const list = await p.botSays(2);
+    expect(p.buttons(list)[0]).toMatchObject({ text: 'Архангельск, Архангельская область', callbackData: `x:${p.u.id}:cs:581049` });
+    await p.press(list.id, `x:${p.u.id}:cs:581049`);
+    const menu = await p.lastBot();
+    expect(menu.id).toBe(list.id); // the list became the menu
+    expect(menu.text).toContain('Погода — Архангельск');
     expect(menu.text).toContain('Ваша рассылка: каждый день в 08:00, стандарт');
     expect(getCfg(p.u.id)).toMatchObject({ type: 'private', enabled: true, time: '08:00', level: 2 });
-    expect(p.buttons(menu).map((b) => b.callbackData)).toEqual(['v:today', 'v:tomorrow', 'v:week', 'v:details', `x:${p.u.id}:menu`, 'gl']);
+    expect(p.buttons(menu).map((b) => b.callbackData)).toEqual(['v:today', 'v:tomorrow', 'v:week', 'v:details', `x:${p.u.id}:ci`, `x:${p.u.id}:menu`, 'gl']);
 
     await p.press(menu.id, `x:${p.u.id}:menu`);
     let screen = await p.lastBot();
     expect(screen.text).toContain('Рассылка: вам в личные сообщения');
-    expect(p.buttons(screen).map((b) => b.text)).toEqual(expect.arrayContaining(['✅ Рассылка включена', '⏰ Время рассылки: 08:00', '−1 ч', '−30 м', '+30 м', '+1 ч', '✏️ Ввести время вручную', 'Кратко', '● Стандарт', 'Подробно', '❌ 💧 Влажность', '✅ 🌡 Температура', '📨 Прислать сейчас', '⬅️ Назад']));
+    expect(screen.text).toContain('Город: Архангельск, Архангельская область');
+    expect(p.buttons(screen).map((b) => b.text)).toEqual(expect.arrayContaining(['🏙 Город: Архангельск', '✅ Рассылка включена', '⏰ Время рассылки: 08:00', '−1 ч', '−30 м', '+30 м', '+1 ч', '✏️ Ввести время вручную', 'Кратко', '● Стандарт', 'Подробно', '❌ 💧 Влажность', '✅ 🌡 Температура', '📨 Прислать сейчас', '⬅️ Назад']));
 
     // a figure on, the level up, the time later, the mailing off
     await p.press(menu.id, `x:${p.u.id}:f:humidity`);
@@ -378,7 +396,7 @@ describe('the daily mailing', () => {
     const p = await person('wx_mail');
     await p.say('/start');
     await p.botSays(1);
-    const today = arkTime(Date.now()).date;
+    const today = localTime(Date.now(), 'Europe/Moscow').date;
 
     clockAt('07:59');
     await tickWeather();
@@ -388,7 +406,7 @@ describe('the daily mailing', () => {
     await tickWeather();
     const mail = await p.botSays(2);
     expect(mail.text).toContain('Архангельск — сегодня');
-    expect(getCfg(p.u.id)!.lastSent).toBe(arkTime(deps.now()).date);
+    expect(getCfg(p.u.id)!.lastSent).toBe(localTime(deps.now(), 'Europe/Moscow').date);
     await tickWeather();
     await new Promise((r) => setTimeout(r, 150));
     expect(await p.count()).toBe(2);
@@ -432,7 +450,7 @@ describe('the daily mailing', () => {
     deps.fetch = fakeServices();
     await tickWeather();
     expect((await next(p, 2)).text).toContain('Архангельск — сегодня');
-    expect(getCfg(p.u.id)!.lastSent).toBe(arkTime(deps.now()).date);
+    expect(getCfg(p.u.id)!.lastSent).toBe(localTime(deps.now(), 'Europe/Moscow').date);
   });
 
   it('forgets a person who blocked the bot and a chat that is gone', async () => {
@@ -444,7 +462,7 @@ describe('the daily mailing', () => {
     await waitFor(() => !getCfg(p.u.id));
 
     // a chat the bot cannot reach any more is dropped by the mailing
-    db.prepare(`INSERT INTO weather_chats (chat_key, type, title, time) VALUES (-987654, 'group', 'Нет такой', '00:00')`).run();
+    saveCfg({ ...newCfg(-987654, 'group', 'Нет такой'), city: ARKHANGELSK, time: '00:00' });
     clockAt('01:00');
     await tickWeather();
     expect(getCfg(-987654)).toBeUndefined();
@@ -512,6 +530,7 @@ describe('groups', () => {
     const owner = await register('wx_gowner');
     const botId = (await owner.req('GET', '/api/resolve/WeatherBot')).body.user.id as number;
     // the owner writes to the bot first, so that it can tell them about the group
+    saveCfg({ ...newCfg(owner.id, 'private', 'wx_gowner'), city: ARKHANGELSK });
     const dm = (await owner.req('POST', '/api/chats/private', { userId: botId })).body.id as number;
     await owner.req('POST', `/api/chats/${dm}/messages`, { text: '/start' });
     const group = (await owner.req('POST', '/api/chats/group', { title: 'Семья', memberIds: [] })).body.id as number;
@@ -521,18 +540,37 @@ describe('groups', () => {
     expect((await owner.req('POST', `/api/chats/${group}/members`, { userIds: [botId] })).status).toBe(200);
     const inGroup = async () => ((await owner.req('GET', `/api/chats/${group}/messages?limit=100`)).body as any[]).filter((m) => m.senderId === botId);
     const hello = await waitFor(async () => (await inGroup())[0]);
-    expect(hello.text).toContain('Буду присылать сюда погоду в городе Архангельск');
+    expect(hello.text).toContain('Сначала нужно выбрать город');
     expect(hello.text).toContain('@wx_gowner');
-    expect(getCfg(-group)).toMatchObject({ type: 'group', title: 'Семья', managerId: owner.id, managerUsername: 'wx_gowner', enabled: true, time: '08:00' });
+    expect(getCfg(-group)).toMatchObject({ type: 'group', title: 'Семья', managerId: owner.id, managerUsername: 'wx_gowner', enabled: true, time: '08:00', city: null });
     const dmMessages = async () => ((await owner.req('GET', `/api/chats/${dm}/messages?limit=100`)).body as any[]).filter((m) => m.senderId === botId);
-    expect((await waitFor(async () => (await dmMessages()).find((m) => m.text.includes('подключена к рассылке')))).text).toContain('«Семья»');
+    const notice = await waitFor(async () => (await dmMessages()).find((m) => m.text.includes('подключена к рассылке')));
+    expect(notice.text).toContain('«Семья»');
+    expect(notice.replyMarkup.rows.flat()).toEqual([expect.objectContaining({ text: '🏙 Выбрать город', callbackData: `x:${-group}:ci` })]);
+
+    // without a city the group gets no forecast, only the way to choose one
+    await member.req('POST', `/api/chats/${group}/messages`, { text: '/weather@WeatherBot' });
+    expect((await waitFor(async () => (await inGroup()).find((m) => m.text.includes('ещё не выбран город')))).text).toContain('@wx_gowner');
+    // the person who added the bot chooses it in a private chat: the button, the name, the list
+    expect((await owner.req('POST', `/api/messages/${notice.id}/callback`, { data: `x:${-group}:ci` })).status).toBe(200);
+    await waitFor(async () => (await dmMessages()).find((m) => m.text.includes('Напишите название города')));
+    await owner.req('POST', `/api/chats/${dm}/messages`, { text: 'Архангельск' });
+    const pick = await waitFor(async () => (await dmMessages()).find((m) => m.text.includes('Выберите город из списка')));
+    expect((await owner.req('POST', `/api/messages/${pick.id}/callback`, { data: `x:${-group}:cs:581049` })).status).toBe(200);
+    await waitFor(() => getCfg(-group)?.city);
+    expect(getCfg(-group)!.city).toMatchObject({ id: 581049, name: 'Архангельск', tz: 'Europe/Moscow' });
+    // somebody else cannot choose it
+    const alien = await person('wx_galien', null);
+    await alien.say('/start');
+    const alienMenu = await alien.botSays(1);
+    expect((await alien.u.req('POST', `/api/messages/${alienMenu.id}/callback`, { data: `x:${-group}:ci` })).status).toBe(400);
 
     // commands work for everybody, without the buttons
     await member.req('POST', `/api/chats/${group}/messages`, { text: '/weather@WeatherBot' });
     const answer = await waitFor(async () => (await inGroup()).find((m) => m.text.includes('Архангельск — сегодня')));
     expect(answer.replyMarkup?.rows ?? []).toHaveLength(0);
     await member.req('POST', `/api/chats/${group}/messages`, { text: '/settings@WeatherBot' });
-    expect((await waitFor(async () => (await inGroup()).find((m) => m.text.includes('Рассылкой группы управляет')))).text).toContain('@wx_gowner');
+    expect((await waitFor(async () => (await inGroup()).find((m) => m.text.includes('Рассылкой группы и городом управляет')))).text).toContain('@wx_gowner');
 
     // the group is in the list of the person who added the bot, and only theirs
     await owner.req('POST', `/api/chats/${dm}/messages`, { text: '/menu' });
@@ -581,6 +619,211 @@ describe('groups', () => {
     expect((await owner.req('POST', `/api/chats/${group}/members/${botId}/kick`)).status).toBe(200);
     await waitFor(() => !getCfg(-group));
     expect(allCfgs().some((c) => c.key === -group)).toBe(false);
+  });
+});
+
+// ---------- cities ----------
+
+describe('the cities', () => {
+  const labels = (q: string) => searchLocal(q).map((c) => c.label);
+
+  it('has Russia down to small towns and finds cities the way people write them', () => {
+    const all = allCities();
+    expect(all.filter((c) => c.cc === 'RU').length).toBeGreaterThan(4500);
+    expect(all.length).toBeGreaterThan(7000);
+    expect(labels('архангельск')[0]).toBe('Архангельск, Архангельская область');
+    expect(labels('Орел')[0]).toContain('Орёл'); // «е» finds «ё»
+    expect(labels('ростов-на-дону')[0]).toContain('Ростов-на-Дону');
+    expect(labels('ростов на дону')[0]).toContain('Ростов-на-Дону');
+    expect(labels('Нижний')[0]).toContain('Нижний Новгород');
+    expect(labels('новгород').some((l) => l?.startsWith('Великий Новгород'))).toBe(true); // a word inside the name
+    expect(labels('питер')[0]).toBe('Санкт-Петербург');
+    expect(labels('спб')[0]).toBe('Санкт-Петербург');
+    expect(labels('Moscow')[0]).toBe('Москва');
+    expect(labels('нью-йорк')[0]).toBe('Нью-Йорк, США');
+    expect(labels('минск')[0]).toBe('Минск, Беларусь');
+    // many places of one name: the region tells them apart
+    expect(labels('никольское').length).toBeGreaterThan(3);
+    expect(labels('никольское ленинградская')[0]).toBe('Никольское, Ленинградская область');
+    expect(searchLocal('х')).toEqual([]);
+    expect(searchLocal('   ')).toEqual([]);
+    expect(searchLocal('абырвалг')).toEqual([]);
+  });
+
+  it('knows the main cities of every part of the country, each with its own time zone', () => {
+    const zone = (name: string) => searchLocal(name)[0]!;
+    for (const [name, tz] of [
+      ['Калининград', 'Europe/Kaliningrad'], ['Москва', 'Europe/Moscow'], ['Мурманск', 'Europe/Moscow'], ['Сыктывкар', 'Europe/Moscow'],
+      ['Самара', 'Europe/Samara'], ['Екатеринбург', 'Asia/Yekaterinburg'], ['Омск', 'Asia/Omsk'], ['Новосибирск', 'Asia/Novosibirsk'],
+      ['Красноярск', 'Asia/Krasnoyarsk'], ['Иркутск', 'Asia/Irkutsk'], ['Якутск', 'Asia/Yakutsk'], ['Владивосток', 'Asia/Vladivostok'],
+      ['Магадан', 'Asia/Magadan'], ['Петропавловск-Камчатский', 'Asia/Kamchatka'], ['Анадырь', 'Asia/Anadyr'],
+      ['Нарьян-Мар', 'Europe/Moscow'], ['Северодвинск', 'Europe/Moscow'], ['Южно-Сахалинск', 'Asia/Sakhalin'], ['Норильск', 'Asia/Krasnoyarsk'],
+    ] as const) {
+      expect(zone(name), name).toMatchObject({ name, tz, cc: 'RU' });
+    }
+  });
+
+  it('every city has a place on the map and a time zone the server understands', () => {
+    for (const c of allCities()) {
+      expect(c.lat >= -90 && c.lat <= 90 && c.lon >= -180 && c.lon <= 180, c.label).toBe(true);
+      expect(() => localTime(0, c.tz), `${c.label}: ${c.tz}`).not.toThrow();
+    }
+  });
+
+  it('reads the clock of a time zone, with daylight saving time', () => {
+    expect(localTime(Date.UTC(2026, 6, 1, 12), 'Europe/Berlin').time).toBe('14:00');
+    expect(localTime(Date.UTC(2026, 0, 1, 12), 'Europe/Berlin').time).toBe('13:00');
+    expect(localTime(Date.UTC(2026, 9, 6, 21, 30), 'Asia/Vladivostok')).toMatchObject({ date: '2026-10-07', time: '07:30', weekday: 2 });
+    expect(localTime(Date.UTC(2026, 9, 6, 21, 30), 'Europe/Moscow')).toMatchObject({ date: '2026-10-07', time: '00:30' });
+    expect(localTime(Date.UTC(2026, 9, 6, 1, 0), 'America/New_York')).toMatchObject({ date: '2026-10-05', time: '21:00' });
+  });
+
+  it('asks the geocoder when the list has few answers, and shrugs when it is down', async () => {
+    deps.fetch = fakeServices({
+      geocoder: {
+        results: [
+          { id: 1111111, name: 'Выдуманск', latitude: 10.5, longitude: 20.25, timezone: 'Asia/Almaty', country_code: 'KZ', country: 'Казахстан', admin1: 'Тихая область', feature_code: 'PPL', population: 5 },
+          { id: 2222222, name: 'Выдуманская гора', latitude: 1, longitude: 2, timezone: 'Asia/Almaty', country_code: 'KZ', country: 'Казахстан', feature_code: 'MT' },
+          { id: 3333333, name: 'Без пояса', latitude: 1, longitude: 2, country_code: 'KZ', feature_code: 'PPL' },
+        ],
+      },
+    });
+    const found = await findCities('Выдуманск');
+    expect(found.map((c) => c.label)).toEqual(['Выдуманск, Тихая область, Казахстан']);
+    expect(cityById(1111111)).toMatchObject({ lat: 10.5, lon: 20.25, tz: 'Asia/Almaty' });
+    // the list answers alone when it has enough: the geocoder is not asked
+    const calls: string[] = [];
+    deps.fetch = fakeServices({ calls });
+    expect((await findCities('никольское')).length).toBeGreaterThan(3);
+    expect(calls).toEqual([]);
+    deps.fetch = fakeServices({ geocoder: 'fail' });
+    expect(await findCities('абырвалг')).toEqual([]);
+  });
+});
+
+describe('choosing the city', () => {
+  it('asks first, searches by name, offers the choice and remembers it', async () => {
+    const calls: string[] = [];
+    deps.fetch = fakeServices({ calls });
+    const p = await person('wx_city', null);
+    await p.say('/weather');
+    expect((await p.botSays(1)).text).toContain('Для начала выберите город');
+    expect(calls).toEqual([]); // no forecast for a place nobody named
+    await p.say('абырвалг');
+    expect((await p.botSays(2)).text).toContain('Не нашёл город «абырвалг»');
+    expect(getCfg(p.u.id)!.city).toBeNull();
+    await p.say('никольское');
+    const many = await p.botSays(3);
+    expect(p.buttons(many).length).toBeGreaterThan(3);
+    await p.say('казань');
+    const pick = await p.botSays(4);
+    const kazan = cityById(551487)!;
+    expect(p.buttons(pick)[0]).toMatchObject({ text: 'Казань, Республика Татарстан', callbackData: `x:${p.u.id}:cs:551487` });
+    await p.press(pick.id, `x:${p.u.id}:cs:551487`);
+    expect(getCfg(p.u.id)!.city).toMatchObject({ id: 551487, name: 'Казань', lat: kazan.lat, lon: kazan.lon, tz: 'Europe/Moscow' });
+    expect((await p.lastBot()).text).toContain('Погода — Казань');
+    // the old list does not work any more: the choice is made
+    await p.say('/weather');
+    expect((await p.botSays(5)).text).toContain('Казань — сегодня');
+    expect(calls.some((u) => u.includes(`lat=${kazan.lat}&lon=${kazan.lon}`))).toBe(true);
+    // a text after that is just a text
+    await p.say('спасибо');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await p.count()).toBe(5);
+  });
+
+  it('takes a city that only the geocoder knows', async () => {
+    deps.fetch = fakeServices({
+      geocoder: { results: [{ id: 1111112, name: 'Тихогорск', latitude: 50.5, longitude: 60.25, timezone: 'Asia/Aqtobe', country_code: 'KZ', country: 'Казахстан', admin1: 'Тихая область', feature_code: 'PPLA2', population: 900 }] },
+    });
+    const p = await person('wx_online', null);
+    await p.say('/city Тихогорск');
+    const pick = await p.botSays(1);
+    expect(p.buttons(pick).map((b) => b.text)).toEqual(['Тихогорск, Тихая область, Казахстан']);
+    await p.press(pick.id, p.buttons(pick)[0]!.callbackData);
+    expect(getCfg(p.u.id)!.city).toMatchObject({ id: 1111112, name: 'Тихогорск', tz: 'Asia/Aqtobe', lat: 50.5, lon: 60.25 });
+  });
+
+  it('changes the city from the settings, and the mailing follows the clock of the new one', async () => {
+    const p = await person('wx_move');
+    await p.say('/start');
+    const menu = await p.botSays(1);
+    await p.press(menu.id, `x:${p.u.id}:ci`);
+    expect((await p.botSays(2)).text).toContain('Напишите название города');
+    await p.say('владивосток');
+    const pick = await p.botSays(3);
+    await p.press(pick.id, `x:${p.u.id}:cs:2013348`);
+    expect(getCfg(p.u.id)!.city).toMatchObject({ name: 'Владивосток', tz: 'Asia/Vladivostok' });
+    const screen = await p.lastBot();
+    expect(screen.id).toBe(pick.id);
+    expect(screen.text).toContain('Город: Владивосток, Приморский край');
+    // a command in place of the name cancels the question
+    await p.press(menu.id, `x:${p.u.id}:ci`);
+    await p.botSays(4);
+    await p.say('/week');
+    expect((await p.botSays(5)).text).toContain('Владивосток — на неделю');
+    await p.say('москва');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(getCfg(p.u.id)!.city!.name).toBe('Владивосток');
+    expect(await p.count()).toBe(5);
+  });
+
+  it('shows the forecast of the chosen place, on its own clock', async () => {
+    const calls: string[] = [];
+    deps.fetch = fakeServices({ metno: metno(), calls });
+    const vl: Place = { id: 2013348, name: 'Владивосток', lat: 43.1056, lon: 131.8735, tz: 'Asia/Vladivostok' };
+    const p = await person('wx_vlad', vl);
+    await p.say('/details');
+    const details = await p.botSays(1);
+    expect(details.text).toContain('Владивосток — сегодня');
+    expect(calls.some((u) => u.includes('locationforecast') && u.includes('lat=43.1056&lon=131.8735'))).toBe(true);
+    expect(calls.some((u) => u.includes('sunrise') && u.includes('offset=%2B10:00'))).toBe(true);
+    // the forecast is kept per place: another city is another request
+    const before = calls.length;
+    const q = await person('wx_msk_again');
+    await q.say('/weather');
+    await q.botSays(1);
+    expect(calls.length).toBeGreaterThan(before);
+    expect(calls.slice(before).some((u) => u.includes('lat=64.5461&lon=40.5518'))).toBe(true);
+  });
+});
+
+describe('the mailing of several cities', () => {
+  it('sends to each chat at the time of its own city and skips the chats that have no city', async () => {
+    const msk = await person('wx_tz_msk');
+    const vl = await person('wx_tz_vl', { id: 2013348, name: 'Владивосток', lat: 43.1056, lon: 131.8735, tz: 'Asia/Vladivostok' });
+    saveCfg({ ...newCfg(-777001, 'group', 'Без города'), time: '00:00' });
+    const day = Math.floor(Date.now() / DAY) * DAY;
+
+    // 22:30 UTC: 08:30 in Владивосток (UTC+10), 01:30 in Архангельск
+    deps.now = () => day - 90 * 60_000;
+    await tickWeather();
+    const mail = await vl.botSays(1);
+    expect(mail.text).toContain('Владивосток — сегодня');
+    expect(await msk.count()).toBe(0);
+    expect(getCfg(vl.u.id)!.lastSent).toBe(localTime(deps.now(), 'Asia/Vladivostok').date);
+    expect(getCfg(-777001)!.lastSent).toBeNull();
+
+    // 05:01 UTC: 08:01 in Архангельск; Владивосток has had its mailing today, and it is 15:01 there
+    deps.now = () => day + 5 * 3600_000 + 60_000;
+    await tickWeather();
+    expect((await msk.botSays(1)).text).toContain('Архангельск — сегодня');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await vl.count()).toBe(1);
+    db.prepare('DELETE FROM weather_chats WHERE chat_key = ?').run(-777001);
+  });
+
+  it('does not stop the others when one city has no forecast', async () => {
+    const msk = await person('wx_tz_ok');
+    const bad = await person('wx_tz_bad', { id: 5555555, name: 'Глухомань', lat: 1, lon: 1, tz: 'Europe/Moscow' });
+    const day = Math.floor(Date.now() / DAY) * DAY;
+    deps.now = () => day + 5 * 3600_000 + 60_000; // 08:01 on the clock of both
+    const fine = fakeServices();
+    deps.fetch = (async (url: string, init?: RequestInit) => (url.includes('latitude=1&') || url.includes('lat=1&') ? new Response('no', { status: 503 }) : fine(url, init))) as typeof deps.fetch;
+    await tickWeather();
+    expect((await msk.botSays(1)).text).toContain('Архангельск — сегодня');
+    expect(await bad.count()).toBe(0);
+    expect(getCfg(bad.u.id)!.lastSent).toBeNull(); // it is tried again at the next round
   });
 });
 

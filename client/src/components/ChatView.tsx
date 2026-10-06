@@ -35,6 +35,7 @@ import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePrevi
 import { startCall } from '../lib/call';
 import { joinGroupCall } from '../lib/groupCall';
 import { watchChat } from '../lib/socket';
+import { useSwipeBack } from '../lib/swipeBack';
 import {
   addMessage,
   consumeMention,
@@ -427,6 +428,10 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     }
   }
 
+  // a swipe to the right leaves the chat on a phone (a thread goes back to its channel)
+  const viewRef = useRef<HTMLDivElement>(null);
+  useSwipeBack(viewRef, () => navigate(inThread ? `/c/${chat.id}` : '/'), !selectionMode && !searchOpen);
+
   // drag & drop
   const dropHandlers = (inThread ? canWrite : chat.me.canSendMedia)
     ? {
@@ -558,7 +563,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   }, [items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
 
   return (
-    <div className="chat-view" {...dropHandlers}>
+    <div className="chat-view" ref={viewRef} {...dropHandlers}>
       {selectionMode ? (
         <header className="chat-head selection">
           <button className="icon-btn" onClick={() => setSelected(new Set())}>

@@ -8564,6 +8564,24 @@ button.contact-row:hover {
   gap: 4px;
   margin-top: 6px;
 }
+/* a new message in another chat: the same card, a tap opens the chat */
+.msg-popup {
+  z-index: 890;
+  align-items: center;
+  cursor: pointer;
+}
+.msg-popup .pvp-popup-body b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.msg-popup-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 
 /* ================= stickers ================= */
 .sticker-panel {
