@@ -104,3 +104,115 @@ export function botPlay(mapId: string, modeId: string, opts: { seed?: number; ma
 }
 
 export const ALL_MAPS = MAPS.map((m) => m.id);
+
+export type PlanStep = { place: string; tag: string } | { up: string; path: number; times?: number };
+
+/** a bot that follows a build order like a sensible player: places at the best spots, upgrades in order */
+export function planPlay(mapId: string, modeId: string, plan: PlanStep[], opts: { log?: boolean; seed?: number } = {}): BotResult & { stuck: string; leaks: number[] } {
+  const sim = new Sim(mapId, modeId, 'quincy');
+  const tags = new Map<string, ReturnType<Sim['place']>>();
+  let rnd = opts.seed ?? 11;
+  const rand = () => {
+    rnd = (rnd * 16807) % 2147483647;
+    return rnd / 2147483647;
+  };
+  let step = 0;
+  const leaks: number[] = [];
+  const t0 = performance.now();
+  let maxBloons = 0;
+  let maxProjs = 0;
+  const bestSpot = (id: string) => {
+    const hero = id.startsWith('hero:');
+    const def = hero ? null : TOWERS.find((d) => d.id === id)!;
+    const size = def?.size ?? 14;
+    const range = Math.min(200, def ? (Number.isFinite(def.base().range) ? def.base().range : 150) : 130);
+    let best: { x: number; y: number; n: number } | null = null;
+    for (let k = 0; k < 400; k++) {
+      const x = 20 + rand() * (WORLD_W - 40);
+      const y = 20 + rand() * (WORLD_H - 40);
+      if (!sim.freeSpot(x, y, size, !!def?.water)) continue;
+      let n = 0;
+      for (const tr of sim.tracks) for (let j = 0; j < tr.xs.length; j += 4) if ((tr.xs[j]! - x) ** 2 + (tr.ys[j]! - y) ** 2 < range * range) n += 1 + (j / tr.xs.length) * 0.3;
+      if (def?.id === 'farm' || def?.id === 'village') n = -n + rand();
+      if (!best || n > best.n) best = { x, y, n };
+    }
+    return best;
+  };
+  let leakedLast = false;
+  let extra = 0;
+  const spend = () => {
+    // like a player: after a leak, cheap help now instead of saving for the big thing
+    if (leakedLast && step < plan.length) {
+      const pick = sim.round >= 25 ? 'ninja' : 'dart';
+      const def = TOWERS.find((d) => d.id === pick)!;
+      if (sim.cash >= sim.towerCost(def) + 100) {
+        const spot = bestSpot(pick);
+        const t = spot ? sim.place(pick, spot.x, spot.y) : null;
+        if (t) {
+          extra++;
+          sim.upgrade(t, 0);
+          sim.upgrade(t, pick === 'ninja' ? 0 : 2);
+          sim.upgrade(t, 2);
+          leakedLast = false;
+        }
+      }
+    }
+    while (step < plan.length) {
+      const s = plan[step]!;
+      if ('place' in s) {
+        const hero = s.place.startsWith('hero:');
+        const def = hero ? null : TOWERS.find((d) => d.id === s.place)!;
+        const cost = def ? sim.towerCost(def) : 460;
+        if (sim.cash < cost) return;
+        const spot = bestSpot(s.place);
+        const t = spot ? sim.place(s.place, spot.x, spot.y) : null;
+        if (!t) {
+          step++;
+          continue;
+        }
+        tags.set(s.tag, t);
+      } else {
+        const t = tags.get(s.up);
+        if (!t) {
+          step++;
+          continue;
+        }
+        const st = sim.upgradeState(t, s.path);
+        if (st.state === 'cash') return;
+        if (st.state === 'ok') sim.upgrade(t, s.path);
+        if (s.times && s.times > 1) {
+          s.times--;
+          continue;
+        }
+      }
+      step++;
+    }
+    // with nothing left in the plan, bank or collect
+    for (const t of sim.towers) if (t.bank > 3000) sim.collectBank(t);
+  };
+  let rounds = 0;
+  let stuck = '';
+  while (!sim.over && rounds < 300) {
+    spend();
+    const before = sim.lives;
+    sim.startRound();
+    let steps = 0;
+    while (sim.roundRunning && !sim.over && steps < 60 * 900) {
+      sim.step(STEP);
+      steps++;
+      if (steps % 30 === 0) spend();
+      maxBloons = Math.max(maxBloons, sim.bloons.length);
+      maxProjs = Math.max(maxProjs, sim.projs.length);
+      sim.sounds.length = 0;
+      sim.events.length = 0;
+      if (steps % 60 === 0) for (const t of sim.towers) for (const ab of sim.abilities(t)) sim.useAbility(t, ab);
+    }
+    leakedLast = before - sim.lives > 0;
+    if (leakedLast) leaks.push(sim.round - 1);
+    rounds++;
+    if (opts.log) console.log(`r${sim.round - 1} lives ${sim.lives} cash ${Math.round(sim.cash)} earned ${Math.round(sim.stats.cashEarned)} value ${Math.round(sim.towers.reduce((a, t) => a + t.invested, 0))} step ${step}/${plan.length} extra ${extra}`);
+  }
+  const s = plan[step];
+  if (s) stuck = 'place' in s ? `place ${s.place}` : `up ${s.up} ${s.path}`;
+  return { map: mapId, mode: modeId, round: sim.round, lives: sim.lives, won: sim.over === 'win', ms: Math.round(performance.now() - t0), maxBloons, maxProjs, towers: sim.towers.length, pops: sim.stats.pops, stuck, leaks };
+}

@@ -90,7 +90,7 @@ export const SUB: TowerDef = {
   color: '#3a5e7a',
   accent: '#ffd84d',
   icon: '🛥️',
-  base: () => ({ range: 130, camo: false, attacks: [A('darts', 'aim', 0.75, P('dart', { damage: 1, pierce: 2, speed: 900, life: 0.4 }))] }),
+  base: () => ({ range: 155, camo: false, attacks: [A('darts', 'aim', 0.75, P('dart', { damage: 1, pierce: 2, speed: 900, life: 0.4 }))] }),
   paths: [
     [
       U('Дальнобойность', 130, '+40 к дальности', (s) => {
@@ -167,7 +167,7 @@ export const BOAT: TowerDef = {
   color: '#8a5a2b',
   accent: '#f4f0e0',
   icon: '⛵',
-  base: () => ({ range: 160, camo: false, attacks: [A('darts', 'aim', 0.9, P('dart', { damage: 1, pierce: 4, speed: 850, life: 0.5 }), { count: 2, spread: 6 })] }),
+  base: () => ({ range: 190, camo: false, attacks: [A('darts', 'aim', 0.9, P('dart', { damage: 1, pierce: 4, speed: 850, life: 0.5 }), { count: 2, spread: 6 })] }),
   paths: [
     [
       U('Быстрая стрельба', 350, 'На 25% быстрее', (s) => faster(s, 0.75)),

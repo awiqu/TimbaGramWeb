@@ -16,7 +16,7 @@ export const DART: TowerDef = {
   color: '#a0672e',
   accent: '#e8352e',
   icon: '🎯',
-  base: () => ({ range: 110, camo: false, attacks: [A('dart', 'aim', 0.95, P('dart', { damage: 1, pierce: 2, speed: 900, life: 0.42 }))] }),
+  base: () => ({ range: 118, camo: false, attacks: [A('dart', 'aim', 0.85, P('dart', { damage: 1, pierce: 2, speed: 900, life: 0.42 }))] }),
   paths: [
     [
       U('Острые дротики', 140, 'Каждый дротик пробивает на 1 шарик больше', (s) => (main(s).proj.pierce += 1)),
@@ -104,7 +104,7 @@ export const BOOMERANG: TowerDef = {
   color: '#a0672e',
   accent: '#ffb02e',
   icon: '🪃',
-  base: () => ({ range: 130, camo: false, attacks: [A('rang', 'aim', 1.2, P('boomerang', { damage: 1, pierce: 4, speed: 520, life: 1.2, boomer: true, size: 9 }))] }),
+  base: () => ({ range: 158, camo: false, attacks: [A('rang', 'aim', 1.2, P('boomerang', { damage: 1, pierce: 4, speed: 520, life: 1.2, boomer: true, size: 9 }))] }),
   paths: [
     [
       U('Улучшенный бумеранг', 200, '+4 к пробиванию', (s) => (main(s).proj.pierce += 4)),
@@ -199,10 +199,10 @@ export const BOMB: TowerDef = {
   color: '#3a3f48',
   accent: '#ff7a2a',
   icon: '💣',
-  base: () => ({ range: 120, camo: false, attacks: [A('bomb', 'aim', 1.5, P('bomb', { damage: 0, pierce: 1, speed: 500, life: 0.8, size: 8, blast: B(32, 1, 14) }))] }),
+  base: () => ({ range: 145, camo: false, attacks: [A('bomb', 'aim', 1.5, P('bomb', { damage: 0, pierce: 1, speed: 520, life: 0.8, size: 8, blast: B(38, 1, 14) }))] }),
   paths: [
     [
-      U('Большие бомбы', 350, 'Шире взрыв, больше шариков', (s) => Object.assign(main(s).proj.blast!, { radius: 42, pierce: 22 })),
+      U('Большие бомбы', 350, 'Шире взрыв, больше шариков', (s) => Object.assign(main(s).proj.blast!, { radius: 48, pierce: 22 })),
       U('Тяжёлые бомбы', 650, '2 урона от взрыва', (s) => Object.assign(main(s).proj.blast!, { damage: 2, pierce: 28 })),
       U('Огромные бомбы', 1200, 'Очень большой взрыв, 3 урона', (s) => {
         Object.assign(main(s).proj.blast!, { radius: 60, damage: 3, pierce: 40 });
@@ -286,7 +286,7 @@ export const TACK: TowerDef = {
   color: '#cf4d8f',
   accent: '#ffd0e8',
   icon: '📌',
-  base: () => ({ range: 75, camo: false, attacks: [A('tacks', 'radial', 1.4, P('tack', { damage: 1, pierce: 1, speed: 600, life: 0.13 }), { count: 8 })] }),
+  base: () => ({ range: 80, camo: false, attacks: [A('tacks', 'radial', 1.3, P('tack', { damage: 1, pierce: 1, speed: 600, life: 0.14 }), { count: 8 })] }),
   paths: [
     [
       U('Быстрее', 150, 'Стреляет на 25% быстрее', (s) => faster(s, 0.75)),
@@ -482,7 +482,7 @@ export const GLUE: TowerDef = {
   color: '#e0c23a',
   accent: '#a8e05f',
   icon: '🧴',
-  base: () => ({ range: 120, camo: false, attacks: [A('glue', 'aim', 1.0, P('glue', { damage: 0, pierce: 1, speed: 600, life: 0.5, size: 7, fx: { glue: { factor: 0.5, dur: 11 } } }))] }),
+  base: () => ({ range: 150, camo: false, attacks: [A('glue', 'aim', 1.0, P('glue', { damage: 0, pierce: 1, speed: 600, life: 0.5, size: 7, fx: { glue: { factor: 0.5, dur: 11 } } }))] }),
   paths: [
     [
       U('Пропитка', 200, 'Клей попадает в 2 шарика', (s) => (main(s).proj.pierce += 1)),

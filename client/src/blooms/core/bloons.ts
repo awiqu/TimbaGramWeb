@@ -18,7 +18,7 @@ export interface BloonDef {
 }
 
 /** speed of a red bloon, units per second */
-export const RED_SPEED = 92;
+export const RED_SPEED = 72;
 
 const D = (
   kind: BloonKind,

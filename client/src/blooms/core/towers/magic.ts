@@ -16,7 +16,7 @@ export const WIZARD: TowerDef = {
   color: '#6b46c1',
   accent: '#ffd84d',
   icon: '🧙',
-  base: () => ({ range: 130, camo: false, attacks: [A('bolt', 'aim', 1.1, P('bolt', { damage: 1, pierce: 2, speed: 600, life: 0.6, type: 'magic' }))] }),
+  base: () => ({ range: 145, camo: false, attacks: [A('bolt', 'aim', 1.1, P('bolt', { damage: 1, pierce: 3, speed: 600, life: 0.6, type: 'magic' }))] }),
   paths: [
     [
       U('Направленная магия', 150, 'Сгустки сами находят цель', (s) => {
@@ -109,7 +109,7 @@ export const SUPER: TowerDef = {
   color: '#2f6fd0',
   accent: '#e8352e',
   icon: '🦸',
-  base: () => ({ range: 160, camo: false, attacks: [A('darts', 'aim', 0.06, P('dart', { damage: 1, pierce: 1, speed: 1100, life: 0.3 }))] }),
+  base: () => ({ range: 185, camo: false, attacks: [A('darts', 'aim', 0.06, P('dart', { damage: 1, pierce: 1, speed: 1100, life: 0.3 }))] }),
   paths: [
     [
       U('Лазерные выстрелы', 2500, 'Лазеры пробивают 2 шарика', (s) => Object.assign(main(s).proj, { look: 'laser', type: 'energy', pierce: 2 })),
@@ -191,7 +191,7 @@ export const NINJA: TowerDef = {
   color: '#2a2a33',
   accent: '#e8352e',
   icon: '🥷',
-  base: () => ({ range: 120, camo: true, attacks: [A('shuriken', 'aim', 0.7, P('shuriken', { damage: 1, pierce: 2, speed: 800, life: 0.4 }))] }),
+  base: () => ({ range: 145, camo: true, attacks: [A('shuriken', 'aim', 0.7, P('shuriken', { damage: 1, pierce: 2, speed: 800, life: 0.4 }))] }),
   paths: [
     [
       U('Дисциплина', 300, 'Быстрее и дальше', (s) => {
@@ -271,17 +271,17 @@ export const ALCH: TowerDef = {
   accent: '#a8f070',
   icon: '⚗️',
   base: () => ({
-    range: 110,
+    range: 150,
     camo: false,
     attacks: [A('potion', 'aim', 1.6, P('potion', { damage: 0, speed: 450, life: 0.6, blast: B(35, 1, 15, { type: 'acid', look: 'acid', fx: { burn: { dmg: 1, tick: 1, dur: 3 } } }) }))],
   }),
   paths: [
     [
       U('Большие зелья', 250, 'Шире брызги', (s) => Object.assign(main(s).proj.blast!, { radius: 45, pierce: 22 })),
-      U('Кислотная смесь', 350, 'Обезьяны рядом лопают свинец', (s) => (s.aura = { range: 110, lead: true })),
-      U('Зелье берсерка', 1250, 'Обезьяны рядом быстрее и сильнее', (s) => (s.aura = { range: 110, lead: true, rate: 0.85, pierce: 1, damage: 1 })),
-      U('Сильный стимулятор', 3000, 'Ещё сильнее усиление', (s) => (s.aura = { range: 120, lead: true, rate: 0.75, pierce: 2, damage: 1, rangeMul: 1.1 })),
-      U('Вечное зелье', 60000, 'Мощнейшее постоянное усиление', (s) => (s.aura = { range: 140, lead: true, rate: 0.6, pierce: 3, damage: 2, rangeMul: 1.15, moab: 2 })),
+      U('Кислотная смесь', 350, 'Обезьяны рядом лопают свинец', (s) => (s.aura = { range: 150, lead: true })),
+      U('Зелье берсерка', 1250, 'Обезьяны рядом быстрее и сильнее', (s) => (s.aura = { range: 150, lead: true, rate: 0.85, pierce: 1, damage: 1 })),
+      U('Сильный стимулятор', 3000, 'Ещё сильнее усиление', (s) => (s.aura = { range: 160, lead: true, rate: 0.75, pierce: 2, damage: 1, rangeMul: 1.1 })),
+      U('Вечное зелье', 60000, 'Мощнейшее постоянное усиление', (s) => (s.aura = { range: 175, lead: true, rate: 0.6, pierce: 3, damage: 2, rangeMul: 1.15, moab: 2 })),
     ],
     [
       U('Сильная кислота', 250, 'Кислота жжёт сильнее', (s) => (main(s).proj.blast!.fx = { burn: { dmg: 2, tick: 1, dur: 3 } })),

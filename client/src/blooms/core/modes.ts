@@ -2,13 +2,13 @@ import type { Difficulty, ModeDef } from './types';
 
 /** Difficulties and their modes, as in the original: each finished one gives a medal on the map. */
 export const MODES: ModeDef[] = [
-  { id: 'easy', name: 'Стандарт', desc: '40 раундов, 200 жизней, всё дешевле', difficulty: 'easy', startRound: 1, endRound: 40, cash: 650, lives: 200, costMul: 0.85, reward: 60 },
-  { id: 'primary', name: 'Только основные', desc: 'Только основные обезьяны: дротики, бумеранги, бомбы, гвозди, лёд и клей', difficulty: 'easy', startRound: 1, endRound: 40, cash: 650, lives: 200, costMul: 0.85, cats: ['primary', 'hero'], reward: 75 },
+  { id: 'easy', name: 'Стандарт', desc: '40 раундов, 200 жизней, всё дешевле', difficulty: 'easy', startRound: 1, endRound: 40, cash: 850, lives: 200, costMul: 0.85, reward: 60 },
+  { id: 'primary', name: 'Только основные', desc: 'Только основные обезьяны: дротики, бумеранги, бомбы, гвозди, лёд и клей', difficulty: 'easy', startRound: 1, endRound: 40, cash: 850, lives: 200, costMul: 0.85, cats: ['primary', 'hero'], reward: 75 },
   { id: 'deflation', name: 'Дефляция', desc: 'Раунды 31–60, $20 000 на старте и ни монеты больше', difficulty: 'easy', startRound: 31, endRound: 60, cash: 20000, lives: 200, costMul: 0.85, noIncome: true, reward: 80 },
-  { id: 'medium', name: 'Стандарт', desc: '60 раундов, 150 жизней', difficulty: 'medium', startRound: 1, endRound: 60, cash: 650, lives: 150, costMul: 1, reward: 100 },
-  { id: 'military', name: 'Только военные', desc: 'Снайперы, подлодки, корабли, самолёты, вертолёты, миномёты и пулемётчики', difficulty: 'medium', startRound: 1, endRound: 60, cash: 650, lives: 150, costMul: 1, cats: ['military', 'hero'], reward: 120 },
-  { id: 'apopalypse', name: 'Апоп-калипсис', desc: 'Раунды идут один за другим без остановки', difficulty: 'medium', startRound: 1, endRound: 60, cash: 650, lives: 150, costMul: 1, apopalypse: true, reward: 130 },
-  { id: 'reverse', name: 'Наоборот', desc: 'Шарики идут по дороге в обратную сторону', difficulty: 'medium', startRound: 1, endRound: 60, cash: 650, lives: 150, costMul: 1, reverse: true, reward: 120 },
+  { id: 'medium', name: 'Стандарт', desc: '60 раундов, 150 жизней', difficulty: 'medium', startRound: 1, endRound: 60, cash: 750, lives: 150, costMul: 1, reward: 100 },
+  { id: 'military', name: 'Только военные', desc: 'Снайперы, подлодки, корабли, самолёты, вертолёты, миномёты и пулемётчики', difficulty: 'medium', startRound: 1, endRound: 60, cash: 750, lives: 150, costMul: 1, cats: ['military', 'hero'], reward: 120 },
+  { id: 'apopalypse', name: 'Апоп-калипсис', desc: 'Раунды идут один за другим без остановки', difficulty: 'medium', startRound: 1, endRound: 60, cash: 750, lives: 150, costMul: 1, apopalypse: true, reward: 130 },
+  { id: 'reverse', name: 'Наоборот', desc: 'Шарики идут по дороге в обратную сторону', difficulty: 'medium', startRound: 1, endRound: 60, cash: 750, lives: 150, costMul: 1, reverse: true, reward: 120 },
   { id: 'hard', name: 'Стандарт', desc: '80 раундов, 100 жизней, всё дороже', difficulty: 'hard', startRound: 3, endRound: 80, cash: 650, lives: 100, costMul: 1.08, reward: 150 },
   { id: 'magic', name: 'Только магия', desc: 'Волшебники, супер-обезьяны, ниндзя, алхимики и друиды', difficulty: 'hard', startRound: 3, endRound: 80, cash: 650, lives: 100, costMul: 1.08, cats: ['magic', 'hero'], reward: 180 },
   { id: 'doublemoab', name: 'Двойная броня', desc: 'У дирижаблей вдвое больше прочности', difficulty: 'hard', startRound: 3, endRound: 80, cash: 650, lives: 100, costMul: 1.08, moabHp: 2, reward: 180 },
@@ -67,4 +67,4 @@ export function popCash(round: number): number {
 }
 
 /** cash at the end of a round */
-export const roundBonus = (round: number) => 100 + round;
+export const roundBonus = (round: number) => 150 + 2 * Math.min(round, 100);

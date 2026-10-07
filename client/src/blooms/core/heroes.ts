@@ -36,7 +36,7 @@ export const HEROES: HeroDef[] = [
     accent: '#3cbf4a',
     icon: '🏹',
     stats: (l): TowerStats => ({
-      range: 130 + at(l, [4, 20], [12, 20]),
+      range: 160 + at(l, [4, 20], [12, 20]),
       camo: l >= 11,
       attacks: [
         A(

@@ -69,7 +69,7 @@ export const SPIKE: TowerDef = {
   color: '#6b6f78',
   accent: '#c9ccd2',
   icon: '🦔',
-  base: () => ({ range: 110, camo: false, attacks: [A('spikes', 'spikes', 2.2, P('spike', { damage: 1, pierce: 5, speed: 0, life: 40, stay: true, size: 12 }))] }),
+  base: () => ({ range: 125, camo: false, attacks: [A('spikes', 'spikes', 2.2, P('spike', { damage: 1, pierce: 5, speed: 0, life: 40, stay: true, size: 12 }))] }),
   paths: [
     [
       U('Большие кучи', 800, '8 шариков на кучку', (s) => (main(s).proj.pierce = 8)),
@@ -202,7 +202,7 @@ export const ENGINEER: TowerDef = {
   color: '#d07a2a',
   accent: '#ffe14d',
   icon: '👷',
-  base: () => ({ range: 120, camo: false, attacks: [A('nails', 'aim', 0.75, P('nail', { damage: 1, pierce: 3, speed: 900, life: 0.3 }))] }),
+  base: () => ({ range: 145, camo: false, attacks: [A('nails', 'aim', 0.75, P('nail', { damage: 1, pierce: 3, speed: 900, life: 0.3 }))] }),
   paths: [
     [
       U('Турель', 500, 'Ставит турели рядом', (s) => (s.sentry = { every: 8, life: 20, tier: 0 })),
