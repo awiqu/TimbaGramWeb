@@ -4,6 +4,7 @@ import { BellOff, Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileTex
 import { Fragment, memo, type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
+import { rubber, tick } from '../lib/motion';
 import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
 import { InlineKeyboard } from './BotKeyboard';
 import { PollView } from './Poll';
@@ -56,6 +57,9 @@ function marked(text: string, highlight: string | undefined, key: string): React
   if (last < text.length) parts.push(text.slice(last));
   return <Fragment key={key}>{parts}</Fragment>;
 }
+
+/** how far (px) a message must be pulled to the left to reply to it */
+const SWIPE_REPLY_AT = 64;
 
 const EMOJI_ONLY_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\p{Emoji_Modifier}|\u200d|\ufe0f|\s)+$/u;
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('ru', { granularity: 'grapheme' }) : null;
@@ -305,8 +309,10 @@ function MessageBubble({
   onOpenComments,
 }: Props) {
   const press = useLongPress((x, y) => onMenu(x, y, msg));
+  // the row (it keeps still and holds the reply button) and what slides over it
   const rowRef = useRef<HTMLDivElement>(null);
-  const swipe = useRef<{ x: number; y: number; dx: number; active: boolean } | null>(null);
+  const shiftRef = useRef<HTMLDivElement>(null);
+  const swipe = useRef<{ x: number; y: number; dx: number; active: boolean; armed: boolean } | null>(null);
   const lastTap = useRef(0);
 
   // double click / double tap = quick reaction ❤️, like in Telegram
@@ -345,7 +351,7 @@ function MessageBubble({
     onTouchStart: (e: React.TouchEvent) => {
       press.onTouchStart(e);
       const touch = e.touches[0]!;
-      swipe.current = { x: touch.clientX, y: touch.clientY, dx: 0, active: false };
+      swipe.current = { x: touch.clientX, y: touch.clientY, dx: 0, active: false, armed: false };
     },
     onTouchMove: (e: React.TouchEvent) => {
       press.onTouchMove(e);
@@ -354,12 +360,23 @@ function MessageBubble({
       const touch = e.touches[0]!;
       const dx = touch.clientX - s.x;
       const dy = touch.clientY - s.y;
-      if (!s.active && dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.5) s.active = true;
+      if (!s.active && dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        s.active = true;
+        rowRef.current?.classList.remove('swipe-release');
+        if (shiftRef.current) shiftRef.current.style.transition = 'none';
+      }
       if (s.active) {
-        s.dx = Math.max(-80, Math.min(0, dx));
-        if (rowRef.current) {
-          rowRef.current.style.transform = `translateX(${s.dx}px)`;
-          rowRef.current.classList.toggle('swiping', s.dx <= -60);
+        // the row follows the finger; past the line it gets heavier, and the button says "let go now"
+        const pull = -dx;
+        const shown = pull <= SWIPE_REPLY_AT ? pull : SWIPE_REPLY_AT + rubber(pull - SWIPE_REPLY_AT, 34);
+        s.dx = shown;
+        const armed = pull >= SWIPE_REPLY_AT;
+        if (shiftRef.current) shiftRef.current.style.transform = `translate3d(${-shown}px,0,0)`;
+        rowRef.current?.style.setProperty('--sp', String(Math.min(1, pull / SWIPE_REPLY_AT)));
+        if (armed !== s.armed) {
+          s.armed = armed;
+          rowRef.current?.classList.toggle('swiping', armed);
+          if (armed) tick(10);
         }
       }
     },
@@ -374,12 +391,15 @@ function MessageBubble({
         } else lastTap.current = tapAt;
       }
       if (s?.active) {
-        if (s.dx <= -60) onSwipeReply(msg);
-        if (rowRef.current) {
-          rowRef.current.style.transition = 'transform .2s';
-          rowRef.current.style.transform = '';
-          rowRef.current.classList.remove('swiping');
-          setTimeout(() => rowRef.current && (rowRef.current.style.transition = ''), 200);
+        if (s.armed) onSwipeReply(msg);
+        // back to its place: a long soft landing, and the button fades out
+        const row = rowRef.current;
+        row?.classList.add('swipe-release');
+        row?.classList.remove('swiping');
+        row?.style.setProperty('--sp', '0');
+        if (shiftRef.current) {
+          shiftRef.current.style.transition = 'transform 0.5s cubic-bezier(0.22, 1, 0.36, 1)';
+          shiftRef.current.style.transform = '';
         }
       }
       swipe.current = null;
@@ -408,130 +428,133 @@ function MessageBubble({
     <div
       className={`msg-row${mine ? ' out' : ' in'}${last ? ' last' : ''}${first ? ' first' : ''}${selected ? ' selected' : ''}${selectionMode ? ' selecting' : ''}`}
       id={`msg-${msg.id}`}
+      ref={rowRef}
       onClick={() => selectionMode && onToggleSelect(msg)}
     >
-      {selectionMode && <span className={`select-dot${selected ? ' on' : ''}`}>{selected && <Check size={14} />}</span>}
-      {isGroup && !mine && (
-        <div className="msg-avatar">
-          {last && sender && (
-            <Avatar
-              id={sender.id}
-              name={fullName(sender)}
-              fileId={sender.avatarFileId}
-              size={34}
-              onClick={() => !selectionMode && onUserClick(sender.id)}
-            />
-          )}
+      <div className="msg-shift" ref={shiftRef}>
+        {selectionMode && <span className={`select-dot${selected ? ' on' : ''}`}>{selected && <Check size={14} />}</span>}
+        {isGroup && !mine && (
+          <div className="msg-avatar">
+            {last && sender && (
+              <Avatar
+                id={sender.id}
+                name={fullName(sender)}
+                fileId={sender.avatarFileId}
+                size={34}
+                onClick={() => !selectionMode && onUserClick(sender.id)}
+              />
+            )}
+          </div>
+        )}
+        <div className="swipe-wrap">
+          <div className={`bubble-stack${msg.replyMarkup?.rows.length ? ' has-kb' : ''}`}>
+          <div
+            className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}`}
+            onContextMenu={press.onContextMenu}
+            onDoubleClick={(e) => {
+              if ((e.target as HTMLElement).closest('a,button,video,.poll')) return;
+              quickReact();
+            }}
+            {...touchHandlers}
+            onTouchCancel={press.onTouchCancel}
+          >
+            {showName && sender && (
+              <div className="msg-sender" style={{ color: nameColor(sender.id) }} onClick={() => onUserClick(sender.id)}>
+                <UserName user={sender} />
+              </div>
+            )}
+            {msg.forwardedFrom && (
+              <div className="msg-forward">
+                {t.message.forwardedFrom}{' '}
+                <b>
+                  <UserNameById id={msg.forwardedFrom.id} name={msg.forwardedFrom.name} />
+                </b>
+              </div>
+            )}
+            {msg.replyTo && (
+              <div
+                className="msg-reply"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!msg.replyTo!.deleted) onReplyClick(msg.replyTo!.id);
+                }}
+              >
+                <b>
+                  <UserNameById id={msg.replyTo.senderId} name={msg.replyTo.senderName} />
+                </b>
+                <span>{msg.replyTo.text || t.message.fallback}</span>
+              </div>
+            )}
+            {media.length > 0 && <MediaGrid files={media} onOpen={(i) => !selectionMode && onOpenMedia(media, i, msg)} />}
+            {files.map((f) => (
+              <FileRow key={f.id} f={f} />
+            ))}
+            {voice && <VoicePlayer f={voice} mine={mine} />}
+            {round && <RoundPlayer f={round} />}
+            {(voice || round) && <TranscribeButton f={(voice || round)!} />}
+            {msg.transfer && <TransferCard msg={msg} mine={mine} />}
+            {msg.fund && <FundCard msg={msg} />}
+            {msg.checklist && <ChecklistCard msg={msg} />}
+            {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
+            {sticker && (
+              <button
+                className="sticker-in-msg"
+                title={t.stickers.openPack}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (selectionMode) return;
+                  if (!sticker.fileId) openStickerPack({ kind: 'builtin' });
+                  else if (sticker.packId) openStickerPack({ kind: 'id', id: sticker.packId });
+                  else toast(t.stickers.packGone);
+                }}
+              >
+                <StickerImage sticker={sticker} size={160} />
+              </button>
+            )}
+            {text && (
+              <div className="msg-text">
+                <RichText text={text} highlight={highlight} />
+                {!msg.reactions.length && !preview && time}
+              </div>
+            )}
+            {preview && <LinkCard preview={preview} />}
+            {msg.reactions.length > 0 ? (
+              <div className="msg-foot">
+                <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />
+                {time}
+              </div>
+            ) : preview ? (
+              <div className="msg-foot">{time}</div>
+            ) : (
+              !text && time
+            )}
+            {onOpenComments && msg.commentCount !== null && msg.id > 0 && (
+              <button
+                className="comments-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!selectionMode) onOpenComments(msg);
+                }}
+              >
+                {msg.commenters.length > 0 && (
+                  <span className="reaction-avatars">
+                    {msg.commenters.map((u) => (
+                      <Avatar key={u.id} id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={22} />
+                    ))}
+                  </span>
+                )}
+                <span>{msg.commentCount ? t.comments.count(msg.commentCount) : t.comments.leave}</span>
+                <ChevronRight size={18} />
+              </button>
+            )}
+          </div>
+          <InlineKeyboard msg={msg} disabled={selectionMode} />
+          </div>
         </div>
-      )}
-      <div className="swipe-wrap" ref={rowRef}>
-        <div className={`bubble-stack${msg.replyMarkup?.rows.length ? ' has-kb' : ''}`}>
-        <div
-          className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}`}
-          onContextMenu={press.onContextMenu}
-          onDoubleClick={(e) => {
-            if ((e.target as HTMLElement).closest('a,button,video,.poll')) return;
-            quickReact();
-          }}
-          {...touchHandlers}
-          onTouchCancel={press.onTouchCancel}
-        >
-          {showName && sender && (
-            <div className="msg-sender" style={{ color: nameColor(sender.id) }} onClick={() => onUserClick(sender.id)}>
-              <UserName user={sender} />
-            </div>
-          )}
-          {msg.forwardedFrom && (
-            <div className="msg-forward">
-              {t.message.forwardedFrom}{' '}
-              <b>
-                <UserNameById id={msg.forwardedFrom.id} name={msg.forwardedFrom.name} />
-              </b>
-            </div>
-          )}
-          {msg.replyTo && (
-            <div
-              className="msg-reply"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!msg.replyTo!.deleted) onReplyClick(msg.replyTo!.id);
-              }}
-            >
-              <b>
-                <UserNameById id={msg.replyTo.senderId} name={msg.replyTo.senderName} />
-              </b>
-              <span>{msg.replyTo.text || t.message.fallback}</span>
-            </div>
-          )}
-          {media.length > 0 && <MediaGrid files={media} onOpen={(i) => !selectionMode && onOpenMedia(media, i, msg)} />}
-          {files.map((f) => (
-            <FileRow key={f.id} f={f} />
-          ))}
-          {voice && <VoicePlayer f={voice} mine={mine} />}
-          {round && <RoundPlayer f={round} />}
-          {(voice || round) && <TranscribeButton f={(voice || round)!} />}
-          {msg.transfer && <TransferCard msg={msg} mine={mine} />}
-          {msg.fund && <FundCard msg={msg} />}
-          {msg.checklist && <ChecklistCard msg={msg} />}
-          {msg.poll && <PollView msg={msg} disabled={selectionMode} />}
-          {sticker && (
-            <button
-              className="sticker-in-msg"
-              title={t.stickers.openPack}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (selectionMode) return;
-                if (!sticker.fileId) openStickerPack({ kind: 'builtin' });
-                else if (sticker.packId) openStickerPack({ kind: 'id', id: sticker.packId });
-                else toast(t.stickers.packGone);
-              }}
-            >
-              <StickerImage sticker={sticker} size={160} />
-            </button>
-          )}
-          {text && (
-            <div className="msg-text">
-              <RichText text={text} highlight={highlight} />
-              {!msg.reactions.length && !preview && time}
-            </div>
-          )}
-          {preview && <LinkCard preview={preview} />}
-          {msg.reactions.length > 0 ? (
-            <div className="msg-foot">
-              <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />
-              {time}
-            </div>
-          ) : preview ? (
-            <div className="msg-foot">{time}</div>
-          ) : (
-            !text && time
-          )}
-          {onOpenComments && msg.commentCount !== null && msg.id > 0 && (
-            <button
-              className="comments-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!selectionMode) onOpenComments(msg);
-              }}
-            >
-              {msg.commenters.length > 0 && (
-                <span className="reaction-avatars">
-                  {msg.commenters.map((u) => (
-                    <Avatar key={u.id} id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={22} />
-                  ))}
-                </span>
-              )}
-              <span>{msg.commentCount ? t.comments.count(msg.commentCount) : t.comments.leave}</span>
-              <ChevronRight size={18} />
-            </button>
-          )}
-        </div>
-        <InlineKeyboard msg={msg} disabled={selectionMode} />
-        </div>
-        <span className="swipe-icon">
-          <Reply size={18} />
-        </span>
       </div>
+      <span className="swipe-icon">
+        <Reply size={18} />
+      </span>
     </div>
   );
 }

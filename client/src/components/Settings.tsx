@@ -122,7 +122,7 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
     botNew: t.bots.mgr.newTitle,
     bot: t.bots.mgr.rowBots,
   };
-  const grouped = view === 'settings' || view === 'appearance';
+  const grouped = view === 'settings' || view === 'appearance' || view === 'folders';
   if (pane === 'menu') {
     return (
       <>

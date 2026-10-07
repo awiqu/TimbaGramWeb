@@ -351,19 +351,20 @@ export function Confirm({
     <Modal
       title={title}
       onClose={onClose}
+      className="confirm-modal"
       footer={
         <>
-          <button className="btn text" onClick={onClose}>
-            {t.common.cancel}
-          </button>
           <button
-            className={`btn text${danger ? ' danger' : ''}`}
+            className={`btn primary${danger ? ' danger-fill' : ''}`}
             onClick={() => {
               onClose();
               onConfirm(checked);
             }}
           >
             {confirmLabel}
+          </button>
+          <button className="btn" onClick={onClose}>
+            {t.common.cancel}
           </button>
         </>
       }

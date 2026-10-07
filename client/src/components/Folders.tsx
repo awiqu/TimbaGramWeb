@@ -1,11 +1,11 @@
 import type { ChatDTO, FolderDTO, FolderFilters } from '@timba/shared';
 import { MAX_FOLDERS } from '@timba/shared';
-import { ChevronDown, ChevronUp, Folder, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Folder, MoreVertical, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { del, post, put } from '../lib/api';
 import { emptyFilters, inFolder, sortChats } from '../lib/folders';
 import { setFolders, toastError, useStore } from '../store';
-import { Avatar, Confirm, Modal, Toggle } from './ui';
+import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Toggle } from './ui';
 import { t } from '../strings';
 import { ChatTitle } from './UserName';
 
@@ -42,6 +42,7 @@ export function FoldersSettings() {
   const folders = useStore((s) => s.folders);
   const [edit, setEdit] = useState<FolderDTO | 'new' | null>(null);
   const [remove, setRemove] = useState<FolderDTO | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const suggested = TEMPLATES.filter((tpl) => !folders.some((f) => f.title === tpl.title));
 
   async function move(i: number, d: number) {
@@ -56,60 +57,67 @@ export function FoldersSettings() {
     }
   }
 
+  const rowMenu = (f: FolderDTO, i: number): MenuItem[] => [
+    { label: t.folders.edit, icon: <Pencil size={18} />, onClick: () => setEdit(f) },
+    ...(i > 0 ? [{ label: t.folders.up, icon: <ChevronUp size={18} />, onClick: () => void move(i, -1) }] : []),
+    ...(i < folders.length - 1 ? [{ label: t.folders.down, icon: <ChevronDown size={18} />, onClick: () => void move(i, 1) }] : []),
+    { label: t.common.delete, icon: <Trash2 size={18} />, danger: true, onClick: () => setRemove(f) },
+  ];
+
   return (
-    <div className="form-pad">
-      <p className="muted-text small">{t.folders.hint}</p>
-      <div className="settings-group">
-        <div className="settings-caption">{t.folders.mine}</div>
-        {folders.map((f, i) => (
-          <div key={f.id} className="folder-row">
-            <Folder size={20} className="accent" />
-            <div className="folder-row-body">
-              <div>{f.title}</div>
-              <small className="muted-text">{describe(f)}</small>
-            </div>
-            <button className="icon-btn small" disabled={i === 0} onClick={() => void move(i, -1)} aria-label={t.folders.up}>
-              <ChevronUp size={18} />
-            </button>
-            <button
-              className="icon-btn small"
-              disabled={i === folders.length - 1}
-              onClick={() => void move(i, 1)}
-              aria-label={t.folders.down}
-            >
-              <ChevronDown size={18} />
-            </button>
-            <button className="icon-btn small" onClick={() => setEdit(f)} aria-label={t.folders.edit}>
-              <Pencil size={16} />
-            </button>
-            <button className="icon-btn small danger" onClick={() => setRemove(f)} aria-label={t.common.delete}>
-              <Trash2 size={16} />
-            </button>
-          </div>
-        ))}
+    <div className="folders-page">
+      <div className="soft-card folders-hero">
+        <span className="folders-hero-icon">
+          <Folder size={34} />
+        </span>
+        <p>{t.folders.hint}</p>
         {folders.length < MAX_FOLDERS && (
-          <button className="btn small" onClick={() => setEdit('new')}>
-            <Plus size={16} /> {t.folders.create}
+          <button className="btn primary pill" onClick={() => setEdit('new')}>
+            <Plus size={20} /> {t.folders.create}
           </button>
+        )}
+        {folders.length > 0 && (
+          <div className="folders-list">
+            <div className="soft-caption">{t.folders.mine}</div>
+            {folders.map((f, i) => (
+              <div key={f.id} className="folder-row">
+                <Folder size={22} />
+                <div className="folder-row-body">
+                  <div>{f.title}</div>
+                  <small className="muted-text">{describe(f)}</small>
+                </div>
+                <button
+                  className="icon-btn"
+                  aria-label={t.folders.edit}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setMenu({ x: r.right - 230, y: r.bottom + 4, items: rowMenu(f, i) });
+                  }}
+                >
+                  <MoreVertical size={20} />
+                </button>
+              </div>
+            ))}
+          </div>
         )}
       </div>
       {suggested.length > 0 && folders.length < MAX_FOLDERS && (
-        <div className="settings-group">
-          <div className="settings-caption">{t.folders.suggested}</div>
+        <div className="soft-card">
+          <div className="soft-caption">{t.folders.suggested}</div>
           {suggested.map((tpl) => (
-            <div key={tpl.title} className="folder-row">
-              <Folder size={20} className="muted-icon" />
+            <div key={tpl.title} className="folder-row suggested">
               <div className="folder-row-body">
                 <div>{tpl.title}</div>
                 <small className="muted-text">{describe(tpl)}</small>
               </div>
-              <button className="btn small" onClick={() => save(tpl).catch(toastError)}>
-                {t.folders.add}
+              <button className="round-add" aria-label={t.folders.add} onClick={() => save(tpl).catch(toastError)}>
+                <Plus size={22} />
               </button>
             </div>
           ))}
         </div>
       )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {edit && <FolderEditModal folder={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
       {remove && (
         <Confirm

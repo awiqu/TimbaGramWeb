@@ -430,7 +430,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   // a swipe to the right leaves the chat on a phone (a thread goes back to its channel)
   const viewRef = useRef<HTMLDivElement>(null);
-  useSwipeBack(viewRef, () => navigate(inThread ? `/c/${chat.id}` : '/'), !selectionMode && !searchOpen);
+  useSwipeBack(viewRef, () => navigate(inThread ? `/c/${chat.id}` : '/'), !selectionMode && !searchOpen, !inThread);
 
   // drag & drop
   const dropHandlers = (inThread ? canWrite : chat.me.canSendMedia)
@@ -905,19 +905,20 @@ function DeleteDialog({
     <Modal
       title={n > 1 ? t.chat.deleteMany(n) : t.chat.deleteOne}
       onClose={onClose}
+      className="confirm-modal"
       footer={
         <>
-          <button className="btn text" onClick={onClose}>
-            {t.common.cancel}
-          </button>
           <button
-            className="btn text danger"
+            className="btn primary danger-fill"
             onClick={() => {
               onClose();
               onDelete(allForAll && (saved || isGroup || forAll));
             }}
           >
             {t.common.delete}
+          </button>
+          <button className="btn" onClick={onClose}>
+            {t.common.cancel}
           </button>
         </>
       }

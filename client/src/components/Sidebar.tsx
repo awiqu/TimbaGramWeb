@@ -22,7 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { LIST_VIEWS, useDesktop } from '../lib/desktop';
@@ -50,6 +50,7 @@ import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
 import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, Rail, RoundPlus, TabBar } from './Tabs';
+import { useSwipeRow } from '../lib/swipeRow';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
 import { t } from '../strings';
 import { ChatTitle, UserName } from './UserName';
@@ -162,6 +163,32 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
 
   const searching = searchFocused || !!q;
 
+  // when the order changes (a chat is pinned, a new message lifts a chat) the rows glide to their places instead of jumping
+  const listRef = useRef<HTMLDivElement>(null);
+  const tops = useRef(new Map<number, number>());
+  const order = local.map((c) => c.id).join(',');
+  const lastOrder = useRef(order);
+  // every render notes where the rows stand; only a change of the order moves them
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const base = list.getBoundingClientRect().top - list.scrollTop;
+    const next = new Map<number, number>();
+    const moved = lastOrder.current !== order;
+    lastOrder.current = order;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    list.querySelectorAll<HTMLElement>('.chat-swipe[data-chat]').forEach((el) => {
+      const id = Number(el.dataset.chat);
+      const top = el.getBoundingClientRect().top - base;
+      next.set(id, top);
+      const was = tops.current.get(id);
+      if (moved && !reduce && was !== undefined && Math.abs(was - top) > 2 && typeof el.animate === 'function') {
+        el.animate([{ transform: `translateY(${was - top}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      }
+    });
+    tops.current = next;
+  });
+
   return (
     <>
       {!searching && !showArchive && (
@@ -227,7 +254,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
           })}
         </div>
       )}
-      <div className="chat-list scroll">
+      <div className="chat-list scroll" ref={listRef}>
         {showArchive && !searching && <div className="list-section">{t.folders.archive}</div>}
         {!showArchive && !q && !folder && archived.length > 0 && (
           <button className="chat-item archive-row" onClick={() => setShowArchive(true)}>
@@ -403,6 +430,14 @@ const ChatItem = memo(function ChatItem({
   const hasFolders = useStore((s) => s.folders.length > 0);
   const navigate = useNavigate();
   const press = useLongPress((x, y) => setMenu({ x, y }));
+  // a swipe to the right pins, a swipe to the left shows "archive" and "delete" (a long one archives at once)
+  const swipeRef = useRef<HTMLDivElement>(null);
+  const canPin = !chat.archived;
+  useSwipeRow(swipeRef, {
+    onRight: canPin ? () => void pinChat(chat.id, !chat.pinnedAt) : null,
+    rightCount: 2,
+    onFullLeft: () => void archiveChat(chat.id, !chat.archived),
+  });
 
   const peer = chat.peer ? (users[chat.peer.id] ?? chat.peer) : null;
   const saved = chat.type === 'private' && peer?.id === meId;
@@ -480,43 +515,65 @@ const ChatItem = memo(function ChatItem({
 
   return (
     <>
-      <button className={`chat-item chat-row${active ? ' active' : ''}`} onClick={onOpen} {...press}>
-        <Avatar
-          id={chat.type === 'private' && peer ? peer.id : chat.id}
-          name={chat.title}
-          fileId={chat.type === 'private' ? peer?.avatarFileId : chat.avatarFileId}
-          online={chat.type === 'private' && !saved && peer?.online}
-          saved={saved}
-          size={58}
-        />
-        <div className="chat-item-body">
-          <div className="chat-item-top">
-            <span className="chat-item-title">
-              {chat.type === 'group' && <Users size={14} className="title-icon" />}
-              {chat.type === 'channel' && <Megaphone size={14} className="title-icon" />}
-              {!saved && chat.type === 'private' ? <UserName user={peer} name={chat.title} botTag={false} /> : chat.title}
-              {chat.me.notificationsMuted && <BellOff size={13} className="muted-icon" />}
+      <div className="chat-swipe" ref={swipeRef} data-chat={chat.id}>
+        {canPin && (
+          <div className="sw-pin">
+            <span>
+              {chat.pinnedAt ? <PinOff size={24} /> : <Pin size={24} />}
+              <small>{chat.pinnedAt ? t.folders.swipeUnpin : t.folders.swipePin}</small>
             </span>
-            {mine && !saved && chat.type !== 'channel' && (
-              <span className="read-mark">
-                {chat.othersReadId >= last!.id ? <CheckCheck size={16} /> : <Check size={16} />}
-              </span>
-            )}
-            {last && <span className="chat-item-time">{chatListTime(last.createdAt)}</span>}
           </div>
-          <div className="chat-item-bottom">
-            <span className="chat-item-preview">{preview}</span>
-            {chat.unreadMentions.length > 0 && <span className="badge mention">@</span>}
-            {chat.pinnedAt && !chat.unreadCount && !chat.unreadMentions.length && <Pin size={15} className="muted-icon pin-mark" />}
-            {chat.unreadCount > 0 && (
-              <span className={`badge${chat.me.notificationsMuted ? ' muted' : ''}`}>
-                {chat.unreadCount > 999 ? '999+' : chat.unreadCount}
-              </span>
-            )}
-            {chat.unreadCount === 0 && chat.markedUnread && <span className={`badge unread-dot${chat.me.notificationsMuted ? ' muted' : ''}`} />}
-          </div>
+        )}
+        <div className="sw-actions">
+          <button className="sw-btn archive" onClick={() => void archiveChat(chat.id, !chat.archived)}>
+            {chat.archived ? <ArchiveRestore size={22} /> : <Archive size={22} />}
+            <small>{chat.archived ? t.folders.swipeUnarchive : t.folders.swipeArchive}</small>
+          </button>
+          <button className="sw-btn delete" onClick={() => setConfirm(chat.type === 'private' ? 'delete' : 'leave')}>
+            <Trash2 size={22} />
+            <small>{chat.type === 'private' ? t.folders.swipeDelete : t.folders.swipeLeave}</small>
+          </button>
         </div>
-      </button>
+        <div className="sw-front">
+          <button className={`chat-item chat-row${active ? ' active' : ''}`} onClick={onOpen} {...press}>
+            <Avatar
+              id={chat.type === 'private' && peer ? peer.id : chat.id}
+              name={chat.title}
+              fileId={chat.type === 'private' ? peer?.avatarFileId : chat.avatarFileId}
+              online={chat.type === 'private' && !saved && peer?.online}
+              saved={saved}
+              size={58}
+            />
+            <div className="chat-item-body">
+              <div className="chat-item-top">
+                <span className="chat-item-title">
+                  {chat.type === 'group' && <Users size={14} className="title-icon" />}
+                  {chat.type === 'channel' && <Megaphone size={14} className="title-icon" />}
+                  {!saved && chat.type === 'private' ? <UserName user={peer} name={chat.title} botTag={false} /> : chat.title}
+                  {chat.me.notificationsMuted && <BellOff size={13} className="muted-icon" />}
+                </span>
+                {mine && !saved && chat.type !== 'channel' && (
+                  <span className="read-mark">
+                    {chat.othersReadId >= last!.id ? <CheckCheck size={16} /> : <Check size={16} />}
+                  </span>
+                )}
+                {last && <span className="chat-item-time">{chatListTime(last.createdAt)}</span>}
+              </div>
+              <div className="chat-item-bottom">
+                <span className="chat-item-preview">{preview}</span>
+                {chat.unreadMentions.length > 0 && <span className="badge mention">@</span>}
+                {chat.pinnedAt && !chat.unreadCount && !chat.unreadMentions.length && <Pin size={15} className="muted-icon pin-mark" />}
+                {chat.unreadCount > 0 && (
+                  <span className={`badge${chat.me.notificationsMuted ? ' muted' : ''}`}>
+                    {chat.unreadCount > 999 ? '999+' : chat.unreadCount}
+                  </span>
+                )}
+                {chat.unreadCount === 0 && chat.markedUnread && <span className={`badge unread-dot${chat.me.notificationsMuted ? ' muted' : ''}`} />}
+              </div>
+            </div>
+          </button>
+        </div>
+      </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
       {muteAt && <MuteMenu chatId={chat.id} x={muteAt.x} y={muteAt.y} onClose={() => setMuteAt(null)} />}
       {foldersOpen && <ChatFoldersModal chat={chat} onClose={() => setFoldersOpen(false)} />}

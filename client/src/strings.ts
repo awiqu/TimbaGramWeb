@@ -492,6 +492,13 @@ export const t = {
     pin: 'Закрепить',
     unpin: 'Открепить',
     addToFolder: 'Добавить в папку',
+    // the buttons that a swipe over a chat in the list shows
+    swipePin: 'Закрепить',
+    swipeUnpin: 'Открепить',
+    swipeArchive: 'В архив',
+    swipeUnarchive: 'Из архива',
+    swipeDelete: 'Удалить',
+    swipeLeave: 'Выйти',
   },
 
   search: {
