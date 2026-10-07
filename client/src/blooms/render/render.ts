@@ -346,7 +346,34 @@ export class Renderer {
       ctx.arc(0, 0, tw.size * 1.25, 0, TAU);
       ctx.fill();
     }
-    paintTower(ctx, id, tw.size * ART, tw.a, tw.up, t, { flying, level: tw.hero ? tw.level : undefined });
+    if (tw.paragon) {
+      // golden rays behind a paragon
+      ctx.save();
+      ctx.rotate(t * 0.8);
+      ctx.fillStyle = 'rgba(255,216,77,0.55)';
+      for (let i = 0; i < 8; i++) {
+        ctx.rotate(TAU / 8);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(tw.size * 2.4, -tw.size * 0.35);
+        ctx.lineTo(tw.size * 2.4, tw.size * 0.35);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    paintTower(ctx, id, tw.size * ART * (tw.stats.scale ?? 1), tw.a, tw.up, t, { flying, level: tw.hero ? tw.level : undefined });
+    if (tw.paragon) {
+      ctx.fillStyle = '#1a1c20';
+      ctx.beginPath();
+      ctx.arc(tw.size * 1.1, tw.size * 1.1, 9, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#ffd84d';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(tw.paragon), tw.size * 1.1, tw.size * 1.13);
+    }
     if (tw.buffT > 0) {
       ctx.strokeStyle = `rgba(255,216,77,${0.5 + Math.sin(t * 10) * 0.3})`;
       ctx.lineWidth = 2.5;

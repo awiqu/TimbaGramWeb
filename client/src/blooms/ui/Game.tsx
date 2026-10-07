@@ -6,6 +6,7 @@ import { mapById } from '../core/maps';
 import { DIFFICULTIES, modeById } from '../core/modes';
 import { roundPreview } from '../core/rounds';
 import { Sim, type SavedGame, type Tower } from '../core/sim';
+import { PARAGONS } from '../core/paragons';
 import { CATEGORY_NAMES, TOWERS } from '../core/towers';
 import { type AbilitySpec, type BloonKind, type Category, STEP, type TargetMode, type TowerDef } from '../core/types';
 import { POWERS, medalKey, playerLevel, roundXp } from '../meta';
@@ -40,7 +41,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   const viewRef = useRef<View>({ selected: null, ghost: null, trap: null, aiming: null, time: 0, showRanges: profile.settings.ranges });
   /** the game as it was at the start of the current round: what is saved when leaving mid-round */
   const snapshot = useRef<SavedGame | null>(null);
-  const lastStats = useRef({ pops: 0, moabPops: 0, badPops: 0, cashEarned: 0, abilities: 0, powers: 0, towersPlaced: 0 });
+  const lastStats = useRef({ pops: 0, moabPops: 0, badPops: 0, cashEarned: 0, abilities: 0, powers: 0, towersPlaced: 0, paragons: 0 });
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [selected, setSelected] = useState<Tower | null>(null);
   const [placing, setPlacing] = useState<string | null>(null);
@@ -114,6 +115,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
       abilities: s.stats.abilities - l.abilities,
       powers: s.stats.powers - l.powers,
       towers: s.stats.towersPlaced - l.towersPlaced,
+      paragons: (s.stats.paragons ?? 0) - l.paragons,
     };
     lastStats.current = pick(s.stats);
     // the sandbox is free of charge: nothing there counts towards the totals
@@ -755,7 +757,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   );
 }
 
-const pick = (s: Sim['stats']) => ({ pops: s.pops, moabPops: s.moabPops, badPops: s.badPops, cashEarned: s.cashEarned, abilities: s.abilities, powers: s.powers, towersPlaced: s.towersPlaced });
+const pick = (s: Sim['stats']) => ({ pops: s.pops, moabPops: s.moabPops, badPops: s.badPops, cashEarned: s.cashEarned, abilities: s.abilities, powers: s.powers, towersPlaced: s.towersPlaced, paragons: s.paragons ?? 0 });
 
 // ------------------------------------------------------------------ the shop
 
@@ -954,7 +956,9 @@ function UpgradePanel({ sim, t, onClose, onAim, refresh }: { sim: Sim; t: Tower;
           )}
         </div>
       )}
-      {def && (
+      <TowerNumbers t={t} />
+      {def && PARAGONS[def.id] && (t.paragon > 0 || t.up.includes(5)) && <ParagonBox sim={sim} t={t} refresh={refresh} />}
+      {def && !t.paragon && (
         <div className="bl-paths">
           {[0, 1, 2].map((p) => {
             const tier = t.up[p]!;
@@ -1037,6 +1041,55 @@ function UpgradePanel({ sim, t, onClose, onAim, refresh }: { sim: Sim; t: Tower;
         </Btn>
       )}
       <small className="bl-keys">Клавиши: , . / — улучшения, Delete — продать</small>
+    </div>
+  );
+}
+
+/** the main numbers of the first attack: what an upgrade changes */
+function TowerNumbers({ t }: { t: Tower }) {
+  const a = t.stats.attacks[0];
+  if (!a) return null;
+  const rate = a.rate * t.mod.rate;
+  const range = Number.isFinite(a.range ?? t.stats.range) ? Math.round((a.range ?? t.stats.range) * t.mod.range) : '∞';
+  const dmg = a.proj.blast ? a.proj.blast.damage : a.proj.damage;
+  const pierce = (a.proj.blast ? a.proj.blast.pierce : a.proj.pierce) + t.mod.pierce;
+  return (
+    <div className="bl-numbers">
+      <span title="Урон">⚔️ {+(dmg + t.mod.damage).toFixed(1)}</span>
+      <span title="Пробивание">🎯 {Math.round(pierce)}</span>
+      <span title="Атак в секунду">⏱ {(1 / rate).toFixed(rate < 0.1 ? 0 : 1)}/с</span>
+      <span title="Дальность">📏 {range}</span>
+      {(t.stats.camo || t.mod.camo) && <span title="Видит камуфляж">👁</span>}
+    </div>
+  );
+}
+
+function ParagonBox({ sim, t, refresh }: { sim: Sim; t: Tower; refresh: () => void }) {
+  const pd = PARAGONS[t.def!.id]!;
+  if (t.paragon) {
+    return (
+      <div className="bl-paragon have">
+        <b>✦ {pd.name}</b>
+        <small>{pd.desc}</small>
+        <small>Степень: {t.paragon} из 100</small>
+      </div>
+    );
+  }
+  const st = sim.paragonState(t);
+  if (st.state === 'none') return null;
+  const names = ['первой', 'второй', 'третьей'];
+  return (
+    <div className="bl-paragon">
+      <b>✦ Парагон: {pd.name}</b>
+      <small>{pd.desc}</small>
+      {st.state === 'need' ? (
+        <small className="warn">Нужен 5-й уровень в {st.missing.map((m) => names[m]).join(' и ')} ветке (у других обезьян этого вида)</small>
+      ) : (
+        <small>Все обезьяны этого вида сольются в одну. Степень: {st.degree} (растёт от денег, вложенных в них)</small>
+      )}
+      <Btn kind="yellow" disabled={st.state !== 'ok'} onClick={() => sim.buyParagon(t) && refresh()}>
+        Создать за ${fmt(st.cost)}
+      </Btn>
     </div>
   );
 }

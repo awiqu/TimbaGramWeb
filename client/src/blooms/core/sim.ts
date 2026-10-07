@@ -3,6 +3,7 @@ import { A, B, P } from './build';
 import { type Track, buildTrack, distToTrack, pointInPoly, reverseTrack, segDist2, trackAt, trackPointsNear } from './geom';
 import { HEROES, heroLevel, heroXpFor, heroXpForRound } from './heroes';
 import { perkCostMul, perkStats } from './knowledge';
+import { PARAGONS, paragonDegree, paragonStats } from './paragons';
 import { mapById } from './maps';
 import { modeById, popCash, priceOf, roundBonus } from './modes';
 import { type Group, freeplayHp, freeplaySpeed, roundGroups, roundLength } from './rounds';
@@ -128,6 +129,8 @@ export interface Tower {
   zones: number;
   /** the round it was placed in: sold in the same round it returns everything */
   placedRound: number;
+  /** a paragon: its degree, 1–100; 0 for an ordinary tower */
+  paragon: number;
 }
 
 export interface Proj {
@@ -238,6 +241,7 @@ export interface Stats {
   towersPlaced: number;
   tier5: number;
   badPops: number;
+  paragons?: number;
 }
 
 const CELL = 64;
@@ -1630,6 +1634,7 @@ export class Sim {
       spikes: 0,
       zones: 0,
       placedRound: this.round,
+      paragon: 0,
     };
   }
 
@@ -1668,7 +1673,7 @@ export class Sim {
   /** what the next upgrade of a path is and whether it can be bought */
   upgradeState(t: Tower, path: number): { state: 'ok' | 'cash' | 'max' | 'locked'; cost: number; tier: number } {
     const def = t.def;
-    if (!def) return { state: 'locked', cost: 0, tier: 0 };
+    if (!def || t.paragon) return { state: t.paragon ? 'max' : 'locked', cost: 0, tier: t.paragon ? 5 : 0 };
     const tier = t.up[path]!;
     if (tier >= 5) return { state: 'max', cost: 0, tier };
     const others = t.up.filter((v, i) => i !== path);
@@ -1695,7 +1700,10 @@ export class Sim {
   }
 
   recompute(t: Tower) {
-    if (t.hero) {
+    const pg = t.paragon && t.def ? paragonStats(t.def.id, t.paragon) : null;
+    if (pg) {
+      t.stats = pg;
+    } else if (t.hero) {
       t.stats = t.hero.stats(t.level);
     } else if (t.def) {
       const s = t.def.base();
@@ -1712,6 +1720,46 @@ export class Sim {
     while (t.shots.length < n) t.shots.push(0);
     t.cd.length = n;
     t.shots.length = n;
+  }
+
+  /** can this tower become a paragon: every path at tier 5 somewhere among the towers of its kind */
+  paragonState(t: Tower): { state: 'none' | 'need' | 'cash' | 'ok'; cost: number; degree: number; missing: number[] } {
+    const def = t.def;
+    const pd = def ? PARAGONS[def.id] : undefined;
+    if (!def || !pd || t.paragon || !t.up.includes(5)) return { state: 'none', cost: 0, degree: 0, missing: [] };
+    if (this.towers.some((o) => o.paragon && o.def === def)) return { state: 'none', cost: 0, degree: 0, missing: [] };
+    const kin = this.towers.filter((o) => o.def === def && !o.summon);
+    const missing = [0, 1, 2].filter((p) => !kin.some((o) => o.up[p] === 5));
+    const cost = priceOf(pd.cost, this.mode.costMul);
+    // the three fifth tiers are the price of entry; whatever more was spent on the kind raises the degree
+    const fifths = [0, 1, 2].map((p) => def.paths[p]!.reduce((a, u) => a + u.cost, 0)).reduce((a, b) => a + b, 0) * this.mode.costMul;
+    const spent = kin.reduce((a, o) => a + o.invested, 0);
+    const degree = paragonDegree(Math.max(0, spent - fifths - def.cost * 3 * this.mode.costMul));
+    if (missing.length) return { state: 'need', cost, degree, missing };
+    if (!this.mode.sandbox && this.cash < cost) return { state: 'cash', cost, degree, missing };
+    return { state: 'ok', cost, degree, missing };
+  }
+
+  buyParagon(t: Tower): boolean {
+    const st = this.paragonState(t);
+    if (st.state !== 'ok' || !t.def) return false;
+    if (!this.mode.sandbox) this.cash -= st.cost;
+    const kin = this.towers.filter((o) => o !== t && o.def === t.def && !o.summon);
+    for (const o of kin) {
+      t.pops += o.pops;
+      t.invested += o.invested;
+      this.addFx({ k: 'line', x: o.x, y: o.y, x2: t.x, y2: t.y, t: 0.8, max: 0.8, color: '#ffd84d', w: 6 });
+    }
+    this.towers = this.towers.filter((o) => !kin.includes(o) && !(o.owner && kin.includes(o.owner)));
+    t.invested += st.cost;
+    t.paragon = st.degree;
+    t.up = [5, 5, 5];
+    this.recompute(t);
+    this.addFx({ k: 'ring', x: t.x, y: t.y, r: 160, t: 1, max: 1, color: '#ffd84d' });
+    this.addFx({ k: 'flash', x: t.x, y: t.y, t: 0.6, max: 0.6, color: '#fff2c0' });
+    this.sounds.push('level');
+    this.stats.paragons = (this.stats.paragons ?? 0) + 1;
+    return true;
   }
 
   sellValue(t: Tower): number {
@@ -1760,7 +1808,7 @@ export class Sim {
 
   abilities(t: Tower): AbilitySpec[] {
     const out: AbilitySpec[] = [];
-    if (t.def) for (let p = 0; p < 3; p++) for (let k = 0; k < t.up[p]!; k++) {
+    if (t.def && !t.paragon) for (let p = 0; p < 3; p++) for (let k = 0; k < t.up[p]!; k++) {
       const ab = t.def.paths[p]![k]!.ability;
       if (ab) out.push(ab);
     }
@@ -1964,6 +2012,7 @@ export class Sim {
           ty: t.ty,
           cd: { ...t.abilityCd },
           pl: t.placedRound,
+          pg: t.paragon || undefined,
         })),
       savedAt: Date.now(),
     };
@@ -1997,6 +2046,7 @@ export class Sim {
       t.ty = o.ty;
       t.abilityCd = o.cd ?? {};
       t.placedRound = o.pl ?? 0;
+      t.paragon = o.pg ?? 0;
       sim.recompute(t);
       sim.towers.push(t);
     }
@@ -2033,6 +2083,7 @@ export interface SavedGame {
     ty: number | null;
     cd?: Record<string, number>;
     pl?: number;
+    pg?: number;
   }[];
   savedAt: number;
 }
