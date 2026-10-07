@@ -13,6 +13,7 @@ import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
 import { identifyDevice, sendDeviceCookie } from './devices.js';
 import { initGameSaves } from './gameSaves.js';
+import { initSecretPages, resetSecretKey } from './secret.js';
 import { initLeaderboard, startLeaderboardTimer, stopLeaderboardTimer } from './leaderboard.js';
 import { initNotifications } from './notifications.js';
 import { initPvp, startPvpTimer, stopPvpTimer } from './bank/pvp.js';
@@ -39,6 +40,7 @@ import linkPreviewRoutes from './routes/linkPreview.js';
 import messageRoutes from './routes/messages.js';
 import pushRoutes from './routes/push.js';
 import pwaRoutes from './routes/pwa.js';
+import secretRoutes from './routes/secret.js';
 import stickerRoutes from './routes/stickers.js';
 import userRoutes from './routes/users.js';
 import { resetPushCache } from './push.js';
@@ -61,6 +63,8 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   initPvp();
   initLeaderboard();
   initGameSaves();
+  initSecretPages();
+  resetSecretKey();
   importLegacyBank();
   initPremiumBonus();
 
@@ -148,6 +152,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   startPvpTimer();
   app.addHook('onClose', async () => stopPvpTimer());
   await app.register(leaderboardRoutes);
+  await app.register(secretRoutes);
   startLeaderboardTimer();
   app.addHook('onClose', async () => stopLeaderboardTimer());
 

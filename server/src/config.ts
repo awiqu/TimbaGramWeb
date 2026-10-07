@@ -20,6 +20,8 @@ export const config = {
   dataDir: path.resolve(root, process.env.DATA_DIR ?? 'data'),
   publicDir: path.resolve(root, process.env.PUBLIC_DIR ?? 'client/dist'),
   adminPassword: process.env.ADMIN_PASSWORD ?? 'admin12345',
+  /** the PIN of /secret/blooms (a tower defence game) */
+  bloomsPassword: process.env.BLOOMS_PASSWORD?.trim() || '5638',
   sessionDays: 180,
   /** contact for push services (VAPID "subject"): mailto: or https: URL */
   pushContact: process.env.PUSH_CONTACT ?? 'mailto:timbagram@example.com',
