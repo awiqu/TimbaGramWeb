@@ -41,7 +41,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   const viewRef = useRef<View>({ selected: null, ghost: null, trap: null, aiming: null, time: 0, showRanges: profile.settings.ranges });
   /** the game as it was at the start of the current round: what is saved when leaving mid-round */
   const snapshot = useRef<SavedGame | null>(null);
-  const lastStats = useRef({ pops: 0, moabPops: 0, badPops: 0, cashEarned: 0, abilities: 0, powers: 0, towersPlaced: 0, paragons: 0 });
+  const lastStats = useRef({ pops: 0, moabPops: 0, badPops: 0, cashEarned: 0, abilities: 0, powers: 0, towersPlaced: 0, paragons: 0, bosses: 0 });
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [selected, setSelected] = useState<Tower | null>(null);
   const [placing, setPlacing] = useState<string | null>(null);
@@ -116,6 +116,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
       powers: s.stats.powers - l.powers,
       towers: s.stats.towersPlaced - l.towersPlaced,
       paragons: (s.stats.paragons ?? 0) - l.paragons,
+      bosses: (s.stats.bosses ?? 0) - l.bosses,
     };
     lastStats.current = pick(s.stats);
     // the sandbox is free of charge: nothing there counts towards the totals
@@ -534,6 +535,14 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
           {s.debt > 0 && <span className="bl-pill debt">Долг ${fmt(s.debt)}</span>}
           {s.boostT > 0 && <span className="bl-pill boost">⚡ {Math.ceil(s.boostT)}</span>}
         </div>
+        {s.boss && (
+          <div className="bl-bossbar">
+            <b>👑 Блунариус · уровень {s.boss.tier}</b>
+            <span>
+              <i style={{ width: `${Math.max(0, (s.boss.b.hp / s.boss.max) * 100)}%` }} />
+            </span>
+          </div>
+        )}
         <div className="bl-hud right" onPointerDown={(e) => e.stopPropagation()}>
           <span className="bl-pill mode" style={{ background: diff.color }}>
             {s.mode.sandbox ? 'Песочница' : `${diff.name} · ${s.mode.name}`}
@@ -757,7 +766,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   );
 }
 
-const pick = (s: Sim['stats']) => ({ pops: s.pops, moabPops: s.moabPops, badPops: s.badPops, cashEarned: s.cashEarned, abilities: s.abilities, powers: s.powers, towersPlaced: s.towersPlaced, paragons: s.paragons ?? 0 });
+const pick = (s: Sim['stats']) => ({ pops: s.pops, moabPops: s.moabPops, badPops: s.badPops, cashEarned: s.cashEarned, abilities: s.abilities, powers: s.powers, towersPlaced: s.towersPlaced, paragons: s.paragons ?? 0, bosses: s.bosses ?? 0 });
 
 // ------------------------------------------------------------------ the shop
 

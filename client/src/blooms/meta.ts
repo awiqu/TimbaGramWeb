@@ -100,6 +100,7 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: 'daily7', name: 'Неделя побед', desc: 'Пройти 7 вызовов дня', icon: '🗓️', reward: 200, done: (p) => st(p, 'dailies') >= 7 },
   { id: 'knowledge', name: 'Учёная обезьяна', desc: 'Изучить 10 знаний', icon: '🧠', reward: 100, done: (p) => st(p, 'perks') >= 10 },
   { id: 'paragon', name: 'Парагон', desc: 'Создать парагона', icon: '✦', reward: 300, done: (p) => st(p, 'paragons') >= 1 },
+  { id: 'boss', name: 'Цареубийца', desc: 'Победить Блунариуса', icon: '👑', reward: 200, done: (p) => st(p, 'bosses') >= 1 },
 ];
 
 export const medalKey = (map: string, mode: string) => `${map}:${mode}`;

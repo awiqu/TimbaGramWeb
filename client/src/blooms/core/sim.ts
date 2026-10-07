@@ -1,4 +1,4 @@
-import { BLOONS, REGROW_PARENT, RED_SPEED, immuneTo, isMoab, layerHp, rbe } from './bloons';
+import { BLOONS, REGROW_PARENT, RED_SPEED, immuneTo, isBoss, isMoab, layerHp, rbe } from './bloons';
 import { A, B, P } from './build';
 import { type Track, buildTrack, distToTrack, pointInPoly, reverseTrack, segDist2, trackAt, trackPointsNear } from './geom';
 import { HEROES, heroLevel, heroXpFor, heroXpForRound } from './heroes';
@@ -242,6 +242,7 @@ export interface Stats {
   tier5: number;
   badPops: number;
   paragons?: number;
+  bosses?: number;
 }
 
 const CELL = 64;
@@ -339,6 +340,8 @@ export class Sim {
   private fxCount = 0;
   /** the invisible owner of traps from powers */
   private powerOwner: Tower | null = null;
+  /** the boss on the field, its full health and how many of its waves are left */
+  boss: { b: Bloon; max: number; tier: number; spawnT: number; skulls: number } | null = null;
 
   /** monkey knowledge in this game */
   readonly perks: Set<string>;
@@ -380,6 +383,14 @@ export class Sim {
   private beginSpawner(round: number) {
     const groups = roundGroups(round);
     this.spawners.push({ groups, idx: groups.map(() => 0), t: 0, round });
+    const bossAt = this.mode.boss?.indexOf(round) ?? -1;
+    if (bossAt >= 0) {
+      const tier = bossAt + 1;
+      const max = Math.round(20000 * tier * tier * this.moabMul);
+      const b = this.addBloon('boss', max, false, false, false, 'boss', 0, 0, this.nextId++);
+      this.boss = { b, max, tier, spawnT: 4, skulls: 3 };
+      this.sounds.push('leakBig');
+    }
     this.events.push({ k: 'roundStart', round });
     this.sounds.push('round');
     // farms drop their bananas through the round
@@ -547,7 +558,33 @@ export class Sim {
     this.checkRoundEnd();
   }
 
+  /** the boss keeps letting bloons out, and a whole wave at each quarter of its health */
+  private bossStep(dt: number) {
+    const bs = this.boss;
+    if (!bs) return;
+    if (bs.b.dead) {
+      this.boss = null;
+      return;
+    }
+    const b = bs.b;
+    const kids: BloonKind[] = bs.tier === 1 ? ['ceramic', 'ceramic', 'rainbow', 'ceramic'] : ['moab', 'ceramic', 'ceramic', 'moab', 'ceramic'];
+    bs.spawnT -= dt;
+    if (bs.spawnT <= 0) {
+      bs.spawnT = bs.tier === 1 ? 4 : 3;
+      kids.forEach((k, i) => this.addBloon(k, layerHp(k, false, this.moabMul), false, false, false, k, b.path, b.d - 30 - i * 14, this.nextId++));
+    }
+    // skulls: at 75%, 50% and 25% of its health a big wave pours out
+    while (bs.skulls > 0 && b.hp <= (bs.max * bs.skulls) / 4) {
+      bs.skulls--;
+      const wave: BloonKind[] = bs.tier === 1 ? ['moab', 'moab', ...Array<BloonKind>(10).fill('ceramic')] : ['bfb', 'bfb', 'moab', 'moab', 'moab', 'moab', ...Array<BloonKind>(8).fill('ceramic')];
+      wave.forEach((k, i) => this.addBloon(k, layerHp(k, false, this.moabMul), i % 3 === 0, false, false, k, b.path, b.d - 20 - i * 12, this.nextId++));
+      this.addFx({ k: 'ring', x: b.x, y: b.y, r: 120, t: 0.8, max: 0.8, color: '#b07aff' });
+      this.sounds.push('bigboom');
+    }
+  }
+
   private moveBloons(dt: number) {
+    this.bossStep(dt);
     for (const b of this.bloons) {
       if (b.dead) continue;
       if (b.hitT > 0) b.hitT -= dt;
@@ -1276,7 +1313,7 @@ export class Sim {
       if (b.fort && bo.fort) dmg += bo.fort;
       if (b.camo && bo.camo) dmg += bo.camo;
       if (b.kind === 'lead' && bo.lead) dmg += bo.lead;
-      if (b.kind === 'bad' && bo.boss) dmg += bo.boss;
+      if (isBoss(b.kind) && bo.boss) dmg += bo.boss;
       if ((b.stunT > 0 || b.frozenT > 0) && bo.stunned) dmg += bo.stunned;
     }
     if (b.moab) dmg += h.moabAdd;
@@ -1290,7 +1327,7 @@ export class Sim {
   }
 
   private applyFx(b: Bloon, fx: Effects, owner: Tower | null) {
-    const boss = b.kind === 'bad';
+    const boss = isBoss(b.kind);
     if (fx.slow && (!b.moab || fx.slow.moab) && !boss) {
       if (b.slowT <= 0 || fx.slow.factor <= b.slowF) b.slowF = fx.slow.factor;
       b.slowT = Math.max(b.slowT, fx.slow.dur);
@@ -1391,6 +1428,11 @@ export class Sim {
     const moab = isMoab(kind);
     if (moab) this.stats.moabPops++;
     if (kind === 'bad') this.stats.badPops++;
+    if (kind === 'boss') {
+      this.stats.bosses = (this.stats.bosses ?? 0) + 1;
+      this.addFx({ k: 'flash', x, y, t: 0.8, max: 0.8, color: '#e0c0ff' });
+      this.sounds.push('win');
+    }
     const who = owner ? this.credit(owner) : null;
     if (who) who.pops++;
     if (!this.mode.noIncome && !this.mode.sandbox) {
@@ -1868,7 +1910,7 @@ export class Sim {
         break;
       case 'hook': {
         const max = BLOONS[fx.max].rank;
-        const pool = this.bloons.filter((b) => !b.dead && b.moab && BLOONS[b.kind].rank <= max && b.kind !== 'bad').sort((a, b) => BLOONS[b.kind].rank - BLOONS[a.kind].rank);
+        const pool = this.bloons.filter((b) => !b.dead && b.moab && BLOONS[b.kind].rank <= max && !isBoss(b.kind)).sort((a, b) => BLOONS[b.kind].rank - BLOONS[a.kind].rank);
         for (const b of pool.slice(0, fx.count)) {
           this.addFx({ k: 'hook', x: t.x, y: t.y, x2: b.x, y2: b.y, t: 0.6, max: 0.6 });
           this.damage(b, 1e12, 'normal', true, t, 0, null);
@@ -1953,7 +1995,7 @@ export class Sim {
         break;
       }
       case 'freeze':
-        for (const b of this.bloons) if (!b.dead && b.kind !== 'bad') b.frozenT = Math.max(b.frozenT, b.moab ? 3 : 6);
+        for (const b of this.bloons) if (!b.dead && !isBoss(b.kind)) b.frozenT = Math.max(b.frozenT, b.moab ? 3 : 6);
         this.addFx({ k: 'flash', x: WORLD_W / 2, y: WORLD_H / 2, t: 0.7, max: 0.7, color: '#bfeaff' });
         break;
       case 'lives':

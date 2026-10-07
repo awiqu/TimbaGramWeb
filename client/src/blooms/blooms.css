@@ -1982,3 +1982,105 @@ html.blooms-page #root {
 .bl-paragon.have {
   background: linear-gradient(140deg, rgba(255, 216, 77, 0.45), rgba(255, 140, 0, 0.2));
 }
+
+.bl-props {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 900px;
+  margin: 0 auto 14px;
+  padding: 0 16px;
+}
+.bl-props span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(10, 30, 60, 0.35);
+}
+.bl-props img {
+  width: 36px;
+  height: 36px;
+}
+.bl-bloons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+  padding: 0 16px;
+}
+.bl-bloon-card {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--bl-panel);
+  border: 2px solid var(--bl-line);
+}
+.bl-bloon-card > img {
+  width: 64px;
+  height: 64px;
+  flex: none;
+}
+.bl-bloon-card > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bl-bloon-card b {
+  font-size: 18px;
+}
+.bl-bloon-card small {
+  font-size: 13px;
+  opacity: 0.85;
+}
+.bl-immune {
+  color: #ffd0a0;
+}
+.bl-children {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+}
+.bl-children img {
+  width: 24px;
+  height: 24px;
+}
+
+.bl-mode.boss {
+  border-color: #b07aff;
+  background: linear-gradient(140deg, #4a2a7a, var(--bl-panel));
+}
+.bl-bossbar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  width: min(420px, 60%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  pointer-events: none;
+}
+.bl-bossbar b {
+  font-size: 15px;
+  text-shadow: 0 2px 2px rgba(0, 0, 0, 0.6);
+}
+.bl-bossbar span {
+  width: 100%;
+  height: 14px;
+  border-radius: 7px;
+  border: 2px solid #fff;
+  background: rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.bl-bossbar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #b07aff, #ff5fa8);
+  transition: width 0.2s;
+}

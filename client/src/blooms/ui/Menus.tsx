@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { setMusic, setSound } from '../audio';
+import { BLOONS, BLOON_ORDER, RED_SPEED, rbe } from '../core/bloons';
 import { HEROES, heroXpFor } from '../core/heroes';
 import { MAPS, TIER_NAMES } from '../core/maps';
 import { BRANCHES, PERKS } from '../core/knowledge';
-import { DIFFICULTIES, MODES, SANDBOX, dailyMode, today } from '../core/modes';
+import { BOSS_MODE, DIFFICULTIES, MODES, SANDBOX, dailyMode, today } from '../core/modes';
 import { TOWERS } from '../core/towers';
 import type { MapDef } from '../core/types';
 import { ACHIEVEMENTS, POWERS, playerLevel, xpForLevel } from '../meta';
@@ -23,6 +24,7 @@ export type Screen =
   | { k: 'stats' }
   | { k: 'settings' }
   | { k: 'knowledge' }
+  | { k: 'bloons' }
   | { k: 'game'; map: string; mode: string; resume: boolean };
 
 type Go = (s: Screen) => void;
@@ -117,6 +119,9 @@ export function Home({ go }: { go: Go }) {
           <Btn kind="grey" onClick={() => go({ k: 'stats' })}>
             📊 Статистика
           </Btn>
+          <Btn kind="yellow" onClick={() => go({ k: 'bloons' })}>
+            📖 Шарики
+          </Btn>
           <Btn kind="grey" onClick={() => go({ k: 'settings' })}>
             ⚙️ Настройки
           </Btn>
@@ -171,6 +176,64 @@ function DailyModal({ go, onClose }: { go: Go; onClose: () => void }) {
       </div>
       <p className="bl-note">Новый вызов каждый день в полночь.</p>
     </Modal>
+  );
+}
+
+const IMMUNE: Record<string, string> = {
+  sharp: 'острое',
+  explosion: 'взрывы',
+  cold: 'холод',
+  energy: 'энергию',
+  fire: 'огонь',
+  magic: 'магию',
+  plasma: 'плазму',
+};
+
+/** what every bloon is made of: layers, speed, immunities, what is inside */
+export function Bloonopedia({ go }: { go: Go }) {
+  return (
+    <div className="bl-screen">
+      <TopBar title="Шарики" onBack={() => go({ k: 'home' })} />
+      <div className="bl-props">
+        <span>
+          <img src={bloonIcon('green', true, false, false, 36)} alt="" draggable={false} />
+          <b>Камуфляж</b> — его видят не все обезьяны: нужны ниндзя, улучшения «зрения» или радар деревни
+        </span>
+        <span>
+          <img src={bloonIcon('pink', false, true, false, 36)} alt="" draggable={false} />
+          <b>Рост</b> — каждые 3 секунды вырастает на слой обратно
+        </span>
+        <span>
+          <img src={bloonIcon('ceramic', false, false, true, 36)} alt="" draggable={false} />
+          <b>Броня</b> — свинцовые, керамика и дирижабли вдвое прочнее
+        </span>
+      </div>
+      <div className="bl-bloons">
+        {[...BLOON_ORDER, 'boss' as const].map((k) => {
+          const d = BLOONS[k];
+          return (
+            <div key={k} className="bl-bloon-card">
+              <img src={bloonIcon(k, false, false, false, 64)} alt="" draggable={false} />
+              <div>
+                <b>{d.name}</b>
+                <small>
+                  Прочность {d.hp} · Скорость ×{d.speed} ({Math.round(RED_SPEED * d.speed)} в с) · Жизней при утечке: {fmt(rbe(k, false, 1))}
+                </small>
+                {d.immune.length > 0 && <small className="bl-immune">Не боится: {d.immune.map((i) => IMMUNE[i]).join(', ')}</small>}
+                {d.children.length > 0 && (
+                  <span className="bl-children">
+                    Внутри:
+                    {d.children.map((c, i) => (
+                      <img key={i} src={bloonIcon(c, false, false, false, 24)} alt={BLOONS[c].name} title={BLOONS[c].name} draggable={false} />
+                    ))}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -321,6 +384,14 @@ export function ModeSelect({ map, go }: { map: string; go: Go }) {
               </div>
             );
           })}
+          <button className={`bl-mode boss${p.medals[`${map}:boss`] ? ' won' : ''}`} onClick={() => start(BOSS_MODE.id)}>
+            <b>
+              {p.medals[`${map}:boss`] ? '🏅 ' : '👹 '}
+              {BOSS_MODE.name}
+            </b>
+            <small>{BOSS_MODE.desc}</small>
+            <i>🐵 {BOSS_MODE.reward}</i>
+          </button>
           <button className="bl-mode sandbox" onClick={() => start(SANDBOX.id)}>
             <b>🏖️ {SANDBOX.name}</b>
             <small>{SANDBOX.desc}</small>

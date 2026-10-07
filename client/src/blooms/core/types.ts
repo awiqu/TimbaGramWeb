@@ -27,7 +27,9 @@ export type BloonKind =
   | 'bfb'
   | 'zomg'
   | 'ddt'
-  | 'bad';
+  | 'bad'
+  /** the boss of the boss mode */
+  | 'boss';
 
 /** what a hit does besides damage */
 export interface Effects {
@@ -395,6 +397,8 @@ export interface ModeDef {
   towers?: string[];
   /** the map of a daily challenge */
   map?: string;
+  /** a boss comes in these rounds, each time stronger */
+  boss?: number[];
   /** ceramic and blimps come fortified, lead too */
   fortified?: boolean;
   /** monkey money for winning */

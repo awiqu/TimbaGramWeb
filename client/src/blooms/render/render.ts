@@ -413,7 +413,7 @@ export class Renderer {
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.rotate(b.a);
-      const max = (BLOONS[b.kind].hp * (b.fort ? 2 : 1)) as number;
+      const max = b.kind === 'boss' && sim.boss ? sim.boss.max : ((BLOONS[b.kind].hp * (b.fort ? 2 : 1)) as number);
       const sp = this.blimpSprites.get(b.kind, Math.min(1, b.hp / max), b.fort, b.camo);
       ctx.drawImage(sp.c, -b.r * 1.7, -sp.h / 2, sp.w, sp.h);
       propeller(ctx, b.kind, t);

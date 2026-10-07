@@ -280,8 +280,23 @@ export function paintBlimp(ctx: CanvasRenderingContext2D, kind: BloonKind, frac:
   ctx.beginPath();
   ctx.ellipse(L * 0.1, -H * 0.55, L * 0.55, H * 0.14, 0, 0, Math.PI * 2);
   ctx.fill();
+  if (kind === 'boss') {
+    // gold bands and a crown
+    ctx.fillStyle = '#ffd84d';
+    ctx.fillRect(-L * 0.6, -H * 0.08, L * 1.2, H * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(L * 0.05, -H * 0.55);
+    for (let i = 0; i <= 4; i++) ctx.lineTo(L * 0.05 + i * L * 0.1, i % 2 ? -H * 0.75 : -H * 1.05);
+    ctx.lineTo(L * 0.45, -H * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#e8352e';
+    ctx.beginPath();
+    ctx.arc(L * 0.25, -H * 0.72, H * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+  }
   if (kind === 'bad') {
-    // the boss gets a skull
+    // the B.A.D. gets a skull
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.beginPath();
     ctx.arc(L * 0.35, 0, H * 0.3, 0, Math.PI * 2);

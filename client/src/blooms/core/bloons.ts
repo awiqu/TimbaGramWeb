@@ -51,7 +51,11 @@ export const BLOONS: Record<BloonKind, BloonDef> = {
   zomg: D('zomg', 'З.О.М.Г.', 4000, 0.18, ['bfb', 'bfb', 'bfb', 'bfb'], '#3cbf4a', 40, 12, [], true),
   ddt: D('ddt', 'Д.Д.Т.', 400, 2.64, ['ceramic', 'ceramic', 'ceramic', 'ceramic'], '#3a3f48', 26, 11, ['sharp', 'explosion', 'cold'], true),
   bad: D('bad', 'Б.А.Д.', 20000, 0.18, ['zomg', 'zomg', 'ddt', 'ddt', 'ddt'], '#7b2fbe', 48, 13, [], true),
+  boss: D('boss', 'Блунариус', 20000, 0.14, [], '#5a2a8a', 58, 14, [], true),
 };
+
+/** bosses ignore stuns, freezing, glue, knockback and hooks, as the B.A.D. does */
+export const isBoss = (k: BloonKind) => k === 'bad' || k === 'boss';
 
 export const BLOON_ORDER: BloonKind[] = ['red', 'blue', 'green', 'yellow', 'pink', 'black', 'white', 'purple', 'zebra', 'lead', 'rainbow', 'ceramic', 'moab', 'bfb', 'zomg', 'ddt', 'bad'];
 

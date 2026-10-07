@@ -32,6 +32,20 @@ export const MODES: ModeDef[] = [
   },
 ];
 
+export const BOSS_MODE: ModeDef = {
+  id: 'boss',
+  name: 'Битва с боссом',
+  desc: 'Блунариус приходит в 40 раунде и возвращается сильнее в 60. По пути он выпускает шарики',
+  difficulty: 'medium',
+  startRound: 1,
+  endRound: 60,
+  cash: 750,
+  lives: 150,
+  costMul: 1,
+  boss: [40, 60],
+  reward: 400,
+};
+
 export const SANDBOX: ModeDef = {
   id: 'sandbox',
   name: 'Песочница',
@@ -47,7 +61,7 @@ export const SANDBOX: ModeDef = {
 };
 
 export const modeById = (id: string): ModeDef =>
-  id === 'sandbox' ? SANDBOX : id.startsWith('daily:') ? dailyMode(id.slice(6)) : (MODES.find((m) => m.id === id) ?? MODES[0]!);
+  id === 'sandbox' ? SANDBOX : id === 'boss' ? BOSS_MODE : id.startsWith('daily:') ? dailyMode(id.slice(6)) : (MODES.find((m) => m.id === id) ?? MODES[0]!);
 
 const ALL_TOWERS = ['dart', 'boomerang', 'bomb', 'tack', 'ice', 'glue', 'sniper', 'sub', 'boat', 'ace', 'heli', 'mortar', 'dartling', 'wizard', 'super', 'ninja', 'alch', 'druid', 'farm', 'spike', 'village', 'engineer'];
 const daily = new Map<string, ModeDef>();
