@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { setMusic, setSound, unlockAudio } from './audio';
-import { checkAchievements, getProfile, initProfile, useProfile } from './profile';
+import { checkAchievements, initProfile, useProfile } from './profile';
 import { Toasts, toast } from './ui/common';
 import { GameScreen } from './ui/Game';
-import { Achievements, Heroes, Home, MapSelect, ModeSelect, type Screen, SettingsScreen, Shop, Stats } from './ui/Menus';
+import { Achievements, Heroes, Home, Knowledge, MapSelect, ModeSelect, type Screen, SettingsScreen, Shop, Stats } from './ui/Menus';
 
 let started = false;
 
@@ -48,8 +48,9 @@ export default function App({ save }: { save: unknown }) {
       {screen.k === 'ach' && <Achievements go={setScreen} />}
       {screen.k === 'stats' && <Stats go={setScreen} />}
       {screen.k === 'settings' && <SettingsScreen go={setScreen} />}
+      {screen.k === 'knowledge' && <Knowledge go={setScreen} />}
       {screen.k === 'game' && (
-        <GameScreen key={`${screen.map}:${screen.mode}:${screen.resume}`} map={screen.map} mode={screen.mode} resume={screen.resume} onExit={() => setScreen(getProfile() ? { k: 'maps' } : { k: 'home' })} />
+        <GameScreen key={`${screen.map}:${screen.mode}:${screen.resume}`} map={screen.map} mode={screen.mode} resume={screen.resume} onExit={() => setScreen(screen.mode.startsWith('daily:') || screen.mode === 'sandbox' ? { k: 'home' } : { k: 'maps' })} />
       )}
       <Toasts />
     </div>

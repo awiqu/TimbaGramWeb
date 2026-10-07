@@ -1,3 +1,5 @@
+import { seeded } from './geom';
+import { MAPS } from './maps';
 import type { Difficulty, ModeDef } from './types';
 
 /** Difficulties and their modes, as in the original: each finished one gives a medal on the map. */
@@ -44,7 +46,62 @@ export const SANDBOX: ModeDef = {
   reward: 0,
 };
 
-export const modeById = (id: string): ModeDef => (id === 'sandbox' ? SANDBOX : (MODES.find((m) => m.id === id) ?? MODES[0]!));
+export const modeById = (id: string): ModeDef =>
+  id === 'sandbox' ? SANDBOX : id.startsWith('daily:') ? dailyMode(id.slice(6)) : (MODES.find((m) => m.id === id) ?? MODES[0]!);
+
+const ALL_TOWERS = ['dart', 'boomerang', 'bomb', 'tack', 'ice', 'glue', 'sniper', 'sub', 'boat', 'ace', 'heli', 'mortar', 'dartling', 'wizard', 'super', 'ninja', 'alch', 'druid', 'farm', 'spike', 'village', 'engineer'];
+const daily = new Map<string, ModeDef>();
+
+/** today's date as the challenge knows it (the player's own time zone) */
+export function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * The challenge of a day: the same for everybody on that date. A map, a stretch of rounds, a handful
+ * of towers (always something for lead and for camo) and maybe a twist.
+ */
+export function dailyMode(date: string): ModeDef {
+  const hit = daily.get(date);
+  if (hit) return hit;
+  let seed = 0;
+  for (const ch of date) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  const r = seeded(seed || 1);
+  const pick = <T,>(a: readonly T[]): T => a[Math.floor(r() * a.length)]!;
+  const difficulty = pick(['easy', 'medium', 'medium', 'hard'] as const);
+  const map = pick(MAPS.filter((m) => m.water.length || m.tier !== 'expert' || difficulty !== 'hard')).id;
+  const startRound = pick([1, 5, 10, 15, 20, 25, 30]);
+  const endRound = Math.min(100, startRound + 15 + Math.floor(r() * 16));
+  const cash = Math.round((650 + startRound * startRound * 9 + startRound * 100) / 50) * 50;
+  const towers = new Set<string>();
+  towers.add(pick(['bomb', 'mortar', 'wizard', 'alch']));
+  towers.add(pick(['ninja', 'sniper', 'dart', 'wizard']));
+  while (towers.size < 6 + Math.floor(r() * 4)) towers.add(pick(ALL_TOWERS));
+  const twist = pick(['', '', 'fortified', 'moabHp', 'fast', 'halfcash'] as const);
+  const lives = difficulty === 'easy' ? 200 : difficulty === 'medium' ? 150 : 100;
+  const names: Record<string, string> = { '': '', fortified: ' · укреплённые', moabHp: ' · прочные дирижабли', fast: ' · быстрые шарики', halfcash: ' · меньше денег' };
+  const mode: ModeDef = {
+    id: `daily:${date}`,
+    name: 'Вызов дня',
+    desc: `Раунды ${startRound}–${endRound}, $${cash.toLocaleString('ru-RU')}${names[twist]}`,
+    difficulty,
+    startRound,
+    endRound,
+    cash,
+    lives,
+    costMul: difficulty === 'easy' ? 0.85 : difficulty === 'medium' ? 1 : 1.08,
+    towers: [...towers],
+    map,
+    fortified: twist === 'fortified' || undefined,
+    moabHp: twist === 'moabHp' ? 1.5 : undefined,
+    bloonSpeed: twist === 'fast' ? 1.15 : undefined,
+    cashMul: twist === 'halfcash' ? 0.7 : undefined,
+    reward: difficulty === 'hard' ? 250 : difficulty === 'medium' ? 180 : 130,
+  };
+  daily.set(date, mode);
+  return mode;
+}
 
 export const DIFFICULTIES: { id: Difficulty; name: string; color: string }[] = [
   { id: 'easy', name: 'Лёгкий', color: '#4cbf2a' },

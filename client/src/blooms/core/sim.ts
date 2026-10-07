@@ -2,6 +2,7 @@ import { BLOONS, REGROW_PARENT, RED_SPEED, immuneTo, isMoab, layerHp, rbe } from
 import { A, B, P } from './build';
 import { type Track, buildTrack, distToTrack, pointInPoly, reverseTrack, segDist2, trackAt, trackPointsNear } from './geom';
 import { HEROES, heroLevel, heroXpFor, heroXpForRound } from './heroes';
+import { perkCostMul, perkStats } from './knowledge';
 import { mapById } from './maps';
 import { modeById, popCash, priceOf, roundBonus } from './modes';
 import { type Group, freeplayHp, freeplaySpeed, roundGroups, roundLength } from './rounds';
@@ -335,15 +336,19 @@ export class Sim {
   /** the invisible owner of traps from powers */
   private powerOwner: Tower | null = null;
 
-  constructor(mapId: string, modeId: string, heroId: string | null) {
+  /** monkey knowledge in this game */
+  readonly perks: Set<string>;
+
+  constructor(mapId: string, modeId: string, heroId: string | null, perks: string[] = []) {
     this.map = mapById(mapId);
     this.mode = modeById(modeId);
     this.heroId = heroId;
+    this.perks = new Set(this.mode.chimps || this.mode.sandbox ? [] : perks);
     const raw = this.map.paths.map((p) => buildTrack(p));
     this.tracks = this.mode.reverse ? raw.map(reverseTrack) : raw;
     this.width = this.map.width ?? 42;
-    this.cash = this.mode.cash;
-    this.lives = this.mode.lives;
+    this.cash = this.mode.cash + (this.perks.has('cash1') ? 100 : 0) + (this.perks.has('cash2') ? 200 : 0);
+    this.lives = this.mode.lives + (this.perks.has('lives') && this.mode.lives > 1 ? 10 : 0);
     this.livesAtStart = this.lives;
     this.round = this.mode.startRound;
     this.prepareRound();
@@ -467,7 +472,7 @@ export class Sim {
 
   private finishRound() {
     const done = this.round;
-    const bonus = this.mode.noIncome || this.mode.chimps || this.mode.sandbox ? 0 : Math.round(roundBonus(done) * (this.mode.cashMul ?? 1));
+    const bonus = this.mode.noIncome || this.mode.chimps || this.mode.sandbox ? 0 : Math.round(roundBonus(done) * (this.mode.cashMul ?? 1) * (this.perks.has('income') ? 1.1 : 1));
     if (bonus) this.earn(bonus);
     for (const t of this.towers) {
       const inc = t.stats.income;
@@ -485,7 +490,7 @@ export class Sim {
       if (t.stats.livesPerRound) this.lives += t.stats.livesPerRound;
       if (t.hero) {
         const before = t.level;
-        t.xp += heroXpForRound(done);
+        t.xp += heroXpForRound(done) * (this.perks.has('heroXp') ? 1.25 : 1);
         t.level = heroLevel(t.xp);
         if (t.level !== before) {
           t.stats = t.hero.stats(t.level);
@@ -1459,7 +1464,7 @@ export class Sim {
     if (this.mode.noIncome || this.mode.chimps) return;
     const ang = Math.random() * Math.PI * 2;
     const r = 20 + Math.random() * 40;
-    const value = inc.value * (this.mode.cashMul ?? 1);
+    const value = inc.value * (this.mode.cashMul ?? 1) * (this.perks.has('farm') ? 1.1 : 1);
     this.bananas.push({
       x: Math.max(10, Math.min(WORLD_W - 10, t.x + Math.cos(ang) * r)),
       y: Math.max(10, Math.min(WORLD_H - 10, t.y + Math.sin(ang) * r)),
@@ -1557,6 +1562,7 @@ export class Sim {
   }
 
   allowed(def: TowerDef): boolean {
+    if (this.mode.towers && !this.mode.towers.includes(def.id)) return false;
     return !this.mode.cats || this.mode.cats.includes(def.cat);
   }
 
@@ -1572,7 +1578,7 @@ export class Sim {
 
   towerCost(def: TowerDef, x?: number, y?: number): number {
     const disc = x !== undefined && y !== undefined ? this.discountAt(x, y) : 0;
-    return priceOf(def.cost * (1 - disc), this.mode.costMul);
+    return priceOf(def.cost * (1 - disc) * perkCostMul(this.perks, def.cat), this.mode.costMul);
   }
 
   heroCost(h: HeroDef): number {
@@ -1634,6 +1640,11 @@ export class Sim {
       const cost = this.heroCost(h);
       if ((!this.mode.sandbox && this.cash < cost) || !this.freeSpot(x, y, h.size, false)) return null;
       const t = this.makeTower(null, h, x, y, h.stats(1));
+      if (this.perks.has('heroStart')) {
+        t.xp = heroXpFor(3);
+        t.level = heroLevel(t.xp);
+        this.recompute(t);
+      }
       t.invested = cost;
       if (!this.mode.sandbox) this.cash -= cost;
       this.towers.push(t);
@@ -1645,6 +1656,7 @@ export class Sim {
     const cost = this.towerCost(def, x, y);
     if ((!this.mode.sandbox && this.cash < cost) || !this.freeSpot(x, y, def.size, !!def.water)) return null;
     const t = this.makeTower(def, null, x, y, def.base());
+    this.recompute(t);
     t.invested = cost;
     if (!this.mode.sandbox) this.cash -= cost;
     this.towers.push(t);
@@ -1665,7 +1677,7 @@ export class Sim {
     if (tier + 1 >= 3 && others.some((v) => v >= 3)) return { state: 'locked', cost: 0, tier };
     const u = def.paths[path]![tier]!;
     const disc = tier < 3 ? this.discountAt(t.x, t.y) : 0;
-    const cost = priceOf(u.cost * (1 - disc), this.mode.costMul);
+    const cost = priceOf(u.cost * (1 - disc) * perkCostMul(this.perks, def.cat), this.mode.costMul);
     if (!this.mode.sandbox && this.cash < cost) return { state: 'cash', cost, tier };
     return { state: 'ok', cost, tier };
   }
@@ -1688,6 +1700,7 @@ export class Sim {
     } else if (t.def) {
       const s = t.def.base();
       for (let p = 0; p < 3; p++) for (let k = 0; k < t.up[p]!; k++) t.def.paths[p]![k]!.apply(s);
+      perkStats(this.perks, t.def.id, s);
       t.stats = s;
     }
     this.syncCd(t);
@@ -1757,7 +1770,7 @@ export class Sim {
 
   useAbility(t: Tower, ab: AbilitySpec): boolean {
     if ((t.abilityCd[ab.id] ?? 0) > 0) return false;
-    t.abilityCd[ab.id] = ab.cooldown * (t.stats.cooldownMul ?? 1);
+    t.abilityCd[ab.id] = ab.cooldown * (t.stats.cooldownMul ?? 1) * (this.perks.has('abilities') ? 0.9 : 1);
     this.stats.abilities++;
     for (const fx of ab.fx) this.abilityFx(t, fx);
     this.sounds.push('ability');
@@ -1956,8 +1969,8 @@ export class Sim {
     };
   }
 
-  static restore(s: SavedGame): Sim {
-    const sim = new Sim(s.map, s.mode, s.hero);
+  static restore(s: SavedGame, perks: string[] = []): Sim {
+    const sim = new Sim(s.map, s.mode, s.hero, perks);
     sim.round = s.round;
     sim.cash = s.cash;
     sim.lives = s.lives;

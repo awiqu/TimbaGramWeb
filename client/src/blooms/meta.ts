@@ -96,6 +96,9 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: 'lvl30', name: 'Ветеран', desc: 'Достичь 30 уровня', icon: '🎗️', reward: 200, done: (p) => p.level >= 30 },
   { id: 'sandbox', name: 'Песочница', desc: 'Поиграть в песочнице', icon: '🏖️', reward: 10, done: (p) => st(p, 'sandbox') >= 1 },
   { id: 'powers', name: 'Сила денег', desc: 'Использовать 10 усилений', icon: '🔮', reward: 30, done: (p) => st(p, 'powers') >= 10 },
+  { id: 'daily1', name: 'Вызов принят', desc: 'Пройти вызов дня', icon: '📅', reward: 50, done: (p) => st(p, 'dailies') >= 1 },
+  { id: 'daily7', name: 'Неделя побед', desc: 'Пройти 7 вызовов дня', icon: '🗓️', reward: 200, done: (p) => st(p, 'dailies') >= 7 },
+  { id: 'knowledge', name: 'Учёная обезьяна', desc: 'Изучить 10 знаний', icon: '🧠', reward: 100, done: (p) => st(p, 'perks') >= 10 },
 ];
 
 export const medalKey = (map: string, mode: string) => `${map}:${mode}`;

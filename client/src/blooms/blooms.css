@@ -48,6 +48,10 @@ html.blooms-page #root {
   cursor: pointer;
   color: inherit;
 }
+/* the messenger fades every disabled button; here each kind of button decides for itself */
+:where(.bl-root, .bl-gate) button:disabled {
+  opacity: 1;
+}
 .bl-root img {
   -webkit-user-drag: none;
   user-select: none;
@@ -418,7 +422,7 @@ html.blooms-page #root {
 }
 .bl-home-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(150px, 210px));
+  grid-template-columns: repeat(4, minmax(150px, 200px));
   gap: 14px;
   margin-top: 6px;
 }
@@ -1749,6 +1753,11 @@ html.blooms-page #root {
   }
 }
 
+@media (max-width: 900px) {
+  .bl-home-grid {
+    grid-template-columns: repeat(2, minmax(150px, 220px));
+  }
+}
 @media (max-width: 700px) {
   .bl-home-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -1768,4 +1777,127 @@ html.blooms-page #root {
   .bl-mode:hover:not(:disabled) {
     filter: brightness(1.08);
   }
+}
+
+/* ---------------------------------------------------------------- knowledge, daily challenge */
+
+.bl-badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: #e8452e;
+  font-style: normal;
+  font-size: 13px;
+  display: inline-grid;
+  place-items: center;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+.bl-knowledge {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  padding: 0 16px;
+}
+.bl-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 20px;
+  background: rgba(10, 30, 60, 0.35);
+}
+.bl-branch > b {
+  font-size: 20px;
+  font-weight: 900;
+  margin: 0 4px 2px;
+}
+.bl-perk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: var(--bl-panel);
+  text-align: left;
+}
+.bl-perk > span:first-child {
+  font-size: 26px;
+}
+.bl-perk > span:nth-child(2) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.bl-perk small {
+  opacity: 0.8;
+  font-size: 13px;
+}
+.bl-perk i {
+  font-style: normal;
+  font-weight: 900;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #ffd84d;
+  color: #3a2414;
+}
+.bl-perk.have {
+  background: linear-gradient(120deg, #3a8a3a, var(--bl-panel));
+  border-color: #7fe05f;
+}
+.bl-perk.have i {
+  background: #7fe05f;
+}
+.bl-perk.locked {
+  opacity: 0.55;
+}
+.bl-perk:disabled {
+  cursor: default;
+}
+.bl-perk:disabled:not(.have):not(.locked) {
+  opacity: 0.75;
+}
+.bl-daily {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.bl-daily img {
+  width: 46%;
+  border-radius: 14px;
+  border: 3px solid #fff;
+}
+.bl-daily b {
+  font-size: 22px;
+  display: block;
+  margin-bottom: 6px;
+}
+.bl-daily p {
+  margin: 4px 0;
+}
+.bl-daily-diff {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 10px;
+  font-weight: 900;
+}
+.bl-daily-reward {
+  font-weight: 900;
+  color: #ffe9a8;
+}
+.bl-daily-towers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+.bl-daily-towers img {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.2);
 }

@@ -36,6 +36,10 @@ export interface Profile {
   settingsAt: number;
   saves: Record<string, SaveSlot>;
   tutorial: number;
+  /** monkey knowledge: perks learned */
+  knowledge: Record<string, number>;
+  /** daily challenges won, by date */
+  daily: Record<string, number>;
 }
 
 const KEY = 'blooms:profile';
@@ -57,6 +61,8 @@ export const fresh = (): Profile => ({
   settingsAt: 0,
   saves: {},
   tutorial: 0,
+  knowledge: {},
+  daily: {},
 });
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -94,6 +100,8 @@ export function sanitize(raw: unknown): Profile {
     settingsAt: num(r.settingsAt),
     saves,
     tutorial: num(r.tutorial),
+    knowledge: rec(r.knowledge),
+    daily: rec(r.daily),
   };
 }
 
@@ -124,6 +132,8 @@ export function merge(a: Profile, b: Profile): Profile {
     settingsAt: newer.settingsAt,
     saves,
     tutorial: Math.max(a.tutorial, b.tutorial),
+    knowledge: maxRec(a.knowledge, b.knowledge),
+    daily: maxRec(a.daily, b.daily),
   };
 }
 
@@ -203,6 +213,12 @@ export function useProfile(): Profile {
 }
 
 export const mm = (p: Profile) => Math.max(0, Math.floor(p.mmEarned - p.mmSpent));
+
+/** a point of knowledge for every level after the first */
+export const perkPoints = (p: Profile) => Math.max(0, playerLevel(p.xp) - 1 - Object.keys(p.knowledge).length);
+
+/** where a game is kept: one slot per map, one more for the daily challenge */
+export const slotOf = (map: string, mode: string) => (mode.startsWith('daily:') ? 'daily' : map);
 export const powerCount = (p: Profile, id: string) => Math.max(0, (p.powersBought[id] ?? 0) - (p.powersUsed[id] ?? 0));
 
 export function changeSettings(fn: (s: Settings) => void) {

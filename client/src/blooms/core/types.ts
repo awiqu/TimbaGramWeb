@@ -391,6 +391,10 @@ export interface ModeDef {
   bloonSpeed?: number;
   /** all towers and upgrades, unlimited cash, bloons on demand */
   sandbox?: boolean;
+  /** only these towers (daily challenges) */
+  towers?: string[];
+  /** the map of a daily challenge */
+  map?: string;
   /** ceramic and blimps come fortified, lead too */
   fortified?: boolean;
   /** monkey money for winning */

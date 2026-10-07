@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { setMusic, setSound } from '../audio';
 import { HEROES, heroXpFor } from '../core/heroes';
 import { MAPS, TIER_NAMES } from '../core/maps';
-import { DIFFICULTIES, MODES, SANDBOX } from '../core/modes';
+import { BRANCHES, PERKS } from '../core/knowledge';
+import { DIFFICULTIES, MODES, SANDBOX, dailyMode, today } from '../core/modes';
 import { TOWERS } from '../core/towers';
 import type { MapDef } from '../core/types';
 import { ACHIEVEMENTS, POWERS, playerLevel, xpForLevel } from '../meta';
-import { changeSettings, fresh, liveSave, mm, powerCount, update, useProfile } from '../profile';
+import { changeSettings, fresh, liveSave, mm, perkPoints, powerCount, update, useProfile } from '../profile';
 import { bloonIcon } from '../render/bloonArt';
 import { mapPreview } from '../render/mapArt';
 import { towerIcon } from '../render/towerArt';
@@ -21,6 +22,7 @@ export type Screen =
   | { k: 'ach' }
   | { k: 'stats' }
   | { k: 'settings' }
+  | { k: 'knowledge' }
   | { k: 'game'; map: string; mode: string; resume: boolean };
 
 type Go = (s: Screen) => void;
@@ -57,6 +59,7 @@ const FLOATERS = ['red', 'blue', 'green', 'yellow', 'pink', 'black', 'white', 'z
 
 export function Home({ go }: { go: Go }) {
   const p = useProfile();
+  const [daily, setDaily] = useState(false);
   const last = useMemo(() => {
     let best: { map: string; mode: string; round: number; at: number } | null = null;
     for (const m of MAPS) {
@@ -97,8 +100,14 @@ export function Home({ go }: { go: Go }) {
             Продолжить: {MAPS.find((m) => m.id === last.map)?.name}, раунд {last.round}
           </Btn>
         )}
+        <Btn kind="purple" onClick={() => setDaily(true)}>
+          📅 Вызов дня {p.daily[today()] ? '✓' : ''}
+        </Btn>
         <div className="bl-home-grid">
           <Btn onClick={() => go({ k: 'heroes' })}>🦸 Герои</Btn>
+          <Btn kind="green" onClick={() => go({ k: 'knowledge' })}>
+            🧠 Знания{perkPoints(p) > 0 && <i className="bl-badge">{perkPoints(p)}</i>}
+          </Btn>
           <Btn kind="purple" onClick={() => go({ k: 'shop' })}>
             🔮 Магазин
           </Btn>
@@ -111,10 +120,99 @@ export function Home({ go }: { go: Go }) {
           <Btn kind="grey" onClick={() => go({ k: 'settings' })}>
             ⚙️ Настройки
           </Btn>
-          <Btn kind="green" onClick={() => go({ k: 'game', map: 'meadow', mode: 'sandbox', resume: false })}>
+          <Btn kind="blue" onClick={() => go({ k: 'game', map: 'meadow', mode: 'sandbox', resume: false })}>
             🏖️ Песочница
           </Btn>
         </div>
+      </div>
+      {daily && <DailyModal go={go} onClose={() => setDaily(false)} />}
+    </div>
+  );
+}
+
+function DailyModal({ go, onClose }: { go: Go; onClose: () => void }) {
+  const p = useProfile();
+  const date = today();
+  const mode = dailyMode(date);
+  const m = MAPS.find((x) => x.id === mode.map)!;
+  const diff = DIFFICULTIES.find((d) => d.id === mode.difficulty)!;
+  const save = liveSave(p, 'daily');
+  const mine = save && save.mode === mode.id ? save : null;
+  const done = !!p.daily[date];
+  return (
+    <Modal title="📅 Вызов дня" onClose={onClose}>
+      <div className="bl-daily">
+        <img src={preview(m)} alt="" draggable={false} />
+        <div>
+          <b>{m.name}</b>
+          <span className="bl-daily-diff" style={{ background: diff.color }}>
+            {diff.name}
+          </span>
+          <p>{mode.desc}</p>
+          <p>Жизней: {mode.lives}</p>
+          <p className="bl-daily-reward">{done ? '✓ Пройден сегодня' : `Награда: 🐵 ${mode.reward}`}</p>
+        </div>
+      </div>
+      <small className="bl-note">Можно ставить только этих обезьян:</small>
+      <div className="bl-daily-towers">
+        {(mode.towers ?? []).map((id) => (
+          <img key={id} src={towerIcon(id, [0, 0, 0], 48)} alt={id} title={TOWERS.find((t) => t.id === id)?.name} draggable={false} />
+        ))}
+      </div>
+      <div className="bl-row">
+        {mine && (
+          <Btn kind="yellow" onClick={() => go({ k: 'game', map: m.id, mode: mode.id, resume: true })}>
+            ▶ Продолжить: раунд {mine.round}
+          </Btn>
+        )}
+        <Btn kind="green" onClick={() => go({ k: 'game', map: m.id, mode: mode.id, resume: false })}>
+          {mine ? 'Заново' : '▶ Играть'}
+        </Btn>
+      </div>
+      <p className="bl-note">Новый вызов каждый день в полночь.</p>
+    </Modal>
+  );
+}
+
+export function Knowledge({ go }: { go: Go }) {
+  const p = useProfile();
+  const points = perkPoints(p);
+  return (
+    <div className="bl-screen">
+      <TopBar title="Знания обезьян" onBack={() => go({ k: 'home' })} />
+      <p className="bl-note">
+        За каждый новый уровень — очко знаний. Знания действуют во всех играх, кроме C.H.I.M.P.S. и песочницы. Свободных очков: <b>{points}</b>
+      </p>
+      <div className="bl-knowledge">
+        {BRANCHES.map((br) => (
+          <div key={br.id} className="bl-branch">
+            <b>{br.name}</b>
+            {PERKS.filter((k) => k.branch === br.id).map((k) => {
+              const have = !!p.knowledge[k.id];
+              const locked = !!k.needs && !p.knowledge[k.needs];
+              return (
+                <button
+                  key={k.id}
+                  className={`bl-perk${have ? ' have' : ''}${locked ? ' locked' : ''}`}
+                  disabled={have || locked || points <= 0}
+                  onClick={() =>
+                    update((q) => {
+                      q.knowledge[k.id] = Date.now();
+                      q.stats.perks = Object.keys(q.knowledge).length;
+                    })
+                  }
+                >
+                  <span>{k.icon}</span>
+                  <span>
+                    <b>{k.name}</b>
+                    <small>{locked ? `Сначала: ${PERKS.find((x) => x.id === k.needs)?.name}` : k.desc}</small>
+                  </span>
+                  <i>{have ? '✓' : locked ? '🔒' : '1'}</i>
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
   );

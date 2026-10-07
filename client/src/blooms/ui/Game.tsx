@@ -9,7 +9,7 @@ import { Sim, type SavedGame, type Tower } from '../core/sim';
 import { CATEGORY_NAMES, TOWERS } from '../core/towers';
 import { type AbilitySpec, type BloonKind, type Category, STEP, type TargetMode, type TowerDef } from '../core/types';
 import { POWERS, medalKey, playerLevel, roundXp } from '../meta';
-import { changeSettings, checkAchievements, getProfile, liveSave, mm, powerCount, update, useProfile } from '../profile';
+import { changeSettings, checkAchievements, getProfile, liveSave, mm, powerCount, slotOf, update, useProfile } from '../profile';
 import { bloonIcon } from '../render/bloonArt';
 import { Renderer, type View } from '../render/render';
 import { towerIcon } from '../render/towerArt';
@@ -61,14 +61,16 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
 
   // ---------------------------------------------------------------- the game itself
 
+  const slot = slotOf(map, mode);
   const sim = useMemo(() => {
-    const save = resume ? liveSave(getProfile(), map) : null;
+    const perks = Object.keys(getProfile().knowledge);
+    const save = resume ? liveSave(getProfile(), slot) : null;
     let s: Sim;
-    if (save) s = Sim.restore(save);
+    if (save) s = Sim.restore(save, perks);
     else {
       const p = getProfile();
       const hero = HEROES.find((h) => h.id === p.hero && (p.heroes[h.id] || h.price === 0)) ?? HEROES[0]!;
-      s = new Sim(map, mode, hero.id);
+      s = new Sim(map, mode, hero.id, perks);
       update((q) => {
         q.stats.games = (q.stats.games ?? 0) + 1;
         if (mode === 'sandbox') q.stats.sandbox = 1;
@@ -131,7 +133,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
     if (s.mode.sandbox) return;
     const keep = s.over === 'lose' || (s.over === 'win' && !s.freeplay) ? null : s.roundRunning ? snapshot.current : s.serialize();
     update((q) => {
-      q.saves[s.map.id] = keep ?? { deleted: true, savedAt: Date.now() };
+      q.saves[slotOf(s.map.id, s.mode.id)] = keep ?? { deleted: true, savedAt: Date.now() };
     });
   }, []);
 
@@ -159,12 +161,18 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
         if (getProfile().settings.autoStart && !s.over && !s.mode.apopalypse) setTimeout(() => simRef.current === s && !s.over && s.startRound(), 400);
       } else if (ev.k === 'win') {
         syncStats();
+        const isDaily = s.mode.id.startsWith('daily:');
+        const day = s.mode.id.slice(6);
         const key = medalKey(s.map.id, s.mode.id);
-        const first = !getProfile().medals[key];
-        const gain = s.mode.sandbox ? 0 : s.mode.reward * (first ? 2 : 1);
+        // a daily challenge pays once a day and gives no medal
+        const first = isDaily ? !getProfile().daily[day] : !getProfile().medals[key];
+        const gain = s.mode.sandbox ? 0 : isDaily ? (first ? s.mode.reward : 0) : s.mode.reward * (first ? 2 : 1);
         const perfect = s.lives >= s.mode.lives && s.stats.leaked === 0;
         update((q) => {
-          if (!s.mode.sandbox) q.medals[key] = q.medals[key] ?? Date.now();
+          if (isDaily) {
+            if (first) q.stats.dailies = (q.stats.dailies ?? 0) + 1;
+            q.daily[day] = q.daily[day] ?? Date.now();
+          } else if (!s.mode.sandbox) q.medals[key] = q.medals[key] ?? Date.now();
           q.mmEarned += gain;
           q.stats.wins = (q.stats.wins ?? 0) + 1;
           if (perfect) q.stats.perfect = (q.stats.perfect ?? 0) + 1;
@@ -612,7 +620,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
             <Btn
               kind="red"
               onClick={() => {
-                update((q) => (q.saves[map] = { deleted: true, savedAt: Date.now() }));
+                update((q) => (q.saves[slot] = { deleted: true, savedAt: Date.now() }));
                 select(null);
                 setPlacing(null);
                 setDialog(null);
@@ -675,7 +683,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
             </b>
             {reward && reward.mm > 0 && (
               <p>
-                +{reward.mm} 🐵 {reward.first && '(первая медаль — награда вдвое!)'}
+                +{reward.mm} 🐵 {reward.first && !s.mode.id.startsWith('daily:') && '(первая медаль — награда вдвое!)'}
               </p>
             )}
             <p>Жизней осталось: {fmt(s.lives)}</p>
@@ -720,7 +728,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
             <Btn
               kind="yellow"
               onClick={() => {
-                update((q) => (q.saves[map] = { deleted: true, savedAt: Date.now() }));
+                update((q) => (q.saves[slot] = { deleted: true, savedAt: Date.now() }));
                 select(null);
                 setDialog(null);
                 setRunId((n) => n + 1);
@@ -768,7 +776,8 @@ function ShopPanel({
   const hero = HEROES.find((h) => h.id === heroId) ?? HEROES[0]!;
   const heroId2 = sim.heroId ?? hero.id;
   const heroDef = HEROES.find((h) => h.id === heroId2) ?? hero;
-  const list = TOWERS.filter((t) => cat === 'all' || t.cat === cat);
+  // a daily challenge shows only its own towers
+  const list = TOWERS.filter((t) => (cat === 'all' || t.cat === cat) && (!sim.mode.towers || sim.mode.towers.includes(t.id)));
   const shown = info ?? placing;
   const infoDef: TowerDef | undefined = TOWERS.find((t) => t.id === shown);
   const infoHero = shown?.startsWith('hero:') ? heroDef : undefined;
