@@ -6,6 +6,7 @@ const IGNORE = 'input, textarea, select, video, audio, canvas, [contenteditable=
 const PHONE = '(max-width: 767px)';
 
 const MIN_DISTANCE = 90;
+const SETTLE_MS = 380;
 
 /** A block that scrolls sideways (a code block, a wide table) keeps its own swipes. */
 function scrollsSideways(target: EventTarget | null, root: HTMLElement): boolean {
@@ -19,19 +20,43 @@ function scrollsSideways(target: EventTarget | null, root: HTMLElement): boolean
  * Swipe to the right closes the chat on a phone, like the back arrow: the screen follows the finger and either
  * leaves or comes back. A swipe to the left (reply to a message) and vertical scrolling are left alone.
  */
-export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => void, enabled: boolean) {
+export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => void, enabled: boolean, peekList = true) {
   const back = useRef(onBack);
   back.current = onBack;
 
   useEffect(() => {
     const el = ref.current;
     if (!el || !enabled) return;
+    // the whole screen slides (with its wallpaper), and the chat list comes out from under it
+    const page = el.closest<HTMLElement>('.main') ?? el;
+    const layout = peekList ? page.closest<HTMLElement>('.layout') : null;
     let s: { x: number; y: number; mode: 'wait' | 'swipe' | 'none'; dx: number } | null = null;
+    let cleanTimer: ReturnType<typeof setTimeout> | undefined;
 
+    const clean = () => {
+      page.style.transition = '';
+      page.style.boxShadow = '';
+      page.style.zIndex = '';
+      layout?.classList.remove('back-peek');
+      layout?.style.removeProperty('--back-p');
+    };
     const reset = (animate: boolean) => {
-      el.style.transition = animate ? 'transform .2s' : '';
-      el.style.transform = '';
-      if (animate) setTimeout(() => (el.style.transition = ''), 200);
+      clearTimeout(cleanTimer);
+      page.style.transition = animate ? `transform ${SETTLE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow ${SETTLE_MS}ms` : '';
+      page.style.transform = '';
+      layout?.style.setProperty('--back-p', '0');
+      if (animate) cleanTimer = setTimeout(clean, SETTLE_MS);
+      else clean();
+    };
+    const follow = (dx: number) => {
+      page.style.transition = '';
+      page.style.transform = `translate3d(${dx}px,0,0)`;
+      page.style.boxShadow = '-14px 0 36px rgba(0, 0, 0, 0.3)';
+      page.style.zIndex = '3';
+      if (layout) {
+        layout.classList.add('back-peek');
+        layout.style.setProperty('--back-p', String(Math.min(1, dx / window.innerWidth)));
+      }
     };
 
     const onStart = (e: TouchEvent) => {
@@ -55,8 +80,7 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
       }
       s.dx = Math.max(0, dx);
       if (e.cancelable) e.preventDefault();
-      el.style.transition = '';
-      el.style.transform = `translateX(${s.dx}px)`;
+      follow(s.dx);
     };
 
     const onEnd = () => {
@@ -64,12 +88,16 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
       s = null;
       if (cur?.mode !== 'swipe') return;
       if (cur.dx >= Math.min(MIN_DISTANCE, window.innerWidth * 0.3)) {
-        el.style.transition = 'transform .15s';
-        el.style.transform = `translateX(${window.innerWidth}px)`;
+        // the list under the screen must not fade in again when it takes its place (see the data-back-swipe rule in the CSS)
+        document.documentElement.dataset.backSwipe = '1';
+        setTimeout(() => delete document.documentElement.dataset.backSwipe, 700);
+        page.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+        page.style.transform = `translate3d(${window.innerWidth}px,0,0)`;
+        layout?.style.setProperty('--back-p', '1');
         setTimeout(() => {
           back.current();
           reset(false);
-        }, 120);
+        }, 200);
       } else reset(true);
     };
 
@@ -89,5 +117,5 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
       el.removeEventListener('touchcancel', onCancel);
       reset(false);
     };
-  }, [ref, enabled]);
+  }, [ref, enabled, peekList]);
 }

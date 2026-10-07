@@ -28,12 +28,13 @@ import {
   Strikethrough,
   X,
 } from 'lucide-react';
-import { type Ref, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { type Ref, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type Upload, get, patch, post, uploadFile } from '../lib/api';
 import { type MenuCommand, commandText, useChatCommands } from '../lib/bots';
 import { addVideoMeta, compressImage, videoInfo } from '../lib/media';
 import { fileSize, fullName, messagePreview } from '../lib/format';
+import { useLingering } from '../lib/motion';
 import { emitTyping } from '../lib/socket';
 import {
   addMessage,
@@ -751,35 +752,36 @@ export default function Composer({
     }
   }
 
-  const bar = editing ? (
-    <div className="compose-bar">
-      <Pencil size={20} className="accent" />
-      <div className="compose-bar-body">
-        <b>{t.composer.editing}</b>
-        <span>{messagePreview(editing)}</span>
+  // the bar stays on screen for a moment after the reply or the edit is gone, so that it can close softly
+  const barSource = useMemo(
+    () => (editing ? { kind: 'edit' as const, msg: editing } : reply ? { kind: 'reply' as const, msg: reply } : null),
+    [editing, reply],
+  );
+  const [barShown, barLeaving] = useLingering(barSource, 240);
+  const bar = barShown && (
+    <div className={`compose-bar-wrap${barLeaving ? ' leaving' : ''}`}>
+      <div className="compose-bar">
+        {barShown.kind === 'edit' ? <Pencil size={20} className="accent" /> : <Reply size={20} className="accent" />}
+        <div className="compose-bar-body">
+          <b>
+            {barShown.kind === 'edit' ? t.composer.editing : barShown.msg.sender ? <UserName user={barShown.msg.sender} /> : t.composer.reply}
+          </b>
+          <span>{messagePreview(barShown.msg)}</span>
+        </div>
+        <button
+          className="icon-btn"
+          onClick={() => {
+            if (barShown.kind === 'edit') {
+              onCancelEdit();
+              setText('');
+            } else onCancelReply();
+          }}
+        >
+          <X size={20} />
+        </button>
       </div>
-      <button
-        className="icon-btn"
-        onClick={() => {
-          onCancelEdit();
-          setText('');
-        }}
-      >
-        <X size={20} />
-      </button>
     </div>
-  ) : reply ? (
-    <div className="compose-bar">
-      <Reply size={20} className="accent" />
-      <div className="compose-bar-body">
-        <b>{reply.sender ? <UserName user={reply.sender} /> : t.composer.reply}</b>
-        <span>{messagePreview(reply)}</span>
-      </div>
-      <button className="icon-btn" onClick={onCancelReply}>
-        <X size={20} />
-      </button>
-    </div>
-  ) : null;
+  );
 
   return (
     <div className="composer-wrap">
