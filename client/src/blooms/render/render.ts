@@ -1,7 +1,7 @@
 import { BLOONS } from '../core/bloons';
 import type { Bloon, Fx, Proj, Sim, Tower } from '../core/sim';
 import { WORLD_H, WORLD_W } from '../core/types';
-import { BloonSprites, paintBlimp } from './bloonArt';
+import { BlimpSprites, BloonSprites, propeller } from './bloonArt';
 import { THEMES, paintMap } from './mapArt';
 import { paintTower } from './towerArt';
 
@@ -18,6 +18,62 @@ export interface View {
 }
 
 const TAU = Math.PI * 2;
+
+/**
+ * Soft round glows (fire, plasma, explosions) drawn once into small canvases: building a gradient for
+ * every fireball in every frame is what costs the most when the screen is full.
+ */
+const glows = new Map<string, HTMLCanvasElement>();
+let popStar: HTMLCanvasElement | null = null;
+/** the white star of a pop, drawn once */
+function POP_STAR(): HTMLCanvasElement {
+  if (popStar) return popStar;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.translate(32, 32);
+  g.fillStyle = '#ffffff';
+  g.strokeStyle = 'rgba(0,0,0,0.25)';
+  g.lineWidth = 2;
+  g.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    const rr = i % 2 ? 13 : 29;
+    i ? g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  g.closePath();
+  g.fill();
+  g.stroke();
+  return (popStar = c);
+}
+function glow(inner: string, mid: string, at = 0.5, outer = 'rgba(0,0,0,0)'): HTMLCanvasElement {
+  const key = `${inner}|${mid}|${at}|${outer}`;
+  let c = glows.get(key);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(32, 32, 1, 32, 32, 32);
+    gr.addColorStop(0, inner);
+    gr.addColorStop(at, mid);
+    gr.addColorStop(1, outer);
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    glows.set(key, c);
+  }
+  return c;
+}
+const BLASTS: Record<string, [string, string]> = {
+  boom: ['#fff2a0', '#ff7a2a'],
+  fire: ['#ffe14d', '#e8352e'],
+  ice: ['#ffffff', '#7cc4ec'],
+  plasma: ['#ffffff', '#ff4fd8'],
+  acid: ['#e8ffb0', '#5fbf4a'],
+  shock: ['#ffffff', '#5fa8ff'],
+  glue: ['#ffffe0', '#d8e85a'],
+  sun: ['#ffffff', '#ffd84d'],
+  smoke: ['#e0e0e0', '#8a8f9a'],
+};
 /** towers are drawn a bit bigger than the room they take, as in the original */
 const ART = 1.35;
 
@@ -25,19 +81,28 @@ export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
   private bg: HTMLCanvasElement | null = null;
   private sprites: BloonSprites;
+  private blimpSprites: BlimpSprites;
   scale = 1;
+  /** fewer effects for older devices */
+  lowFx = false;
   ox = 0;
   oy = 0;
   dpr = 1;
   private w = 0;
   private h = 0;
 
+  /** the map lies on its own canvas underneath, painted only when the size changes */
+  private bgCanvas: HTMLCanvasElement | null = null;
+
   constructor(
     readonly canvas: HTMLCanvasElement,
     private sim: Sim,
+    bgCanvas?: HTMLCanvasElement,
   ) {
-    this.ctx = canvas.getContext('2d', { alpha: false })!;
+    this.bgCanvas = bgCanvas ?? null;
+    this.ctx = canvas.getContext('2d', { alpha: !!bgCanvas })!;
     this.sprites = new BloonSprites(1);
+    this.blimpSprites = new BlimpSprites(1);
   }
 
   setSim(sim: Sim) {
@@ -52,14 +117,18 @@ export class Renderer {
     this.w = w;
     this.h = h;
     this.dpr = dpr;
-    this.canvas.width = Math.max(1, Math.round(w * dpr));
-    this.canvas.height = Math.max(1, Math.round(h * dpr));
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
+    for (const c of [this.canvas, this.bgCanvas]) {
+      if (!c) continue;
+      c.width = Math.max(1, Math.round(w * dpr));
+      c.height = Math.max(1, Math.round(h * dpr));
+      c.style.width = `${w}px`;
+      c.style.height = `${h}px`;
+    }
     this.scale = Math.min(w / WORLD_W, h / WORLD_H);
     this.ox = (w - WORLD_W * this.scale) / 2;
     this.oy = (h - WORLD_H * this.scale) / 2;
     this.sprites.setScale(this.scale * dpr);
+    this.blimpSprites.setScale(this.scale * dpr);
     this.bg = null;
   }
 
@@ -82,6 +151,12 @@ export class Renderer {
     ctx.scale(k, k);
     paintMap(ctx, this.sim.map, THEMES[this.sim.map.theme]);
     this.bg = c;
+    if (this.bgCanvas) {
+      const b = this.bgCanvas.getContext('2d')!;
+      b.fillStyle = THEMES[this.sim.map.theme].letterbox;
+      b.fillRect(0, 0, this.bgCanvas.width, this.bgCanvas.height);
+      b.drawImage(c, Math.round(this.ox * this.dpr), Math.round(this.oy * this.dpr));
+    }
   }
 
   draw(view: View) {
@@ -89,9 +164,12 @@ export class Renderer {
     if (!this.bg) this.paintBg();
     const theme = THEMES[sim.map.theme];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = theme.letterbox;
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.drawImage(this.bg!, Math.round(this.ox * this.dpr), Math.round(this.oy * this.dpr));
+    if (this.bgCanvas) ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    else {
+      ctx.fillStyle = theme.letterbox;
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.drawImage(this.bg!, Math.round(this.ox * this.dpr), Math.round(this.oy * this.dpr));
+    }
     const k = this.scale * this.dpr;
     ctx.setTransform(k, 0, 0, k, this.ox * this.dpr, this.oy * this.dpr);
     ctx.save();
@@ -131,17 +209,12 @@ export class Renderer {
       ctx.globalAlpha = Math.max(0, Math.min(1, fade)) * 0.85;
       switch (z.spec.look) {
         case 'fire': {
+          const img = glow('#ffe14d', '#ff7a2a', 0.5, 'rgba(210,58,26,0)');
+          const fr = r * 0.45;
           for (let i = 0; i < 7; i++) {
             const a = (i / 7) * TAU + t * 2;
             const rr = r * (0.4 + 0.3 * Math.sin(t * 9 + i));
-            const g = ctx.createRadialGradient(z.x + Math.cos(a) * rr, z.y + Math.sin(a) * rr, 1, z.x + Math.cos(a) * rr, z.y + Math.sin(a) * rr, r * 0.45);
-            g.addColorStop(0, '#ffe14d');
-            g.addColorStop(0.5, '#ff7a2a');
-            g.addColorStop(1, 'rgba(210,58,26,0)');
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(z.x + Math.cos(a) * rr, z.y + Math.sin(a) * rr, r * 0.45, 0, TAU);
-            ctx.fill();
+            ctx.drawImage(img, z.x + Math.cos(a) * rr - fr, z.y + Math.sin(a) * rr - fr, fr * 2, fr * 2);
           }
           break;
         }
@@ -304,7 +377,7 @@ export class Renderer {
       const stage = b.kind === 'ceramic' ? Math.min(3, Math.floor((1 - b.hp / (b.fort ? 20 : 10)) * 4)) : 0;
       const sp = this.sprites.get(b.kind, b.camo, b.regrow, b.fort, Math.max(0, stage));
       const s = sp.s;
-      const bob = Math.sin(t * 5 + b.id) * 0.8;
+      const bob = this.lowFx ? 0 : Math.sin(t * 5 + b.id) * 0.8;
       ctx.drawImage(sp.c, b.x - s / 2, b.y - s / 2 + bob, s, s);
       this.status(b, t);
     }
@@ -314,7 +387,9 @@ export class Renderer {
       ctx.translate(b.x, b.y);
       ctx.rotate(b.a);
       const max = (BLOONS[b.kind].hp * (b.fort ? 2 : 1)) as number;
-      paintBlimp(ctx, b.kind, Math.min(1, b.hp / max), b.fort, b.camo, t);
+      const sp = this.blimpSprites.get(b.kind, Math.min(1, b.hp / max), b.fort, b.camo);
+      ctx.drawImage(sp.c, -b.r * 1.7, -sp.h / 2, sp.w, sp.h);
+      propeller(ctx, b.kind, t);
       ctx.restore();
       this.status(b, t);
       // health bar
@@ -489,17 +564,9 @@ export class Renderer {
         ctx.lineTo(-7, 2);
         ctx.fill();
         break;
-      case 'fireball': {
-        const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 8);
-        g.addColorStop(0, '#fff2a0');
-        g.addColorStop(0.5, '#ff8a2a');
-        g.addColorStop(1, 'rgba(210,58,26,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, 8, 0, TAU);
-        ctx.fill();
+      case 'fireball':
+        ctx.drawImage(glow('#fff2a0', '#ff8a2a', 0.5, 'rgba(210,58,26,0)'), -8, -8, 16, 16);
         break;
-      }
       case 'ice':
         ctx.fillStyle = '#bfeaff';
         ctx.strokeStyle = '#ffffff';
@@ -535,14 +602,8 @@ export class Renderer {
       case 'plasma':
       case 'sun': {
         const c = s.color ?? (s.look === 'sun' ? '#ffd84d' : s.look === 'plasma' ? '#ff6fd8' : '#b07aff');
-        const g = ctx.createRadialGradient(0, 0, 1, 0, 0, s.look === 'sun' ? 10 : 7);
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.4, c);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, s.look === 'sun' ? 10 : 7, 0, TAU);
-        ctx.fill();
+        const gr = s.look === 'sun' ? 10 : 7;
+        ctx.drawImage(glow('#ffffff', c, 0.4), -gr, -gr, gr * 2, gr * 2);
         break;
       }
       case 'laser':
@@ -622,31 +683,13 @@ export class Renderer {
       const k = 1 - f.t / f.max;
       switch (f.k) {
         case 'pop':
-          this.pop(f, k);
+          if (!this.lowFx || (f.x * 7 + f.y) % 3 < 1) this.pop(f, k);
           break;
         case 'blast': {
           const r = (f.r ?? 30) * (0.4 + k * 0.7);
-          const cols: Record<string, [string, string]> = {
-            boom: ['#fff2a0', '#ff7a2a'],
-            fire: ['#ffe14d', '#e8352e'],
-            ice: ['#ffffff', '#7cc4ec'],
-            plasma: ['#ffffff', '#ff4fd8'],
-            acid: ['#e8ffb0', '#5fbf4a'],
-            shock: ['#ffffff', '#5fa8ff'],
-            glue: ['#ffffe0', '#d8e85a'],
-            sun: ['#ffffff', '#ffd84d'],
-            smoke: ['#e0e0e0', '#8a8f9a'],
-          };
-          const [a, b] = cols[f.look ?? 'boom']!;
+          const [a, b] = BLASTS[f.look ?? 'boom'] ?? BLASTS.boom!;
           ctx.globalAlpha = 1 - k;
-          const g = ctx.createRadialGradient(f.x, f.y, 1, f.x, f.y, r);
-          g.addColorStop(0, a);
-          g.addColorStop(0.6, b);
-          g.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(f.x, f.y, r, 0, TAU);
-          ctx.fill();
+          ctx.drawImage(glow(a, b, 0.6), f.x - r, f.y - r, r * 2, r * 2);
           ctx.globalAlpha = 1;
           break;
         }
@@ -750,23 +793,18 @@ export class Renderer {
     const { ctx } = this;
     const r = (f.r ?? 12) * (0.6 + k * 0.6);
     ctx.globalAlpha = 1 - k;
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * TAU + f.x;
-      const rr = i % 2 ? r * 0.45 : r;
-      i ? ctx.lineTo(f.x + Math.cos(a) * rr, f.y + Math.sin(a) * rr) : ctx.moveTo(f.x + Math.cos(a) * rr, f.y + Math.sin(a) * rr);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = f.color ?? '#e8352e';
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU + f.y;
-      const d = r * (0.9 + k * 0.8);
-      ctx.fillRect(f.x + Math.cos(a) * d - 1.5, f.y + Math.sin(a) * d - 1.5, 3, 3);
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.x);
+    ctx.drawImage(POP_STAR(), -r, -r, r * 2, r * 2);
+    ctx.restore();
+    if (!this.lowFx) {
+      ctx.fillStyle = f.color ?? '#e8352e';
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * TAU + f.y;
+        const d = r * (0.9 + k * 0.8);
+        ctx.fillRect(f.x + Math.cos(a) * d - 1.5, f.y + Math.sin(a) * d - 1.5, 3, 3);
+      }
     }
     ctx.globalAlpha = 1;
   }

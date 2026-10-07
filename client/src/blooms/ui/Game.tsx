@@ -34,6 +34,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   const profile = useProfile();
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const bgRef = useRef<HTMLCanvasElement>(null);
   const simRef = useRef<Sim | null>(null);
   const rendRef = useRef<Renderer | null>(null);
   const viewRef = useRef<View>({ selected: null, ghost: null, trap: null, aiming: null, time: 0, showRanges: profile.settings.ranges });
@@ -98,7 +99,8 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   useEffect(() => {
     sim.autoCollect = profile.settings.autoCollect;
     viewRef.current.showRanges = profile.settings.ranges;
-  }, [profile.settings.autoCollect, profile.settings.ranges, sim]);
+    if (rendRef.current) rendRef.current.lowFx = profile.settings.lowFx;
+  }, [profile.settings.autoCollect, profile.settings.ranges, profile.settings.lowFx, sim]);
 
   /** what the game added to the totals since the last time */
   const syncStats = useCallback(() => {
@@ -194,7 +196,13 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   // the loop: fixed steps of the simulation, a picture every frame, the numbers ten times a second
   useEffect(() => {
     const canvas = canvasRef.current!;
-    const rend = rendRef.current ? (rendRef.current.setSim(sim), rendRef.current) : (rendRef.current = new Renderer(canvas, sim));
+    const rend = rendRef.current ? (rendRef.current.setSim(sim), rendRef.current) : (rendRef.current = new Renderer(canvas, sim, bgRef.current ?? undefined));
+    rend.lowFx = getProfile().settings.lowFx;
+    try {
+      if (localStorage.getItem('blooms:debug') === '1') (window as unknown as { bloomsRend: Renderer }).bloomsRend = rend;
+    } catch {
+      /* no storage */
+    }
     const stage = stageRef.current!;
     const ro = new ResizeObserver(() => rend.resize(stage.clientWidth, stage.clientHeight));
     ro.observe(stage);
@@ -512,6 +520,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
         onPointerLeave={onStageLeave}
         onContextMenu={(e) => e.preventDefault()}
       >
+        <canvas ref={bgRef} />
         <canvas ref={canvasRef} />
         <div className="bl-hud" onPointerDown={(e) => e.stopPropagation()}>
           <span className="bl-pill lives">❤️ {s.mode.sandbox ? '∞' : fmt(s.lives)}</span>
@@ -813,7 +822,7 @@ function ShopPanel({
         {!sim.hasHero && tile(`hero:${heroDef.id}`, towerIcon(heroDef.id), heroDef.name, sim.heroCost(heroDef), null)}
         {list.map((t) => {
           const lockedLevel = !sim.mode.sandbox && level < t.unlock ? `🔒 ур. ${t.unlock}` : null;
-          const notAllowed = !sim.allowed(t) ? '🚫' : null;
+          const notAllowed = !sim.allowed(t) ? '🚫' : t.water && !sim.map.water.length ? '🚫 нет воды' : null;
           return tile(t.id, towerIcon(t.id), t.name, sim.towerCost(t), lockedLevel ?? notAllowed, t.water);
         })}
       </div>

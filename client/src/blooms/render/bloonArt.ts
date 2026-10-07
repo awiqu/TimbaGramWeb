@@ -191,8 +191,8 @@ export class BloonSprites {
   }
 }
 
-/** a blimp, pointing along +x, around (0, 0) */
-export function paintBlimp(ctx: CanvasRenderingContext2D, kind: BloonKind, frac: number, fort: boolean, camo: boolean, t: number) {
+/** a blimp, pointing along +x, around (0, 0); `t` = null leaves the propeller out (sprites draw it live) */
+export function paintBlimp(ctx: CanvasRenderingContext2D, kind: BloonKind, frac: number, fort: boolean, camo: boolean, t: number | null) {
   const d = BLOONS[kind];
   const r = d.r;
   const L = r * 1.35;
@@ -274,12 +274,7 @@ export function paintBlimp(ctx: CanvasRenderingContext2D, kind: BloonKind, frac:
   // the gondola and a spinning propeller
   ctx.fillStyle = '#2a2a30';
   ctx.fillRect(-L * 0.2, -H * 0.12, L * 0.4, H * 0.24);
-  ctx.save();
-  ctx.translate(-L * 1.05, 0);
-  ctx.rotate(t * 30);
-  ctx.fillStyle = 'rgba(40,40,48,0.8)';
-  ctx.fillRect(-1.5, -H * 0.45, 3, H * 0.9);
-  ctx.restore();
+  if (t !== null) propeller(ctx, kind, t);
   // a highlight
   ctx.fillStyle = 'rgba(255,255,255,0.3)';
   ctx.beginPath();
@@ -296,6 +291,52 @@ export function paintBlimp(ctx: CanvasRenderingContext2D, kind: BloonKind, frac:
     ctx.arc(L * 0.3, -H * 0.1, H * 0.08, 0, Math.PI * 2);
     ctx.arc(L * 0.42, -H * 0.1, H * 0.08, 0, Math.PI * 2);
     ctx.fill();
+  }
+}
+
+/** the spinning propeller at the tail of a blimp */
+export function propeller(ctx: CanvasRenderingContext2D, kind: BloonKind, t: number) {
+  const r = BLOONS[kind].r;
+  ctx.save();
+  ctx.translate(-r * 1.35 * 1.05, 0);
+  ctx.rotate(t * 30);
+  ctx.fillStyle = 'rgba(40,40,48,0.8)';
+  ctx.fillRect(-1.5, -r * 0.82 * 0.45, 3, r * 0.82 * 0.9);
+  ctx.restore();
+}
+
+/** blimps per look, damage stage and scale: gradients and paths only once */
+export class BlimpSprites {
+  private cache = new Map<string, { c: HTMLCanvasElement; w: number; h: number }>();
+  constructor(private px: number) {}
+
+  setScale(px: number) {
+    if (Math.abs(px - this.px) > 0.001) {
+      this.px = px;
+      this.cache.clear();
+    }
+  }
+
+  get(kind: BloonKind, frac: number, fort: boolean, camo: boolean) {
+    const stage = frac > 0.75 ? 0 : frac > 0.5 ? 1 : frac > 0.25 ? 2 : 3;
+    const key = `${kind}${stage}${fort ? 'f' : ''}${camo ? 'c' : ''}`;
+    let e = this.cache.get(key);
+    if (!e) {
+      const r = BLOONS[kind].r;
+      // the body reaches 1.55 r to the tail fins, 1.35 r to the nose
+      const w = r * 3.3;
+      const h = r * 2;
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(w * this.px);
+      c.height = Math.ceil(h * this.px);
+      const ctx = c.getContext('2d')!;
+      ctx.scale(this.px, this.px);
+      ctx.translate(r * 1.7, h / 2);
+      paintBlimp(ctx, kind, [0.9, 0.6, 0.4, 0.1][stage]!, fort, camo, null);
+      e = { c, w, h };
+      this.cache.set(key, e);
+    }
+    return e;
   }
 }
 

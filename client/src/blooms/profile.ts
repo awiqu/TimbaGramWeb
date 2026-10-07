@@ -15,6 +15,7 @@ export interface Settings {
   autoCollect: boolean;
   ranges: boolean;
   speed: 1 | 2 | 3;
+  lowFx: boolean;
 }
 
 export type SaveSlot = SavedGame | { deleted: true; savedAt: number };
@@ -57,7 +58,7 @@ export const fresh = (): Profile => ({
   powersUsed: {},
   stats: {},
   tier5: {},
-  settings: { sound: true, music: false, autoStart: false, autoCollect: true, ranges: false, speed: 1 },
+  settings: { sound: true, music: false, autoStart: false, autoCollect: true, ranges: false, speed: 1, lowFx: false },
   settingsAt: 0,
   saves: {},
   tutorial: 0,
