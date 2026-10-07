@@ -1,0 +1,241 @@
+import { useSyncExternalStore } from 'react';
+import type { SavedGame } from './core/sim';
+import { ACHIEVEMENTS, type AchDef, playerLevel } from './meta';
+
+/**
+ * The player's progress: experience, monkey money, medals, heroes, powers, saved games. It is kept in
+ * this browser and on the server (one copy per unlocked browser). Two copies are merged so that nothing
+ * goes backwards: counters take the bigger value, sets are united, a saved game takes the newer one.
+ */
+
+export interface Settings {
+  sound: boolean;
+  music: boolean;
+  autoStart: boolean;
+  autoCollect: boolean;
+  ranges: boolean;
+  speed: 1 | 2 | 3;
+}
+
+export type SaveSlot = SavedGame | { deleted: true; savedAt: number };
+
+export interface Profile {
+  v: 1;
+  xp: number;
+  mmEarned: number;
+  mmSpent: number;
+  medals: Record<string, number>;
+  ach: Record<string, number>;
+  heroes: Record<string, number>;
+  hero: string;
+  powersBought: Record<string, number>;
+  powersUsed: Record<string, number>;
+  stats: Record<string, number>;
+  tier5: Record<string, number>;
+  settings: Settings;
+  settingsAt: number;
+  saves: Record<string, SaveSlot>;
+  tutorial: number;
+}
+
+const KEY = 'blooms:profile';
+
+export const fresh = (): Profile => ({
+  v: 1,
+  xp: 0,
+  mmEarned: 100,
+  mmSpent: 0,
+  medals: {},
+  ach: {},
+  heroes: { quincy: 1 },
+  hero: 'quincy',
+  powersBought: {},
+  powersUsed: {},
+  stats: {},
+  tier5: {},
+  settings: { sound: true, music: false, autoStart: false, autoCollect: true, ranges: false, speed: 1 },
+  settingsAt: 0,
+  saves: {},
+  tutorial: 0,
+});
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const rec = (v: unknown): Record<string, number> => {
+  if (!v || typeof v !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) if (typeof x === 'number' && Number.isFinite(x)) out[k] = x;
+  return out;
+};
+
+/** anything that came from storage or the server, made safe to use */
+export function sanitize(raw: unknown): Profile {
+  const f = fresh();
+  if (!raw || typeof raw !== 'object') return f;
+  const r = raw as Partial<Profile>;
+  const settings = { ...f.settings, ...(r.settings && typeof r.settings === 'object' ? r.settings : {}) };
+  const saves: Record<string, SaveSlot> = {};
+  if (r.saves && typeof r.saves === 'object') {
+    for (const [k, s] of Object.entries(r.saves)) if (s && typeof s === 'object' && typeof (s as SaveSlot).savedAt === 'number') saves[k] = s as SaveSlot;
+  }
+  return {
+    v: 1,
+    xp: num(r.xp),
+    mmEarned: Math.max(num(r.mmEarned), f.mmEarned),
+    mmSpent: num(r.mmSpent),
+    medals: rec(r.medals),
+    ach: rec(r.ach),
+    heroes: { ...rec(r.heroes), quincy: 1 },
+    hero: typeof r.hero === 'string' ? r.hero : 'quincy',
+    powersBought: rec(r.powersBought),
+    powersUsed: rec(r.powersUsed),
+    stats: rec(r.stats),
+    tier5: rec(r.tier5),
+    settings,
+    settingsAt: num(r.settingsAt),
+    saves,
+    tutorial: num(r.tutorial),
+  };
+}
+
+const maxRec = (a: Record<string, number>, b: Record<string, number>) => {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = Math.max(out[k] ?? 0, v);
+  return out;
+};
+
+export function merge(a: Profile, b: Profile): Profile {
+  const newer = b.settingsAt > a.settingsAt ? b : a;
+  const saves: Record<string, SaveSlot> = { ...a.saves };
+  for (const [k, s] of Object.entries(b.saves)) if (!saves[k] || s.savedAt > saves[k]!.savedAt) saves[k] = s;
+  return {
+    v: 1,
+    xp: Math.max(a.xp, b.xp),
+    mmEarned: Math.max(a.mmEarned, b.mmEarned),
+    mmSpent: Math.max(a.mmSpent, b.mmSpent),
+    medals: maxRec(a.medals, b.medals),
+    ach: maxRec(a.ach, b.ach),
+    heroes: maxRec(a.heroes, b.heroes),
+    hero: newer.hero,
+    powersBought: maxRec(a.powersBought, b.powersBought),
+    powersUsed: maxRec(a.powersUsed, b.powersUsed),
+    stats: maxRec(a.stats, b.stats),
+    tier5: maxRec(a.tier5, b.tier5),
+    settings: newer.settings,
+    settingsAt: newer.settingsAt,
+    saves,
+    tutorial: Math.max(a.tutorial, b.tutorial),
+  };
+}
+
+function loadLocal(): Profile {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? sanitize(JSON.parse(raw)) : fresh();
+  } catch {
+    return fresh();
+  }
+}
+
+function saveLocal(p: Profile) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(p));
+  } catch {
+    /* private mode: the server copy keeps it */
+  }
+}
+
+let profile: Profile = fresh();
+const listeners = new Set<() => void>();
+let pushTimer: ReturnType<typeof setTimeout> | undefined;
+let dirty = false;
+
+async function push(keepalive = false) {
+  clearTimeout(pushTimer);
+  if (!dirty) return;
+  dirty = false;
+  try {
+    const res = await fetch('/api/secret/blooms/save', {
+      method: 'PUT',
+      credentials: 'include',
+      keepalive,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ save: profile }),
+    });
+    if (!res.ok) dirty = true;
+  } catch {
+    dirty = true;
+  }
+}
+
+/** called once with what the server had: both copies become one */
+export function initProfile(server: unknown) {
+  const local = loadLocal();
+  profile = server ? merge(local, sanitize(server)) : local;
+  saveLocal(profile);
+  dirty = true;
+  void push();
+  window.addEventListener('pagehide', () => void push(true));
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && void push(true));
+}
+
+export const getProfile = () => profile;
+
+/** change the profile: kept here at once, on the server a moment later */
+export function update(fn: (p: Profile) => void) {
+  const next = structuredClone(profile);
+  fn(next);
+  profile = next;
+  saveLocal(profile);
+  dirty = true;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => void push(), 2000);
+  listeners.forEach((l) => l());
+}
+
+export function useProfile(): Profile {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => profile,
+  );
+}
+
+export const mm = (p: Profile) => Math.max(0, Math.floor(p.mmEarned - p.mmSpent));
+export const powerCount = (p: Profile, id: string) => Math.max(0, (p.powersBought[id] ?? 0) - (p.powersUsed[id] ?? 0));
+
+export function changeSettings(fn: (s: Settings) => void) {
+  update((p) => {
+    fn(p.settings);
+    p.settingsAt = Date.now();
+  });
+}
+
+export function liveSave(p: Profile, map: string): SavedGame | null {
+  const s = p.saves[map];
+  return s && !('deleted' in s) ? s : null;
+}
+
+/** check every achievement; the new ones pay monkey money and are returned for a message */
+export function checkAchievements(): AchDef[] {
+  const p = profile;
+  const progress = {
+    pops: p.stats.pops ?? 0,
+    wins: p.stats.wins ?? 0,
+    medals: p.medals,
+    tier5: p.tier5,
+    heroes: p.heroes,
+    stats: p.stats,
+    level: playerLevel(p.xp),
+  };
+  const fresh = ACHIEVEMENTS.filter((a) => !p.ach[a.id] && a.done(progress));
+  if (fresh.length)
+    update((q) => {
+      for (const a of fresh) {
+        q.ach[a.id] = Date.now();
+        q.mmEarned += a.reward;
+      }
+    });
+  return fresh;
+}
