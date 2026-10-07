@@ -13,6 +13,7 @@ const guide = [
     text: 'Общение',
     items: [
       { text: 'Чаты и сообщения', link: '/guide/chats' },
+      { text: 'Контакты', link: '/guide/contacts' },
       { text: 'Фото, видео и файлы', link: '/guide/media' },
       { text: 'Голосовые и кружки', link: '/guide/voice' },
       { text: 'Звонки', link: '/guide/calls' },

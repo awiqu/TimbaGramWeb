@@ -5759,6 +5759,71 @@ a.info-row:hover,
   overflow-y: auto;
 }
 
+/* "Новый контакт" and the result of an import */
+.add-contact .modal-body {
+  padding-left: 0;
+  padding-right: 0;
+}
+.add-contact .search-box.inline {
+  margin-left: 20px;
+  margin-right: 20px;
+}
+.add-contact .contact-row {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+.add-contact .ios-actions button {
+  align-items: flex-start;
+}
+.add-contact .ios-actions button svg {
+  flex: none;
+  margin-top: 1px;
+}
+.add-contact .ios-actions button span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.add-contact .ios-actions small {
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.list-hint.tight {
+  padding: 8px 20px;
+}
+.contact-have {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.import-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 20px 12px;
+  text-align: center;
+}
+.import-result b {
+  font-size: 20px;
+}
+.import-result small {
+  font-size: 14.5px;
+  color: var(--text-2);
+}
+.import-busy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 20px;
+  color: var(--text-2);
+}
+
 /* ================= contacts tab ================= */
 .contacts {
   padding-right: 18px;

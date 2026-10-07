@@ -110,6 +110,8 @@ interface State {
   users: Record<number, UserDTO>;
   /** bumped when somebody's profile changed (badge, captions, awards, Премиум): an open profile reloads */
   profileRev: number;
+  /** bumped when the contacts changed (a profile, the import): the "Контакты" tab loads the list again */
+  contactsRev: number;
   typing: Record<number, Record<number, number>>;
   membersVersion: Record<number, number>;
   pendingJump: { chatId: number; messageId: number } | null;
@@ -181,6 +183,7 @@ export const useStore = create<State>(() => ({
   messages: {},
   users: {},
   profileRev: 0,
+  contactsRev: 0,
   typing: {},
   membersVersion: {},
   pendingJump: null,
@@ -223,6 +226,9 @@ export function toast(text: string, kind: Toast['kind'] = 'info') {
   set((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
   setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3500);
 }
+
+/** The people in "Контакты" changed: every open list and profile reloads. */
+export const contactsChanged = () => set((s) => ({ contactsRev: s.contactsRev + 1 }));
 
 export function toastError(e: unknown) {
   if (e instanceof ApiError && (e.code === 'banned' || e.code === 'maintenance' || e.code === 'aborted')) return;

@@ -20,6 +20,8 @@ import {
   CASINO_MAX_BET,
   CASINO_MIN_BET,
   CHECKLIST_MAX_ITEMS,
+  CONTACT_PHONES_MAX,
+  CONTACTS_IMPORT_CHUNK,
   AUTO_DELETE_OPTIONS,
   SLOW_MODE_OPTIONS,
   POLL_EXPLANATION_MAX,
@@ -489,6 +491,17 @@ export const checklistAddSchema = z.object({
 
 export const remindSchema = z.object({
   at: z.number().int().positive(),
+});
+
+export const addContactSchema = z.object({
+  userId: z.number().int().positive(),
+});
+
+/** The phone book: one entry per person, each with the numbers as written there. Names stay on the phone. */
+export const importContactsSchema = z.object({
+  contacts: z
+    .array(z.array(z.string().trim().max(40)).max(CONTACT_PHONES_MAX))
+    .max(CONTACTS_IMPORT_CHUNK, 'Слишком много контактов за один раз'),
 });
 
 export const createCallLinkSchema = z.object({

@@ -192,6 +192,10 @@ export const CALL_RING_MS = 45_000;
 /** a group call is a mesh (everybody sends to everybody): more people would choke phones */
 export const GROUP_CALL_MAX = 10;
 
+/** importing the phone book: people in one request, numbers of one person. A big book is sent in several requests. */
+export const CONTACTS_IMPORT_CHUNK = 500;
+export const CONTACT_PHONES_MAX = 5;
+
 /** Стикеры: packs a Премиум user may make, stickers in one pack */
 export const MAX_STICKER_PACKS = 10;
 export const MAX_STICKERS_PER_PACK = 120;

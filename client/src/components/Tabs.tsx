@@ -12,6 +12,7 @@ import {
   Search,
   Settings as SettingsIcon,
   Trash2,
+  UserPlus,
   UserRound,
   Users,
   Video,
@@ -22,6 +23,7 @@ import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
 import { startCall, useCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
+import { inviteFriends } from '../lib/contacts';
 import { LIST_VIEWS } from '../lib/desktop';
 import { inFolder } from '../lib/folders';
 import { fullName, lastSeen, timeHM } from '../lib/format';
@@ -32,6 +34,7 @@ import { useSupport } from '../lib/support';
 import { type SidebarView, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { t } from '../strings';
 import { AccountsMenu, useOtherAccountsUnread } from './Accounts';
+import { AddContactModal } from './AddContact';
 import { NewCallLinkModal } from './GroupCallScreen';
 import { Avatar, Confirm, Modal, Spinner, useLongPress } from './ui';
 import { UserName } from './UserName';
@@ -428,13 +431,15 @@ export function ContactsView() {
   const [users, setUsers] = useState<UserDTO[] | null>(null);
   const [q, setQ] = useState('');
   const [byPhone, setByPhone] = useState<UserDTO[]>([]);
+  const [adding, setAdding] = useState<string | null>(null);
   const live = useStore((s) => s.users);
+  const rev = useStore((s) => s.contactsRev);
   const listRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
     get<UserDTO[]>('/api/contacts').then(setUsers).catch(toastError);
-  }, []);
+  }, [rev]);
 
   // a whole phone number is looked up on the server (numbers are not in the list)
   useEffect(() => {
@@ -465,20 +470,6 @@ export function ContactsView() {
   const rank = (l: string) => (l === '#' ? 2 : /[А-ЯЁ]/.test(l) ? 0 : 1);
   sections.sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], 'ru'));
 
-  const invite = async () => {
-    const url = location.origin;
-    const appName = useStore.getState().status?.appName ?? '';
-    if ('share' in navigator) {
-      try {
-        await navigator.share({ title: appName, text: t.contacts.inviteText(appName), url });
-        return;
-      } catch {
-        /* cancelled or not allowed: copy instead */
-      }
-    }
-    toast((await copyText(url)) ? t.contacts.linkCopied : t.common.copyFailed);
-  };
-
   const jump = (l: string) => {
     const el = listRef.current?.querySelector<HTMLElement>(`[data-letter="${CSS.escape(l)}"]`);
     el?.scrollIntoView({ block: 'start' });
@@ -486,7 +477,7 @@ export function ContactsView() {
 
   return (
     <>
-      <LargeHead title={t.tabs.contacts} action={<RoundPlus label={t.contacts.invite} onClick={() => void invite()} />} />
+      <LargeHead title={t.tabs.contacts} action={<RoundPlus label={t.contacts.add} onClick={() => setAdding('')} />} />
       <div className="tab-search">
         <div className="search-box">
           <Search size={18} />
@@ -502,7 +493,32 @@ export function ContactsView() {
         {!users ? (
           <Spinner />
         ) : !sections.length ? (
-          <div className="list-hint">{q ? t.common.nothingFound : t.contacts.empty}</div>
+          q ? (
+            <>
+              <div className="list-hint">{t.common.nothingFound}</div>
+              <div className="ios-actions">
+                <button onClick={() => setAdding(q.trim())}>
+                  <Search size={22} /> {t.contacts.searchAll(q.trim())}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="list-hint">
+                <b>{t.contacts.empty}</b>
+                <br />
+                {t.contacts.emptyHint}
+              </div>
+              <div className="ios-actions">
+                <button onClick={() => setAdding('')}>
+                  <UserPlus size={22} /> {t.contacts.add}
+                </button>
+                <button onClick={() => void inviteFriends()}>
+                  <Link2 size={22} /> {t.contacts.invite}
+                </button>
+              </div>
+            </>
+          )
         ) : (
           sections.map(([letter, list]) => (
             <div key={letter} data-letter={letter}>
@@ -520,6 +536,9 @@ export function ContactsView() {
           ))
         )}
       </div>
+      {adding !== null && (
+        <AddContactModal have={new Set((users ?? []).map((u) => u.id))} initialQuery={adding} onClose={() => setAdding(null)} />
+      )}
       {sections.length > 6 && !q && (
         <div className="letter-rail">
           {sections.map(([l]) => (

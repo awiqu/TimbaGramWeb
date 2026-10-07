@@ -63,6 +63,7 @@ export default async function userRoutes(app: FastifyInstance) {
       ...userDTOFor(u, req.auth.user.id),
       ...profileExtras(u.id),
       blockedByMe: isBlockedBy(req.auth.user.id, u.id),
+      isContact: !!db.prepare('SELECT 1 FROM user_contacts WHERE user_id = ? AND contact_id = ?').get(req.auth.user.id, u.id),
       phone: visiblePhone(u, req.auth.user),
     };
   });
@@ -74,6 +75,7 @@ export default async function userRoutes(app: FastifyInstance) {
       ...userDTO(me),
       ...profileExtras(me.id),
       blockedByMe: false,
+      isContact: false,
       phone: parsePrivacy(me).phone === 'everybody' ? me.phone : null,
     };
   });

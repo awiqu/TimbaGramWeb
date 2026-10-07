@@ -3,8 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { rateLimit, requireAuth } from '../auth.js';
 import { HttpError } from '../errors.js';
 import { createLinkCall, linkCall, linkCallCount } from '../groupCalls.js';
-import { db } from '../db.js';
-import { type UserRow, getUserRow, userDTOFor } from '../serialize.js';
+import { getUserRow, userDTOFor } from '../serialize.js';
 import { callHistory, clearCallHistory } from '../services/callLog.js';
 import { txt } from '../strings.js';
 import { parse } from '../util.js';
@@ -38,14 +37,6 @@ export default async function callRoutes(app: FastifyInstance) {
   app.delete('/api/calls', async (req) => {
     clearCallHistory(req.auth.user.id);
     return { ok: true };
-  });
-
-  /** Everybody who can be written to or called, for the "Контакты" tab. */
-  app.get('/api/contacts', async (req) => {
-    const rows = db
-      .prepare('SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND is_bot = 0 AND id != ? ORDER BY first_name, last_name, username')
-      .all(req.auth.user.id) as UserRow[];
-    return rows.map((u) => userDTOFor(u, req.auth.user.id));
   });
 
   app.get<{ Params: { token: string } }>('/api/call-links/:token', async (req) => linkDTO(req.params.token, req.auth.user.id));

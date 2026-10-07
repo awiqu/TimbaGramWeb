@@ -722,6 +722,23 @@ const migrations: string[] = [
   UPDATE weather_chats SET city_id = 581049, city_name = 'Архангельск', city_label = 'Архангельск, Архангельская область',
     city_lat = 64.5461, city_lon = 40.5518, city_tz = 'Europe/Moscow';
   `,
+  // v28: "Контакты" are the people a user saved, not everybody. Those a user already writes to stay in the list
+  `
+  CREATE TABLE user_contacts (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    contact_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, contact_id)
+  );
+  CREATE INDEX idx_user_contacts_contact ON user_contacts(contact_id);
+  INSERT OR IGNORE INTO user_contacts (user_id, contact_id, created_at)
+    SELECT m.user_id, o.user_id, c.created_at
+    FROM chats c
+    JOIN chat_members m ON m.chat_id = c.id
+    JOIN chat_members o ON o.chat_id = c.id AND o.user_id != m.user_id
+    JOIN users u ON u.id = o.user_id AND u.is_bot = 0 AND u.bot IS NULL
+    WHERE c.type = 'private';
+  `,
 ];
 
 export function initDb(file: string): DB {

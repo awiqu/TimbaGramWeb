@@ -56,6 +56,8 @@ export interface ProfileExtras {
 export interface UserProfileDTO extends UserDTO, ProfileExtras {
   /** the viewer blocked this user */
   blockedByMe: boolean;
+  /** the viewer has this user in "Контакты" */
+  isContact: boolean;
   /** "+79211234567"; null when there is none or the owner hides it */
   phone: string | null;
 }
@@ -765,6 +767,16 @@ export interface AdminGroupDTO {
 export interface SearchResult {
   users: UserDTO[];
   groups: ChatDTO[];
+}
+
+/** What a phone-book import found. Numbers of people who are not here are not kept anywhere. */
+export interface ImportContactsResult {
+  /** people from the request who are in the messenger (new contacts and the ones that were already) */
+  found: number;
+  /** people from the request */
+  total: number;
+  /** the ones that became contacts just now */
+  added: UserDTO[];
 }
 
 export interface FolderFilters {

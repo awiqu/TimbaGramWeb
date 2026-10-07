@@ -24,6 +24,7 @@ import botRoutes from './routes/bots.js';
 import myBotRoutes from './routes/mybots.js';
 import bankRoutes from './routes/bank.js';
 import callRoutes from './routes/calls.js';
+import contactRoutes from './routes/contacts.js';
 import supportRoutes from './routes/support.js';
 import notificationRoutes from './routes/notifications.js';
 import leaderboardRoutes from './routes/leaderboard.js';
@@ -136,6 +137,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(bankRoutes);
   await app.register(cardRoutes);
   await app.register(callRoutes);
+  await app.register(contactRoutes);
   await app.register(supportRoutes);
   await app.register(notificationRoutes);
   await app.register(stickerRoutes);

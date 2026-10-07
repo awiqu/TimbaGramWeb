@@ -37,6 +37,7 @@ import { useNavigate } from 'react-router-dom';
 import { API_BASE, del, fileUrl, get, patch, post, put } from '../lib/api';
 import { startCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
+import { addContact, removeContact } from '../lib/contacts';
 import { chatMembersLabel, duration, formatPhone, fullName, lastSeen, mutedUntilLabel } from '../lib/format';
 import { openBankTransfer, setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
 import {
@@ -193,6 +194,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   const [manage, setManage] = useState(false);
   const [addToGroup, setAddToGroup] = useState(false);
   const profileRev = useStore((s) => s.profileRev);
+  const contactsRev = useStore((s) => s.contactsRev);
   const navigate = useNavigate();
 
   const load = () =>
@@ -202,7 +204,18 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, profileRev]);
+  }, [userId, profileRev, contactsRev]);
+
+  const toggleContact = async () => {
+    if (!user) return;
+    try {
+      if (user.isContact) await removeContact(user);
+      else await addContact(user);
+      toast((user.isContact ? t.contacts.removedToast : t.contacts.addedToast)(fullName(user)));
+    } catch (e) {
+      toastError(e);
+    }
+  };
 
   const base = user ?? (cached ? { ...cached, blockedByMe: false } : null);
   const u = base ? { ...base, ...(cached ?? {}) } : null;
@@ -301,6 +314,12 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
                 <div>{botInfo.privacyMode ? t.bots.privacyOn : t.bots.privacyOff}</div>
               </div>
             </div>
+          )}
+          {!saved && !isABot && !impersonating && user && (
+            <button className={`info-row${user.isContact ? '' : ' accent-text'}`} onClick={() => void toggleContact()}>
+              {user.isContact ? <UserMinus size={22} /> : <UserPlus size={22} />}
+              <div>{user.isContact ? t.contacts.removeFromContacts : t.contacts.addToContacts}</div>
+            </button>
           )}
           {isPeerOfChat && !saved && <NotificationsRow chat={chat} />}
           {isPeerOfChat && <AutoDeleteRow chat={chat} />}

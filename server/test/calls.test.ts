@@ -151,6 +151,9 @@ describe('group calls', () => {
     expect((await x.req('DELETE', '/api/calls')).status).toBe(200);
     expect((await x.req('GET', '/api/calls')).body).toEqual([]);
 
+    // "Контакты" are the people saved by the user (see contacts.test.ts), not everybody
+    expect((await x.req('GET', '/api/contacts')).body).toEqual([]);
+    await x.req('POST', '/api/contacts', { userId: y.id });
     const contacts = (await x.req('GET', '/api/contacts')).body as any[];
     expect(contacts.some((u) => u.id === y.id)).toBe(true);
     expect(contacts.some((u) => u.id === x.id || u.bot)).toBe(false);
