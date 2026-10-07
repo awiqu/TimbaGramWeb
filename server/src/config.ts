@@ -33,11 +33,21 @@ export const config = {
   polzaModel: process.env.POLZA_MODEL?.trim() || 'deepseek/deepseek-v4-flash',
   /**
    * Voice transcription: any OpenAI compatible /audio/transcriptions endpoint.
-   * By default Groq (free plan: console.groq.com, key "gsk_..."), model whisper-large-v3-turbo.
+   * By default the polza.ai key and address, model openai/whisper-large-v3-turbo.
    */
-  transcribeKey: (process.env.TRANSCRIBE_API_KEY ?? process.env.GROQ_API_KEY ?? '').trim(),
-  transcribeBaseUrl: (process.env.TRANSCRIBE_BASE_URL?.trim() || 'https://api.groq.com/openai/v1').replace(/\/+$/, ''),
-  transcribeModel: process.env.TRANSCRIBE_MODEL?.trim() || 'whisper-large-v3-turbo',
+  transcribeKey: (process.env.TRANSCRIBE_API_KEY ?? '').trim() || (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim() || (process.env.GROQ_API_KEY ?? '').trim(),
+  // the key and address of УмныйТим (polza.ai) serve the transcription too; Groq only when it is the sole key
+  transcribeBaseUrl: (
+    process.env.TRANSCRIBE_BASE_URL?.trim() ||
+    (!(process.env.TRANSCRIBE_API_KEY || process.env.POLZA_API_KEY || process.env.POLZA_KEY) && process.env.GROQ_API_KEY
+      ? 'https://api.groq.com/openai/v1'
+      : process.env.POLZA_BASE_URL?.trim() || 'https://polza.ai/api/v1')
+  ).replace(/\/+$/, ''),
+  transcribeModel:
+    process.env.TRANSCRIBE_MODEL?.trim() ||
+    (!(process.env.TRANSCRIBE_API_KEY || process.env.POLZA_API_KEY || process.env.POLZA_KEY) && process.env.GROQ_API_KEY
+      ? 'whisper-large-v3-turbo'
+      : 'openai/whisper-large-v3-turbo'),
   /** upper limit of max_tokens for one answer, whatever the balance allows */
   aiMaxTokens: Number(process.env.AI_MAX_TOKENS) || 8192,
   /**
