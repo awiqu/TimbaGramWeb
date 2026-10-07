@@ -134,6 +134,7 @@ export const txt = {
     wrongPassword: 'Неверный пароль',
     locked: 'Сначала введите пароль',
     tooBig: 'Сохранение слишком большое',
+    noSave: 'Прогресс с таким кодом не найден',
   },
 
   gameSaves: {

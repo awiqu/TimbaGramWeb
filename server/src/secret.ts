@@ -65,6 +65,12 @@ export function unlockedId(req: FastifyRequest): string | null {
 export function unlock(req: FastifyRequest, reply: FastifyReply): string {
   const prev = req.cookies[BLOOMS_COOKIE]?.split('.')[0];
   const id = prev && /^[A-Za-z0-9_-]{16,64}$/.test(prev) ? prev : crypto.randomBytes(18).toString('base64url');
+  adopt(reply, req, id);
+  return id;
+}
+
+/** this browser keeps the progress of `id` from now on */
+export function adopt(reply: FastifyReply, req: FastifyRequest, id: string) {
   reply.setCookie(BLOOMS_COOKIE, `${id}.${sign(id)}`, {
     path: '/',
     httpOnly: true,
@@ -72,7 +78,6 @@ export function unlock(req: FastifyRequest, reply: FastifyReply): string {
     secure: req.protocol === 'https',
     maxAge: 365 * 86400,
   });
-  return id;
 }
 
 export function loadSave(id: string): unknown {

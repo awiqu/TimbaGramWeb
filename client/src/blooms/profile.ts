@@ -190,6 +190,39 @@ export function initProfile(server: unknown) {
 
 export const getProfile = () => profile;
 
+/** the code of this browser's progress, for another browser */
+export async function progressCode(): Promise<string | null> {
+  try {
+    const r = await fetch('/api/secret/blooms/code', { credentials: 'include' });
+    return r.ok ? ((await r.json()) as { code: string }).code : null;
+  } catch {
+    return null;
+  }
+}
+
+/** join the progress of another browser: both become one, kept under its code from now on */
+export async function linkProgress(code: string): Promise<string | null> {
+  try {
+    const r = await fetch('/api/secret/blooms/link', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const d = (await r.json().catch(() => ({}))) as { ok?: boolean; save?: unknown; message?: string };
+    if (!r.ok || !d.ok) return d.message ?? 'Не получилось';
+    const merged = merge(profile, sanitize(d.save));
+    profile = merged;
+    saveLocal(profile);
+    dirty = true;
+    void push();
+    listeners.forEach((l) => l());
+    return null;
+  } catch {
+    return 'Нет связи с сервером';
+  }
+}
+
 /** change the profile: kept here at once, on the server a moment later */
 export function update(fn: (p: Profile) => void) {
   const next = structuredClone(profile);

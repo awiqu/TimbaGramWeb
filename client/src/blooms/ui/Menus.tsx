@@ -7,7 +7,7 @@ import { DIFFICULTIES, MODES, SANDBOX, dailyMode, today } from '../core/modes';
 import { TOWERS } from '../core/towers';
 import type { MapDef } from '../core/types';
 import { ACHIEVEMENTS, POWERS, playerLevel, xpForLevel } from '../meta';
-import { changeSettings, fresh, liveSave, mm, perkPoints, powerCount, update, useProfile } from '../profile';
+import { changeSettings, fresh, linkProgress, liveSave, mm, perkPoints, powerCount, progressCode, update, useProfile } from '../profile';
 import { bloonIcon } from '../render/bloonArt';
 import { mapPreview } from '../render/mapArt';
 import { towerIcon } from '../render/towerArt';
@@ -531,7 +531,58 @@ export function SettingsScreen({ go }: { go: Go }) {
     <div className="bl-screen">
       <TopBar title="Настройки" onBack={() => go({ k: 'home' })} />
       <SettingsList />
+      <Transfer />
       <ResetProgress />
+    </div>
+  );
+}
+
+/** carry the progress between browsers: on an iPad, Safari and the home screen app keep separate data */
+function Transfer() {
+  const [code, setCode] = useState<string | null>(null);
+  const [input, setInput] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    void progressCode().then(setCode);
+  }, []);
+  return (
+    <div className="bl-transfer">
+      <b>Перенос прогресса</b>
+      <small>Safari и иконка на экране «Домой» хранят прогресс отдельно. Скопируйте код здесь и введите его там — прогресс объединится.</small>
+      <div className="bl-row tight">
+        <code className="bl-code">{code ?? '…'}</code>
+        <Btn
+          kind="grey"
+          disabled={!code}
+          onClick={() => {
+            if (!code) return;
+            void navigator.clipboard?.writeText(code).then(
+              () => setMsg('Код скопирован'),
+              () => setMsg('Выделите код и скопируйте вручную'),
+            );
+          }}
+        >
+          Копировать
+        </Btn>
+      </div>
+      <div className="bl-row tight">
+        <input className="bl-input" value={input} placeholder="Код с другого устройства" onChange={(e) => setInput(e.target.value)} />
+        <Btn
+          kind="green"
+          disabled={input.trim().length < 16}
+          onClick={async () => {
+            const err = await linkProgress(input.trim());
+            setMsg(err ?? 'Готово! Прогресс объединён');
+            if (!err) {
+              setInput('');
+              void progressCode().then(setCode);
+            }
+          }}
+        >
+          Объединить
+        </Btn>
+      </div>
+      {msg && <small className="bl-transfer-msg">{msg}</small>}
     </div>
   );
 }

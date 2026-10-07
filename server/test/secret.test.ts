@@ -91,6 +91,26 @@ describe('/secret/blooms', () => {
     expect((await app.inject({ method: 'POST', url: '/api/secret/blooms/unlock', remoteAddress: ip, payload: { password: '5638' } })).statusCode).toBe(429);
   });
 
+  it('carries the progress to another browser by its code', async () => {
+    const a = cookieOf(await app.inject({ method: 'POST', url: '/api/secret/blooms/unlock', remoteAddress: `10.9.2.${++ipSeq}`, payload: { password: '5638' } }));
+    const save = { xp: 777 };
+    await app.inject({ method: 'PUT', url: '/api/secret/blooms/save', headers: { cookie: a }, payload: { save } });
+    const { code } = JSON.parse((await app.inject({ method: 'GET', url: '/api/secret/blooms/code', headers: { cookie: a } })).body);
+    expect(code).toBe(a.split('=')[1]!.split('.')[0]);
+
+    // another browser, unlocked on its own, takes the code
+    const b = cookieOf(await app.inject({ method: 'POST', url: '/api/secret/blooms/unlock', remoteAddress: `10.9.2.${++ipSeq}`, payload: { password: '5638' } }));
+    const linked = await app.inject({ method: 'POST', url: '/api/secret/blooms/link', remoteAddress: `10.9.2.${++ipSeq}`, headers: { cookie: b }, payload: { code } });
+    expect(JSON.parse(linked.body)).toEqual({ ok: true, save });
+    const b2 = cookieOf(linked);
+    expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/secret/blooms', headers: { cookie: b2 } })).body)).toEqual({ ok: true, save });
+
+    // a code nobody has, and a browser without the PIN
+    expect((await app.inject({ method: 'POST', url: '/api/secret/blooms/link', remoteAddress: `10.9.2.${++ipSeq}`, headers: { cookie: b }, payload: { code: 'x'.repeat(24) } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: '/api/secret/blooms/link', remoteAddress: `10.9.2.${++ipSeq}`, payload: { code } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/secret/blooms/code' })).statusCode).toBe(403);
+  });
+
   it('refuses a save that is too big', async () => {
     const right = await app.inject({ method: 'POST', url: '/api/secret/blooms/unlock', remoteAddress: `10.9.0.${++ipSeq}`, payload: { password: '5638' } });
     const cookie = cookieOf(right);
