@@ -41,6 +41,9 @@ export interface Profile {
   knowledge: Record<string, number>;
   /** daily challenges won, by date */
   daily: Record<string, number>;
+  /** the last day the game was opened and how many days in a row */
+  visit: string;
+  streak: number;
 }
 
 const KEY = 'blooms:profile';
@@ -64,6 +67,8 @@ export const fresh = (): Profile => ({
   tutorial: 0,
   knowledge: {},
   daily: {},
+  visit: '',
+  streak: 0,
 });
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -103,6 +108,8 @@ export function sanitize(raw: unknown): Profile {
     tutorial: num(r.tutorial),
     knowledge: rec(r.knowledge),
     daily: rec(r.daily),
+    visit: typeof r.visit === 'string' ? r.visit : '',
+    streak: num(r.streak),
   };
 }
 
@@ -135,6 +142,8 @@ export function merge(a: Profile, b: Profile): Profile {
     tutorial: Math.max(a.tutorial, b.tutorial),
     knowledge: maxRec(a.knowledge, b.knowledge),
     daily: maxRec(a.daily, b.daily),
+    visit: a.visit > b.visit ? a.visit : b.visit,
+    streak: a.visit > b.visit ? a.streak : a.visit < b.visit ? b.streak : Math.max(a.streak, b.streak),
   };
 }
 
@@ -265,6 +274,22 @@ export function changeSettings(fn: (s: Settings) => void) {
 export function liveSave(p: Profile, map: string): SavedGame | null {
   const s = p.saves[map];
   return s && !('deleted' in s) ? s : null;
+}
+
+/** the first visit of a day pays monkey money, more for days in a row; returns what was paid */
+export function dailyVisit(today: string): { gain: number; streak: number } | null {
+  if (profile.visit === today) return null;
+  const y = new Date(`${today}T12:00:00`);
+  y.setDate(y.getDate() - 1);
+  const yesterday = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+  const streak = profile.visit === yesterday ? profile.streak + 1 : 1;
+  const gain = 20 + 5 * Math.min(streak - 1, 10);
+  update((q) => {
+    q.visit = today;
+    q.streak = streak;
+    q.mmEarned += gain;
+  });
+  return { gain, streak };
 }
 
 /** check every achievement; the new ones pay monkey money and are returned for a message */

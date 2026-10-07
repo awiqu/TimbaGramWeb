@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { setMusic, setSound, unlockAudio } from './audio';
-import { checkAchievements, initProfile, useProfile } from './profile';
+import { today } from './core/modes';
+import { checkAchievements, dailyVisit, initProfile, useProfile } from './profile';
 import { Toasts, toast } from './ui/common';
 import { GameScreen } from './ui/Game';
 import { Achievements, Bloonopedia, Heroes, Home, Knowledge, MapSelect, ModeSelect, type Screen, SettingsScreen, Shop, Stats } from './ui/Menus';
@@ -25,6 +26,8 @@ export default function App({ save }: { save: unknown }) {
     // the first touch anywhere wakes the sound up (iOS)
     const wake = () => unlockAudio();
     window.addEventListener('pointerdown', wake);
+    const visit = dailyVisit(today());
+    if (visit) toast('🎁', `Награда за вход: +${visit.gain} 🐵`, visit.streak > 1 ? `${visit.streak} дней подряд` : 'Заходите каждый день — награда растёт');
     for (const a of checkAchievements()) toast(a.icon, `Достижение: ${a.name}`, `+${a.reward} 🐵`);
     return () => window.removeEventListener('pointerdown', wake);
   }, []);

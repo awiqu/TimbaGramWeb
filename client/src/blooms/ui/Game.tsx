@@ -832,7 +832,8 @@ function ShopPanel({
       <div className="bl-tiles">
         {!sim.hasHero && tile(`hero:${heroDef.id}`, towerIcon(heroDef.id), heroDef.name, sim.heroCost(heroDef), null)}
         {list.map((t) => {
-          const lockedLevel = !sim.mode.sandbox && level < t.unlock ? `🔒 ур. ${t.unlock}` : null;
+          // challenges bring their own towers, whatever the player's level
+          const lockedLevel = !sim.mode.sandbox && !sim.mode.towers && level < t.unlock ? `🔒 ур. ${t.unlock}` : null;
           const notAllowed = !sim.allowed(t) ? '🚫' : t.water && !sim.map.water.length ? '🚫 нет воды' : null;
           return tile(t.id, towerIcon(t.id), t.name, sim.towerCost(t), lockedLevel ?? notAllowed, t.water);
         })}
@@ -842,7 +843,7 @@ function ShopPanel({
           <>
             <b>{infoDef.name}</b>
             <small>{infoDef.desc}</small>
-            {level < infoDef.unlock && !sim.mode.sandbox && <small className="warn">Откроется на {infoDef.unlock} уровне</small>}
+            {level < infoDef.unlock && !sim.mode.sandbox && !sim.mode.towers && <small className="warn">Откроется на {infoDef.unlock} уровне</small>}
             {!sim.allowed(infoDef) && <small className="warn">Недоступно в этом режиме</small>}
           </>
         ) : infoHero ? (
