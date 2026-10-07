@@ -25,30 +25,6 @@ export async function pickPhoneBook(): Promise<string[][] | null> {
   return people.length ? people : null;
 }
 
-/**
- * The numbers of a .vcf file (vCard 2.1, 3.0 and 4.0), one list per card. Contacts apps, Google Contacts and
- * iCloud export this format; it works on every device, where the picker above does not.
- */
-export function parseVcf(text: string): string[][] {
-  // a long line continues on the next one that starts with a space or a tab
-  const lines = text.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
-  const people: string[][] = [];
-  let phones: string[] | null = null;
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (/^BEGIN:VCARD$/i.test(line)) phones = [];
-    else if (/^END:VCARD$/i.test(line)) {
-      if (phones?.length) people.push(phones);
-      phones = null;
-    } else if (phones && /^(?:[\w-]+\.)?TEL[;:]/i.test(line)) {
-      // "TEL;TYPE=CELL:+7 921 …", "item1.TEL:+7921…", and in 4.0 "TEL;VALUE=uri:tel:+7921…"
-      const value = line.slice(line.indexOf(':') + 1).replace(/^tel:/i, '').split(/;ext=/i)[0]!.trim();
-      if (/\d/.test(value)) phones.push(value);
-    }
-  }
-  return people;
-}
-
 /** Sends the numbers in parts (the server takes a few hundred people at once) and adds up the answers. */
 export async function importPhones(people: string[][]): Promise<ImportContactsResult> {
   const out: ImportContactsResult = { found: 0, total: 0, added: [] };

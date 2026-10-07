@@ -1,8 +1,8 @@
 import type { ImportContactsResult, SearchResult, UserDTO } from '@timba/shared';
-import { BookUser, Check, FileUp, Search, Send, UserPlus, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { BookUser, Check, Search, Send, UserPlus, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { get } from '../lib/api';
-import { addContact, canPickContacts, importPhones, inviteFriends, parseVcf, pickPhoneBook } from '../lib/contacts';
+import { addContact, canPickContacts, importPhones, inviteFriends, pickPhoneBook } from '../lib/contacts';
 import { fullName } from '../lib/format';
 import { toast, toastError, useStore } from '../store';
 import { t } from '../strings';
@@ -19,7 +19,6 @@ export function AddContactModal({ have, initialQuery = '', onClose }: { have: Se
   const [added, setAdded] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportContactsResult | null>(null);
-  const file = useRef<HTMLInputElement>(null);
   const pickable = canPickContacts();
   const meId = useStore((s) => s.me?.id);
 
@@ -61,19 +60,7 @@ export function AddContactModal({ have, initialQuery = '', onClose }: { have: Se
       const people = await pickPhoneBook();
       if (people) await send(people);
     } catch (e) {
-      // "SecurityError" and the like: the browser said no, a file still works
-      toast(e instanceof DOMException && e.name === 'NotSupportedError' ? t.contacts.importNotSupported : t.contacts.importFailed, 'error');
-    }
-  };
-
-  const fromFile = async (f: File | undefined) => {
-    if (!f) return;
-    try {
-      const people = parseVcf(await f.text());
-      if (!people.length) return toast(t.contacts.importNoPhones, 'error');
-      await send(people);
-    } catch (e) {
-      toastError(e);
+      toast(t.contacts.importFailed, 'error');
     }
   };
 
@@ -189,33 +176,14 @@ export function AddContactModal({ have, initialQuery = '', onClose }: { have: Se
                 </span>
               </button>
             )}
-            <button onClick={() => file.current?.click()}>
-              <FileUp size={22} />
-              <span>
-                {t.contacts.importFile}
-                <small>{t.contacts.importFileHint}</small>
-              </span>
-            </button>
             <button onClick={() => void inviteFriends()}>
               <UserPlus size={22} />
               <span>{t.contacts.invite}</span>
             </button>
           </div>
-          <div className="list-hint tight">{t.contacts.importPrivacy}</div>
+          {pickable && <div className="list-hint tight">{t.contacts.importPrivacy}</div>}
         </>
       )}
-      <input
-        ref={file}
-        type="file"
-        hidden
-        accept=".vcf,.vcard,text/vcard,text/x-vcard,text/directory"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          // the same file may be chosen again later
-          e.target.value = '';
-          void fromFile(f);
-        }}
-      />
     </Modal>
   );
 }
