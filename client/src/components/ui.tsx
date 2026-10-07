@@ -6,6 +6,9 @@ import { avatarColor, initials } from '../lib/format';
 import { useStore } from '../store';
 import { t } from '../strings';
 
+/** up to this size (px) an avatar is shown from the 128 px copy */
+const SMALL_AVATAR = 64;
+
 export function Avatar({
   id,
   name,
@@ -36,7 +39,8 @@ export function Avatar({
           <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" />
         </svg>
       ) : fileId && !broken ? (
-        <img src={fileUrl(fileId, { thumb: true })} alt="" onError={() => setBroken(true)} draggable={false} />
+        // a small circle gets the small copy (a few KB); the big profile picture gets the full thumbnail
+        <img src={fileUrl(fileId, size <= SMALL_AVATAR ? { avatar: true } : { thumb: true })} alt="" decoding="async" onError={() => setBroken(true)} draggable={false} />
       ) : (
         <span>{initials(name)}</span>
       )}

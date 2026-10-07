@@ -47,7 +47,7 @@ export function exportChat(chatId: number, viewer: UserRow, tzOffset: number): {
   const rows = db
     .prepare(
       `SELECT * FROM messages WHERE chat_id = ? AND thread_id IS NULL
-       AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+       AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?)
        ORDER BY id DESC LIMIT ?`,
     )
     .all(chatId, viewer.id, EXPORT_MAX_MESSAGES) as MessageRow[];

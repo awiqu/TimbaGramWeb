@@ -1,9 +1,8 @@
 import type { ChatDTO, InvitePreview, JoinResult, UserDTO } from '@timba/shared';
 import { APP_NAME } from '@timba/shared';
 import { Bell, LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
-import AdminPanel from '../components/AdminPanel';
 import CallScreen from '../components/CallScreen';
 import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
 import ChatView from '../components/ChatView';
@@ -12,9 +11,9 @@ import Sidebar from '../components/Sidebar';
 import { BotAlertHost, PayInvoiceHost } from '../components/BotKeyboard';
 import { LinkConfirmHost } from '../components/LinkConfirm';
 import { StickerPackHost, openStickerPack } from '../components/Stickers';
-import { PvpInvitePopup } from '../components/Pvp';
 import { IncomingPopup } from '../components/IncomingPopup';
-import { openMatch } from '../lib/pvp';
+import { lazyNamed, prefetchWhenIdle } from '../lib/lazy';
+import { openMatch, usePvp } from '../lib/pvp';
 import { Avatar, Modal } from '../components/ui';
 import { get, post } from '../lib/api';
 import { LIST_VIEWS, useDesktop } from '../lib/desktop';
@@ -46,6 +45,20 @@ import {
 } from '../store';
 import { t } from '../strings';
 
+// the admin panel is for admins only, the invite popup appears when an invite comes: neither is in the first download
+const loadAdminPanel = () => import('../components/AdminPanel');
+const AdminPanel = lazyNamed(loadAdminPanel, 'default');
+const PvpInvitePopup = lazyNamed(() => import('../components/Pvp'), 'PvpInvitePopup');
+
+function PvpInviteHost() {
+  const has = usePvp((s) => !!s.invite);
+  return has ? (
+    <Suspense fallback={null}>
+      <PvpInvitePopup />
+    </Suspense>
+  ) : null;
+}
+
 export default function MainPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -76,6 +89,8 @@ export default function MainPage() {
     loadChats().catch(toastError);
     loadFolders().catch(() => {});
     void loadAccounts();
+    // an admin opens the panel soon: it is fetched in the background while the browser is idle
+    if (useStore.getState().me?.isAdmin) prefetchWhenIdle(loadAdminPanel);
     // the admin signed in as somebody else must not take over their push notifications
     if (!useStore.getState().me?.impersonator) void registerServiceWorker().then(() => syncPush());
     const offNav = onServiceWorkerNavigate((url) => navigateRef.current(url));
@@ -211,7 +226,11 @@ export default function MainPage() {
         )}
       </main>}
       {!wide && chatId && info && <InfoPanel chatId={chatId} />}
-      {adminOpen && <AdminPanel />}
+      {adminOpen && (
+        <Suspense fallback={null}>
+          <AdminPanel />
+        </Suspense>
+      )}
       {joinMatch && <JoinModal token={joinMatch.params.token!} />}
       {callMatch && <JoinCallModal token={callMatch.params.token!} />}
       <StickerPackHost chatId={chatId} threadId={threadId} />
@@ -221,7 +240,7 @@ export default function MainPage() {
     </div>
       <CallScreen />
       <GroupCallScreen />
-      <PvpInvitePopup />
+      <PvpInviteHost />
       <IncomingPopup activeChatId={chatId} />
     </div>
   );

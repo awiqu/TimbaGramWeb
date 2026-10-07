@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import fastifyCompress from '@fastify/compress';
 import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
@@ -42,6 +44,9 @@ import { resetPushCache } from './push.js';
 import { resetSettingsCache } from './settings.js';
 import { txt } from './strings.js';
 
+/** the built files of the app and of the docs site: assets/<name>-<hash>.js */
+const HASHED_ASSET = /^\/(?:site\/)?assets\/[^?#]+\.[a-z0-9]+(?:[?#]|$)/i;
+
 export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {}) {
   fs.mkdirSync(uploadsDir(), { recursive: true });
   fs.mkdirSync(config.publicDir, { recursive: true });
@@ -65,9 +70,22 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
     bodyLimit: 1024 * 1024,
   });
 
+  // JSON (message lists, chat lists) shrinks 5–10 times; pictures, video and downloads are never touched (routes/files.ts opts out).
+  // Brotli at a low quality: the default (11) would take the processor for every response.
+  await app.register(fastifyCompress, {
+    threshold: 1024,
+    encodings: ['br', 'gzip'],
+    brotliOptions: { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+    zlibOptions: { level: 5 },
+  });
   await app.register(fastifyCookie);
   await app.register(fastifyMultipart);
-  await app.register(fastifyStatic, { root: config.publicDir, wildcard: false });
+  await app.register(fastifyStatic, {
+    root: config.publicDir,
+    wildcard: false,
+    // `npm run build` leaves .br and .gz copies of the text files next to them (scripts/precompress.mjs)
+    preCompressed: true,
+  });
 
   // every API request knows its device (a cookie, handed out on the first visit)
   app.decorateRequest('deviceId', '');
@@ -85,6 +103,11 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     reply.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()');
     reply.header('Content-Security-Policy', "base-uri 'self'; object-src 'none'; frame-ancestors 'self'");
+    // files under assets/ carry a hash of their content in the name: they never change, so the browser asks for them once
+    // (also in the answer "not modified" to a forced reload, or the browser would forget it; not the page that stands in for a file that is gone: it is HTML)
+    if ((reply.statusCode === 200 || reply.statusCode === 304) && HASHED_ASSET.test(req.url) && !String(reply.getHeader('content-type')).startsWith('text/html')) {
+      reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+    }
   });
 
   app.setErrorHandler((err, _req, reply) => {
@@ -131,7 +154,8 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
 
   // SPA fallback: any non-API GET serves index.html
   app.setNotFoundHandler((req, reply) => {
-    if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/socket.io')) {
+    // a file of an older build (a tab left open over a deploy) must not turn into the page: it would fail as a script
+    if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/socket.io') && !HASHED_ASSET.test(req.url)) {
       const index = path.join(config.publicDir, 'index.html');
       if (fs.existsSync(index)) return reply.type('text/html').sendFile('index.html');
       return reply.type('text/plain').send(txt.labels.clientNotBuilt);

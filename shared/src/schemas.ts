@@ -30,6 +30,7 @@ import {
   REACTIONS,
   USERNAME_RE,
   WAVEFORM_BARS,
+  TICKET_TYPES,
 } from './constants.js';
 
 export const usernameSchema = z
@@ -119,6 +120,14 @@ export const sendMessageSchema = z
     stickerId: z.string().max(64).nullable().optional().default(null),
   })
   .refine((v) => v.text.trim().length > 0 || v.fileIds.length > 0 || !!v.stickerId, 'Пустое сообщение');
+
+/** What the browser knows about a video it has just sent: its size, its length and a frame (a "data:image/jpeg;base64,…" picture). */
+export const fileMetaSchema = z.object({
+  width: z.number().int().positive().max(20000).optional(),
+  height: z.number().int().positive().max(20000).optional(),
+  duration: z.number().positive().max(86400).optional(),
+  poster: z.string().max(600_000).optional(),
+});
 
 export const editMessageSchema = z.object({
   text: z.string().max(MAX_MESSAGE_LENGTH),
@@ -485,8 +494,6 @@ export const remindSchema = z.object({
 export const createCallLinkSchema = z.object({
   title: z.string().trim().max(64).optional(),
 });
-
-export const TICKET_TYPES = ['problem', 'question', 'payment', 'suggestion', 'complaint', 'other'] as const;
 
 export const createTicketSchema = z.object({
   type: z.enum(TICKET_TYPES),

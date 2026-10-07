@@ -53,7 +53,7 @@ function pinnedFor(chatId: number, viewerId: number): MessageDTO[] {
   const rows = db
     .prepare(
       `SELECT m.* FROM pinned_messages p JOIN messages m ON m.id = p.message_id
-       WHERE p.chat_id = ? AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+       WHERE p.chat_id = ? AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?)
        ORDER BY m.id DESC LIMIT 50`,
     )
     .all(chatId, viewerId) as MessageRow[];
@@ -79,7 +79,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
   const last = db
     .prepare(
       `SELECT * FROM messages WHERE chat_id = ? AND thread_id IS NULL
-       AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+       AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?)
        ORDER BY id DESC LIMIT 1`,
     )
     .get(chat.id, viewer.id) as MessageRow | undefined;
@@ -91,7 +91,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
           .prepare(
             `SELECT COUNT(*) c FROM messages WHERE chat_id = ? AND id > ? AND thread_id IS NULL
              AND (sender_id IS NULL OR sender_id != ?)
-             AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)`,
+             AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?)`,
           )
           .get(chat.id, lastReadId, viewer.id, viewer.id) as { c: number }
       ).c
@@ -102,7 +102,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
         db
           .prepare(
             `SELECT message_id FROM message_mentions WHERE user_id = ? AND chat_id = ? AND message_id > ?
-             AND message_id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?) ORDER BY message_id`,
+             AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = message_mentions.message_id AND h.user_id = ?) ORDER BY message_id`,
           )
           .all(viewer.id, chat.id, lastReadId, viewer.id) as { message_id: number }[]
       ).map((r) => r.message_id)

@@ -33,7 +33,7 @@ import {
   SlidersHorizontal,
   Bot,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ChatDTO } from '@timba/shared';
 import { del, get, patch, post, put } from '../lib/api';
@@ -54,14 +54,10 @@ import { PARENT_VIEW, sectionOf } from '../lib/desktop';
 import { AccountsGroup } from './Accounts';
 import { FoldersSettings } from './Folders';
 import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
-import { GamesHome } from './games/Games';
-import { CasinoHome } from './Casino';
-import { PvpHome, PvpMatch } from './Pvp';
 import { PremiumScreen, PremiumStar } from './Premium';
 import { AwardsList, ProfileTags } from './Awards';
 import { ProfilePreviewModal } from './ProfilePreview';
 import { UserName } from './UserName';
-import { SupportHome, SupportNew, SupportTicket } from './Support';
 import { useNotificationsUnread } from '../lib/notifications';
 import { usePvpWaiting } from '../lib/pvp';
 import { refreshSupportBadge, useSupport } from '../lib/support';
@@ -74,7 +70,19 @@ import { applyLabels, clientLabelDefaults, currentLabels } from '../lib/labels';
 import type { LabelsDTO } from '@timba/shared';
 import { t } from '../strings';
 import { StickerPackEditor, StickersSettings } from './Stickers';
-import { BotCreate, BotPage, BotsHome } from './BotManager';
+import { lazyNamed } from '../lib/lazy';
+
+// the screens that few people open every day are loaded when they are opened (and a little after the start, in the background)
+const GamesHome = lazyNamed(() => import('./games/Games'), 'GamesHome');
+const CasinoHome = lazyNamed(() => import('./Casino'), 'CasinoHome');
+const PvpHome = lazyNamed(() => import('./Pvp'), 'PvpHome');
+const PvpMatch = lazyNamed(() => import('./Pvp'), 'PvpMatch');
+const SupportHome = lazyNamed(() => import('./Support'), 'SupportHome');
+const SupportNew = lazyNamed(() => import('./Support'), 'SupportNew');
+const SupportTicket = lazyNamed(() => import('./Support'), 'SupportTicket');
+const BotsHome = lazyNamed(() => import('./BotManager'), 'BotsHome');
+const BotCreate = lazyNamed(() => import('./BotManager'), 'BotCreate');
+const BotPage = lazyNamed(() => import('./BotManager'), 'BotPage');
 
 /**
  * The settings screens. On a phone one of them fills the column; on a computer they take the whole window:
@@ -161,34 +169,36 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
       )}
       {/* a new element per screen: the scroll position of the previous one must not carry over */}
       <div key={view} className={`side-body${view === 'bankAi' || view === 'supportTicket' ? ' flush' : ' scroll'}${grouped ? ' grouped' : ''}`}>
-        {view === 'settings' && <SettingsHome />}
-        {view === 'profile' && <ProfileEdit />}
-        {view === 'appearance' && <Appearance />}
-        {view === 'notifications' && <Notifications />}
-        {view === 'folders' && <FoldersSettings />}
-        {view === 'privacy' && <PrivacySettings />}
-        {view === 'sessions' && <Sessions />}
-        {view === 'about' && <About />}
-        {view === 'pupsobank' && <BankHome />}
-        {view === 'bankTransfer' && <BankTransfer />}
-        {view === 'bankAi' && <BankAi />}
-        {view === 'bankHistory' && <BankHistoryView />}
-        {view === 'bankNotifications' && <NotificationList kind="bank" />}
-        {view === 'premium' && <PremiumScreen />}
-        {view === 'games' && <GamesHome />}
-        {view === 'casino' && <CasinoHome />}
-        {view === 'stickers' && <StickersSettings />}
-        {view === 'stickerPack' && <StickerPackEditor />}
-        {view === 'pvp' && <PvpHome />}
-        {view === 'pvpMatch' && <PvpMatch />}
-        {view === 'support' && <SupportHome />}
-        {view === 'supportNew' && <SupportNew />}
-        {view === 'supportTicket' && <SupportTicket />}
-        {view === 'supportNotifications' && <NotificationList kind="support" />}
-        {view === 'advanced' && <AdvancedSettings />}
-        {view === 'bots' && <BotsHome />}
-        {view === 'botNew' && <BotCreate />}
-        {view === 'bot' && <BotPageView />}
+        <Suspense fallback={<Spinner />}>
+          {view === 'settings' && <SettingsHome />}
+          {view === 'profile' && <ProfileEdit />}
+          {view === 'appearance' && <Appearance />}
+          {view === 'notifications' && <Notifications />}
+          {view === 'folders' && <FoldersSettings />}
+          {view === 'privacy' && <PrivacySettings />}
+          {view === 'sessions' && <Sessions />}
+          {view === 'about' && <About />}
+          {view === 'pupsobank' && <BankHome />}
+          {view === 'bankTransfer' && <BankTransfer />}
+          {view === 'bankAi' && <BankAi />}
+          {view === 'bankHistory' && <BankHistoryView />}
+          {view === 'bankNotifications' && <NotificationList kind="bank" />}
+          {view === 'premium' && <PremiumScreen />}
+          {view === 'games' && <GamesHome />}
+          {view === 'casino' && <CasinoHome />}
+          {view === 'stickers' && <StickersSettings />}
+          {view === 'stickerPack' && <StickerPackEditor />}
+          {view === 'pvp' && <PvpHome />}
+          {view === 'pvpMatch' && <PvpMatch />}
+          {view === 'support' && <SupportHome />}
+          {view === 'supportNew' && <SupportNew />}
+          {view === 'supportTicket' && <SupportTicket />}
+          {view === 'supportNotifications' && <NotificationList kind="support" />}
+          {view === 'advanced' && <AdvancedSettings />}
+          {view === 'bots' && <BotsHome />}
+          {view === 'botNew' && <BotCreate />}
+          {view === 'bot' && <BotPageView />}
+        </Suspense>
       </div>
     </>
   );

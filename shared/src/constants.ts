@@ -226,3 +226,6 @@ export const BUILTIN_STICKERS: readonly { key: string; emoji: string }[] = [
 ];
 export const builtinSticker = (id: string) =>
   id.startsWith(BUILTIN_STICKER_PREFIX) ? BUILTIN_STICKERS.find((s) => s.key === id.slice(BUILTIN_STICKER_PREFIX.length)) : undefined;
+
+/** the kinds of a support ticket (a plain list: the client reads it too, and must not need the validators for it) */
+export const TICKET_TYPES = ['problem', 'question', 'payment', 'suggestion', 'complaint', 'other'] as const;

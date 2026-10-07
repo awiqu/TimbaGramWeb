@@ -1,16 +1,19 @@
 import type { TicketDTO, TicketDetailDTO, TicketMessageDTO, TicketType } from '@timba/shared';
 import { TICKET_TYPES } from '@timba/shared';
 import { Bell, Headset, LifeBuoy, Plus, Send, Trash2, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { del, get, post } from '../lib/api';
 import { chatListTime, dayLabel, fullName, timeHM } from '../lib/format';
 import { useNotificationsUnread } from '../lib/notifications';
 import { refreshSupportBadge, useSupport } from '../lib/support';
 import { toast, toastError, ui, useStore } from '../store';
 import { t } from '../strings';
-import { AdminUserModal } from './AdminUser';
+import { lazyNamed } from '../lib/lazy';
 import { Avatar, Confirm, Spinner } from './ui';
 import { UserName } from './UserName';
+
+// the admin's card of a user is loaded when it is opened
+const AdminUserModal = lazyNamed(() => import('./AdminUser'), 'AdminUserModal');
 
 const statusLabel = (s: TicketDTO['status']) => t.tickets.status[s];
 
@@ -330,7 +333,11 @@ export function AdminSupport() {
 
   const dialogs = (
     <>
-      {profileId && <AdminUserModal userId={profileId} onClose={() => setProfileId(null)} />}
+      {profileId && (
+        <Suspense fallback={null}>
+          <AdminUserModal userId={profileId} onClose={() => setProfileId(null)} />
+        </Suspense>
+      )}
       {confirmDelete && (
         <Confirm
           title={t.tickets.deleteTitle}

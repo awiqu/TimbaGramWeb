@@ -222,11 +222,11 @@ export function MediaGrid({ files, onOpen }: { files: FileDTO[]; onOpen: (index:
             }}
           >
             {f.kind === 'photo' ? (
-              <img src={fileUrl(f.id, { thumb: f.hasThumb })} alt="" loading="lazy" draggable={false} />
+              <img src={fileUrl(f.id, { thumb: f.hasThumb })} alt="" loading="lazy" decoding="async" draggable={false} />
             ) : (
               <>
                 {f.hasThumb ? (
-                  <img src={fileUrl(f.id, { thumb: true })} alt="" loading="lazy" draggable={false} />
+                  <img src={fileUrl(f.id, { thumb: true })} alt="" loading="lazy" decoding="async" draggable={false} />
                 ) : (
                   <video src={`${fileUrl(f.id)}#t=0.1`} preload="metadata" muted playsInline />
                 )}

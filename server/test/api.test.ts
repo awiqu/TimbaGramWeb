@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -3109,6 +3110,9 @@ describe('file sizes', () => {
     const poster = `data:image/jpeg;base64,${frame.toString('base64')}`;
     const v = await upload(a, 'v.mp4', 'video/mp4', Buffer.from('not really a video'), { duration: '3', poster });
     expect(v).toMatchObject({ kind: 'video', hasThumb: true });
+    // a fresh video may still be swapped for its lighter copy: the browser checks it every time; a poster never changes
+    expect((await get(a, `/api/files/${v.id}`)).headers['cache-control']).toBe('private, no-cache');
+    expect((await get(a, `/api/files/${v.id}?thumb=1`)).headers['cache-control']).toContain('immutable');
     const thumb = await get(a, `/api/files/${v.id}?thumb=1`);
     expect(thumb.headers['content-type']).toContain('image/webp');
     expect((await sharp(thumb.rawPayload).metadata()).width).toBe(320);
@@ -3118,6 +3122,97 @@ describe('file sizes', () => {
     expect(bad).toMatchObject({ kind: 'video', hasThumb: false });
     const html = await upload(a, 'v3.mp4', 'video/mp4', Buffer.from('x'), { poster: 'data:text/html;base64,PGI+' });
     expect(html.hasThumb).toBe(false);
+  });
+
+  it('makes the viewer-sized copy of a photo in the background, right after the upload', async () => {
+    const a = await register('sz_bg');
+    const raw = Buffer.alloc(2600 * 1800 * 3);
+    for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+    const big = await sharp(raw, { raw: { width: 2600, height: 1800, channels: 3 } }).jpeg({ quality: 90 }).toBuffer();
+    const f = await upload(a, 'bg.jpg', 'image/jpeg', big);
+    const row = getFile(f.id)!;
+    const preview = path.join(uploadsDir(), row.path.replace(/\.jpg$/, '_p.webp'));
+    await vi.waitFor(() => expect(fs.existsSync(preview)).toBe(true), { timeout: 5000 });
+  });
+
+  it('serves a few-KB copy of a photo for avatar circles, and leaves a GIF as it is', async () => {
+    const a = await register('sz_avatar');
+    const raw = Buffer.alloc(900 * 600 * 3);
+    for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+    const photo = await sharp(raw, { raw: { width: 900, height: 600, channels: 3 } }).jpeg({ quality: 85 }).toBuffer();
+    const f = await upload(a, 'me.jpg', 'image/jpeg', photo);
+
+    const small = await get(a, `/api/files/${f.id}?avatar=1`);
+    expect(small.statusCode).toBe(200);
+    expect(small.headers['content-type']).toContain('image/webp');
+    const meta = await sharp(small.rawPayload).metadata();
+    expect(Math.max(meta.width!, meta.height!)).toBe(128);
+    const thumb = await get(a, `/api/files/${f.id}?thumb=1`);
+    expect(small.rawPayload.length).toBeLessThan(thumb.rawPayload.length);
+    // made once, kept on the disk, the same bytes the second time
+    expect((await get(a, `/api/files/${f.id}?avatar=1`)).rawPayload.equals(small.rawPayload)).toBe(true);
+    expect(small.headers['cache-control']).toContain('immutable');
+
+    // a GIF has no thumbnail and may move: the original goes out
+    const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    const g = await upload(a, 'a.gif', 'image/gif', gif);
+    const same = await get(a, `/api/files/${g.id}?avatar=1`);
+    expect(same.headers['content-type']).toContain('image/gif');
+    expect(same.rawPayload.equals(gif)).toBe(true);
+  });
+
+  it('takes the size, the length and the frame of a video after the file, and fills in only what is unknown', async () => {
+    const a = await register('sz_meta');
+    const b = await register('sz_meta2');
+    const v = await upload(a, 'late.mp4', 'video/mp4', Buffer.from('not really a video'));
+    expect(v).toMatchObject({ kind: 'video', hasThumb: false, width: null });
+
+    const frame = await sharp({ create: { width: 320, height: 180, channels: 3, background: '#30c' } }).jpeg().toBuffer();
+    const meta = { width: 1280, height: 720, duration: 12.5, poster: `data:image/jpeg;base64,${frame.toString('base64')}` };
+    // somebody else's file, a missing one, a bad body
+    expect((await b.req('POST', `/api/files/${v.id}/meta`, meta)).status).toBe(404);
+    expect((await a.req('POST', '/api/files/nope/meta', meta)).status).toBe(404);
+    expect((await a.req('POST', `/api/files/${v.id}/meta`, { width: -5 })).status).toBe(400);
+
+    const done = await a.req('POST', `/api/files/${v.id}/meta`, meta);
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ id: v.id, kind: 'video', hasThumb: true, width: 1280, height: 720, duration: 12.5 });
+    const thumb = await get(a, `/api/files/${v.id}?thumb=1`);
+    expect(thumb.headers['content-type']).toContain('image/webp');
+    expect((await sharp(thumb.rawPayload).metadata()).width).toBe(320);
+
+    // a second answer does not overwrite the first
+    const again = await a.req('POST', `/api/files/${v.id}/meta`, { width: 10, height: 10, duration: 1 });
+    expect(again.body).toMatchObject({ width: 1280, height: 720, duration: 12.5 });
+
+    // only videos take it
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#000' } }).png().toBuffer();
+    const photo = await upload(a, 'p.png', 'image/png', png);
+    expect((await a.req('POST', `/api/files/${photo.id}/meta`, meta)).status).toBe(404);
+  });
+
+  it('compresses the JSON answers, but not pictures and video', async () => {
+    const a = await register('sz_gzip');
+    const b = await register('sz_gzip2');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    for (let i = 0; i < 30; i++) await a.req('POST', `/api/chats/${chat.id}/messages`, { text: `message number ${i}, long enough to make a list worth packing` });
+    const list = await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/messages`, headers: { cookie: a.cookie, 'accept-encoding': 'br, gzip' } });
+    expect(list.headers['content-encoding']).toBe('br');
+    expect(list.rawPayload.length).toBeLessThan(JSON.parse(zlib.brotliDecompressSync(list.rawPayload).toString()).length * 120);
+    expect(JSON.parse(zlib.brotliDecompressSync(list.rawPayload).toString())).toHaveLength(30);
+    // nothing asked for: nothing packed
+    const plain = await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/messages`, headers: { cookie: a.cookie } });
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(JSON.parse(plain.body)).toHaveLength(30);
+
+    // a file keeps its own bytes, and a range stays a range
+    const f = await upload(a, 'doc.txt', 'text/plain', Buffer.from('0123456789'.repeat(400)));
+    const file = await app.inject({ method: 'GET', url: `/api/files/${f.id}`, headers: { cookie: a.cookie, 'accept-encoding': 'br, gzip' } });
+    expect(file.headers['content-encoding']).toBeUndefined();
+    expect(file.rawPayload.length).toBe(4000);
+    const part = await app.inject({ method: 'GET', url: `/api/files/${f.id}`, headers: { cookie: a.cookie, range: 'bytes=10-19', 'accept-encoding': 'br' } });
+    expect(part.statusCode).toBe(206);
+    expect(part.body).toBe('0123456789');
   });
 
   it('lists every upload for the admin, sorts and filters them, and deletes one, several or all', async () => {

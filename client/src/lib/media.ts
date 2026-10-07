@@ -1,3 +1,6 @@
+import type { FileDTO } from '@timba/shared';
+import { post } from './api';
+
 /** Photos and videos are made smaller in the browser before they are sent: the upload is what takes the time. */
 
 const MAX_SIDE = 2048;
@@ -21,13 +24,34 @@ function hasAlpha(bmp: ImageBitmap): boolean {
   return false;
 }
 
+/** Two pictures at a time: once decoded a camera photo takes tens of MB, and ten of them at once would choke a phone. */
+const SLOTS = 2;
+let busy = 0;
+const waiting: (() => void)[] = [];
+async function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  // a finished job hands its place straight to the next in line
+  if (busy >= SLOTS) await new Promise<void>((resolve) => waiting.push(resolve));
+  else busy++;
+  try {
+    return await job();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else busy--;
+  }
+}
+
 /**
  * Shrinks a camera photo to at most 2048 px on the long side and re-encodes it: a 6 MB picture becomes
  * 300–600 KB. The turn of the phone is applied, the GPS tags go away. Whatever cannot be improved
  * (GIF, WebP, a picture that is small already, a failure) is returned untouched.
  */
-export async function compressImage(file: File): Promise<File> {
-  if (!/^image\/(jpeg|png)$/.test(file.type) || typeof createImageBitmap !== 'function') return file;
+export function compressImage(file: File): Promise<File> {
+  if (!/^image\/(jpeg|png)$/.test(file.type) || typeof createImageBitmap !== 'function') return Promise.resolve(file);
+  return inTurn(() => shrink(file));
+}
+
+async function shrink(file: File): Promise<File> {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
     const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
@@ -114,4 +138,19 @@ export function videoInfo(file: File): Promise<VideoInfo> {
     };
     v.src = url;
   });
+}
+
+/** Tells the server what the browser found out about a video that is already up (best effort: the video is fine without it). */
+export async function addVideoMeta(file: FileDTO, info: VideoInfo): Promise<FileDTO> {
+  // what the browser could not read (a size of 0 for a codec it does not play) is left out
+  const body: VideoInfo = {};
+  if (info.width && info.height) Object.assign(body, { width: Math.round(info.width), height: Math.round(info.height) });
+  if (info.duration && info.duration < 86400) body.duration = info.duration;
+  if (info.poster) body.poster = info.poster;
+  if (!Object.keys(body).length) return file;
+  try {
+    return await post<FileDTO>(`/api/files/${file.id}/meta`, body);
+  } catch {
+    return file;
+  }
 }

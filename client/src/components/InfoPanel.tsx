@@ -32,7 +32,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE, del, fileUrl, get, patch, post, put } from '../lib/api';
 import { startCall } from '../lib/call';
@@ -52,7 +52,7 @@ import { MuteMenu } from './MuteMenu';
 import { InviteLinksModal, RequestsModal } from './Invites';
 import { StatsModal } from './Stats';
 import { FileRow } from './MessageBubble';
-import { AdminUserModal } from './AdminUser';
+import { lazyNamed } from '../lib/lazy';
 import { AddBotToGroupModal } from './BotKeyboard';
 import { useBotInfo } from '../lib/bots';
 import { RoundPlayer, VoicePlayer } from './Voice';
@@ -60,6 +60,9 @@ import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './
 import { t } from '../strings';
 import { AwardsList, ProfileTags } from './Awards';
 import { UserName } from './UserName';
+
+// the admin's card of a user is loaded when it is opened
+const AdminUserModal = lazyNamed(() => import('./AdminUser'), 'AdminUserModal');
 
 export default function InfoPanel({ chatId }: { chatId: number }) {
   const info = useStore((s) => s.info);
@@ -375,7 +378,11 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           </div>
         )}
       </div>
-      {manage && <AdminUserModal userId={userId} onClose={() => setManage(false)} onChanged={() => void load()} />}
+      {manage && (
+        <Suspense fallback={null}>
+          <AdminUserModal userId={userId} onClose={() => setManage(false)} onChanged={() => void load()} />
+        </Suspense>
+      )}
       {confirmDelete && <DeleteChatModal chat={chat} onClose={() => setConfirmDelete(false)} />}
       {addToGroup && u && <AddBotToGroupModal bot={u} onClose={() => setAddToGroup(false)} />}
       {confirmBlock && user && (
@@ -455,11 +462,11 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
           {items.map((it, i) => (
             <button key={`${it.messageId}-${it.file.id}`} className="shared-cell" onClick={() => setViewer(i)}>
               {it.file.kind === 'photo' ? (
-                <img src={fileUrl(it.file.id, { thumb: it.file.hasThumb })} alt="" loading="lazy" />
+                <img src={fileUrl(it.file.id, { thumb: it.file.hasThumb })} alt="" loading="lazy" decoding="async" />
               ) : (
                 <>
                   {it.file.hasThumb ? (
-                    <img src={fileUrl(it.file.id, { thumb: true })} alt="" loading="lazy" />
+                    <img src={fileUrl(it.file.id, { thumb: true })} alt="" loading="lazy" decoding="async" />
                   ) : (
                     <video src={`${fileUrl(it.file.id)}#t=0.1`} preload="metadata" muted playsInline />
                   )}

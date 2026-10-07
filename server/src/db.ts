@@ -729,6 +729,11 @@ export function initDb(file: string): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.pragma('synchronous = NORMAL');
+  // 32 MB of pages stay in memory (the default is 2 MB), sorting and temporary tables never touch the disk,
+  // and the file is read through the memory map instead of read() calls
+  db.pragma('cache_size = -32768');
+  db.pragma('temp_store = MEMORY');
+  db.pragma('mmap_size = 134217728');
   const version = db.pragma('user_version', { simple: true }) as number;
   for (let v = version; v < migrations.length; v++) {
     db.transaction(() => {
@@ -736,6 +741,9 @@ export function initDb(file: string): DB {
       db.pragma(`user_version = ${v + 1}`);
     })();
   }
+  // the planner learns the size of the tables from time to time (a quick look at a few rows of each index)
+  db.pragma('analysis_limit = 400');
+  db.pragma('optimize');
   // search by #hashtags: FTS drops the "#", so the exact tags are checked on the text (case-insensitive)
   db.function('tg_has_tags', { deterministic: true }, (text: unknown, tags: unknown) => {
     const have = new Set(String(text ?? '').toLowerCase().match(HASHTAG_RE) ?? []);

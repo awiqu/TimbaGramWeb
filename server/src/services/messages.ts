@@ -50,7 +50,7 @@ export interface ListOptions {
 export function listMessages(chatId: number, viewer: UserRow, opts: ListOptions) {
   const limit = Math.min(Math.max(opts.limit ?? MESSAGES_PAGE, 1), 100);
   const where = `chat_id = @chat AND ${opts.threadId ? 'thread_id = @thread' : 'thread_id IS NULL'}
-    AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)`;
+    AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = @viewer)`;
   const params = { chat: chatId, thread: opts.threadId ?? null, viewer: viewer.id, limit };
   const older = (before: number, n: number) =>
     (
@@ -110,7 +110,7 @@ export function searchMessages(viewer: UserRow, q: string, opts: { chatId?: numb
        WHERE messages_fts MATCH @match AND m.id < @before AND m.thread_id IS NULL
        ${tags.length ? 'AND tg_has_tags(m.text, @tags)' : ''}
        AND ${opts.chatId ? 'm.chat_id = @chat' : 'm.chat_id IN (SELECT chat_id FROM chat_members WHERE user_id = @viewer)'}
-       AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = @viewer)
+       AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = @viewer)
        ORDER BY m.id DESC LIMIT @limit`,
     )
     .all({
@@ -598,7 +598,7 @@ export function sharedMedia(chatId: number, viewer: UserRow, kind: 'media' | 'fi
       `SELECT f.*, m.id AS message_id, m.sender_id AS sender_id, m.created_at AS message_at FROM message_files mf
        JOIN messages m ON m.id = mf.message_id JOIN files f ON f.id = mf.file_id
        WHERE m.chat_id = ? AND m.thread_id IS NULL AND f.kind IN ${kinds} AND m.id < ?
-       AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+       AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?)
        ORDER BY m.id DESC, mf.position LIMIT 60`,
     )
     .all(chatId, before ?? Number.MAX_SAFE_INTEGER, viewer.id) as (FileRow & {

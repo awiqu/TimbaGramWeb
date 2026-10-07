@@ -28,11 +28,11 @@ import {
   Strikethrough,
   X,
 } from 'lucide-react';
-import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { type Ref, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type Upload, get, patch, post, uploadFile } from '../lib/api';
 import { type MenuCommand, commandText, useChatCommands } from '../lib/bots';
-import { compressImage, videoInfo } from '../lib/media';
+import { addVideoMeta, compressImage, videoInfo } from '../lib/media';
 import { fileSize, fullName, messagePreview } from '../lib/format';
 import { emitTyping } from '../lib/socket';
 import {
@@ -58,8 +58,11 @@ import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPrevi
 import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
 import { t } from '../strings';
 import { StickerPanel, sendSticker } from './Stickers';
-import PhotoEditor from './PhotoEditor';
+import { lazyNamed } from '../lib/lazy';
 import { UserName } from './UserName';
+
+// the photo editor is loaded when a picture is opened in it
+const PhotoEditor = lazyNamed(() => import('./PhotoEditor'), 'default');
 
 interface Attachment {
   key: string;
@@ -318,13 +321,15 @@ export default function Composer({
     setAtts((list) => list.map((a) => (a.key === key ? { ...a, ...patchA } : a)));
 
   async function startUpload(a: Attachment) {
-    // a photo is shrunk first (a camera picture is several MB); a video brings its size and a frame to show in the chat
+    // a photo is shrunk first (a camera picture is several MB); a video goes up at once
     const file = !a.asFile ? await compressImage(a.file) : a.file;
-    const meta = !a.asFile && file.type.startsWith('video/') ? await videoInfo(file) : undefined;
-    const up = uploadFile(file, { asFile: a.asFile, meta }, (p) => updateAtt(a.key, { progress: p }));
+    // its size and a frame to show in the chat are worked out while it goes up and sent after it: the upload never waits for them
+    const info = !a.asFile && file.type.startsWith('video/') ? videoInfo(file) : null;
+    const up = uploadFile(file, { asFile: a.asFile }, (p) => updateAtt(a.key, { progress: p }));
     updateAtt(a.key, { upload: up });
     try {
-      const result = await up.promise;
+      let result = await up.promise;
+      if (info) result = await addVideoMeta(result, await info);
       updateAtt(a.key, { result, progress: 1 });
     } catch (e) {
       updateAtt(a.key, { error: e instanceof Error ? e.message : t.common.error });
@@ -1050,7 +1055,9 @@ export default function Composer({
         }}
       />
       {editingPhoto && (
-        <PhotoEditor file={editingPhoto.file} onClose={() => setEditingPhoto(null)} onDone={(f) => replaceAtt(editingPhoto, f)} />
+        <Suspense fallback={null}>
+          <PhotoEditor file={editingPhoto.file} onClose={() => setEditingPhoto(null)} onDone={(f) => replaceAtt(editingPhoto, f)} />
+        </Suspense>
       )}
       {attachMenu && (
         <ContextMenu

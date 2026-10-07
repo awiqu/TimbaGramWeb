@@ -50,8 +50,8 @@ export const patch = <T>(url: string, body: unknown) => api<T>('PATCH', url, bod
 export const put = <T>(url: string, body: unknown) => api<T>('PUT', url, body);
 export const del = <T>(url: string) => api<T>('DELETE', url);
 
-export const fileUrl = (id: string, opts: { thumb?: boolean; download?: boolean; preview?: boolean } = {}) => {
-  const q = opts.thumb ? '?thumb=1' : opts.download ? '?download=1' : opts.preview ? '?preview=1' : '';
+export const fileUrl = (id: string, opts: { thumb?: boolean; download?: boolean; preview?: boolean; avatar?: boolean } = {}) => {
+  const q = opts.avatar ? '?avatar=1' : opts.thumb ? '?thumb=1' : opts.download ? '?download=1' : opts.preview ? '?preview=1' : '';
   return `${API_BASE}/api/files/${id}${q}`;
 };
 

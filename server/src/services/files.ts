@@ -2,14 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FileKind } from '@timba/shared';
-import { ROUND_MAX_SECONDS, VOICE_MAX_SECONDS, waveformSchema } from '@timba/shared';
+import type { z } from 'zod';
+import { ROUND_MAX_SECONDS, VOICE_MAX_SECONDS, type fileMetaSchema, waveformSchema } from '@timba/shared';
 import type { FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
 import sharp from 'sharp';
 import { uploadsDir } from '../config.js';
 import { db, now } from '../db.js';
 import { isAdmin } from '../auth.js';
-import { HttpError, badRequest, forbidden } from '../errors.js';
+import { HttpError, badRequest, forbidden, notFound } from '../errors.js';
 import { type FileRow, type UserRow, fileDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
 import { uploadLimitMb } from '../premium.js';
@@ -172,16 +173,19 @@ export async function registerFile(user: UserRow, up: PendingUpload, o: Register
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, user.id, kind, rel, thumbRel, mime, size, name, width, height, duration, waveform, now());
   up.used = true;
+  const row = db.prepare('SELECT * FROM files WHERE id = ?').get(id) as FileRow;
   if (kind === 'video') queueVideo(id);
-  return db.prepare('SELECT * FROM files WHERE id = ?').get(id) as FileRow;
+  // the viewer-sized copy is made now, while nobody waits, not when the first person opens the photo
+  else if (kind === 'photo') void previewPath(row);
+  return row;
 }
 
 /** The first frame of a video, which the browser cut out before the upload ("data:image/jpeg;base64,…"). */
-async function savePoster(dataUrl: string | undefined, month: string, id: string): Promise<string | null> {
+async function savePoster(dataUrl: string | undefined, dir: string, id: string): Promise<string | null> {
   const m = dataUrl && dataUrl.length < 600_000 ? /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl) : null;
   if (!m) return null;
   try {
-    const rel = `${month}/${id}_t.webp`;
+    const rel = path.posix.join(dir, `${id}_t.webp`);
     // sharp decodes and re-encodes it: whatever was sent, only a picture is left
     await sharp(Buffer.from(m[1]!, 'base64'))
       .resize(720, 720, { fit: 'inside', withoutEnlargement: true })
@@ -193,25 +197,43 @@ async function savePoster(dataUrl: string | undefined, month: string, id: string
   }
 }
 
-/** A photo as big as the viewer needs: a few hundred KB instead of the several MB the camera made. */
-const PREVIEW_SIDE = 1920;
-const previews = new Map<string, Promise<string | null>>();
+/**
+ * What the browser worked out about a video while it was going up (the size, the length and a frame): it is sent after the
+ * file, so that the upload itself never waits for it. Only what is still unknown is filled in; ffprobe may have been quicker.
+ */
+export async function addVideoMeta(user: UserRow, fileId: string, meta: z.infer<typeof fileMetaSchema>): Promise<FileRow> {
+  const f = getFile(fileId);
+  if (!f || f.uploader_id !== user.id || f.kind !== 'video') throw notFound(txt.errors.fileNotFound);
+  const sized = !!meta.width && !!meta.height;
+  db.prepare('UPDATE files SET width = COALESCE(width, ?), height = COALESCE(height, ?), duration = COALESCE(duration, ?) WHERE id = ?').run(
+    sized ? meta.width : null,
+    sized ? meta.height : null,
+    meta.duration ?? null,
+    fileId,
+  );
+  if (!f.thumb_path && meta.poster) {
+    const rel = await savePoster(meta.poster, path.posix.dirname(f.path), f.id);
+    if (rel) db.prepare('UPDATE files SET thumb_path = COALESCE(thumb_path, ?) WHERE id = ?').run(rel, fileId);
+  }
+  return getFile(fileId)!;
+}
 
-/** Path of the viewer-sized copy of a photo, made on first request (null: the original is small enough). */
-export function previewPath(f: FileRow): Promise<string | null> {
-  if (f.kind !== 'photo' || f.mime === 'image/gif' || f.mime === 'image/webp') return Promise.resolve(null);
+/**
+ * Smaller copies of a picture, made when somebody first asks and kept next to the original as <name>_<suffix>.webp:
+ * the viewer needs a few hundred KB instead of the several MB the camera made, an avatar circle needs a few KB.
+ */
+const derivedJobs = new Map<string, Promise<string | null>>();
+
+function derived(f: FileRow, suffix: string, source: string, resize: (img: sharp.Sharp) => sharp.Sharp): Promise<string | null> {
   const parsed = path.parse(f.path);
-  const rel = path.posix.join(parsed.dir, `${parsed.name}_p.webp`);
+  const rel = path.posix.join(parsed.dir, `${parsed.name}_${suffix}.webp`);
   const abs = path.join(uploadsDir(), rel);
   if (fs.existsSync(abs)) return Promise.resolve(rel);
-  if (f.size < 350 * 1024 && Math.max(f.width ?? 0, f.height ?? 0) <= PREVIEW_SIDE) return Promise.resolve(null);
-  let job = previews.get(f.id);
+  const key = `${f.id}:${suffix}`;
+  let job = derivedJobs.get(key);
   if (!job) {
     const tmp = `${abs}.${process.pid}.tmp`;
-    job = sharp(path.join(uploadsDir(), f.path), { animated: false })
-      .rotate()
-      .resize(PREVIEW_SIDE, PREVIEW_SIDE, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 82 })
+    job = resize(sharp(path.join(uploadsDir(), source), { animated: false }).rotate())
       .toFile(tmp)
       .then(() => {
         fs.renameSync(tmp, abs);
@@ -221,10 +243,30 @@ export function previewPath(f: FileRow): Promise<string | null> {
         fs.rmSync(tmp, { force: true });
         return null;
       })
-      .finally(() => previews.delete(f.id));
-    previews.set(f.id, job);
+      .finally(() => derivedJobs.delete(key));
+    derivedJobs.set(key, job);
   }
   return job;
+}
+
+/** A photo as big as the viewer needs: a few hundred KB instead of the several MB the camera made. */
+const PREVIEW_SIDE = 1920;
+
+/** Path of the viewer-sized copy of a photo, made on first request (null: the original is small enough). */
+export function previewPath(f: FileRow): Promise<string | null> {
+  if (f.kind !== 'photo' || f.mime === 'image/gif' || f.mime === 'image/webp') return Promise.resolve(null);
+  if (f.size < 350 * 1024 && Math.max(f.width ?? 0, f.height ?? 0) <= PREVIEW_SIDE) return Promise.resolve(null);
+  return derived(f, 'p', f.path, (img) => img.resize(PREVIEW_SIDE, PREVIEW_SIDE, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }));
+}
+
+/** Avatars are shown at 18–80 px: 128 px is sharp on a retina screen at up to 64 px, and weighs a few KB instead of the 720 px thumbnail's tens. */
+export const AVATAR_SIDE = 128;
+
+/** Path of the small copy of a photo for an avatar circle (null: use the ordinary thumbnail). */
+export function avatarPath(f: FileRow): Promise<string | null> {
+  // a GIF may move, and it has no thumbnail to start from
+  if (f.kind !== 'photo' || f.mime === 'image/gif') return Promise.resolve(null);
+  return derived(f, 'a', f.thumb_path ?? f.path, (img) => img.resize(AVATAR_SIDE, AVATAR_SIDE, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }));
 }
 
 export function getFile(id: string): FileRow | undefined {

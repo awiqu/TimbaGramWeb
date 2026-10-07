@@ -226,7 +226,8 @@ export function deleteUploads(ids: string[]): { deleted: number; bytes: number; 
   // the disk, once the database let go of them
   for (const r of removed) {
     const parsed = path.parse(r.path);
-    const rels = [r.path, path.posix.join(parsed.dir, `${parsed.name}_p.webp`)];
+    // the copies made on request: the viewer-sized photo and the avatar
+    const rels = [r.path, path.posix.join(parsed.dir, `${parsed.name}_p.webp`), path.posix.join(parsed.dir, `${parsed.name}_a.webp`)];
     if (r.thumb_path) rels.push(r.thumb_path);
     for (const rel of rels) fs.rmSync(path.join(uploadsDir(), rel), { force: true });
   }
