@@ -197,7 +197,7 @@ html.blooms-page #root {
   padding: 8px 18px 10px;
   border: 3px solid rgba(0, 0, 0, 0.18);
   border-radius: 16px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 80%, #fff), var(--c));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 60%), var(--c);
   box-shadow: 0 5px 0 var(--d), 0 8px 14px rgba(0, 0, 0, 0.2);
   font-size: 17px;
   font-weight: 800;

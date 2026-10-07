@@ -112,6 +112,8 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
       towers: s.stats.towersPlaced - l.towersPlaced,
     };
     lastStats.current = pick(s.stats);
+    // the sandbox is free of charge: nothing there counts towards the totals
+    if (s.mode.sandbox) return;
     const t5 = s.towers.filter((t) => t.def && t.up.includes(5)).map((t) => t.def!.id);
     const heroLvl = Math.max(0, ...s.towers.filter((t) => t.hero).map((t) => t.level));
     update((q) => {
@@ -1024,7 +1026,7 @@ function UpgradePanel({ sim, t, onClose, onAim, refresh }: { sim: Sim; t: Tower;
 // ------------------------------------------------------------------ dialogs
 
 function RoundInfo({ sim, onClose }: { sim: Sim; onClose: () => void }) {
-  const r = sim.roundRunning ? sim.round : sim.round;
+  const r = sim.round;
   const rows = [r, r + 1, r + 2].map((n) => ({ n, list: roundPreview(n) }));
   return (
     <Modal title="Ближайшие раунды" onClose={onClose}>

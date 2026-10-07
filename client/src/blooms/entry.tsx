@@ -149,8 +149,77 @@ function Root() {
   );
 }
 
+/** a home screen icon drawn on the spot: a red bloon on blue */
+function homeIcon(): string {
+  const c = document.createElement('canvas');
+  c.width = c.height = 180;
+  const g = c.getContext('2d')!;
+  const bg = g.createLinearGradient(0, 0, 0, 180);
+  bg.addColorStop(0, '#6fc4ff');
+  bg.addColorStop(1, '#1f6fb5');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 180, 180);
+  g.fillStyle = '#a8261a';
+  g.beginPath();
+  g.moveTo(80, 128);
+  g.lineTo(100, 128);
+  g.lineTo(90, 146);
+  g.fill();
+  const b = g.createRadialGradient(72, 58, 6, 90, 80, 60);
+  b.addColorStop(0, '#ff8a80');
+  b.addColorStop(0.6, '#e8352e');
+  b.addColorStop(1, '#a8261a');
+  g.fillStyle = b;
+  g.beginPath();
+  g.ellipse(90, 80, 42, 50, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.6)';
+  g.beginPath();
+  g.ellipse(74, 60, 8, 14, -0.5, 0, Math.PI * 2);
+  g.fill();
+  g.font = '900 34px ui-rounded, system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.lineWidth = 6;
+  g.strokeStyle = '#3a2414';
+  g.strokeText('TD', 90, 170);
+  g.fillStyle = '#ffd84d';
+  g.fillText('TD', 90, 170);
+  return c.toDataURL('image/png');
+}
+
+/** «Add to Home Screen» opens the game itself, full screen, not the messenger */
+function homeScreenApp() {
+  document.querySelector('link[rel="manifest"]')?.remove();
+  const meta = (name: string, content: string) => {
+    let m = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
+    if (!m) {
+      m = document.createElement('meta');
+      m.name = name;
+      document.head.appendChild(m);
+    }
+    m.content = content;
+  };
+  meta('apple-mobile-web-app-capable', 'yes');
+  meta('mobile-web-app-capable', 'yes');
+  meta('apple-mobile-web-app-title', 'Blooms TD');
+  meta('apple-mobile-web-app-status-bar-style', 'black-translucent');
+  try {
+    const icon = homeIcon();
+    for (const rel of ['apple-touch-icon', 'icon']) {
+      document.querySelectorAll(`link[rel="${rel}"]`).forEach((l) => l.remove());
+      const l = document.createElement('link');
+      l.rel = rel;
+      l.href = icon;
+      document.head.appendChild(l);
+    }
+  } catch {
+    /* no canvas: the default icon stays */
+  }
+}
+
 export function mountBlooms(el: HTMLElement) {
   document.title = 'Blooms TD';
+  homeScreenApp();
   document.documentElement.classList.add('blooms-page');
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#1f6fb5');
   // the game, not the page, handles every touch: no zoom, no pull to refresh, no text selection

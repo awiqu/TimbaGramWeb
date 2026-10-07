@@ -242,7 +242,7 @@ export class Renderer {
 
   private drawTower(tw: Tower, t: number, view: View) {
     const { ctx } = this;
-    const id = tw.summon ?? tw.def?.id ?? tw.hero?.id ?? 'dart';
+    const id = tw.summon === 'plane' ? 'ace' : (tw.summon ?? tw.def?.id ?? tw.hero?.id ?? 'dart');
     const flying = !!tw.stats.fly;
     if (flying && !tw.summon) {
       // the helipad / runway where it was put
@@ -336,7 +336,9 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(255,255,255,0.9)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(b.x - r * 1.05, b.y - r * 1.15, r * 2.1, r * 2.3, 3);
+      // older Safari has no roundRect
+      if (ctx.roundRect) ctx.roundRect(b.x - r * 1.05, b.y - r * 1.15, r * 2.1, r * 2.3, 3);
+      else ctx.rect(b.x - r * 1.05, b.y - r * 1.15, r * 2.1, r * 2.3);
       ctx.fill();
       ctx.stroke();
     }
