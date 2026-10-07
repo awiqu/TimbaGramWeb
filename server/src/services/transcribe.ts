@@ -46,7 +46,10 @@ export async function transcribe(fileId: string, user: UserRow): Promise<{ text:
 }
 
 async function request(f: FileRow): Promise<string> {
-  const data = fs.readFileSync(path.join(uploadsDir(), f.path));
+  // an admin may have deleted the file from the disk in the meantime
+  const data = await fs.promises.readFile(path.join(uploadsDir(), f.path)).catch(() => {
+    throw notFound(txt.errors.fileNotFound);
+  });
   const form = new FormData();
   form.append('file', new Blob([data], { type: f.mime }), path.basename(f.path));
   form.append('model', config.transcribeModel);

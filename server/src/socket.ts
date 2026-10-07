@@ -46,9 +46,9 @@ export function attachSocket(server: HttpServer): Server {
   setIo(io);
 
   io.use((socket, next) => {
-    const auth = resolveToken(parseCookies(socket.handshake.headers.cookie)[SESSION_COOKIE]);
-    if (!auth) return next(new Error('unauthorized'));
     const cookies = parseCookies(socket.handshake.headers.cookie);
+    const auth = resolveToken(cookies[SESSION_COOKIE]);
+    if (!auth) return next(new Error('unauthorized'));
     const deviceId = deviceFromCookies({ [DEVICE_COOKIE]: cookies[DEVICE_COOKIE] });
     try {
       assertAccess(auth.user, auth.session);

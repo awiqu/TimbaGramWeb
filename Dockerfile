@@ -37,4 +37,7 @@ COPY --from=build /app/client/dist ./client/dist
 
 VOLUME /app/data
 EXPOSE 3000
+# `docker ps` shows "healthy" only while the server answers; the image has no curl, Node asks itself
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/app/status').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 CMD ["node", "--import", "tsx", "server/src/index.ts"]

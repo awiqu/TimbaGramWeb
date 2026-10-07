@@ -22,6 +22,7 @@ import {
   SESSION_COOKIE,
   type SessionRow,
   assertAccess,
+  burnPasswordCheck,
   createSession,
   deleteSession,
   hashPassword,
@@ -168,7 +169,8 @@ export default async function authRoutes(app: FastifyInstance) {
     rateLimit(`login-user:${body.username.toLowerCase()}`, 30, 10 * 60_000);
     const user = getUserByUsername(body.username);
     // bots have no password: they work through their token
-    if (!user || user.is_bot || !(await verifyPassword(user.password_hash, body.password))) {
+    const ok = user && !user.is_bot ? await verifyPassword(user.password_hash, body.password) : await burnPasswordCheck(body.password);
+    if (!user || !ok) {
       throw new HttpError(401, 'invalid_credentials', txt.errors.invalidCredentials);
     }
     assertAccess(user);

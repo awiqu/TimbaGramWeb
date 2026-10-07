@@ -5,7 +5,7 @@ import fastifyCompress from '@fastify/compress';
 import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import Fastify from 'fastify';
+import Fastify, { LogController } from 'fastify';
 import { seedAdmin } from './auth.js';
 import { initBots } from './bots/index.js';
 import { importLegacyBank, initPremiumBonus } from './bank/bank.js';
@@ -66,7 +66,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
 
   const app = Fastify({
     logger: opts.logger ? { level: 'info' } : false,
-    disableRequestLogging: true,
+    logController: new LogController({ disableRequestLogging: true }),
     trustProxy: true,
     bodyLimit: 1024 * 1024,
   });

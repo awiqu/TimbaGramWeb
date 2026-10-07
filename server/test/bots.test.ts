@@ -793,6 +793,8 @@ describe('sending', () => {
     try {
       const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/a/b.png`;
       expect((await ok(token, 'sendPhoto', { chat_id: person.id, photo: url })).photo[0]).toMatchObject({ width: 40 });
+      // a broken %-sequence in the name is not a server error
+      expect((await ok(token, 'sendPhoto', { chat_id: person.id, photo: url.replace('b.png', '%E0%A4%A.png') })).photo[0]).toMatchObject({ width: 40 });
       config.botAllowPrivate = false;
       expect(await api(token, 'sendPhoto', { chat_id: person.id, photo: url })).toMatchObject({ status: 400, body: { description: expect.stringContaining('failed to get HTTP URL content') } });
     } finally {

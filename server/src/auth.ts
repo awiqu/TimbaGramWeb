@@ -40,6 +40,15 @@ declare module 'fastify' {
 
 export const hashPassword = (p: string) => hash(p);
 export const verifyPassword = (h: string, p: string) => verify(h, p).catch(() => false);
+
+// a hash nobody's password matches: checking against it takes as long as a real check
+let dummyHash: Promise<string> | null = null;
+/** For a user that does not exist: the answer comes as late as for a wrong password, so names can't be found by timing. */
+export async function burnPasswordCheck(p: string): Promise<false> {
+  dummyHash ??= hash(crypto.randomBytes(16).toString('hex'));
+  await verifyPassword(await dummyHash, p);
+  return false;
+}
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
 export const isAdmin = (u: Pick<UserRow, 'username'>) => u.username.toLowerCase() === ADMIN_USERNAME;

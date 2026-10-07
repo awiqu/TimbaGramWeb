@@ -14,6 +14,12 @@ try {
   // not there
 }
 
+const polzaKey = (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim();
+const transcribeKey = (process.env.TRANSCRIBE_API_KEY ?? '').trim();
+const groqKey = (process.env.GROQ_API_KEY ?? '').trim();
+/** Groq serves the transcription only when its key is the only one */
+const groqOnly = !transcribeKey && !polzaKey && !!groqKey;
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   host: process.env.HOST ?? '0.0.0.0',
@@ -28,26 +34,20 @@ export const config = {
   /** GigaChat authorization key (GC_API, as in the PupsoBank bot): support chat and УмныйТим */
   gigachatKey: (process.env.GC_API ?? process.env.GIGACHAT_KEY ?? '').trim(),
   /** УмныйТим: polza.ai, an OpenAI compatible API */
-  polzaKey: (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim(),
+  polzaKey,
   polzaBaseUrl: (process.env.POLZA_BASE_URL?.trim() || 'https://polza.ai/api/v1').replace(/\/+$/, ''),
   polzaModel: process.env.POLZA_MODEL?.trim() || 'deepseek/deepseek-v4-flash',
   /**
    * Voice transcription: any OpenAI compatible /audio/transcriptions endpoint.
    * By default the polza.ai key and address, model openai/whisper-large-v3-turbo.
    */
-  transcribeKey: (process.env.TRANSCRIBE_API_KEY ?? '').trim() || (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim() || (process.env.GROQ_API_KEY ?? '').trim(),
+  transcribeKey: transcribeKey || polzaKey || groqKey,
   // the key and address of УмныйТим (polza.ai) serve the transcription too; Groq only when it is the sole key
   transcribeBaseUrl: (
     process.env.TRANSCRIBE_BASE_URL?.trim() ||
-    (!(process.env.TRANSCRIBE_API_KEY || process.env.POLZA_API_KEY || process.env.POLZA_KEY) && process.env.GROQ_API_KEY
-      ? 'https://api.groq.com/openai/v1'
-      : process.env.POLZA_BASE_URL?.trim() || 'https://polza.ai/api/v1')
+    (groqOnly ? 'https://api.groq.com/openai/v1' : process.env.POLZA_BASE_URL?.trim() || 'https://polza.ai/api/v1')
   ).replace(/\/+$/, ''),
-  transcribeModel:
-    process.env.TRANSCRIBE_MODEL?.trim() ||
-    (!(process.env.TRANSCRIBE_API_KEY || process.env.POLZA_API_KEY || process.env.POLZA_KEY) && process.env.GROQ_API_KEY
-      ? 'whisper-large-v3-turbo'
-      : 'openai/whisper-large-v3-turbo'),
+  transcribeModel: process.env.TRANSCRIBE_MODEL?.trim() || (groqOnly ? 'whisper-large-v3-turbo' : 'openai/whisper-large-v3-turbo'),
   /** upper limit of max_tokens for one answer, whatever the balance allows */
   aiMaxTokens: Number(process.env.AI_MAX_TOKENS) || 8192,
   /**

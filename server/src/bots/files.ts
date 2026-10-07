@@ -128,9 +128,15 @@ export async function inputFile(
         } catch (e) {
           throw badReq(`failed to get HTTP URL content: ${(e as Error).message}`);
         }
-        const name = decodeURIComponent(path.basename(new URL(value).pathname) || 'file');
+        const raw = path.basename(new URL(value).pathname) || 'file';
+        let name = raw;
+        try {
+          name = decodeURIComponent(raw);
+        } catch {
+          // a broken %-sequence: keep the name as written
+        }
         const dest = newUploadPath(name);
-        fs.writeFileSync(dest.abs, res.body);
+        await fs.promises.writeFile(dest.abs, res.body);
         pending = {
           id: dest.id,
           rel: dest.rel,
