@@ -1564,8 +1564,12 @@ a.btn.primary {
 }
 .compose-bar-body b {
   color: var(--accent);
+  /* a long name stays on one line, the text below gets the room */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.compose-bar-body span {
+.compose-bar-body > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -12742,7 +12746,7 @@ button.sticker-cell:active:not(:disabled) {
   border-left-width: 3px;
   border-radius: 2px;
 }
-.compose-bar-body span {
+.compose-bar-body > span {
   white-space: normal;
   display: -webkit-box;
   -webkit-box-orient: vertical;

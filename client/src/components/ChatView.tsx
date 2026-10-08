@@ -510,6 +510,17 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectionMode]);
 
+  // Esc drops the reply even when the field is not focused (in the field the composer handles it), like Telegram Desktop
+  useEffect(() => {
+    if (!reply || selectionMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      const field = e.target instanceof HTMLElement && e.target.closest('textarea, input, [contenteditable="true"]');
+      if (e.key === 'Escape' && !field && !document.querySelector('.modal-backdrop, .ctx-menu')) setReply(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [reply, selectionMode]);
+
   async function replyPrivately(m: MessageDTO) {
     try {
       const c = await post<ChatDTO>('/api/chats/private', { userId: m.senderId });
