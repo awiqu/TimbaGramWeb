@@ -857,7 +857,18 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           </button>
         )}
         {showDown && (
-          <button className="down-btn" onClick={() => void scrollToBottom()} aria-label={t.chat.scrollDown}>
+          <button
+            className="down-btn"
+            onClick={() => {
+              // unread messages below: the first tap brings the first of them, the next one goes to the bottom
+              const sep = scrollRef.current?.querySelector<HTMLElement>('.unread-sep:not(.thread-start)');
+              const box = scrollRef.current?.getBoundingClientRect();
+              if (chat.unreadCount > 0 && sep && box && sep.getBoundingClientRect().top > box.top + box.height * 0.3) {
+                sep.scrollIntoView({ block: 'start', behavior: 'smooth' });
+              } else void scrollToBottom();
+            }}
+            aria-label={t.chat.scrollDown}
+          >
             <ArrowDown size={22} />
             {chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
           </button>
