@@ -5,7 +5,7 @@ import { memo, useEffect, useState } from 'react';
 import { get } from '../lib/api';
 import { fullName } from '../lib/format';
 import { toastError } from '../store';
-import { Avatar, Modal, Spinner } from './ui';
+import { Avatar, Modal, Spinner, useLongPress } from './ui';
 import { t } from '../strings';
 import { UserName } from './UserName';
 
@@ -42,6 +42,26 @@ function Chip({
 }) {
   // show avatars instead of the number while only a few people reacted (like Telegram)
   const avatars = r.recent.length > 0 && r.count <= 3 && r.recent.length === r.count;
+  // who reacted: a right click, or a long press on a phone (iPhone Safari has no context menu event);
+  // the touches stay on the chip, so the message's own long press does not open its menu as well
+  const press = useLongPress(() => onList?.());
+  const touch = onList
+    ? {
+        onTouchStart: (e: React.TouchEvent) => {
+          e.stopPropagation();
+          press.onTouchStart(e);
+        },
+        onTouchMove: (e: React.TouchEvent) => {
+          e.stopPropagation();
+          press.onTouchMove(e);
+        },
+        onTouchEnd: (e: React.TouchEvent) => {
+          e.stopPropagation();
+          press.onTouchEnd(e);
+        },
+        onTouchCancel: press.onTouchCancel,
+      }
+    : {};
   return (
     <button
       className={`reaction-chip${r.mine ? ' mine' : ''}`}
@@ -52,10 +72,10 @@ function Chip({
       }}
       onContextMenu={(e) => {
         if (!onList) return;
-        e.preventDefault();
         e.stopPropagation();
-        onList();
+        press.onContextMenu(e);
       }}
+      {...touch}
     >
       <span className="reaction-emoji">{r.emoji}</span>
       {avatars ? (
