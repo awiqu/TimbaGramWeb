@@ -114,7 +114,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
   let title = chat.title;
   let peerBlocked = false;
   if (chat.type === 'private') {
-    const peerId = members.find((m) => m.user_id !== viewer.id)?.user_id ?? viewer.id;
+    const peerId = privatePeerId(chat, viewer.id)!;
     peerBlocked = peerId !== viewer.id && isBlockedBy(viewer.id, peerId);
     const peerRow = getUserRow(peerId);
     if (peerRow) {
@@ -135,7 +135,13 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     inviteToken: canSeeInvite ? chat.invite_token : null,
     ownerId: chat.owner_id,
     memberCount: shownMemberCount(chat, members.length),
-    onlineCount: me.canSeeMembers ? members.filter((m) => isOnline(m.user_id)).length : 0,
+    // in a private chat the peer counts only as their privacy and blocks allow
+    onlineCount:
+      chat.type === 'private'
+        ? (isOnline(viewer.id) ? 1 : 0) + (peer && peer.id !== viewer.id && peer.online ? 1 : 0)
+        : me.canSeeMembers
+          ? members.filter((m) => isOnline(m.user_id)).length
+          : 0,
     peer,
     lastMessage: last ? messageDTO(last, viewer.id) : null,
     unreadCount: unread,
@@ -345,6 +351,18 @@ export function createGroup(
  * Someone deleted a private chat for themselves and it is written to again: they are back in it (the old
  * messages stay hidden for them). Call before anything looks at who is in the chat.
  */
+/**
+ * The other person of a private chat, from the chat's key: a member who deleted the chat «for me» is still
+ * the peer (the viewer's own id for saved messages).
+ */
+export function privatePeerId(chat: ChatRow, viewerId: number): number | null {
+  if (chat.type !== 'private') return null;
+  const ids = chat.private_key
+    ? chat.private_key.split(':').map(Number)
+    : (db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ?').all(chat.id) as { user_id: number }[]).map((r) => r.user_id);
+  return ids.find((id) => id !== viewerId) ?? viewerId;
+}
+
 export function restorePrivate(chat: ChatRow) {
   if (chat.type !== 'private' || !chat.private_key) return;
   for (const id of chat.private_key.split(':').map(Number)) {

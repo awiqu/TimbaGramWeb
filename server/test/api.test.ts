@@ -756,11 +756,24 @@ describe('read receipts', () => {
     const readers = (await a.req('GET', `/api/messages/${m.id}/readers`)).body;
     expect(readers.map((r: { user: { id: number } }) => r.user.id)).toEqual([b.id]);
     expect(readers[0].readAt).toBeGreaterThan(0);
-    // only the author may ask, and only in groups
+    // only the author may ask
     expect((await b.req('GET', `/api/messages/${m.id}/readers`)).status).toBe(403);
+  });
+
+  it('tells when the peer read your message in a private chat, unless one of you hides the last seen time', async () => {
+    const a = await register('pread_a');
+    const b = await register('pread_b');
     const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
     const pmsg = (await a.req('POST', `/api/chats/${pm.id}/messages`, { text: 'x' })).body;
-    expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).status).toBe(403);
+    expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).body).toEqual([]);
+    expect((await b.req('GET', `/api/messages/${pmsg.id}/readers`)).status).toBe(403);
+    await b.req('POST', `/api/chats/${pm.id}/read`, { messageId: pmsg.id });
+    const readers = (await a.req('GET', `/api/messages/${pmsg.id}/readers`)).body;
+    expect(readers.map((r: { user: { id: number } }) => r.user.id)).toEqual([b.id]);
+    expect(readers[0].readAt).toBeGreaterThan(0);
+    // the peer hides the last seen time: read, but no time
+    expect((await b.req('PUT', '/api/me/privacy', { lastSeen: 'nobody' })).status).toBe(200);
+    expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).body[0].readAt).toBe(0);
   });
 });
 
@@ -852,6 +865,33 @@ describe('pinned chats, archive, folders', () => {
 });
 
 describe('blocking and privacy', () => {
+  it('hides the last seen of a blocker in the messages of a shared group', async () => {
+    const a = await register('blockgrp_a');
+    const b = await register('blockgrp_b');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'Общая', memberIds: [b.id] })).body;
+    await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'привет всем' });
+    const senderSeenByB = async () =>
+      ((await b.req('GET', `/api/chats/${g.id}/messages`)).body as { text: string; sender: { lastSeenApprox: string | null } }[]).find((m) => m.text === 'привет всем')!.sender;
+    expect((await senderSeenByB()).lastSeenApprox).toBeNull();
+    await a.req('POST', `/api/users/${b.id}/block`);
+    expect(await senderSeenByB()).toMatchObject({ lastSeenAt: null, online: false, lastSeenApprox: 'long' });
+  });
+
+  it('keeps the block after the blocker deleted the chat for themselves', async () => {
+    const a = await register('blockdel_a');
+    const b = await register('blockdel_b');
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const old = (await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'старое' })).body;
+    expect((await a.req('POST', `/api/users/${b.id}/block`)).status).toBe(200);
+    expect((await a.req('POST', `/api/chats/${pm.id}/delete`, {})).status).toBe(200);
+    // b still sees a chat with a, not saved messages
+    expect((await b.req('GET', `/api/chats/${pm.id}`)).body.peer.id).toBe(a.id);
+    expect((await b.req('POST', '/api/messages/forward', { ids: [old.id], fromChatId: pm.id, toChatId: pm.id })).status).toBe(403);
+    expect((await b.req('POST', `/api/chats/${pm.id}/polls`, { question: 'q', options: ['a', 'b'] })).status).toBe(403);
+    expect((await b.req('POST', `/api/chats/${pm.id}/checklists`, { title: 'x', items: ['y'] })).status).toBe(403);
+    expect((await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'привет' })).status).toBe(403);
+  });
+
   it('blocks private messages both ways and hides the blocker', async () => {
     const a = await register('blocka');
     const b = await register('blockb');
@@ -1676,6 +1716,35 @@ describe('Telegram-like extras', () => {
     expect(left[0].sendAt).toBeGreaterThan(Date.now() + 30_000);
   });
 
+  it('drops the scheduled messages of an account banned by the admin', async () => {
+    const { db } = await import('../src/db.js');
+    const { sendDueScheduled } = await import('../src/services/scheduled.js');
+    const admin = await sharedAdmin();
+    const a = await register('sched_ban_a');
+    const b = await register('sched_ban_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const s = (await a.req('POST', `/api/chats/${chat.id}/scheduled`, { text: 'спам', sendAt: Date.now() + 3600_000 })).body;
+    expect((await admin.req('POST', `/api/admin/users/${a.id}/ban`, { reason: 'спам' })).status).toBe(200);
+    db.prepare('UPDATE scheduled_messages SET send_at = ? WHERE id = ?').run(Date.now() - 1, s.id);
+    sendDueScheduled();
+    const texts = ((await b.req('GET', `/api/chats/${chat.id}/messages`)).body as { text: string }[]).map((m) => m.text);
+    expect(texts).not.toContain('спам');
+    expect(db.prepare('SELECT 1 FROM scheduled_messages WHERE id = ?').get(s.id)).toBeUndefined();
+  });
+
+  it('moves a scheduled message to another time, only for its author', async () => {
+    const a = await register('resched_a');
+    const b = await register('resched_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const s = (await a.req('POST', `/api/chats/${chat.id}/scheduled`, { text: 'позже', sendAt: Date.now() + 3600_000 })).body;
+    const later = Date.now() + 2 * 86400_000;
+    expect((await b.req('PATCH', `/api/scheduled/${s.id}`, { sendAt: later })).status).toBe(404);
+    expect((await a.req('PATCH', `/api/scheduled/${s.id}`, { sendAt: Date.now() - 1000 })).status).toBe(400);
+    const moved = await a.req('PATCH', `/api/scheduled/${s.id}`, { sendAt: later });
+    expect(moved.body).toMatchObject({ id: s.id, text: 'позже', sendAt: later });
+    expect((await a.req('GET', `/api/chats/${chat.id}/scheduled`)).body[0].sendAt).toBe(later);
+  });
+
   it('auto-deletes messages after the chat timer', async () => {
     const { db } = await import('../src/db.js');
     const { deleteExpiredMessages } = await import('../src/services/messages.js');
@@ -1747,6 +1816,25 @@ describe('cards, reminders, transcripts', () => {
     expect((await y.req('POST', `/api/funds/${card.fund.id}/contribute`, { amount: 1 })).status).toBe(400);
   });
 
+  it('takes no coins for a fundraiser whose card was deleted', async () => {
+    const owner = await register('fund_del_a');
+    const x = await register('fund_del_b');
+    const g = (await owner.req('POST', '/api/chats/group', { title: 'Отмена', memberIds: [x.id] })).body;
+    const card = (await owner.req('POST', `/api/chats/${g.id}/funds`, { title: 'Передумали', goal: 10 })).body;
+    const before = (await x.req('GET', '/api/bank')).body.balance;
+    await owner.req('POST', '/api/messages/delete', { ids: [card.id], forAll: true });
+    expect((await x.req('POST', `/api/funds/${card.fund.id}/contribute`, { amount: 3 })).status).toBe(404);
+    expect((await x.req('GET', '/api/bank')).body.balance).toBe(before);
+  });
+
+  it('refuses ТК and checklists in channels, where they would unmask people', async () => {
+    const owner = await register('chan_card_a');
+    const sub = await register('chan_card_b');
+    const ch = (await owner.req('POST', '/api/chats/channel', { title: 'Карточки', memberIds: [sub.id] })).body;
+    expect((await owner.req('POST', `/api/chats/${ch.id}/checklists`, { title: 'Список', items: ['a'] })).status).toBe(400);
+    expect((await owner.req('POST', `/api/chats/${ch.id}/send-coins`, { toUserId: sub.id, amount: 1 })).status).toBe(400);
+  });
+
   it('keeps a shared checklist', async () => {
     const a = await register('list_a');
     const b = await register('list_b');
@@ -1781,6 +1869,22 @@ describe('cards, reminders, transcripts', () => {
     const msgs = (await a.req('GET', `/api/chats/${saved.id}/messages`)).body as { text: string; forwardedFrom: unknown }[];
     expect(msgs.at(-2)!.text).toContain('Напоминание');
     expect(msgs.at(-1)).toMatchObject({ text: 'Позвони бабушке', forwardedFrom: { name: 'rem_b' } });
+  });
+
+  it('reminds about a checklist with its title instead of an empty note', async () => {
+    const { db } = await import('../src/db.js');
+    const { sendDueReminders } = await import('../src/services/reminders.js');
+    const a = await register('rem_list_a');
+    const b = await register('rem_list_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const card = (await b.req('POST', `/api/chats/${chat.id}/checklists`, { title: 'Купить к празднику', items: ['Торт'] })).body;
+    const r = await a.req('POST', `/api/messages/${card.id}/remind`, { at: Date.now() + 3600_000 });
+    db.prepare('UPDATE reminders SET remind_at = ? WHERE id = ?').run(Date.now() - 1, r.body.id);
+    sendDueReminders();
+    const saved = ((await a.req('GET', '/api/chats')).body as { id: number; peer: { id: number } | null }[]).find((c) => c.peer?.id === a.id)!;
+    const msgs = (await a.req('GET', `/api/chats/${saved.id}/messages`)).body as { text: string }[];
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]!.text).toBe('⏰ Напоминание\n\nКупить к празднику');
   });
 
   it('transcribes voice messages once and keeps the text', async () => {
@@ -2957,6 +3061,28 @@ describe('game saves', () => {
     expect((await app.inject({ method: 'POST', url: '/api/games/saves/sync', payload: { saves: {} } })).statusCode).toBe(401);
   });
 
+  it('hides the text of messages in pushes for those who switched it off', async () => {
+    const { default: webpush } = await import('web-push');
+    const spy = vi.spyOn(webpush, 'sendNotification').mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    try {
+      const a = await register('pushprev_a');
+      const b = await register('pushprev_b');
+      const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+      await b.req('POST', '/api/push/subscribe', { endpoint: 'https://push.example.com/prev', keys: { p256dh: 'BKey', auth: 'auth' } });
+      const bodies = () =>
+        spy.mock.calls
+          .filter(([sub]) => (sub as { endpoint: string }).endpoint === 'https://push.example.com/prev')
+          .map(([, data]) => JSON.parse(data as string).body as string);
+      await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'пароль от wifi: 12345' });
+      await vi.waitFor(() => expect(bodies()).toEqual(['пароль от wifi: 12345']));
+      expect((await b.req('PUT', '/api/me/prefs', { pushPreview: false })).status).toBe(200);
+      await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'второй пароль' });
+      await vi.waitFor(() => expect(bodies()).toEqual(['пароль от wifi: 12345', 'Новое сообщение']));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('pushes an invite to a multiplayer game to the invited player', async () => {
     const { default: webpush } = await import('web-push');
     const spy = vi.spyOn(webpush, 'sendNotification').mockResolvedValue({ statusCode: 201, body: '', headers: {} });
@@ -3353,5 +3479,40 @@ describe('preferences', () => {
     expect((await a.req('PUT', '/api/me/prefs', { theme: 'dark', quickReaction: '🔥' })).status).toBe(200);
     expect((await a.req('GET', '/api/auth/me')).body.prefs).toMatchObject({ theme: 'dark', quickReaction: '🔥' });
     expect((await a.req('PUT', '/api/me/prefs', { quickReaction: '🦄' })).status).toBe(400);
+  });
+});
+
+describe('drafts', () => {
+  it('keeps the drafts of a user for every device, erased ones as empty, and nobody else sees them', async () => {
+    const a = await register('draft_a');
+    const b = await register('draft_b');
+    expect((await a.req('PUT', '/api/drafts', { key: 'draft:12', text: 'пишу…' })).status).toBe(200);
+    expect((await a.req('PUT', '/api/drafts', { key: 'draft:12:34', text: 'комментарий' })).status).toBe(200);
+    let drafts = (await a.req('GET', '/api/drafts')).body;
+    expect(drafts['draft:12'].text).toBe('пишу…');
+    expect(drafts['draft:12:34'].text).toBe('комментарий');
+    expect(typeof drafts['draft:12'].at).toBe('number');
+    // sent: the draft is erased, and the other devices learn that
+    await a.req('PUT', '/api/drafts', { key: 'draft:12', text: '  ' });
+    drafts = (await a.req('GET', '/api/drafts')).body;
+    expect(drafts['draft:12'].text).toBe('');
+    expect((await b.req('GET', '/api/drafts')).body).toEqual({});
+    expect((await a.req('PUT', '/api/drafts', { key: 'chat:12', text: 'x' })).status).toBe(400);
+  });
+});
+
+describe('groups in common', () => {
+  it('lists the groups both people are in, not the others, and nothing for yourself', async () => {
+    const a = await register('common_a');
+    const b = await register('common_b');
+    const c = await register('common_c');
+    const both = (await a.req('POST', '/api/chats/group', { title: 'Обе', memberIds: [b.id] })).body;
+    await a.req('POST', '/api/chats/group', { title: 'Без b', memberIds: [c.id] });
+    await a.req('POST', '/api/chats/channel', { title: 'Канал', memberIds: [b.id] });
+    const list = (await a.req('GET', `/api/users/${b.id}/groups`)).body;
+    expect(list.map((g: { id: number }) => g.id)).toEqual([both.id]);
+    expect(list[0]).toMatchObject({ title: 'Обе', memberCount: 2 });
+    expect((await c.req('GET', `/api/users/${b.id}/groups`)).body).toEqual([]);
+    expect((await a.req('GET', `/api/users/${a.id}/groups`)).body).toEqual([]);
   });
 });

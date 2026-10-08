@@ -105,6 +105,8 @@ export interface Prefs {
   fontSize?: number;
   /** in-app sound for new messages */
   notifySound?: boolean;
+  /** the text of messages in push notifications (off: only «Новое сообщение») */
+  pushPreview?: boolean;
   /** the reaction a double tap puts on a message (one of REACTIONS) */
   quickReaction?: string;
 }
@@ -190,6 +192,14 @@ export interface ReactionsEvent {
 export interface ReactorDTO {
   user: UserDTO;
   emoji: string;
+}
+
+/** a group both you and another person are in (their profile lists them) */
+export interface CommonGroupDTO {
+  id: number;
+  title: string;
+  avatarFileId: string | null;
+  memberCount: number;
 }
 
 export interface ReaderDTO {

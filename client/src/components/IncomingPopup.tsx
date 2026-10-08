@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { fileUrl } from '../lib/api';
 import { fullName, messagePreview } from '../lib/format';
 import { hideIncoming, useIncoming } from '../lib/incoming';
 import { useStore } from '../store';
@@ -32,6 +33,7 @@ export function IncomingPopup({ activeChatId }: { activeChatId: number | null })
   const group = chat.type !== 'private';
   const peer = chat.peer;
   const sender = msg.sender && group && chat.type === 'group' ? `${fullName(msg.sender)}: ` : '';
+  const thumb = msg.attachments.find((a) => a.kind === 'photo' || (a.kind === 'video' && a.hasThumb));
   const open = () => {
     hideIncoming();
     navigate(msg.threadId ? `/c/${chat.id}/t/${msg.threadId}` : `/c/${chat.id}`);
@@ -48,6 +50,7 @@ export function IncomingPopup({ activeChatId }: { activeChatId: number | null })
         <b>{chat.title}</b>
         <small className="msg-popup-text">
           {sender}
+          {thumb && <img className="preview-thumb" src={fileUrl(thumb.id, { thumb: thumb.hasThumb })} alt="" draggable={false} />}
           {messagePreview(msg)}
         </small>
       </div>

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   AtSign,
   Bell,
+  CheckCheck,
   BellOff,
   CheckSquare,
   CircleStop,
@@ -30,9 +31,9 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { del, get, post } from '../lib/api';
+import { del, fileUrl, get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
-import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview, timeHM } from '../lib/format';
+import { chatMembersLabel, dayLabel, editableKind, fullName, isSameDay, lastSeen, messagePreview, timeHM } from '../lib/format';
 import { startCall } from '../lib/call';
 import { joinGroupCall } from '../lib/groupCall';
 import { watchChat } from '../lib/socket';
@@ -116,6 +117,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const msgs = useStore((s) => s.messages[feedKey(chatId, threadId)]);
   const users = useStore((s) => s.users);
   const typing = useStore((s) => s.typing[chatId]);
+  const typingAction = useStore((s) => s.typingAction);
   const navigate = useNavigate();
 
   const [reply, setReply] = useState<MessageDTO | null>(null);
@@ -148,6 +150,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   const items = msgs?.items ?? [];
   const selectionMode = selected.size > 0;
+  // ТК, fundraisers and checklists belong to their chat: with one of them picked there is nothing to forward as asked
+  const selectedCard = selectionMode && !!msgs?.items.some((m) => selected.has(m.id) && (m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist'));
   const peer = chat.peer ? (users[chat.peer.id] ?? chat.peer) : null;
   const saved = chat.type === 'private' && peer?.id === me.id;
   const isGroup = chat.type === 'group';
@@ -250,9 +254,27 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   // no automatic paging while a jump scrolls to its target
   const jumpingUntil = useRef(0);
 
+  // the date pill that sticks to the top floats over the messages only while the list moves, like in Telegram
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideFloatingDate = useCallback(() => {
+    scrollRef.current?.querySelectorAll<HTMLElement>('.day-sep').forEach((d) => {
+      const next = d.nextElementSibling;
+      // stuck to the top = lying over the element that follows it
+      const over = !!next && next.getBoundingClientRect().top < d.getBoundingClientRect().bottom - 2;
+      d.classList.toggle('floating', over);
+    });
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(hideFloatingDate, 600);
+    return () => clearTimeout(timer);
+  }, [items.length, hideFloatingDate]);
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    el.querySelectorAll('.day-sep.floating').forEach((d) => d.classList.remove('floating'));
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(hideFloatingDate, 1200);
     if (Date.now() < jumpingUntil.current) return;
     const fromTop = el.scrollHeight - el.clientHeight + el.scrollTop;
     if (fromTop < 400 && msgs?.hasMore && !msgs.loading) loadMessages(chatId, true, threadId).catch(() => {});
@@ -401,6 +423,19 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     ) {
       out.push({ label: t.readers.menu, icon: <Eye size={18} />, onClick: () => setReadersMsg(m) });
     }
+    // "read at" in a private chat, like in Telegram
+    if (
+      chat.type === 'private' &&
+      !saved &&
+      peer &&
+      !peer.isBot &&
+      m.senderId === me.id &&
+      m.id > 0 &&
+      Date.now() - m.createdAt < READERS_DAYS * 86400_000 &&
+      chat.othersReadId >= m.id
+    ) {
+      out.push({ label: t.readers.menuPrivate, icon: <CheckCheck size={18} />, onClick: () => setReadersMsg(m) });
+    }
     if (canWrite) out.push({ label: t.chat.reply, icon: <Reply size={18} />, onClick: () => { setEditing(null); setReply(m); } });
     // in a group: answer the author in a private chat, with the message quoted in the field
     if (isGroup && !inThread && m.sender && m.senderId !== me.id && !m.sender.isBot && !impersonating) {
@@ -412,7 +447,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         ? chat.me.canSend
         : isChannel && chat.me.rights.editMessages;
     const isCard = m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist';
-    if (canEdit && !m.forwardedFrom && !m.poll && !isCard && m.kind !== 'sticker')
+    if (canEdit && editableKind(m))
       out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
     if (m.poll && !m.poll.closed) {
       if (pollVoted(m.poll) && !m.poll.quiz)
@@ -477,6 +512,17 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectionMode]);
 
+  // Esc drops the reply even when the field is not focused (in the field the composer handles it), like Telegram Desktop
+  useEffect(() => {
+    if (!reply || selectionMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      const field = e.target instanceof HTMLElement && e.target.closest('textarea, input, [contenteditable="true"]');
+      if (e.key === 'Escape' && !field && !document.querySelector('.modal-backdrop, .ctx-menu')) setReply(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [reply, selectionMode]);
+
   async function replyPrivately(m: MessageDTO) {
     try {
       const c = await post<ChatDTO>('/api/chats/private', { userId: m.senderId });
@@ -530,22 +576,24 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     : {};
 
   // subtitle
-  const typers = Object.entries(typing ?? {})
+  const typerIds = Object.entries(typing ?? {})
     .filter(([id, until]) => until > Date.now() && Number(id) !== me.id)
-    .map(([id]) => users[Number(id)]);
+    .map(([id]) => Number(id));
+  const typers = typerIds.map((id) => users[id]);
+  // the first of them may be recording a voice message or a round video rather than typing
+  const action = typerIds.length ? typingAction[`${chatId}:${typerIds[0]}`] : undefined;
+  const typerName = (u: (typeof typers)[number]) => u?.firstName || u?.username || t.common.someone;
   let subtitle: React.ReactNode = '';
   if (typers.length) {
     subtitle = (
       <span className="accent">
-        {isGroup
-          ? t.chat.groupTyping(
-              typers
-                .slice(0, 2)
-                .map((u) => u?.firstName || u?.username || t.common.someone)
-                .join(', '),
-              typers.length > 1,
-            )
-          : t.chat.typing}
+        {action === 'voice'
+          ? isGroup ? t.chat.groupVoice(typerName(typers[0])) : t.chat.voice
+          : action === 'round'
+            ? isGroup ? t.chat.groupRound(typerName(typers[0])) : t.chat.round
+            : isGroup
+              ? t.chat.groupTyping(typers.slice(0, 2).map(typerName).join(', '), typers.length > 1)
+              : t.chat.typing}
       </span>
     );
   } else if (isChannel) {
@@ -579,6 +627,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   const pins = inThread ? [] : chat.pinned;
   const pin = pins[Math.min(pinIndex, pins.length - 1)];
+  // a pinned photo or video shows a small picture of itself
+  const pinThumb = pin?.attachments.find((a) => a.kind === 'photo' || (a.kind === 'video' && a.hasThumb));
 
   const rendered = useMemo(() => {
     const out: React.ReactNode[] = [];
@@ -620,7 +670,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           isGroup={groupView}
           isChannel={channelView}
           mine={mine}
-          read={mine && (inThread || chat.othersReadId >= m.id)}
+          // nobody else reads «Избранное»: its messages count as read
+          read={mine && (inThread || saved || chat.othersReadId >= m.id)}
           onOpenComments={channelView ? onOpenComments : undefined}
           first={groupBreak(prev, m) || newDay}
           last={groupBreak(m, next)}
@@ -640,7 +691,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       );
     });
     return out;
-  }, [items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
+  }, [items, selected, selectionMode, chat.othersReadId, saved, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
 
   return (
     <div className="chat-view" ref={viewRef} {...dropHandlers}>
@@ -653,9 +704,11 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           <button className="icon-btn" onClick={() => void copySelected()} aria-label={t.chat.copySelected} title={t.chat.copySelected}>
             <Copy size={21} />
           </button>
-          <button className="icon-btn" onClick={() => setForwardIds([...selected])} aria-label={t.chat.forward}>
-            <Forward size={22} />
-          </button>
+          {!selectedCard && (
+            <button className="icon-btn" onClick={() => setForwardIds([...selected])} aria-label={t.chat.forward}>
+              <Forward size={22} />
+            </button>
+          )}
           <button className="icon-btn danger" onClick={() => setDeleteIds([...selected])} aria-label={t.chat.delete}>
             <Trash2 size={22} />
           </button>
@@ -742,6 +795,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               <i key={p.id} className={i === Math.min(pinIndex, pins.length - 1) % 4 ? 'on' : ''} />
             ))}
           </div>
+          {pinThumb && <img className="pinned-thumb" src={fileUrl(pinThumb.id, { thumb: pinThumb.hasThumb })} alt="" draggable={false} />}
           <div className="pinned-body">
             <b>{t.chat.pinnedMessage}{pins.length > 1 ? ` #${pins.length - Math.min(pinIndex, pins.length - 1)}` : ''}</b>
             <span>{messagePreview(pin)}</span>
@@ -818,7 +872,18 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           </button>
         )}
         {showDown && (
-          <button className="down-btn" onClick={() => void scrollToBottom()} aria-label={t.chat.scrollDown}>
+          <button
+            className="down-btn"
+            onClick={() => {
+              // unread messages below: the first tap brings the first of them, the next one goes to the bottom
+              const sep = scrollRef.current?.querySelector<HTMLElement>('.unread-sep:not(.thread-start)');
+              const box = scrollRef.current?.getBoundingClientRect();
+              if (chat.unreadCount > 0 && sep && box && sep.getBoundingClientRect().top > box.top + box.height * 0.3) {
+                sep.scrollIntoView({ block: 'start', behavior: 'smooth' });
+              } else void scrollToBottom();
+            }}
+            aria-label={t.chat.scrollDown}
+          >
             <ArrowDown size={22} />
             {chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
           </button>
@@ -963,7 +1028,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         />
       )}
       {viewer && <MediaViewer files={viewer.files} index={viewer.index} meta={viewer.meta} onClose={() => setViewer(null)} />}
-      {readersMsg && <ReadersModal msg={readersMsg} onClose={() => setReadersMsg(null)} />}
+      {readersMsg && <ReadersModal msg={readersMsg} single={chat.type === 'private'} onClose={() => setReadersMsg(null)} />}
       {reactorsMsg && <ReactorsModal msg={reactorsMsg} onClose={() => setReactorsMsg(null)} />}
       {stopPollMsg && (
         <Confirm

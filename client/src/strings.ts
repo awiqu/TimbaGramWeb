@@ -103,6 +103,10 @@ export const t = {
     newMessage: 'Новое сообщение',
     typing: 'печатает…',
     userTyping: (name: string) => `${name} печатает…`,
+    voice: 'записывает голосовое…',
+    round: 'записывает видео…',
+    userVoice: (name: string) => `${name} записывает голосовое…`,
+    userRound: (name: string) => `${name} записывает видео…`,
     markRead: 'Пометить прочитанным',
     markUnread: 'Пометить непрочитанным',
     readAll: 'Прочитать все чаты',
@@ -119,10 +123,8 @@ export const t = {
     deleteChatBlockBot: 'Остановить бота (заблокировать)',
     deleteChatDone: 'Чат удалён',
     leaveGroup: 'Покинуть группу',
-    leaveConfirm: (title: string) => `Вы уверены, что хотите покинуть «${title}»?`,
     leave: 'Покинуть',
     leaveChannel: 'Отписаться',
-    leaveChannelConfirm: (title: string) => `Отписаться от канала «${title}»?`,
     muteNotifications: 'Выключить уведомления',
     unmuteNotifications: 'Включить уведомления',
     // the periods offered by "turn notifications off" (Telegram: 1 hour, 8 hours, 2 days, forever)
@@ -159,6 +161,10 @@ export const t = {
     delete: 'Удалить',
     typing: 'печатает…',
     groupTyping: (names: string, many: boolean) => `${names} ${many ? 'печатают' : 'печатает'}…`,
+    voice: 'записывает голосовое…',
+    round: 'записывает видео…',
+    groupVoice: (name: string) => `${name} записывает голосовое…`,
+    groupRound: (name: string) => `${name} записывает видео…`,
     online: (n: number) => `, ${n} в сети`,
     selected: (n: number) => `${n} выбрано`,
     info: 'Информация',
@@ -230,6 +236,7 @@ export const t = {
     tooManyAttachments: (n: number) => `Не больше ${n} вложений`,
     fileTooLarge: (name: string, mb: number) => `«${name}» больше ${mb} МБ`,
     messageTooLong: (n: number) => `Сообщение длиннее ${n} символов`,
+    retryUpload: 'Загрузить ещё раз',
     partsCount: (n: number) => `×${n}`,
     willSplit: (n: number) => `Текст длинный: уйдёт ${n} ${pl(n, 'сообщением', 'сообщениями', 'сообщениями')}`,
     slowMode: (sec: number) => `Медленный режим: следующее сообщение через ${sec} с`,
@@ -536,6 +543,7 @@ export const t = {
 
   search: {
     inChat: 'Поиск',
+    more: 'Показать ещё',
     counter: (i: number, n: number, more: boolean) => `${i} из ${n}${more ? '+' : ''}`,
     none: 'Не найдено',
     older: 'Раньше',
@@ -546,6 +554,9 @@ export const t = {
 
   readers: {
     menu: 'Кто прочитал',
+    menuPrivate: 'Когда прочитано',
+    privateTitle: 'Прочитано',
+    noTime: 'прочитано, время скрыто',
     title: (n: number) => `Прочитали: ${n}`,
     loading: 'Прочитали',
     nobody: 'Пока никто не прочитал',
@@ -634,6 +645,8 @@ export const t = {
   },
 
   info: {
+    /** the tab of the groups in common in a profile */
+    commonGroups: (n: number) => `Группы ${n}`,
     title: 'Информация',
     groupTitle: 'Группа',
     channelTitle: 'Канал',
@@ -645,8 +658,15 @@ export const t = {
     deleteChannel: 'Удалить канал',
     becomeChannelOwner: 'Стать владельцем канала',
     addSubscribers: 'Добавить подписчиков',
-    channelLeaveText: (title: string, isOwner: boolean) =>
-      `Отписаться от канала «${title}»?${isOwner ? ' Права владельца перейдут другому администратору.' : ''}`,
+    /** owner: 'heir' — the rights go to somebody else, 'alone' — nobody is left and the channel is deleted */
+    channelLeaveText: (title: string, owner: 'no' | 'heir' | 'alone') =>
+      `Отписаться от канала «${title}»?${
+        owner === 'alone'
+          ? ' Кроме вас, в канале никого нет: он будет удалён вместе со всеми постами.'
+          : owner === 'heir'
+            ? ' Права владельца перейдут другому администратору, а если их нет — подписчику.'
+            : ''
+      }`,
     channelDeleteText: (title: string) => `Канал «${title}» и все посты будут удалены навсегда.`,
     channelKickText: (name: string) => `Удалить ${name} из подписчиков?`,
     channelTransferText: (name: string) => `${name} станет владельцем канала, а вы — администратором.`,
@@ -703,8 +723,14 @@ export const t = {
     becomeOwnerText: (title: string) => `Вы станете владельцем «${title}», текущий владелец станет администратором.`,
     becomeOwnerDone: 'Теперь вы владелец группы',
     leaveTitle: 'Покинуть группу',
-    leaveText: (title: string, isOwner: boolean) =>
-      `Вы уверены, что хотите покинуть «${title}»?${isOwner ? ' Права владельца перейдут другому участнику.' : ''}`,
+    leaveText: (title: string, owner: 'no' | 'heir' | 'alone') =>
+      `Вы уверены, что хотите покинуть «${title}»?${
+        owner === 'alone'
+          ? ' Кроме вас, в группе никого нет: она будет удалена вместе с перепиской.'
+          : owner === 'heir'
+            ? ' Права владельца перейдут другому участнику.'
+            : ''
+      }`,
     leaveConfirm: 'Покинуть',
     deleteTitle: 'Удалить группу',
     deleteText: (title: string) =>
@@ -712,7 +738,7 @@ export const t = {
   },
 
   group: {
-    searchUsers: 'Поиск по имени или @имени пользователя',
+    searchUsers: 'Имя или @имя пользователя',
     recent: 'Недавние',
     startTyping: 'Начните вводить имя или имя пользователя',
     addMembersTitle: 'Добавить участников',
@@ -867,6 +893,8 @@ export const t = {
       'Браузер разрешает пуш-уведомления только по HTTPS. Попросите администратора открыть TimbaGram по https-ссылке — пока работают звук и счётчик во вкладке.',
     pushIos: 'На iPhone: «Поделиться» → «На экран Домой», затем откройте TimbaGram с экрана Домой',
     pushFailed: 'Не удалось включить уведомления',
+    pushTextTitle: 'Показывать текст',
+    pushTextHint: 'Текст сообщения в уведомлении. Если выключить, будет только «Новое сообщение»',
     soundTitle: 'Звук новых сообщений',
     soundHint: 'Когда TimbaGram открыт',
     notifyTest: 'Проверить звук',
@@ -2057,6 +2085,8 @@ export const t = {
     done: 'Сообщение будет отправлено в назначенное время',
     listTitle: 'Отложенные сообщения',
     sendNow: 'Отправить сейчас',
+    reschedule: 'Изменить время',
+    save: 'Сохранить',
   },
 
   /** Боты: «БОТ» у имени, меню команд, кнопки под сообщением, профиль бота */
@@ -2370,6 +2400,16 @@ export const t = {
   },
 
   stickers: {
+    emojiTab: 'Эмодзи',
+    emojiGroups: {
+      recent: 'Недавние',
+      smileys: 'Смайлы',
+      people: 'Люди и жесты',
+      hearts: 'Сердца и символы',
+      nature: 'Животные и природа',
+      food: 'Еда и напитки',
+      things: 'Занятия и предметы',
+    },
     title: 'Стикеры',
     button: 'Стикеры',
     preview: (emoji: string) => `${emoji} Стикер`,

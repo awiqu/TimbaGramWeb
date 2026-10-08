@@ -22,6 +22,7 @@ import {
   CHECKLIST_MAX_ITEMS,
   CONTACT_PHONES_MAX,
   CONTACTS_IMPORT_CHUNK,
+  DRAFT_MAX_LENGTH,
   AUTO_DELETE_OPTIONS,
   SLOW_MODE_OPTIONS,
   POLL_EXPLANATION_MAX,
@@ -104,6 +105,7 @@ export const prefsSchema = z.object({
   wallpaper: z.string().max(32).optional(),
   fontSize: z.number().min(12).max(22).optional(),
   notifySound: z.boolean().optional(),
+  pushPreview: z.boolean().optional(),
   quickReaction: z.enum(REACTIONS as unknown as [string, ...string[]]).optional(),
 });
 
@@ -184,6 +186,12 @@ export const privacySchema = z.object({
   avatar: privacyValue.optional(),
   groupInvites: privacyValue.optional(),
   phone: privacyValue.optional(),
+});
+
+/** "draft:<chatId>" or "draft:<chatId>:<threadId>", the same keys as on the device */
+export const draftSchema = z.object({
+  key: z.string().regex(/^draft:\d{1,12}(?::\d{1,12})?$/),
+  text: z.string().max(DRAFT_MAX_LENGTH),
 });
 
 export const folderSchema = z.object({

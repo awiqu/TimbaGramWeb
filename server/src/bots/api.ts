@@ -16,7 +16,7 @@ import { db, now } from '../db.js';
 import { HttpError } from '../errors.js';
 import { type ChatRow, NO_RIGHTS, canActOn, getMember, isChannel, membership, parsePerms, requireRight } from '../permissions.js';
 import { toChat, toChatExcept } from '../realtime.js';
-import { type FileRow, type MessageRow, type UserRow, displayName, getMessageRow, getUserByUsername, getUserRow, isBlockedBy, messageDTO } from '../serialize.js';
+import { type FileRow, type MessageRow, type UserRow, displayName, getMessageRow, getUserByUsername, getUserRow, isBlockedBy, messageDTO, userDTOFor } from '../serialize.js';
 import { broadcastChat, removeMember, serviceMessage } from '../services/chats.js';
 import { refreshChecklist, createChecklist } from '../services/cards.js';
 import { deleteMessages, editMessage, forwardMessages, sendPrepared, setPinned } from '../services/messages.js';
@@ -677,8 +677,9 @@ function unpinAllMethod(c: BotCall) {
 function chatActionMethod(c: BotCall) {
   const p = parseParams(z.object({ chat_id: ChatId, action: Str }).passthrough(), c.params);
   const chat = resolveChat(c.bot, p.chat_id);
-  // typing, upload_photo, record_voice…: all show «печатает…»
-  if (chat.type !== 'channel') toChatExcept(chat.id, c.user.id, EV.typing, { chatId: chat.id, userId: c.user.id });
+  // record_voice and record_video_note show «записывает…», the rest (typing, upload_photo…) «печатает…»
+  const action = p.action === 'record_voice' ? 'voice' : p.action === 'record_video_note' ? 'round' : 'typing';
+  if (chat.type !== 'channel') toChatExcept(chat.id, c.user.id, EV.typing, { chatId: chat.id, userId: c.user.id, action });
   return true;
 }
 
@@ -922,7 +923,9 @@ function profilePhotosMethod(c: BotCall) {
   const p = parseParams(z.object({ user_id: Int }).passthrough(), c.params);
   const u = getUserRow(p.user_id);
   if (!u) throw badReq('user not found');
-  const f = u.avatar_file_id ? (db.prepare('SELECT * FROM files WHERE id = ?').get(u.avatar_file_id) as FileRow | undefined) : undefined;
+  // the photo as the bot may see it: hidden by the person's privacy or by a block
+  const avatar = userDTOFor(u, c.user.id).avatarFileId;
+  const f = avatar ? (db.prepare('SELECT * FROM files WHERE id = ?').get(avatar) as FileRow | undefined) : undefined;
   return {
     total_count: f ? 1 : 0,
     photos: f ? [[{ file_id: f.id, file_unique_id: f.id, file_size: f.size, width: f.width ?? 0, height: f.height ?? 0 }]] : [],

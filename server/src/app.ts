@@ -35,6 +35,7 @@ import authRoutes from './routes/auth.js';
 import badgeRoutes from './routes/badges.js';
 import chatRoutes from './routes/chats.js';
 import fileRoutes from './routes/files.js';
+import draftRoutes from './routes/drafts.js';
 import folderRoutes from './routes/folders.js';
 import linkPreviewRoutes from './routes/linkPreview.js';
 import messageRoutes from './routes/messages.js';
@@ -133,6 +134,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(messageRoutes);
   await app.register(fileRoutes);
   await app.register(folderRoutes);
+  await app.register(draftRoutes);
   await app.register(linkPreviewRoutes);
   await app.register(pushRoutes);
   await app.register(pwaRoutes);

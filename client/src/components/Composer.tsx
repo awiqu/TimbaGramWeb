@@ -24,6 +24,7 @@ import {
   Send,
   LayoutGrid,
   Rows3,
+  RotateCw,
   Smile,
   Strikethrough,
   X,
@@ -33,7 +34,7 @@ import { createPortal } from 'react-dom';
 import { type Upload, fileUrl, get, patch, post, uploadFile } from '../lib/api';
 import { type MenuCommand, commandText, useChatCommands } from '../lib/bots';
 import { addVideoMeta, compressImage, videoInfo } from '../lib/media';
-import { fileSize, fullName, messagePreview } from '../lib/format';
+import { editableKind, fileSize, fullName, messagePreview } from '../lib/format';
 import { useLingering } from '../lib/motion';
 import { emitTyping } from '../lib/socket';
 import {
@@ -134,6 +135,14 @@ export default function Composer({
   };
   const [sendingRec, setSendingRec] = useState(false);
   const recorder = useRecorder((r) => void sendRecording(r));
+  // while a voice message or a round video is being recorded the others see «записывает…»
+  const recKind = recorder.state?.kind;
+  useEffect(() => {
+    if (!recKind || chat.type === 'channel') return;
+    emitTyping(chat.id, recKind);
+    const timer = setInterval(() => emitTyping(chat.id, recKind), 3000);
+    return () => clearInterval(timer);
+  }, [recKind, chat.id, chat.type]);
   // @mention autocomplete
   const [members, setMembers] = useState<UserDTO[] | null>(null);
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
@@ -298,12 +307,20 @@ export default function Composer({
   // the unsent text while a message is being edited: it comes back when the edit ends
   const draftText = useRef(text);
   if (!editing) draftText.current = text;
-  useEffect(
-    () => () => {
-      if (!latest.current.editing) setDraft(dKey, latest.current.text);
-    },
-    [dKey],
-  );
+  // typed here since the chat opened: only then may leaving it write the draft (a newer one may have come from another device)
+  const typed = useRef(false);
+  useEffect(() => {
+    typed.current = false;
+    return () => {
+      if (typed.current && !latest.current.editing) setDraft(dKey, latest.current.text);
+    };
+  }, [dKey]);
+  // a draft from another device shows up in the field, unless something was typed here since the chat opened
+  const storedDraft = useStore((s) => s.drafts[dKey] ?? '');
+  useEffect(() => {
+    if (latest.current.editing || storedDraft === latest.current.text || typed.current) return;
+    setText(storedDraft);
+  }, [storedDraft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (editing) {
@@ -412,6 +429,13 @@ export default function Composer({
     };
     setAtts((list) => list.map((x) => (x.key === a.key ? next : x)));
     void startUpload(next);
+  }
+
+  /** A file that failed to go up (the network dropped) goes up again. */
+  function retryAtt(a: Attachment) {
+    const fresh: Attachment = { ...a, key: `${Date.now()}-${Math.random()}`, progress: 0, result: null, error: null, upload: null };
+    setAtts((list) => list.map((x) => (x.key === a.key ? fresh : x)));
+    void startUpload(fresh);
   }
 
   function removeAtt(a: Attachment) {
@@ -534,6 +558,7 @@ export default function Composer({
         clientId,
       });
     }
+    const sentAtts = atts;
     setText('');
     setAtts([]);
     setGrouped(true);
@@ -564,15 +589,42 @@ export default function Composer({
         patchChat(chat.id, { me: { ...chat.me, slowModeUntil: Date.now() + chat.slowMode * 1000 } });
       }
     } catch (e) {
-      // what never went out comes back into the field
+      // what never went out comes back into the field (or into the draft, when the chat was left meanwhile)
+      let back = '';
       if (!sent) {
         dropPending(chat.id, clientId);
-        setText(body);
+        back = body;
+        setAtts(sentAtts);
       } else if (sent < parts.length) {
-        setText(parts.slice(sent).map((p) => p.text).filter(Boolean).join('\n\n'));
+        back = parts.slice(sent).map((p) => p.text).filter(Boolean).join('\n\n');
+      }
+      if (back) {
+        setText(back);
+        if (!useStore.getState().drafts[dKey]) setDraft(dKey, back);
       }
       toastError(e);
     }
+  }
+
+  // where the caret was in the field: an emoji goes there (the end, before the field was ever touched)
+  const caret = useRef<number | null>(null);
+  function insertEmoji(e: string) {
+    const ta = taRef.current;
+    const focused = !!ta && document.activeElement === ta;
+    const a = focused ? ta.selectionStart : (caret.current ?? text.length);
+    const b = focused ? ta.selectionEnd : a;
+    const next = text.slice(0, a) + e + text.slice(b);
+    if (next.length > MAX_MESSAGE_LENGTH * 10) return;
+    typed.current = true;
+    setText(next);
+    caret.current = a + e.length;
+    emitTyping(chat.id);
+    requestAnimationFrame(() => {
+      if (!ta) return;
+      // a phone keeps its keyboard down while emoji are picked
+      if (!isTouch()) ta.focus();
+      ta.setSelectionRange(a + e.length, a + e.length);
+    });
   }
 
   async function pickSticker(s: StickerDTO) {
@@ -762,7 +814,7 @@ export default function Composer({
     } else if (e.key === 'ArrowUp' && !text && !editing) {
       // edit last own message like in Telegram
       const items = useStore.getState().messages[feedKey(chat.id, threadId)]?.items ?? [];
-      const own = [...items].reverse().find((m) => m.senderId === me.id && m.kind !== 'service' && !m.forwardedFrom && m.id > 0);
+      const own = [...items].reverse().find((m) => m.senderId === me.id && m.id > 0 && editableKind(m));
       if (own) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('tg-edit', { detail: own }));
@@ -878,6 +930,11 @@ export default function Composer({
                   </small>
                 </div>
               )}
+              {a.error && (
+                <button className="att-retry" onClick={() => retryAtt(a)} aria-label={t.composer.retryUpload} title={t.composer.retryUpload}>
+                  <RotateCw size={20} />
+                </button>
+              )}
               {a.result && (
                 <span className="att-done">
                   <Check size={12} />
@@ -933,7 +990,14 @@ export default function Composer({
         </div>
       )}
       {botKeyboard && kbOpen && !editing && <ReplyKeyboard chat={chat} onPress={(txt) => void quickSend(txt)} />}
-      {stickersOpen && !editing && <StickerPanel onPick={(s) => void pickSticker(s)} onClose={() => setStickersOpen(false)} />}
+      {stickersOpen && !editing && (
+        <StickerPanel
+          onPick={(s) => void pickSticker(s)}
+          onEmoji={insertEmoji}
+          noStickers={!canMedia}
+          onClose={() => setStickersOpen(false)}
+        />
+      )}
       {bar}
       {/* floats over the chat (a portal, the composer clips its content): a bar that pushed the field down made a phone drop the selection it was shown for */}
       {hasSelection && !recorder.state && barPos &&
@@ -1003,12 +1067,16 @@ export default function Composer({
                   : t.composer.placeholder
           }
           onChange={(e) => {
+            typed.current = true;
             setText(e.target.value);
             detectMention(e.target.value, e.target.selectionStart);
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}
           onKeyDown={onKeyDown}
-          onSelect={syncSelection}
+          onSelect={(e) => {
+            caret.current = e.currentTarget.selectionStart;
+            syncSelection();
+          }}
           onKeyUp={syncSelection}
           onMouseUp={() => setTimeout(syncSelection, 0)}
           onTouchEnd={() => setTimeout(syncSelection, 50)}
@@ -1033,7 +1101,7 @@ export default function Composer({
               {charsLeft < 0 ? t.composer.partsCount(splitLongText(text, MAX_MESSAGE_LENGTH).length) : charsLeft}
             </span>
           ))}
-        {!editing && canMedia && !recorder.state && !sendingRec && (
+        {!editing && !recorder.state && !sendingRec && (
           <button
             className={`icon-btn sticker-toggle${stickersOpen ? ' accent' : ''}`}
             aria-label={t.stickers.button}

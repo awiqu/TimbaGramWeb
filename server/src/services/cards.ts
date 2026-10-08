@@ -3,10 +3,11 @@ import { transfer } from '../bank/bank.js';
 import { botHooks } from '../bots/hooks.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { type ChatRow, assertSlowMode, getMember, membership, requireView, rightsOf } from '../permissions.js';
+import { type ChatRow, assertSlowMode, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
 import { toChat } from '../realtime.js';
 import { type MessageRow, type UserRow, getUserRow, messageDTO } from '../serialize.js';
 import { txt } from '../strings.js';
+import { restorePrivate } from './chats.js';
 import { assertNotBlocked, insertMessage, publishMessage } from './messages.js';
 
 /**
@@ -18,10 +19,13 @@ type CardKind = 'transfer' | 'fund' | 'checklist';
 
 function requireWriter(chatId: number, user: UserRow): ChatRow {
   const chat = requireView(chatId, user);
+  // posts are anonymous and subscribers hidden: a card would show who sent ТК or ticked an item
+  if (isChannel(chat)) throw badRequest(txt.errors.cardsNotInChannels);
   const me = membership(chat, user);
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   assertNotBlocked(chat, user);
   assertSlowMode(chat, user);
+  restorePrivate(chat);
   return chat;
 }
 
@@ -96,6 +100,8 @@ export function contributeToFund(fundId: number, user: UserRow, amount: number) 
   requireView(fund.chat_id, user);
   if (!getMember(fund.chat_id, user.id)) throw forbidden(txt.errors.notMember);
   if (fund.closed) throw badRequest(txt.errors.fundClosed);
+  // the card was deleted: nobody can see what the coins would go to
+  cardMessage('fund', fund.id);
   const creator = fund.creator_id ? getUserRow(fund.creator_id) : undefined;
   if (!creator) throw badRequest(txt.errors.fundClosed);
   const res = transfer(user, creator, amount, txt.labels.fundTransfer(fund.title));
@@ -156,6 +162,7 @@ function requireChecklistMember(checklistId: number, user: UserRow) {
   if (!list) throw notFound(txt.errors.checklistNotFound);
   const chat = requireView(list.chat_id, user);
   if (!getMember(chat.id, user.id)) throw forbidden(txt.errors.notMember);
+  cardMessage('checklist', list.id);
   return { list, chat };
 }
 

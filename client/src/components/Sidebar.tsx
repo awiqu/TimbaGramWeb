@@ -24,9 +24,9 @@ import {
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { get, post } from '../lib/api';
+import { fileUrl, get, post } from '../lib/api';
 import { LIST_VIEWS, useDesktop } from '../lib/desktop';
-import { chatListTime, fullName, messagePreview } from '../lib/format';
+import { chatListTime, fullName, messagePreview, ownerLeaving } from '../lib/format';
 import { inFolder, sortChats } from '../lib/folders';
 import {
   archiveChat,
@@ -100,6 +100,9 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const [searchFocused, setSearchFocused] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [found, setFound] = useState<MessageDTO[]>([]);
+  // the search answers 40 messages at a time; older ones come on request
+  const [foundMore, setFoundMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [fabMenu, setFabMenu] = useState<{ x: number; y: number } | null>(null);
   const [callLink, setCallLink] = useState(false);
   const folders = useStore((s) => s.folders);
@@ -120,6 +123,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
     if (!q) {
       setResult(null);
       setFound([]);
+      setFoundMore(false);
       return;
     }
     // answers of an older query must not overwrite the newer ones
@@ -129,7 +133,11 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         .then((r) => !stale && setResult(r))
         .catch(() => {});
       get<MessageSearchResult>(`/api/search/messages?q=${encodeURIComponent(q)}`)
-        .then((r) => !stale && setFound(r.messages))
+        .then((r) => {
+          if (stale) return;
+          setFound(r.messages);
+          setFoundMore(r.hasMore);
+        })
         .catch(() => {});
     }, 250);
     return () => {
@@ -400,7 +408,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                         {m.senderId === meId && c?.type !== 'channel' && !(c?.type === 'private' && c.peer?.id === meId) ? (
                           <span className="sender">{t.common.you}: </span>
                         ) : (
-                          m.sender && c?.type === 'group' && <span className="sender">{m.sender.firstName || m.sender.username}: </span>
+                          m.sender && c?.type === 'group' && <span className="sender"><span className="sender-name">{m.sender.firstName || m.sender.username}</span>: </span>
                         )}
                         {marked(messagePreview(m), query.trim(), `m${m.id}`)}
                       </span>
@@ -409,6 +417,26 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                 </button>
               );
             })}
+            {foundMore && found.length > 0 && (
+              <button
+                className="list-more"
+                disabled={loadingMore}
+                onClick={async () => {
+                  setLoadingMore(true);
+                  try {
+                    const r = await get<MessageSearchResult>(`/api/search/messages?q=${encodeURIComponent(query.trim())}&before=${found[found.length - 1]!.id}`);
+                    setFound((cur) => [...cur, ...r.messages.filter((m) => !cur.some((x) => x.id === m.id))]);
+                    setFoundMore(r.hasMore);
+                  } catch (e) {
+                    toastError(e);
+                  } finally {
+                    setLoadingMore(false);
+                  }
+                }}
+              >
+                {loadingMore ? t.common.loading : t.search.more}
+              </button>
+            )}
             {!local.length && !result.users.length && !result.groups.length && !found.length && (
               <div className="list-hint">{t.common.nothingFound}</div>
             )}
@@ -455,13 +483,15 @@ const ChatItem = memo(function ChatItem({
 }) {
   // only what this row shows: its peer and the name of who is typing, not every user and every chat
   const livePeer = useStore((s) => (chat.peer ? s.users[chat.peer.id] : undefined));
-  const typerName = useStore((s) => {
+  // "<action>|<name>" in one string, so that the row redraws only when it changes
+  const typingNow = useStore((s) => {
     const now = Date.now();
     const id = Object.entries(s.typing[chat.id] ?? {}).find(([uid, until]) => until > now && Number(uid) !== meId)?.[0];
     if (id === undefined) return null;
     const u = s.users[Number(id)];
-    return u ? u.firstName || u.username : '';
+    return `${s.typingAction[`${chat.id}:${id}`] ?? 'typing'}|${u ? u.firstName || u.username : ''}`;
   });
+  const [typingAct, typerName] = typingNow === null ? [null, null] : [typingNow.slice(0, typingNow.indexOf('|')), typingNow.slice(typingNow.indexOf('|') + 1)];
   const draft = useStore((s) => s.drafts[draftKey(chat.id)]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [muteAt, setMuteAt] = useState<{ x: number; y: number } | null>(null);
@@ -483,11 +513,27 @@ const ChatItem = memo(function ChatItem({
   const saved = chat.type === 'private' && peer?.id === meId;
   const last = chat.lastMessage;
   const mine = last && last.senderId === meId && last.kind !== 'service';
-  let preview: React.ReactNode = messagePreview(last);
+  // the last message is a photo or a video: a small picture of it before the text, like in Telegram
+  const thumb = last?.attachments.find((a) => a.kind === 'photo' || (a.kind === 'video' && a.hasThumb));
+  let preview: React.ReactNode = thumb ? (
+    <>
+      <img className="preview-thumb" src={fileUrl(thumb.id, { thumb: thumb.hasThumb })} alt="" loading="lazy" draggable={false} />
+      {messagePreview(last)}
+    </>
+  ) : (
+    messagePreview(last)
+  );
   // our own typing on another device is not news (typerName leaves it out)
   if (typerName !== null) {
+    const group = chat.type === 'group' && !!typerName;
     preview = (
-      <span className="accent">{chat.type === 'group' && typerName ? t.sidebar.userTyping(typerName) : t.sidebar.typing}</span>
+      <span className="accent">
+        {typingAct === 'voice'
+          ? group ? t.sidebar.userVoice(typerName) : t.sidebar.voice
+          : typingAct === 'round'
+            ? group ? t.sidebar.userRound(typerName) : t.sidebar.round
+            : group ? t.sidebar.userTyping(typerName) : t.sidebar.typing}
+      </span>
     );
   } else if (draft && !active) {
     preview = (
@@ -500,7 +546,7 @@ const ChatItem = memo(function ChatItem({
     // channel posts have no visible author
   } else if (last && last.kind !== 'service' && chat.type === 'group') {
     const who = mine ? t.common.you : last.sender ? last.sender.firstName || last.sender.username : '';
-    if (who) preview = (<><span className="sender">{who}: </span>{preview}</>);
+    if (who) preview = (<><span className="sender"><span className="sender-name">{who}</span>: </span>{preview}</>);
   } else if (mine && !saved) {
     preview = (<><span className="sender">{t.common.you}: </span>{preview}</>);
   }
@@ -633,7 +679,7 @@ const ChatItem = memo(function ChatItem({
       {confirm === 'leave' && (
         <Confirm
           title={chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leaveGroup}
-          text={chat.type === 'channel' ? t.sidebar.leaveChannelConfirm(chat.title) : t.sidebar.leaveConfirm(chat.title)}
+          text={chat.type === 'channel' ? t.info.channelLeaveText(chat.title, ownerLeaving(chat)) : t.info.leaveText(chat.title, ownerLeaving(chat))}
           confirmLabel={chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leave}
           danger
           onClose={() => setConfirm(null)}

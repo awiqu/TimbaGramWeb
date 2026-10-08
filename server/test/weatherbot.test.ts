@@ -502,6 +502,9 @@ describe('the sources of the weather', () => {
 
   it('falls back to Open-Meteo when MET Norway does not answer, and shows an old forecast when both are down', async () => {
     const calls: string[] = [];
+    // noon in Moscow today: «11 minutes later» and «3 hours later» stay on the same day whenever the test runs
+    const t0 = Math.floor((Date.now() + 3 * 3600_000) / DAY) * DAY - 3 * 3600_000 + 12 * 3600_000;
+    deps.now = () => t0;
     deps.fetch = fakeServices({ calls });
     const p = await person('wx_fallback');
     await p.say('/weather');
@@ -510,7 +513,6 @@ describe('the sources of the weather', () => {
     expect(calls.filter((u) => u.includes('open-meteo'))).toHaveLength(1);
 
     // 11 minutes later both are down: the forecast of 11 minutes ago is still shown
-    const t0 = Date.now();
     deps.now = () => t0 + 11 * 60_000;
     deps.fetch = fakeServices({ metno: 'fail', openmeteo: 'fail' });
     await p.say('/weather');

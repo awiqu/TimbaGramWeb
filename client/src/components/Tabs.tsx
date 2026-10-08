@@ -118,6 +118,7 @@ export function Rail() {
         {items.map((f) => (
           <button
             key={f.id}
+            title={f.title}
             className={view === 'chats' && current === f.id ? 'on' : ''}
             onClick={() => {
               ui.setFolderTab(f.id);
@@ -128,7 +129,8 @@ export function Rail() {
               {f.icon}
               {badge(f.n)}
             </span>
-            <span className="rail-label">{f.title}</span>
+            {/* several words wrap onto two lines; one long word stays on one line and ends with … */}
+            <span className={`rail-label${/\s/.test(f.title.trim()) ? ' words' : ''}`}>{f.title}</span>
           </button>
         ))}
         <div className="rail-divider" />

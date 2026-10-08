@@ -259,6 +259,17 @@ describe('the bot manager (Settings → Расширенные настройк�
     expect(JSON.stringify((await u.req('GET', '/api/mybots')).body)).not.toContain(bot.token);
   });
 
+  it('does not hand out a profile photo the person hid', async () => {
+    const { token } = await makeBot('photos_bot');
+    const person = await register('photo_person');
+    const form = multipart({}, [{ name: 'file', filename: 'me.png', type: 'image/png', data: await png() }]);
+    const up = await app.inject({ method: 'POST', url: '/api/files', payload: form.payload, headers: { ...form.headers, cookie: person.cookie } });
+    expect((await person.req('PATCH', '/api/me', { avatarFileId: JSON.parse(up.body).id })).status).toBe(200);
+    expect((await ok(token, 'getUserProfilePhotos', { user_id: person.id })).total_count).toBe(1);
+    await person.req('PUT', '/api/me/privacy', { avatar: 'nobody' });
+    expect(await ok(token, 'getUserProfilePhotos', { user_id: person.id })).toEqual({ total_count: 0, photos: [] });
+  });
+
   it('changes the name, username, texts, commands, groups, privacy and picture', async () => {
     const { owner, id, token } = await makeBot('edit_bot');
     const path = `/api/mybots/${id}`;

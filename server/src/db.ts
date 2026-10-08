@@ -739,6 +739,17 @@ const migrations: string[] = [
     JOIN users u ON u.id = o.user_id AND u.is_bot = 0 AND u.bot IS NULL
     WHERE c.type = 'private';
   `,
+  // v29: unsent drafts follow the user from one device to another. An empty text is a draft that was sent or
+  // erased: it stays for a while, so that a device which still has the old text learns that it is gone
+  `
+  CREATE TABLE IF NOT EXISTS drafts (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    text TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, key)
+  );
+  `,
 ];
 
 export function initDb(file: string): DB {

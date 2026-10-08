@@ -5,6 +5,7 @@ import { type Socket, io } from 'socket.io-client';
 import {
   addMessage,
   applyReactionsEvent,
+  applyRemoteDraft,
   bootstrap,
   refreshMe,
   bumpMembers,
@@ -19,6 +20,7 @@ import {
   replaceMessage,
   resetSession,
   setFolders,
+  syncDrafts,
   setTyping,
   updatePoll,
   upsertChat,
@@ -80,9 +82,13 @@ export function connectSocket() {
     if (connectedOnce) {
       // resync after reconnect
       void loadChats().catch(() => {});
+      void syncDrafts();
       const id = activeChatId();
       if (id) {
         void loadMessages(id).catch(() => {});
+        // comments under a post that is open now: those written meanwhile come in too
+        const post = /^\/c\/\d+\/t\/(\d+)/.exec(window.location.pathname)?.[1];
+        if (post) void loadMessages(id, false, Number(post)).catch(() => {});
         s.emit('chat:watch', { chatId: id });
       }
     }
@@ -127,8 +133,9 @@ export function connectSocket() {
   s.on(EV.pollUpdate, (p: PollDTO) => updatePoll(p));
   s.on(EV.reactions, (ev: ReactionsEvent) => applyReactionsEvent(ev));
   s.on(EV.foldersUpdate, (list: FolderDTO[]) => setFolders(list));
+  s.on(EV.draft, (d: { key: string; text: string; at: number }) => applyRemoteDraft(d.key, d.text, d.at));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
-  s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
+  s.on(EV.typing, (d: { chatId: number; userId: number; action?: string }) => setTyping(d.chatId, d.userId, d.action));
   s.on(EV.presence, (d: Pick<UserDTO, 'online' | 'lastSeenAt' | 'lastSeenApprox'> & { userId: number }) => {
     if (d.userId === useStore.getState().me?.id) return;
     patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt, lastSeenApprox: d.lastSeenApprox ?? null });
@@ -202,11 +209,14 @@ export function disconnectSocket() {
 }
 
 let lastTyping = 0;
-export function emitTyping(chatId: number) {
+export type TypingAction = 'typing' | 'voice' | 'round';
+let lastAction: TypingAction = 'typing';
+export function emitTyping(chatId: number, action: TypingAction = 'typing') {
   const t = Date.now();
-  if (t - lastTyping < 3000) return;
+  if (t - lastTyping < 3000 && action === lastAction) return;
   lastTyping = t;
-  socket?.emit('typing', { chatId });
+  lastAction = action;
+  socket?.emit('typing', { chatId, action });
 }
 
 export function watchChat(chatId: number) {

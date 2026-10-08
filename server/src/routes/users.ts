@@ -1,4 +1,4 @@
-import type { UserProfileDTO } from '@timba/shared';
+import type { CommonGroupDTO, UserProfileDTO } from '@timba/shared';
 import { EV, normalizePhone } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth.js';
@@ -54,6 +54,23 @@ export default async function userRoutes(app: FastifyInstance) {
       users: users.map((u) => userDTOFor(u, req.auth.user.id)),
       groups: groups.map((g) => chatDTO(g, req.auth.user)),
     };
+  });
+
+  // groups both of you are in, the busiest first (Telegram's «Общие группы»)
+  app.get<{ Params: { id: string } }>('/api/users/:id/groups', async (req): Promise<CommonGroupDTO[]> => {
+    const u = getUserRow(intParam(req.params.id));
+    if (!u) throw notFound(txt.errors.userNotFound);
+    if (u.id === req.auth.user.id) return [];
+    const rows = db
+      .prepare(
+        `SELECT c.id, c.title, c.avatar_file_id, (SELECT COUNT(*) FROM chat_members x WHERE x.chat_id = c.id) members
+         FROM chats c
+         JOIN chat_members me ON me.chat_id = c.id AND me.user_id = ?
+         JOIN chat_members them ON them.chat_id = c.id AND them.user_id = ?
+         WHERE c.type = 'group' ORDER BY c.last_activity_at DESC LIMIT 100`,
+      )
+      .all(req.auth.user.id, u.id) as { id: number; title: string; avatar_file_id: string | null; members: number }[];
+    return rows.map((r) => ({ id: r.id, title: r.title, avatarFileId: r.avatar_file_id, memberCount: r.members }));
   });
 
   app.get<{ Params: { id: string } }>('/api/users/:id', async (req): Promise<UserProfileDTO> => {

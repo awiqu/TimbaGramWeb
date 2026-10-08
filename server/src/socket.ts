@@ -75,14 +75,16 @@ export function attachSocket(server: HttpServer): Server {
     attachCalls(socket, uid);
     attachGroupCalls(socket, uid);
 
-    socket.on('typing', (data: { chatId?: number }) => {
+    socket.on('typing', (data: { chatId?: number; action?: string }) => {
       const chatId = Number(data?.chatId);
+      // what is being made: a text, a voice message or a round video
+      const action = data?.action === 'voice' || data?.action === 'round' ? data.action : 'typing';
       if (!chatId || !socket.rooms.has(chatRoom(chatId))) return;
       const chat = getChat(chatId);
       const user = getUserRow(uid);
       // nobody sees who is typing a channel post
       if (!chat || !user || chat.type === 'channel' || !membership(chat, user).canSend) return;
-      socket.to(chatRoom(chatId)).emit(EV.typing, { chatId, userId: uid });
+      socket.to(chatRoom(chatId)).emit(EV.typing, { chatId, userId: uid, action });
     });
 
     // subscribe to a chat you are not a member of (public group preview / global admin)

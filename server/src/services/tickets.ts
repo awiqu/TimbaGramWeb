@@ -107,7 +107,7 @@ function addMessage(ticketId: number, author: TicketMessageDTO['author'], author
       chatId: 0,
       url: '/',
       tag: `ticket-admin-${ticket.id}`,
-    });
+    }, { private: true });
   }
   // an answer while the app is closed or in the background
   const owner = author === 'support' || author === 'operator' ? ticket?.user_id : undefined;
@@ -118,7 +118,7 @@ function addMessage(ticketId: number, author: TicketMessageDTO['author'], author
       chatId: 0,
       url: `/support/${ticketId}`,
       tag: `ticket-${ticketId}`,
-    });
+    }, { private: true });
   }
   return row;
 }

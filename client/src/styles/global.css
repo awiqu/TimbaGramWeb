@@ -674,6 +674,15 @@ a.btn.primary {
 .chat-item-preview .sender {
   color: var(--text);
 }
+/* a long name of the sender leaves room for the message itself */
+.chat-item-preview .sender-name {
+  display: inline-block;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .badge {
   min-width: 22px;
   height: 22px;
@@ -704,6 +713,12 @@ a.btn.primary {
 }
 :root[data-theme='dark'] .badge.muted {
   background: #3e546a;
+}
+/* on the highlighted row a muted counter stays readable in both themes */
+.chat-item.active .badge.muted,
+:root[data-theme='dark'] .chat-item.active .badge.muted {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--accent);
 }
 .danger-text {
   color: var(--danger);
@@ -974,6 +989,13 @@ a.btn.primary {
 .pinned-lines i.on {
   background: var(--accent);
 }
+.pinned-thumb {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+}
 .pinned-body {
   flex: 1;
   min-width: 0;
@@ -1024,6 +1046,14 @@ a.btn.primary {
   position: sticky;
   top: 6px;
   z-index: 1;
+}
+/* the pill stuck over the messages fades away once the scrolling stops */
+.day-sep > * {
+  transition: opacity 0.3s;
+}
+.day-sep.floating > * {
+  opacity: 0;
+  pointer-events: none;
 }
 .day-sep span,
 .day-sep button,
@@ -1206,6 +1236,10 @@ a.btn.primary {
   font-size: 14px;
   margin-bottom: 2px;
   cursor: pointer;
+  /* one line, like in Telegram: a long name ends with … */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .msg-forward {
   font-size: 13.5px;
@@ -1253,6 +1287,11 @@ a.btn.primary {
 }
 .msg-text a {
   word-break: break-all;
+}
+/* a long address may break anywhere, a #tag or an @name only as a last resort */
+.msg-text a.hashtag,
+.msg-text a.mention {
+  word-break: normal;
 }
 .msg-time {
   float: right;
@@ -1531,8 +1570,12 @@ a.btn.primary {
 }
 .compose-bar-body b {
   color: var(--accent);
+  /* a long name stays on one line, the text below gets the room */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.compose-bar-body span {
+.compose-bar-body > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1554,6 +1597,16 @@ a.btn.primary {
 }
 .att.failed {
   outline: 2px solid var(--danger);
+}
+/* a failed upload: a tap tries again */
+.att-retry {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
 }
 .att img,
 .att video {
@@ -3853,6 +3906,29 @@ a.info-row:hover,
   padding: 0 1px;
 }
 /* the found words in the message results of the chat list search */
+/* more results of the message search, at the end of the list */
+.list-more {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  color: var(--accent);
+  font-weight: 500;
+  border-radius: 12px;
+}
+.list-more:hover:not(:disabled) {
+  background: var(--hover);
+}
+.common-groups {
+  padding: 6px;
+}
+.preview-thumb {
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  border-radius: 4px;
+  object-fit: cover;
+  vertical-align: -4px;
+}
 .chat-item-preview mark {
   background: none;
   color: var(--accent);
@@ -8794,6 +8870,47 @@ button.contact-row:hover {
   flex-direction: column;
   height: min(340px, 45vh);
 }
+/* emoji: a row of categories, then the groups one under another */
+.emoji-cats {
+  display: flex;
+  gap: 2px;
+  padding: 0 6px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.emoji-cats button {
+  flex: none;
+  width: 34px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 18px;
+}
+.emoji-cats button:hover {
+  background: var(--hover);
+}
+.emoji-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 6px 8px;
+}
+.emoji-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+}
+.emoji-cells button {
+  height: 40px;
+  border-radius: 10px;
+  font-size: 26px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.emoji-cells button:hover {
+  background: var(--hover);
+}
 .sticker-tabs {
   display: flex;
   align-items: center;
@@ -10733,6 +10850,15 @@ button.sticker-cell:active:not(:disabled) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* a folder name of several words takes up to two lines, like in Telegram Desktop */
+.rail-label.words {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
+}
 .rail-divider {
   flex: none;
   height: 1px;
@@ -12626,7 +12752,7 @@ button.sticker-cell:active:not(:disabled) {
   border-left-width: 3px;
   border-radius: 2px;
 }
-.compose-bar-body span {
+.compose-bar-body > span {
   white-space: normal;
   display: -webkit-box;
   -webkit-box-orient: vertical;

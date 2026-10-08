@@ -677,6 +677,13 @@ function Notifications() {
       <div className="settings-group">
         <div className="settings-row">
           <div>
+            <div>{t.settings.pushTextTitle}</div>
+            <small className="muted-text">{t.settings.pushTextHint}</small>
+          </div>
+          <Toggle checked={prefs.pushPreview !== false} onChange={(v) => updatePrefs({ pushPreview: v })} />
+        </div>
+        <div className="settings-row">
+          <div>
             <div>{t.settings.soundTitle}</div>
             <small className="muted-text">{t.settings.soundHint}</small>
           </div>

@@ -184,7 +184,12 @@ export const EV = {
   botCallbackAnswer: 'bot:callback',
   /** у бота изменились команды, описание или настройки */
   botUpdate: 'bot:update',
+  /** a draft changed on another device of the same user */
+  draft: 'draft',
 } as const;
+
+/** the longest draft kept on the server (a long text is sent as several messages) */
+export const DRAFT_MAX_LENGTH = 40960;
 
 /** an unanswered call stops ringing after this long */
 export const CALL_RING_MS = 45_000;

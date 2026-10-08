@@ -113,6 +113,8 @@ interface State {
   /** bumped when the contacts changed (a profile, the import): the "Контакты" tab loads the list again */
   contactsRev: number;
   typing: Record<number, Record<number, number>>;
+  /** what each of them is making: 'typing', 'voice' or 'round' ("chatId:userId") */
+  typingAction: Record<string, string>;
   membersVersion: Record<number, number>;
   pendingJump: { chatId: number; messageId: number } | null;
   folders: FolderDTO[];
@@ -151,13 +153,42 @@ interface State {
   botStart: { chatId: number; payload: string } | null;
 }
 
-const DRAFTS_KEY = 'tg_drafts';
-function loadDrafts(): Record<string, string> {
+/**
+ * Drafts are kept per account ("tg_drafts:<userId>"): several accounts may share one browser, and a draft must
+ * never reach the server of another one. The drafts saved before that (one key for all) go to the first account.
+ */
+const LEGACY_DRAFTS_KEY = 'tg_drafts';
+const draftsKey = (uid: number) => `tg_drafts:${uid}`;
+/** when each draft last changed (the server's time once it is synced), also for erased ones */
+const draftsAtKey = (uid: number) => `tg_drafts_at:${uid}`;
+let draftsOwner: number | null = null;
+let draftAt: Record<string, number> = {};
+
+function readJson<T>(key: string): T | null {
   try {
-    return JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}') as Record<string, string>;
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
   } catch {
-    return {};
+    return null;
   }
+}
+
+/** The drafts of the account that just signed in. */
+function loadDraftsFor(uid: number): Record<string, string> {
+  draftsOwner = uid;
+  let drafts = readJson<Record<string, string>>(draftsKey(uid));
+  if (!drafts) {
+    drafts = readJson<Record<string, string>>(LEGACY_DRAFTS_KEY) ?? {};
+    try {
+      localStorage.removeItem(LEGACY_DRAFTS_KEY);
+    } catch {
+      /* private mode */
+    }
+  }
+  // erased drafts are remembered for a month, like on the server
+  const old = Date.now() - 30 * 86400_000;
+  draftAt = Object.fromEntries(Object.entries(readJson<Record<string, number>>(draftsAtKey(uid)) ?? {}).filter(([, at]) => at > old));
+  return drafts;
 }
 
 function loadFolderTab(): number | 'all' {
@@ -185,6 +216,7 @@ export const useStore = create<State>(() => ({
   profileRev: 0,
   contactsRev: 0,
   typing: {},
+  typingAction: {},
   membersVersion: {},
   pendingJump: null,
   folders: [],
@@ -196,7 +228,7 @@ export const useStore = create<State>(() => ({
   adminOpen: false,
   adminTarget: {},
   bank: null,
-  drafts: loadDrafts(),
+  drafts: {},
   bankTransferTo: null,
   updateAvailable: null,
   accounts: [],
@@ -237,7 +269,13 @@ export function toastError(e: unknown) {
 
 // ---------- session ----------
 export function resetSession() {
+  // the next account to sign in here has drafts of its own
+  draftsOwner = null;
+  draftAt = {};
+  for (const timer of draftTimers.values()) clearTimeout(timer);
+  draftTimers.clear();
   set({
+    drafts: {},
     phase: 'auth',
     bank: null,
     bankTransferTo: null,
@@ -284,7 +322,8 @@ export function setMe(me: MeDTO) {
   const prefs = { ...loadLocalPrefs(), ...me.prefs };
   saveLocalPrefs(prefs);
   applyPrefs(prefs);
-  set((s) => ({ me, prefs, users: { ...s.users, [me.id]: me } }));
+  const drafts = draftsOwner === me.id ? st().drafts : loadDraftsFor(me.id);
+  set((s) => ({ me, prefs, drafts, users: { ...s.users, [me.id]: me } }));
 }
 
 /** Reload the own profile (premium given, extended or taken away). */
@@ -374,17 +413,64 @@ export async function returnToAdmin() {
 // ---------- drafts ----------
 export const draftKey = (chatId: number, threadId?: number | null) => (threadId ? `draft:${chatId}:${threadId}` : `draft:${chatId}`);
 
-export function setDraft(key: string, text: string) {
-  const cur = st().drafts;
-  if ((cur[key] ?? '') === text) return;
-  const drafts = { ...cur };
+function storeDraft(key: string, text: string, at: number) {
+  const drafts = { ...st().drafts };
   if (text.trim()) drafts[key] = text;
   else delete drafts[key];
+  draftAt[key] = at;
   set({ drafts });
+  if (draftsOwner === null) return;
   try {
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+    localStorage.setItem(draftsKey(draftsOwner), JSON.stringify(drafts));
+    localStorage.setItem(draftsAtKey(draftsOwner), JSON.stringify(draftAt));
   } catch {
     /* private mode */
+  }
+}
+
+// a draft goes to the server a moment after the typing stops, so that the other devices have it
+const draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function pushDraft(key: string) {
+  clearTimeout(draftTimers.get(key));
+  draftTimers.set(
+    key,
+    setTimeout(() => {
+      draftTimers.delete(key);
+      const text = st().drafts[key] ?? '';
+      put<{ at: number }>('/api/drafts', { key, text })
+        .then((r) => {
+          // the server's clock from now on: it is what the other devices compare with
+          if ((st().drafts[key] ?? '') === text) storeDraft(key, text, r.at);
+        })
+        .catch(() => {});
+    }, 1000),
+  );
+}
+
+export function setDraft(key: string, text: string) {
+  if ((st().drafts[key] ?? '') === text) return;
+  storeDraft(key, text, Date.now());
+  if (st().me) pushDraft(key);
+}
+
+/** A draft written on another device (or tab): taken over unless the one here is newer. */
+export function applyRemoteDraft(key: string, text: string, at: number) {
+  if ((draftAt[key] ?? 0) >= at || draftTimers.has(key)) return;
+  storeDraft(key, text, at);
+}
+
+/** After signing in: the newer of the two wins for every draft; what only this device has goes to the server. */
+export async function syncDrafts() {
+  let remote: Record<string, { text: string; at: number }>;
+  try {
+    remote = await get<Record<string, { text: string; at: number }>>('/api/drafts');
+  } catch {
+    return;
+  }
+  for (const [key, d] of Object.entries(remote)) applyRemoteDraft(key, d.text, d.at);
+  for (const key of new Set([...Object.keys(st().drafts), ...Object.keys(draftAt)])) {
+    const r = remote[key];
+    if (!r ? !!st().drafts[key] : (draftAt[key] ?? 0) > r.at && (st().drafts[key] ?? '') !== r.text) pushDraft(key);
   }
 }
 
@@ -531,7 +617,12 @@ export async function loadMessages(chatId: number, older = false, threadId?: num
     (list, prev) =>
       older
         ? { items: [...list, ...prev.items], hasMore: list.length >= MESSAGES_PAGE }
-        : { items: [...list, ...prev.items.filter((m) => m.id < 0)], hasMore: list.length >= MESSAGES_PAGE, hasNewer: false },
+        : {
+            // what came over the socket while the page was on its way is newer than the page: it stays, as do pending ones
+            items: [...list, ...prev.items.filter((m) => m.id < 0 || (list.length > 0 && m.id > list[list.length - 1]!.id))],
+            hasMore: list.length >= MESSAGES_PAGE,
+            hasNewer: false,
+          },
     (c) => !older || c.hasMore,
   );
 }
@@ -548,8 +639,21 @@ export async function loadNewer(chatId: number, threadId?: number | null) {
 }
 
 /** Replace the loaded window with one around a message or a date (search results, calendar). */
+/** Resolves once the feed has no page on its way (a jump must not be dropped because the latest page is still loading). */
+function feedIdle(key: number): Promise<void> {
+  if (!st().messages[key]?.loading) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useStore.subscribe((s) => {
+      if (s.messages[key]?.loading) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 export async function loadAround(chatId: number, where: { id?: number; date?: number }, threadId?: number | null) {
   const query = where.id ? `&around=${where.id}` : `&date=${where.date}`;
+  await feedIdle(feedKey(chatId, threadId));
   await loadFeed(chatId, threadId, query, (list) => {
     const latest = threadId ? undefined : st().chats[chatId]?.lastMessage?.id;
     const last = list[list.length - 1]?.id ?? 0;
@@ -654,6 +758,8 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
       let items = cm.items;
       if (items.some((x) => x.id === m.id)) {
         items = items.map((x) => (x.id === m.id ? mergeMessage(x, m) : x));
+        // a reload already brought the real message: its pending copy goes
+        if (m.clientId) items = items.filter((x) => !(x.id < 0 && x.clientId === m.clientId));
       } else if (m.clientId && items.some((x) => x.clientId === m.clientId)) {
         items = items.map((x) => (x.clientId === m.clientId ? m : x));
       } else if (!cm.hasNewer) {
@@ -721,6 +827,12 @@ function notifyIncoming(m: MessageDTO) {
   if (document.visibilityState === 'visible' && activeChat() !== m.chatId) showIncoming(m);
   if (s.prefs.notifySound === false || seen) return;
   void import('../lib/push').then((p) => p.playNotificationSound());
+}
+
+/** "печатает…", "записывает голосовое…" or "записывает видео…" for whoever does it first. */
+export function typingLabel(chatId: number, userId: number): 'typing' | 'voice' | 'round' {
+  const a = st().typingAction[`${chatId}:${userId}`];
+  return a === 'voice' || a === 'round' ? a : 'typing';
 }
 
 /** Total unread in chats with notifications on — shown in the tab title. */
@@ -862,6 +974,12 @@ export function removeMessages(chatId: number, ids: number[]) {
 }
 
 export function markReadLocal(chatId: number, userId: number, lastReadId: number) {
+  // read on another device while this one holds no latest page of the chat: only the server can count what is left
+  const feed = st().messages[chatId];
+  if (userId === st().me?.id && (!feed?.loaded || feed.hasNewer) && lastReadId > (st().chats[chatId]?.lastReadId ?? 0)) {
+    void fetchChat(chatId);
+    return;
+  }
   set((s) => {
     const chat = s.chats[chatId];
     if (!chat) return {};
@@ -902,9 +1020,12 @@ export function markRead(chatId: number) {
 }
 
 // ---------- typing ----------
-export function setTyping(chatId: number, userId: number) {
+export function setTyping(chatId: number, userId: number, action = 'typing') {
   const until = Date.now() + 5000;
-  set((s) => ({ typing: { ...s.typing, [chatId]: { ...(s.typing[chatId] ?? {}), [userId]: until } } }));
+  set((s) => ({
+    typing: { ...s.typing, [chatId]: { ...(s.typing[chatId] ?? {}), [userId]: until } },
+    typingAction: s.typingAction[`${chatId}:${userId}`] === action ? s.typingAction : { ...s.typingAction, [`${chatId}:${userId}`]: action },
+  }));
   setTimeout(() => {
     set((s) => {
       const t = { ...(s.typing[chatId] ?? {}) };
