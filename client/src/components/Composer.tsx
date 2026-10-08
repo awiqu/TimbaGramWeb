@@ -275,7 +275,17 @@ export default function Composer({
 
   // drafts per chat, shown in the chat list like in Telegram
   useEffect(() => {
-    setText(useStore.getState().drafts[dKey] ?? '');
+    const draft = useStore.getState().drafts[dKey] ?? '';
+    setText(draft);
+    // on a computer the field is ready to type into as soon as the chat opens (a phone would pop up its keyboard)
+    if (!isTouch() && !document.querySelector('.modal-backdrop')) {
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        if (!ta || (document.activeElement && document.activeElement !== document.body && document.activeElement.closest('.sidebar input'))) return;
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(draft.length, draft.length);
+      });
+    }
   }, [dKey]);
   useEffect(() => {
     if (editing) return;
