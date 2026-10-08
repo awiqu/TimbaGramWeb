@@ -617,7 +617,12 @@ export async function loadMessages(chatId: number, older = false, threadId?: num
     (list, prev) =>
       older
         ? { items: [...list, ...prev.items], hasMore: list.length >= MESSAGES_PAGE }
-        : { items: [...list, ...prev.items.filter((m) => m.id < 0)], hasMore: list.length >= MESSAGES_PAGE, hasNewer: false },
+        : {
+            // what came over the socket while the page was on its way is newer than the page: it stays, as do pending ones
+            items: [...list, ...prev.items.filter((m) => m.id < 0 || (list.length > 0 && m.id > list[list.length - 1]!.id))],
+            hasMore: list.length >= MESSAGES_PAGE,
+            hasNewer: false,
+          },
     (c) => !older || c.hasMore,
   );
 }
