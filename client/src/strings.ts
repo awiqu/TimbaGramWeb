@@ -140,6 +140,7 @@ export const t = {
     toChatList: 'К списку чатов',
     messageNotFound: 'Сообщение не найдено',
     reply: 'Ответить',
+    replyPrivately: 'Ответить лично',
     edit: 'Изменить',
     copyText: 'Копировать текст',
     copyLink: 'Копировать ссылку',

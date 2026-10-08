@@ -26,6 +26,7 @@ import {
   Video,
   X,
   AlarmClock,
+  MessageCircleReply,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -39,6 +40,7 @@ import { useSwipeBack } from '../lib/swipeBack';
 import {
   addMessage,
   consumeMention,
+  draftKey,
   feedKey,
   fetchChat,
   loadAround,
@@ -48,6 +50,7 @@ import {
   react,
   removeMessages,
   setBlocked,
+  setDraft,
   setNotifications,
   setPendingJump,
   toast,
@@ -399,6 +402,10 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       out.push({ label: t.readers.menu, icon: <Eye size={18} />, onClick: () => setReadersMsg(m) });
     }
     if (canWrite) out.push({ label: t.chat.reply, icon: <Reply size={18} />, onClick: () => { setEditing(null); setReply(m); } });
+    // in a group: answer the author in a private chat, with the message quoted in the field
+    if (isGroup && !inThread && m.sender && m.senderId !== me.id && !m.sender.isBot && !impersonating) {
+      out.push({ label: t.chat.replyPrivately, icon: <MessageCircleReply size={18} />, onClick: () => void replyPrivately(m) });
+    }
     const canEdit = inThread
       ? m.senderId === me.id
       : m.senderId === me.id
@@ -469,6 +476,21 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selectionMode]);
+
+  async function replyPrivately(m: MessageDTO) {
+    try {
+      const c = await post<ChatDTO>('/api/chats/private', { userId: m.senderId });
+      upsertChat(c);
+      const quote = messagePreview(m).slice(0, 300);
+      const key = draftKey(c.id);
+      const draft = useStore.getState().drafts[key] ?? '';
+      // the quote comes first and leaves an empty line to write under it
+      setDraft(key, `${quote ? `> ${quote}\n` : ''}${draft}`);
+      navigate(`/c/${c.id}`);
+    } catch (e) {
+      toastError(e);
+    }
+  }
 
   async function doDelete(ids: number[], forAll: boolean) {
     try {
