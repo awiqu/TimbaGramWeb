@@ -123,10 +123,8 @@ export const t = {
     deleteChatBlockBot: 'Остановить бота (заблокировать)',
     deleteChatDone: 'Чат удалён',
     leaveGroup: 'Покинуть группу',
-    leaveConfirm: (title: string) => `Вы уверены, что хотите покинуть «${title}»?`,
     leave: 'Покинуть',
     leaveChannel: 'Отписаться',
-    leaveChannelConfirm: (title: string) => `Отписаться от канала «${title}»?`,
     muteNotifications: 'Выключить уведомления',
     unmuteNotifications: 'Включить уведомления',
     // the periods offered by "turn notifications off" (Telegram: 1 hour, 8 hours, 2 days, forever)
@@ -660,8 +658,15 @@ export const t = {
     deleteChannel: 'Удалить канал',
     becomeChannelOwner: 'Стать владельцем канала',
     addSubscribers: 'Добавить подписчиков',
-    channelLeaveText: (title: string, isOwner: boolean) =>
-      `Отписаться от канала «${title}»?${isOwner ? ' Права владельца перейдут другому администратору.' : ''}`,
+    /** owner: 'heir' — the rights go to somebody else, 'alone' — nobody is left and the channel is deleted */
+    channelLeaveText: (title: string, owner: 'no' | 'heir' | 'alone') =>
+      `Отписаться от канала «${title}»?${
+        owner === 'alone'
+          ? ' Кроме вас, в канале никого нет: он будет удалён вместе со всеми постами.'
+          : owner === 'heir'
+            ? ' Права владельца перейдут другому администратору, а если их нет — подписчику.'
+            : ''
+      }`,
     channelDeleteText: (title: string) => `Канал «${title}» и все посты будут удалены навсегда.`,
     channelKickText: (name: string) => `Удалить ${name} из подписчиков?`,
     channelTransferText: (name: string) => `${name} станет владельцем канала, а вы — администратором.`,
@@ -718,8 +723,14 @@ export const t = {
     becomeOwnerText: (title: string) => `Вы станете владельцем «${title}», текущий владелец станет администратором.`,
     becomeOwnerDone: 'Теперь вы владелец группы',
     leaveTitle: 'Покинуть группу',
-    leaveText: (title: string, isOwner: boolean) =>
-      `Вы уверены, что хотите покинуть «${title}»?${isOwner ? ' Права владельца перейдут другому участнику.' : ''}`,
+    leaveText: (title: string, owner: 'no' | 'heir' | 'alone') =>
+      `Вы уверены, что хотите покинуть «${title}»?${
+        owner === 'alone'
+          ? ' Кроме вас, в группе никого нет: она будет удалена вместе с перепиской.'
+          : owner === 'heir'
+            ? ' Права владельца перейдут другому участнику.'
+            : ''
+      }`,
     leaveConfirm: 'Покинуть',
     deleteTitle: 'Удалить группу',
     deleteText: (title: string) =>

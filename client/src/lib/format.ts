@@ -113,6 +113,10 @@ export function timeLeft(ms: number) {
 export const editableKind = (m: MessageDTO) =>
   m.kind !== 'service' && m.kind !== 'sticker' && !m.poll && !m.forwardedFrom && m.kind !== 'transfer' && m.kind !== 'fund' && m.kind !== 'checklist';
 
+/** What leaving does to a chat one owns: the rights go to an heir, or the chat is deleted when nobody else is in it. */
+export const ownerLeaving = (chat: ChatDTO): 'no' | 'heir' | 'alone' =>
+  chat.me.role !== 'owner' ? 'no' : chat.memberCount - (chat.boostSubscribers ?? 0) <= 1 ? 'alone' : 'heir';
+
 export function messagePreview(m: MessageDTO | null): string {
   if (!m) return '';
   if (m.kind === 'service') return m.text;

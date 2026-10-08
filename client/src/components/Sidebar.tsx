@@ -26,7 +26,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useNavigate } from 'react-router-dom';
 import { fileUrl, get, post } from '../lib/api';
 import { LIST_VIEWS, useDesktop } from '../lib/desktop';
-import { chatListTime, fullName, messagePreview } from '../lib/format';
+import { chatListTime, fullName, messagePreview, ownerLeaving } from '../lib/format';
 import { inFolder, sortChats } from '../lib/folders';
 import {
   archiveChat,
@@ -679,7 +679,7 @@ const ChatItem = memo(function ChatItem({
       {confirm === 'leave' && (
         <Confirm
           title={chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leaveGroup}
-          text={chat.type === 'channel' ? t.sidebar.leaveChannelConfirm(chat.title) : t.sidebar.leaveConfirm(chat.title)}
+          text={chat.type === 'channel' ? t.info.channelLeaveText(chat.title, ownerLeaving(chat)) : t.info.leaveText(chat.title, ownerLeaving(chat))}
           confirmLabel={chat.type === 'channel' ? t.sidebar.leaveChannel : t.sidebar.leave}
           danger
           onClose={() => setConfirm(null)}

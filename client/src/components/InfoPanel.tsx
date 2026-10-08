@@ -38,7 +38,7 @@ import { API_BASE, del, fileUrl, get, patch, post, put } from '../lib/api';
 import { startCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
 import { addContact, removeContact } from '../lib/contacts';
-import { chatMembersLabel, duration, formatPhone, fullName, lastSeen, mutedUntilLabel } from '../lib/format';
+import { chatMembersLabel, duration, formatPhone, fullName, lastSeen, mutedUntilLabel, ownerLeaving } from '../lib/format';
 import { openBankTransfer, setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
 import {
   AddMembersModal,
@@ -897,9 +897,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
         <Confirm
           title={t.info.leaveTitle}
           text={
-            isChannel
-              ? t.info.channelLeaveText(chat.title, chat.me.role === 'owner')
-              : t.info.leaveText(chat.title, chat.me.role === 'owner')
+            isChannel ? t.info.channelLeaveText(chat.title, ownerLeaving(chat)) : t.info.leaveText(chat.title, ownerLeaving(chat))
           }
           confirmLabel={t.info.leaveConfirm}
           danger
