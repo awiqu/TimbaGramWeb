@@ -772,7 +772,13 @@ export default function Composer({
 
   function onPaste(e: React.ClipboardEvent) {
     const files = [...e.clipboardData.files];
-    if (files.length) {
+    // Word, Excel and other office programs put a picture of the copied text next to the text itself: the text wins
+    // (a picture copied from a page comes with an <img> in its HTML: that one is a picture)
+    const onlyPictureOfText =
+      files.every((f) => f.type.startsWith('image/')) &&
+      e.clipboardData.getData('text/plain').trim() !== '' &&
+      !/<img[\s>]/i.test(e.clipboardData.getData('text/html'));
+    if (files.length && !onlyPictureOfText) {
       e.preventDefault();
       addFiles(files);
     }
