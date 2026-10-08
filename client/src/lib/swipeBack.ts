@@ -7,6 +7,7 @@ const PHONE = '(max-width: 767px)';
 
 const MIN_DISTANCE = 90;
 const SETTLE_MS = 380;
+const LEAVE_MS = 240;
 
 /** A block that scrolls sideways (a code block, a wide table) keeps its own swipes. */
 function scrollsSideways(target: EventTarget | null, root: HTMLElement): boolean {
@@ -30,33 +31,74 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
     // the whole screen slides (with its wallpaper), and the chat list comes out from under it
     const page = el.closest<HTMLElement>('.main') ?? el;
     const layout = peekList ? page.closest<HTMLElement>('.layout') : null;
+    const sidebar = layout?.querySelector<HTMLElement>('.sidebar') ?? null;
     let s: { x: number; y: number; mode: 'wait' | 'swipe' | 'none'; dx: number } | null = null;
     let cleanTimer: ReturnType<typeof setTimeout> | undefined;
+    let shade: HTMLElement | null = null;
+    let peeking = false;
 
+    /** Everything the swipe put on the page and on the list under it goes away. */
     const clean = () => {
       page.style.transition = '';
+      page.style.transform = '';
       page.style.boxShadow = '';
       page.style.zIndex = '';
+      if (sidebar) {
+        sidebar.style.transition = '';
+        sidebar.style.transform = '';
+      }
+      shade?.remove();
+      shade = null;
+      peeking = false;
       layout?.classList.remove('back-peek');
-      layout?.style.removeProperty('--back-p');
+    };
+    const eased = (ms: number, prop: string) => `${prop} ${ms}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+    /** the list under the screen: a little to the left and dimmed, and it comes to its place as the screen leaves */
+    const underneath = (p: number, animateMs = 0) => {
+      if (!sidebar || !shade) return;
+      sidebar.style.transition = animateMs ? eased(animateMs, 'transform') : '';
+      shade.style.transition = animateMs ? eased(animateMs, 'opacity') : '';
+      sidebar.style.transform = `translate3d(${-30 * (1 - p)}px,0,0)`;
+      shade.style.opacity = String(0.34 * (1 - p));
     };
     const reset = (animate: boolean) => {
       clearTimeout(cleanTimer);
-      page.style.transition = animate ? `transform ${SETTLE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow ${SETTLE_MS}ms` : '';
+      if (!animate) return clean();
+      page.style.transition = eased(SETTLE_MS, 'transform');
       page.style.transform = '';
-      layout?.style.setProperty('--back-p', '0');
-      if (animate) cleanTimer = setTimeout(clean, SETTLE_MS);
-      else clean();
+      underneath(0, SETTLE_MS);
+      cleanTimer = setTimeout(clean, SETTLE_MS);
     };
+    // only transforms and opacity change while the finger moves: no style of the chat or of the list is recalculated
     const follow = (dx: number) => {
+      clearTimeout(cleanTimer);
+      if (!peeking) {
+        peeking = true;
+        page.style.boxShadow = '-14px 0 36px rgba(0, 0, 0, 0.3)';
+        page.style.zIndex = '3';
+        if (layout && sidebar) {
+          shade = document.createElement('div');
+          shade.className = 'back-shade';
+          sidebar.appendChild(shade);
+          layout.classList.add('back-peek');
+        }
+      }
       page.style.transition = '';
       page.style.transform = `translate3d(${dx}px,0,0)`;
-      page.style.boxShadow = '-14px 0 36px rgba(0, 0, 0, 0.3)';
-      page.style.zIndex = '3';
-      if (layout) {
-        layout.classList.add('back-peek');
-        layout.style.setProperty('--back-p', String(Math.min(1, dx / window.innerWidth)));
-      }
+      underneath(Math.min(1, dx / window.innerWidth));
+    };
+    /** The route changes a moment after navigate(): the screen stays where it is until the new one is really there. */
+    const afterRoute = (done: () => void) => {
+      const was = location.pathname + location.search;
+      const t0 = performance.now();
+      let frames = 0;
+      const tick = () => {
+        const gone = !page.isConnected || (layout ? !layout.classList.contains('has-chat') : false);
+        const moved = location.pathname + location.search !== was && ++frames > 2;
+        if (gone || moved || performance.now() - t0 > 700) done();
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
     };
 
     const onStart = (e: TouchEvent) => {
@@ -90,14 +132,15 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
       if (cur.dx >= Math.min(MIN_DISTANCE, window.innerWidth * 0.3)) {
         // the list under the screen must not fade in again when it takes its place (see the data-back-swipe rule in the CSS)
         document.documentElement.dataset.backSwipe = '1';
-        setTimeout(() => delete document.documentElement.dataset.backSwipe, 700);
-        page.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+        setTimeout(() => delete document.documentElement.dataset.backSwipe, 1200);
+        // the screen leaves and the list settles into its place with it, in one motion
+        page.style.transition = eased(LEAVE_MS, 'transform');
         page.style.transform = `translate3d(${window.innerWidth}px,0,0)`;
-        layout?.style.setProperty('--back-p', '1');
+        underneath(1, LEAVE_MS);
         setTimeout(() => {
           back.current();
-          reset(false);
-        }, 200);
+          afterRoute(() => reset(false));
+        }, LEAVE_MS + 10);
       } else reset(true);
     };
 

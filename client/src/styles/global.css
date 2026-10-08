@@ -12652,19 +12652,21 @@ button.sticker-cell:active:not(:disabled) {
     z-index: 1;
     border-right: 0;
     animation: none;
-    transform: translate3d(calc(-30px * (1 - var(--back-p, 0))), 0, 0);
+    transform: translate3d(-30px, 0, 0);
+    will-change: transform;
   }
-  .layout.back-peek .sidebar::after {
-    content: '';
+  /* the dimming over the list (its opacity is written by the swipe) */
+  .back-shade {
     position: absolute;
     inset: 0;
     z-index: 10;
     pointer-events: none;
     background: #000;
-    opacity: calc(0.34 * (1 - var(--back-p, 0)));
+    opacity: 0.34;
   }
   .layout.back-peek .main {
     z-index: 3;
+    will-change: transform;
   }
   :root[data-back-swipe] .layout .sidebar {
     animation: none !important;
