@@ -148,7 +148,8 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
   return (
     <li>
       <span className="ios-step">{n}</span>
-      {children}
+      {/* one block beside the number: a long text wraps under itself, not under the number */}
+      <span className="ios-step-text">{children}</span>
     </li>
   );
 }

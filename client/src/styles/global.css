@@ -4397,7 +4397,13 @@ a.info-row:hover,
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--bg-2);
-  flex-wrap: wrap;
+}
+.ios-step-text {
+  flex: 1;
+  min-width: 0;
+}
+.ios-step-text svg {
+  vertical-align: -3px;
 }
 .ios-step {
   flex: none;
