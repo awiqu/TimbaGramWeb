@@ -674,6 +674,15 @@ a.btn.primary {
 .chat-item-preview .sender {
   color: var(--text);
 }
+/* a long name of the sender leaves room for the message itself */
+.chat-item-preview .sender-name {
+  display: inline-block;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .badge {
   min-width: 22px;
   height: 22px;

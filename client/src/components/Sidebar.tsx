@@ -408,7 +408,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                         {m.senderId === meId && c?.type !== 'channel' && !(c?.type === 'private' && c.peer?.id === meId) ? (
                           <span className="sender">{t.common.you}: </span>
                         ) : (
-                          m.sender && c?.type === 'group' && <span className="sender">{m.sender.firstName || m.sender.username}: </span>
+                          m.sender && c?.type === 'group' && <span className="sender"><span className="sender-name">{m.sender.firstName || m.sender.username}</span>: </span>
                         )}
                         {marked(messagePreview(m), query.trim(), `m${m.id}`)}
                       </span>
@@ -546,7 +546,7 @@ const ChatItem = memo(function ChatItem({
     // channel posts have no visible author
   } else if (last && last.kind !== 'service' && chat.type === 'group') {
     const who = mine ? t.common.you : last.sender ? last.sender.firstName || last.sender.username : '';
-    if (who) preview = (<><span className="sender">{who}: </span>{preview}</>);
+    if (who) preview = (<><span className="sender"><span className="sender-name">{who}</span>: </span>{preview}</>);
   } else if (mine && !saved) {
     preview = (<><span className="sender">{t.common.you}: </span>{preview}</>);
   }
