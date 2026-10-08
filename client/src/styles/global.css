@@ -3412,6 +3412,15 @@ a.info-row:hover,
 .bubble.has-poll {
   min-width: min(300px, 78vw);
 }
+/* under a poll or a card there is no text to float beside: the time keeps to its own line inside the bubble */
+.bubble.has-poll > .msg-time,
+.bubble.has-card > .msg-time {
+  float: none;
+  display: flex;
+  width: fit-content;
+  margin: 2px 0 0 auto;
+  top: 0;
+}
 .poll {
   display: flex;
   flex-direction: column;
@@ -3489,7 +3498,9 @@ a.info-row:hover,
   --poll-color: var(--danger);
 }
 .poll-pct {
-  width: 38px;
+  /* «100%» fits on one line, also with a larger text size */
+  width: 3.3em;
+  white-space: nowrap;
   flex: none;
   text-align: right;
   font-weight: 600;
