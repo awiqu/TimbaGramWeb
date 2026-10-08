@@ -59,6 +59,17 @@ function PvpInviteHost() {
   ) : null;
 }
 
+/** The number on the icon of the installed app (where the system supports it). */
+function setIconBadge(n: number) {
+  const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+  try {
+    if (n > 0) void nav.setAppBadge?.(n).catch(() => {});
+    else void nav.clearAppBadge?.().catch(() => {});
+  } catch {
+    /* not supported */
+  }
+}
+
 export default function MainPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -116,8 +127,16 @@ export default function MainPage() {
   const appName = useStore((s) => s.status?.appName ?? APP_NAME);
   useEffect(() => {
     document.title = unread ? `(${unread > 99 ? '99+' : unread}) ${appName}` : appName;
+    // the app on the home screen shows the same number on its icon
+    setIconBadge(unread);
   }, [unread, appName]);
-  useEffect(() => () => void (document.title = useStore.getState().status?.appName ?? APP_NAME), []);
+  useEffect(
+    () => () => {
+      document.title = useStore.getState().status?.appName ?? APP_NAME;
+      setIconBadge(0);
+    },
+    [],
+  );
 
   useEffect(() => {
     ui.closeInfo();
