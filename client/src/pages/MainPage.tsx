@@ -36,6 +36,7 @@ import {
   returnToAdmin,
   setActiveChatGetter,
   setPendingJump,
+  syncDrafts,
   toast,
   toastError,
   ui,
@@ -99,6 +100,8 @@ export default function MainPage() {
     connectSocket();
     loadChats().catch(toastError);
     loadFolders().catch(() => {});
+    // drafts typed on another device come over, the ones of this device go to the server
+    void syncDrafts();
     void loadAccounts();
     // an admin opens the panel soon: it is fetched in the background while the browser is idle
     if (useStore.getState().me?.isAdmin) prefetchWhenIdle(loadAdminPanel);

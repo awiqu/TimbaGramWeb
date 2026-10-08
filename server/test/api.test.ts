@@ -3368,3 +3368,22 @@ describe('preferences', () => {
     expect((await a.req('PUT', '/api/me/prefs', { quickReaction: '🦄' })).status).toBe(400);
   });
 });
+
+describe('drafts', () => {
+  it('keeps the drafts of a user for every device, erased ones as empty, and nobody else sees them', async () => {
+    const a = await register('draft_a');
+    const b = await register('draft_b');
+    expect((await a.req('PUT', '/api/drafts', { key: 'draft:12', text: 'пишу…' })).status).toBe(200);
+    expect((await a.req('PUT', '/api/drafts', { key: 'draft:12:34', text: 'комментарий' })).status).toBe(200);
+    let drafts = (await a.req('GET', '/api/drafts')).body;
+    expect(drafts['draft:12'].text).toBe('пишу…');
+    expect(drafts['draft:12:34'].text).toBe('комментарий');
+    expect(typeof drafts['draft:12'].at).toBe('number');
+    // sent: the draft is erased, and the other devices learn that
+    await a.req('PUT', '/api/drafts', { key: 'draft:12', text: '  ' });
+    drafts = (await a.req('GET', '/api/drafts')).body;
+    expect(drafts['draft:12'].text).toBe('');
+    expect((await b.req('GET', '/api/drafts')).body).toEqual({});
+    expect((await a.req('PUT', '/api/drafts', { key: 'chat:12', text: 'x' })).status).toBe(400);
+  });
+});

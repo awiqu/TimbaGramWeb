@@ -307,12 +307,20 @@ export default function Composer({
   // the unsent text while a message is being edited: it comes back when the edit ends
   const draftText = useRef(text);
   if (!editing) draftText.current = text;
-  useEffect(
-    () => () => {
-      if (!latest.current.editing) setDraft(dKey, latest.current.text);
-    },
-    [dKey],
-  );
+  // typed here since the chat opened: only then may leaving it write the draft (a newer one may have come from another device)
+  const typed = useRef(false);
+  useEffect(() => {
+    typed.current = false;
+    return () => {
+      if (typed.current && !latest.current.editing) setDraft(dKey, latest.current.text);
+    };
+  }, [dKey]);
+  // a draft from another device shows up in the field, unless something was typed here since the chat opened
+  const storedDraft = useStore((s) => s.drafts[dKey] ?? '');
+  useEffect(() => {
+    if (latest.current.editing || storedDraft === latest.current.text || typed.current) return;
+    setText(storedDraft);
+  }, [storedDraft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (editing) {
@@ -1024,6 +1032,7 @@ export default function Composer({
                   : t.composer.placeholder
           }
           onChange={(e) => {
+            typed.current = true;
             setText(e.target.value);
             detectMention(e.target.value, e.target.selectionStart);
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);

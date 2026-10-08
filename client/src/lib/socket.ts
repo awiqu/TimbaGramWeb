@@ -5,6 +5,7 @@ import { type Socket, io } from 'socket.io-client';
 import {
   addMessage,
   applyReactionsEvent,
+  applyRemoteDraft,
   bootstrap,
   refreshMe,
   bumpMembers,
@@ -19,6 +20,7 @@ import {
   replaceMessage,
   resetSession,
   setFolders,
+  syncDrafts,
   setTyping,
   updatePoll,
   upsertChat,
@@ -80,6 +82,7 @@ export function connectSocket() {
     if (connectedOnce) {
       // resync after reconnect
       void loadChats().catch(() => {});
+      void syncDrafts();
       const id = activeChatId();
       if (id) {
         void loadMessages(id).catch(() => {});
@@ -127,6 +130,7 @@ export function connectSocket() {
   s.on(EV.pollUpdate, (p: PollDTO) => updatePoll(p));
   s.on(EV.reactions, (ev: ReactionsEvent) => applyReactionsEvent(ev));
   s.on(EV.foldersUpdate, (list: FolderDTO[]) => setFolders(list));
+  s.on(EV.draft, (d: { key: string; text: string; at: number }) => applyRemoteDraft(d.key, d.text, d.at));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
   s.on(EV.typing, (d: { chatId: number; userId: number; action?: string }) => setTyping(d.chatId, d.userId, d.action));
   s.on(EV.presence, (d: Pick<UserDTO, 'online' | 'lastSeenAt' | 'lastSeenApprox'> & { userId: number }) => {

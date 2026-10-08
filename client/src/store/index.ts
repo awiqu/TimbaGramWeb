@@ -153,13 +153,42 @@ interface State {
   botStart: { chatId: number; payload: string } | null;
 }
 
-const DRAFTS_KEY = 'tg_drafts';
-function loadDrafts(): Record<string, string> {
+/**
+ * Drafts are kept per account ("tg_drafts:<userId>"): several accounts may share one browser, and a draft must
+ * never reach the server of another one. The drafts saved before that (one key for all) go to the first account.
+ */
+const LEGACY_DRAFTS_KEY = 'tg_drafts';
+const draftsKey = (uid: number) => `tg_drafts:${uid}`;
+/** when each draft last changed (the server's time once it is synced), also for erased ones */
+const draftsAtKey = (uid: number) => `tg_drafts_at:${uid}`;
+let draftsOwner: number | null = null;
+let draftAt: Record<string, number> = {};
+
+function readJson<T>(key: string): T | null {
   try {
-    return JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}') as Record<string, string>;
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
   } catch {
-    return {};
+    return null;
   }
+}
+
+/** The drafts of the account that just signed in. */
+function loadDraftsFor(uid: number): Record<string, string> {
+  draftsOwner = uid;
+  let drafts = readJson<Record<string, string>>(draftsKey(uid));
+  if (!drafts) {
+    drafts = readJson<Record<string, string>>(LEGACY_DRAFTS_KEY) ?? {};
+    try {
+      localStorage.removeItem(LEGACY_DRAFTS_KEY);
+    } catch {
+      /* private mode */
+    }
+  }
+  // erased drafts are remembered for a month, like on the server
+  const old = Date.now() - 30 * 86400_000;
+  draftAt = Object.fromEntries(Object.entries(readJson<Record<string, number>>(draftsAtKey(uid)) ?? {}).filter(([, at]) => at > old));
+  return drafts;
 }
 
 function loadFolderTab(): number | 'all' {
@@ -199,7 +228,7 @@ export const useStore = create<State>(() => ({
   adminOpen: false,
   adminTarget: {},
   bank: null,
-  drafts: loadDrafts(),
+  drafts: {},
   bankTransferTo: null,
   updateAvailable: null,
   accounts: [],
@@ -240,7 +269,13 @@ export function toastError(e: unknown) {
 
 // ---------- session ----------
 export function resetSession() {
+  // the next account to sign in here has drafts of its own
+  draftsOwner = null;
+  draftAt = {};
+  for (const timer of draftTimers.values()) clearTimeout(timer);
+  draftTimers.clear();
   set({
+    drafts: {},
     phase: 'auth',
     bank: null,
     bankTransferTo: null,
@@ -287,7 +322,8 @@ export function setMe(me: MeDTO) {
   const prefs = { ...loadLocalPrefs(), ...me.prefs };
   saveLocalPrefs(prefs);
   applyPrefs(prefs);
-  set((s) => ({ me, prefs, users: { ...s.users, [me.id]: me } }));
+  const drafts = draftsOwner === me.id ? st().drafts : loadDraftsFor(me.id);
+  set((s) => ({ me, prefs, drafts, users: { ...s.users, [me.id]: me } }));
 }
 
 /** Reload the own profile (premium given, extended or taken away). */
@@ -377,17 +413,64 @@ export async function returnToAdmin() {
 // ---------- drafts ----------
 export const draftKey = (chatId: number, threadId?: number | null) => (threadId ? `draft:${chatId}:${threadId}` : `draft:${chatId}`);
 
-export function setDraft(key: string, text: string) {
-  const cur = st().drafts;
-  if ((cur[key] ?? '') === text) return;
-  const drafts = { ...cur };
+function storeDraft(key: string, text: string, at: number) {
+  const drafts = { ...st().drafts };
   if (text.trim()) drafts[key] = text;
   else delete drafts[key];
+  draftAt[key] = at;
   set({ drafts });
+  if (draftsOwner === null) return;
   try {
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+    localStorage.setItem(draftsKey(draftsOwner), JSON.stringify(drafts));
+    localStorage.setItem(draftsAtKey(draftsOwner), JSON.stringify(draftAt));
   } catch {
     /* private mode */
+  }
+}
+
+// a draft goes to the server a moment after the typing stops, so that the other devices have it
+const draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function pushDraft(key: string) {
+  clearTimeout(draftTimers.get(key));
+  draftTimers.set(
+    key,
+    setTimeout(() => {
+      draftTimers.delete(key);
+      const text = st().drafts[key] ?? '';
+      put<{ at: number }>('/api/drafts', { key, text })
+        .then((r) => {
+          // the server's clock from now on: it is what the other devices compare with
+          if ((st().drafts[key] ?? '') === text) storeDraft(key, text, r.at);
+        })
+        .catch(() => {});
+    }, 1000),
+  );
+}
+
+export function setDraft(key: string, text: string) {
+  if ((st().drafts[key] ?? '') === text) return;
+  storeDraft(key, text, Date.now());
+  if (st().me) pushDraft(key);
+}
+
+/** A draft written on another device (or tab): taken over unless the one here is newer. */
+export function applyRemoteDraft(key: string, text: string, at: number) {
+  if ((draftAt[key] ?? 0) >= at || draftTimers.has(key)) return;
+  storeDraft(key, text, at);
+}
+
+/** After signing in: the newer of the two wins for every draft; what only this device has goes to the server. */
+export async function syncDrafts() {
+  let remote: Record<string, { text: string; at: number }>;
+  try {
+    remote = await get<Record<string, { text: string; at: number }>>('/api/drafts');
+  } catch {
+    return;
+  }
+  for (const [key, d] of Object.entries(remote)) applyRemoteDraft(key, d.text, d.at);
+  for (const key of new Set([...Object.keys(st().drafts), ...Object.keys(draftAt)])) {
+    const r = remote[key];
+    if (!r ? !!st().drafts[key] : (draftAt[key] ?? 0) > r.at && (st().drafts[key] ?? '') !== r.text) pushDraft(key);
   }
 }
 
