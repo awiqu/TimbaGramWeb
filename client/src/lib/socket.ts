@@ -86,6 +86,9 @@ export function connectSocket() {
       const id = activeChatId();
       if (id) {
         void loadMessages(id).catch(() => {});
+        // comments under a post that is open now: those written meanwhile come in too
+        const post = /^\/c\/\d+\/t\/(\d+)/.exec(window.location.pathname)?.[1];
+        if (post) void loadMessages(id, false, Number(post)).catch(() => {});
         s.emit('chat:watch', { chatId: id });
       }
     }
