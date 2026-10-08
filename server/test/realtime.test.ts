@@ -95,4 +95,15 @@ describe('realtime privacy', () => {
     expect(await seenByOwner).toMatchObject({ userId: 0, lastReadId: post.id });
     expect(await own).toMatchObject({ userId: fan.id, lastReadId: post.id });
   });
+
+  it('does not count a peer who hides their last seen as online in a private chat', async () => {
+    const a = await register('on_hidden_a');
+    const b = await register('on_hidden_b');
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    await a.req('PUT', '/api/me/privacy', { lastSeen: 'nobody' });
+    await a.connect();
+    const seen = (await b.req('GET', `/api/chats/${pm.id}`)).body;
+    expect(seen.peer.online).toBe(false);
+    expect(seen.onlineCount).toBe(0);
+  });
 });

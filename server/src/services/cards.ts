@@ -7,6 +7,7 @@ import { type ChatRow, assertSlowMode, getMember, isChannel, membership, require
 import { toChat } from '../realtime.js';
 import { type MessageRow, type UserRow, getUserRow, messageDTO } from '../serialize.js';
 import { txt } from '../strings.js';
+import { restorePrivate } from './chats.js';
 import { assertNotBlocked, insertMessage, publishMessage } from './messages.js';
 
 /**
@@ -24,6 +25,7 @@ function requireWriter(chatId: number, user: UserRow): ChatRow {
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   assertNotBlocked(chat, user);
   assertSlowMode(chat, user);
+  restorePrivate(chat);
   return chat;
 }
 

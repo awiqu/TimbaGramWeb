@@ -865,6 +865,21 @@ describe('pinned chats, archive, folders', () => {
 });
 
 describe('blocking and privacy', () => {
+  it('keeps the block after the blocker deleted the chat for themselves', async () => {
+    const a = await register('blockdel_a');
+    const b = await register('blockdel_b');
+    const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const old = (await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'старое' })).body;
+    expect((await a.req('POST', `/api/users/${b.id}/block`)).status).toBe(200);
+    expect((await a.req('POST', `/api/chats/${pm.id}/delete`, {})).status).toBe(200);
+    // b still sees a chat with a, not saved messages
+    expect((await b.req('GET', `/api/chats/${pm.id}`)).body.peer.id).toBe(a.id);
+    expect((await b.req('POST', '/api/messages/forward', { ids: [old.id], fromChatId: pm.id, toChatId: pm.id })).status).toBe(403);
+    expect((await b.req('POST', `/api/chats/${pm.id}/polls`, { question: 'q', options: ['a', 'b'] })).status).toBe(403);
+    expect((await b.req('POST', `/api/chats/${pm.id}/checklists`, { title: 'x', items: ['y'] })).status).toBe(403);
+    expect((await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'привет' })).status).toBe(403);
+  });
+
   it('blocks private messages both ways and hides the blocker', async () => {
     const a = await register('blocka');
     const b = await register('blockb');

@@ -8,6 +8,7 @@ import { assertSlowMode, getMember, isChannel, membership, requireView } from '.
 import { toChat, toUser } from '../realtime.js';
 import { type PollRow, type UserRow, getMessageRow, pollsDTO, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
+import { restorePrivate } from './chats.js';
 import { assertNotBlocked, insertMessage, publishMessage, replyTarget } from './messages.js';
 
 export interface CreatePollInput {
@@ -52,6 +53,7 @@ export function createPoll(chatId: number, user: UserRow, input: CreatePollInput
   if (!me.canSendPolls) throw forbidden(txt.errors.pollsForbidden);
   assertNotBlocked(chat, user);
   assertSlowMode(chat, user);
+  restorePrivate(chat);
   const quiz = input.quiz;
   const t = now();
   const res = db

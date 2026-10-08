@@ -33,7 +33,7 @@ import {
   userDTOFor,
   usersByIds,
 } from '../serialize.js';
-import { restorePrivate, serviceMessage, touchChat } from './chats.js';
+import { privatePeerId, restorePrivate, serviceMessage, touchChat } from './chats.js';
 import { resolveSticker } from './stickers.js';
 import { txt } from '../strings.js';
 
@@ -250,13 +250,9 @@ export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, 
 
 /** In a private chat nobody writes past a block, in either direction. */
 export function assertNotBlocked(chat: ChatRow, user: UserRow) {
-  if (chat.type !== 'private') return;
-  const peer = (
-    db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ?').get(chat.id, user.id) as
-      | { user_id: number }
-      | undefined
-  )?.user_id;
-  if (!peer) return;
+  // the peer comes from the chat itself: one who deleted the chat «for me» has no member row but still blocks
+  const peer = privatePeerId(chat, user.id);
+  if (!peer || peer === user.id) return;
   if (isBlockedBy(user.id, peer)) throw forbidden(txt.errors.youBlocked, 'you_blocked');
   if (isBlockedBy(peer, user.id)) throw forbidden(txt.errors.blockedByUser, 'blocked_by_user');
 }
@@ -461,6 +457,8 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
   if (!tm.canSend) throw forbidden(txt.errors.cannotWrite);
   assertNotBlocked(target, user);
   assertSlowMode(target, user);
+  // the peer who deleted the chat «for me» gets it back, as with a plain message
+  restorePrivate(target);
   const rows = db
     .prepare(
       // transfers, fundraisers and checklists belong to their chat
