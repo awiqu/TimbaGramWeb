@@ -3890,6 +3890,9 @@ a.info-row:hover,
 .list-more:hover:not(:disabled) {
   background: var(--hover);
 }
+.common-groups {
+  padding: 6px;
+}
 .preview-thumb {
   width: 20px;
   height: 20px;

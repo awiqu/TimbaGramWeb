@@ -1,4 +1,4 @@
-import type { ChatDTO, FileDTO, MemberDTO, UserProfileDTO } from '@timba/shared';
+import type { ChatDTO, CommonGroupDTO, FileDTO, MemberDTO, UserProfileDTO } from '@timba/shared';
 import { AUTO_DELETE_OPTIONS } from '@timba/shared';
 import {
   ArrowLeft,
@@ -205,6 +205,12 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, profileRev, contactsRev]);
+  const [commonGroups, setCommonGroups] = useState<CommonGroupDTO[] | null>(null);
+  useEffect(() => {
+    setCommonGroups(null);
+    if (userId === meId) return;
+    get<CommonGroupDTO[]>(`/api/users/${userId}/groups`).then(setCommonGroups).catch(() => {});
+  }, [userId, meId]);
 
   const toggleContact = async () => {
     if (!user) return;
@@ -364,7 +370,12 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           )}
         </div>
         <AwardsList awards={user?.awards} />
-        {isPeerOfChat && <SharedMedia chatId={chat.id} />}
+        {isPeerOfChat && (
+          <SharedMedia
+            chatId={chat.id}
+            extraTab={!saved && !isABot && commonGroups?.length ? { label: t.info.commonGroups(commonGroups.length), node: <CommonGroupList groups={commonGroups} />, last: true } : undefined}
+          />
+        )}
         {!saved && iAmAdmin && (
           <div className="info-rows">
             <button className="info-row accent-text" onClick={() => setManage(true)}>
@@ -420,6 +431,24 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
 /** how many shared files the server sends at once */
 const SHARED_PAGE = 60;
 
+/** Groups both of you are in: a tap opens the group. */
+function CommonGroupList({ groups }: { groups: CommonGroupDTO[] }) {
+  const navigate = useNavigate();
+  return (
+    <div className="picker-list common-groups">
+      {groups.map((g) => (
+        <button key={g.id} className="chat-item compact" onClick={() => navigate(`/c/${g.id}`)}>
+          <Avatar id={g.id} name={g.title} fileId={g.avatarFileId} size={42} />
+          <div className="chat-item-body">
+            <span className="chat-item-title">{g.title}</span>
+            <span className="chat-item-preview">{t.sidebar.membersShort(g.memberCount)}</span>
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 interface SharedItem {
   messageId: number;
   senderId: number | null;
@@ -427,8 +456,15 @@ interface SharedItem {
   file: FileDTO;
 }
 
-function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label: string; node: React.ReactNode } }) {
-  const [tab, setTab] = useState<'extra' | 'media' | 'file' | 'voice'>(extraTab ? 'extra' : 'media');
+function SharedMedia({
+  chatId,
+  extraTab,
+}: {
+  chatId: number;
+  /** a tab of its own: first and open (members of a group) or `last`, after the media (groups in common) */
+  extraTab?: { label: string; node: React.ReactNode; last?: boolean };
+}) {
+  const [tab, setTab] = useState<'extra' | 'media' | 'file' | 'voice'>(extraTab && !extraTab.last ? 'extra' : 'media');
   const [items, setItems] = useState<SharedItem[] | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
   // the server gives 60 at a time: a full page means there may be more
@@ -466,7 +502,7 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
   return (
     <div className="shared">
       <div className="tabs">
-        {extraTab && (
+        {extraTab && !extraTab.last && (
           <button className={tab === 'extra' ? 'on' : ''} onClick={() => setTab('extra')}>
             {extraTab.label}
           </button>
@@ -480,6 +516,11 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
         <button className={tab === 'voice' ? 'on' : ''} onClick={() => setTab('voice')}>
           {t.voice.tab}
         </button>
+        {extraTab?.last && (
+          <button className={tab === 'extra' ? 'on' : ''} onClick={() => setTab('extra')}>
+            {extraTab.label}
+          </button>
+        )}
       </div>
       {tab === 'extra' && extraTab?.node}
       {tab !== 'extra' && !items && <Spinner />}

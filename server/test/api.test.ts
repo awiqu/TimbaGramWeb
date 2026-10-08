@@ -3387,3 +3387,19 @@ describe('drafts', () => {
     expect((await a.req('PUT', '/api/drafts', { key: 'chat:12', text: 'x' })).status).toBe(400);
   });
 });
+
+describe('groups in common', () => {
+  it('lists the groups both people are in, not the others, and nothing for yourself', async () => {
+    const a = await register('common_a');
+    const b = await register('common_b');
+    const c = await register('common_c');
+    const both = (await a.req('POST', '/api/chats/group', { title: 'Обе', memberIds: [b.id] })).body;
+    await a.req('POST', '/api/chats/group', { title: 'Без b', memberIds: [c.id] });
+    await a.req('POST', '/api/chats/channel', { title: 'Канал', memberIds: [b.id] });
+    const list = (await a.req('GET', `/api/users/${b.id}/groups`)).body;
+    expect(list.map((g: { id: number }) => g.id)).toEqual([both.id]);
+    expect(list[0]).toMatchObject({ title: 'Обе', memberCount: 2 });
+    expect((await c.req('GET', `/api/users/${b.id}/groups`)).body).toEqual([]);
+    expect((await a.req('GET', `/api/users/${a.id}/groups`)).body).toEqual([]);
+  });
+});

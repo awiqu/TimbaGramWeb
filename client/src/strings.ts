@@ -647,6 +647,8 @@ export const t = {
   },
 
   info: {
+    /** the tab of the groups in common in a profile */
+    commonGroups: (n: number) => `Группы ${n}`,
     title: 'Информация',
     groupTitle: 'Группа',
     channelTitle: 'Канал',

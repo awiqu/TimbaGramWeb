@@ -192,6 +192,14 @@ export interface ReactorDTO {
   emoji: string;
 }
 
+/** a group both you and another person are in (their profile lists them) */
+export interface CommonGroupDTO {
+  id: number;
+  title: string;
+  avatarFileId: string | null;
+  memberCount: number;
+}
+
 export interface ReaderDTO {
   user: UserDTO;
   readAt: number;
