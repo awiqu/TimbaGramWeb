@@ -1230,6 +1230,10 @@ a.btn.primary {
   font-size: 14px;
   margin-bottom: 2px;
   cursor: pointer;
+  /* one line, like in Telegram: a long name ends with … */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .msg-forward {
   font-size: 13.5px;
@@ -1277,6 +1281,11 @@ a.btn.primary {
 }
 .msg-text a {
   word-break: break-all;
+}
+/* a long address may break anywhere, a #tag or an @name only as a last resort */
+.msg-text a.hashtag,
+.msg-text a.mention {
+  word-break: normal;
 }
 .msg-time {
   float: right;

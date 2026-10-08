@@ -97,7 +97,7 @@ function linkify(text: string, highlight: string | undefined, key: string): Reac
       );
     } else if (m[2]) {
       out.push(
-        <Link key={`${key}u${i}`} to={`/u/${m[2].slice(1)}`} onClick={(e) => e.stopPropagation()}>
+        <Link key={`${key}u${i}`} className="mention" to={`/u/${m[2].slice(1)}`} onClick={(e) => e.stopPropagation()}>
           {m[2]}
         </Link>,
       );
