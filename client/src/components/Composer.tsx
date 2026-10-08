@@ -558,6 +558,7 @@ export default function Composer({
         clientId,
       });
     }
+    const sentAtts = atts;
     setText('');
     setAtts([]);
     setGrouped(true);
@@ -588,12 +589,18 @@ export default function Composer({
         patchChat(chat.id, { me: { ...chat.me, slowModeUntil: Date.now() + chat.slowMode * 1000 } });
       }
     } catch (e) {
-      // what never went out comes back into the field
+      // what never went out comes back into the field (or into the draft, when the chat was left meanwhile)
+      let back = '';
       if (!sent) {
         dropPending(chat.id, clientId);
-        setText(body);
+        back = body;
+        setAtts(sentAtts);
       } else if (sent < parts.length) {
-        setText(parts.slice(sent).map((p) => p.text).filter(Boolean).join('\n\n'));
+        back = parts.slice(sent).map((p) => p.text).filter(Boolean).join('\n\n');
+      }
+      if (back) {
+        setText(back);
+        if (!useStore.getState().drafts[dKey]) setDraft(dKey, back);
       }
       toastError(e);
     }
