@@ -2322,3 +2322,31 @@ html.blooms-page #root {
   justify-content: center;
   gap: 12px;
 }
+
+/* progress of a counting achievement */
+.bl-ach-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+}
+.bl-ach-bar > span {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.bl-ach-item .bl-ach-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #ffd84d, #7fe05f);
+}
+.bl-ach-bar em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 800;
+  opacity: 0.85;
+  white-space: nowrap;
+}

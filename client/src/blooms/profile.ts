@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { setCustomMaps } from './core/maps';
 import type { SavedGame } from './core/sim';
 import type { MapDef } from './core/types';
-import { ACHIEVEMENTS, type AchDef, playerLevel } from './meta';
+import { ACHIEVEMENTS, type AchDef, type AchProgress, playerLevel } from './meta';
 
 /**
  * The player's progress: experience, monkey money, medals, heroes, powers, saved games. It is kept in
@@ -349,17 +349,20 @@ export function dailyVisit(today: string): { gain: number; streak: number } | nu
 }
 
 /** check every achievement; the new ones pay monkey money and are returned for a message */
+/** what the achievements are judged by */
+export const achProgress = (p: Profile): AchProgress => ({
+  pops: p.stats.pops ?? 0,
+  wins: p.stats.wins ?? 0,
+  medals: p.medals,
+  tier5: p.tier5,
+  heroes: p.heroes,
+  stats: p.stats,
+  level: playerLevel(p.xp),
+});
+
 export function checkAchievements(): AchDef[] {
   const p = profile;
-  const progress = {
-    pops: p.stats.pops ?? 0,
-    wins: p.stats.wins ?? 0,
-    medals: p.medals,
-    tier5: p.tier5,
-    heroes: p.heroes,
-    stats: p.stats,
-    level: playerLevel(p.xp),
-  };
+  const progress = achProgress(p);
   const fresh = ACHIEVEMENTS.filter((a) => !p.ach[a.id] && a.done(progress));
   if (fresh.length)
     update((q) => {

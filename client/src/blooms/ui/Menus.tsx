@@ -8,7 +8,7 @@ import { BOSS_MODE, DIFFICULTIES, MODES, SANDBOX, dailyMode, today } from '../co
 import { TOWERS } from '../core/towers';
 import type { MapDef } from '../core/types';
 import { ACHIEVEMENTS, POWERS, playerLevel, xpForLevel } from '../meta';
-import { changeSettings, fresh, linkProgress, liveMaps, liveSave, mm, perkPoints, powerCount, progressCode, update, useProfile } from '../profile';
+import { achProgress, changeSettings, fresh, linkProgress, liveMaps, liveSave, mm, perkPoints, powerCount, progressCode, update, useProfile } from '../profile';
 import { bloonIcon } from '../render/bloonArt';
 import { mapPreview } from '../render/mapArt';
 import { towerIcon } from '../render/towerArt';
@@ -309,7 +309,9 @@ export function MapSelect({ go, tab }: { go: Go; tab?: 'mine' }) {
     if (tab) setTier(tab);
   }, [tab]);
   const mine = liveMaps(p).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-  const list = tier === 'mine' ? mine : MAPS.filter((m) => tier === 'all' || m.tier === tier);
+  // easiest first, as in the original
+  const order = ['beginner', 'intermediate', 'advanced', 'expert'];
+  const list = tier === 'mine' ? mine : MAPS.filter((m) => tier === 'all' || m.tier === tier).sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
   return (
     <div className="bl-screen">
       <TopBar title="Выберите карту" onBack={() => go({ k: 'home' })} />
@@ -557,6 +559,7 @@ export function Shop({ go }: { go: Go }) {
 export function Achievements({ go }: { go: Go }) {
   const p = useProfile();
   const done = ACHIEVEMENTS.filter((a) => p.ach[a.id]).length;
+  const prog = achProgress(p);
   return (
     <div className="bl-screen">
       <TopBar title={`Достижения ${done}/${ACHIEVEMENTS.length}`} onBack={() => go({ k: 'home' })} />
@@ -567,12 +570,26 @@ export function Achievements({ go }: { go: Go }) {
             <div>
               <b>{a.name}</b>
               <small>{a.desc}</small>
+              {!p.ach[a.id] && a.count && a.count(prog)[1] > 1 && <AchBar of={a.count(prog)} />}
             </div>
             <i>{p.ach[a.id] ? '✓' : `🐵 ${a.reward}`}</i>
           </div>
         ))}
       </div>
     </div>
+  );
+}
+
+function AchBar({ of: [now, goal] }: { of: [number, number] }) {
+  return (
+    <span className="bl-ach-bar">
+      <span>
+        <i style={{ width: `${(now / goal) * 100}%` }} />
+      </span>
+      <em>
+        {fmt(now)} / {fmt(goal)}
+      </em>
+    </span>
   );
 }
 
