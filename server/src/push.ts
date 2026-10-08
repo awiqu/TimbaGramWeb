@@ -81,7 +81,6 @@ function preview(m: MessageDTO): string {
   return txt.labels.media;
 }
 
-/** Send a push about a new message to every member who is not looking at the app right now. */
 /**
  * Send a push about a new message to every member who is not looking at the app right now.
  * Mentioned users (and people replied to) are notified even in muted chats; comments under
@@ -113,13 +112,36 @@ export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, 
     tag: `chat-${chat.id}`,
     ...(m.silent ? { silent: true } : {}),
   };
-  void sendToSubscriptions(subs, payload);
+  const hidden = hidesPreview(recipients);
+  void sendToSubscriptions(subs.filter((s) => !hidden.has(s.user_id)), payload);
+  void sendToSubscriptions(subs.filter((s) => hidden.has(s.user_id)), { ...payload, body: txt.labels.newMessage });
 }
 
-/** A push to one user, whatever the chat (reminders come from the user's own saved messages). */
-export function notifyUser(userId: number, payload: PushNotificationPayload) {
+/** Users who switched «Показывать текст» off: their pushes say only «Новое сообщение». */
+function hidesPreview(userIds: number[]): Set<number> {
+  if (!userIds.length) return new Set();
+  const rows = db
+    .prepare(`SELECT id, prefs FROM users WHERE id IN (${userIds.map(() => '?').join(',')})`)
+    .all(...userIds) as { id: number; prefs: string }[];
+  const out = new Set<number>();
+  for (const r of rows) {
+    try {
+      if ((JSON.parse(r.prefs || '{}') as { pushPreview?: boolean }).pushPreview === false) out.add(r.id);
+    } catch {
+      /* broken prefs: show the text as before */
+    }
+  }
+  return out;
+}
+
+/**
+ * A push to one user, whatever the chat (reminders come from the user's own saved messages).
+ * `private` marks a body with a message's text, hidden from those who asked for it.
+ */
+export function notifyUser(userId: number, payload: PushNotificationPayload, opts: { private?: boolean } = {}) {
   const subs = db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(userId) as SubscriptionRow[];
-  if (subs.length) void sendToSubscriptions(subs, payload);
+  if (!subs.length) return;
+  void sendToSubscriptions(subs, opts.private && hidesPreview([userId]).size ? { ...payload, body: txt.labels.newMessage } : payload);
 }
 
 async function sendToSubscriptions(subs: SubscriptionRow[], payload: PushNotificationPayload) {

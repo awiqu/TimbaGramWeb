@@ -105,6 +105,7 @@ export const prefsSchema = z.object({
   wallpaper: z.string().max(32).optional(),
   fontSize: z.number().min(12).max(22).optional(),
   notifySound: z.boolean().optional(),
+  pushPreview: z.boolean().optional(),
   quickReaction: z.enum(REACTIONS as unknown as [string, ...string[]]).optional(),
 });
 

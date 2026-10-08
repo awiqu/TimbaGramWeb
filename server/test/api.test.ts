@@ -3010,6 +3010,28 @@ describe('game saves', () => {
     expect((await app.inject({ method: 'POST', url: '/api/games/saves/sync', payload: { saves: {} } })).statusCode).toBe(401);
   });
 
+  it('hides the text of messages in pushes for those who switched it off', async () => {
+    const { default: webpush } = await import('web-push');
+    const spy = vi.spyOn(webpush, 'sendNotification').mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    try {
+      const a = await register('pushprev_a');
+      const b = await register('pushprev_b');
+      const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+      await b.req('POST', '/api/push/subscribe', { endpoint: 'https://push.example.com/prev', keys: { p256dh: 'BKey', auth: 'auth' } });
+      const bodies = () =>
+        spy.mock.calls
+          .filter(([sub]) => (sub as { endpoint: string }).endpoint === 'https://push.example.com/prev')
+          .map(([, data]) => JSON.parse(data as string).body as string);
+      await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'пароль от wifi: 12345' });
+      await vi.waitFor(() => expect(bodies()).toEqual(['пароль от wifi: 12345']));
+      expect((await b.req('PUT', '/api/me/prefs', { pushPreview: false })).status).toBe(200);
+      await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'второй пароль' });
+      await vi.waitFor(() => expect(bodies()).toEqual(['пароль от wifi: 12345', 'Новое сообщение']));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('pushes an invite to a multiplayer game to the invited player', async () => {
     const { default: webpush } = await import('web-push');
     const spy = vi.spyOn(webpush, 'sendNotification').mockResolvedValue({ statusCode: 201, body: '', headers: {} });

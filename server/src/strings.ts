@@ -61,6 +61,8 @@ export const txt = {
     deletedAccount: 'Удалённый аккаунт',
     deletedMessage: 'Удалённое сообщение',
     media: 'Медиа',
+    /** the body of a push when the user hides the text of messages in notifications */
+    newMessage: 'Новое сообщение',
     photo: 'Фото',
     video: 'Видео',
     voice: '🎤 Голосовое сообщение',

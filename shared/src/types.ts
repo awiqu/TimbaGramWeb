@@ -105,6 +105,8 @@ export interface Prefs {
   fontSize?: number;
   /** in-app sound for new messages */
   notifySound?: boolean;
+  /** the text of messages in push notifications (off: only «Новое сообщение») */
+  pushPreview?: boolean;
   /** the reaction a double tap puts on a message (one of REACTIONS) */
   quickReaction?: string;
 }

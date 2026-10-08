@@ -64,7 +64,7 @@ function deliver(r: ReminderRow) {
     chatId: saved.id,
     url: `/c/${saved.id}`,
     tag: `reminder-${r.id}`,
-  });
+  }, { private: true });
 }
 
 export function sendDueReminders() {
