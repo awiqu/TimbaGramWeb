@@ -1,4 +1,4 @@
-import { FORMAT_RE, stripFormatting, unquote } from '@timba/shared';
+import { FORMAT_RE, splitLongText, stripFormatting, unquote } from '@timba/shared';
 import { describe, expect, it } from 'vitest';
 
 describe('message formatting', () => {
@@ -52,5 +52,18 @@ describe('message formatting', () => {
     stripFormatting('>\n'.repeat(20000));
     stripFormatting('> a\n'.repeat(5000) + 'x'.repeat(20000));
     expect(Date.now() - started).toBeLessThan(1500);
+  });
+});
+
+describe('long texts', () => {
+  it('splits a long text at paragraphs, lines, spaces, and words only when it must', () => {
+    expect(splitLongText('коротко', 10)).toEqual(['коротко']);
+    const para = `${'а'.repeat(60)}\n\n${'б'.repeat(60)}`;
+    expect(splitLongText(para, 100)).toEqual(['а'.repeat(60), 'б'.repeat(60)]);
+    const words = Array.from({ length: 30 }, (_, i) => `слово${i}`).join(' ');
+    const parts = splitLongText(words, 50);
+    expect(parts.every((p) => p.length <= 50)).toBe(true);
+    expect(parts.join(' ')).toBe(words);
+    expect(splitLongText('я'.repeat(25), 10)).toEqual(['я'.repeat(10), 'я'.repeat(10), 'я'.repeat(5)]);
   });
 });

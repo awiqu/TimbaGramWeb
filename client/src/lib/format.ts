@@ -52,6 +52,10 @@ export function dayLabel(ts: number) {
 
 export const isSameDay = (a: number, b: number) => sameDay(new Date(a), new Date(b));
 
+/** "8 октября 2026 г., 15:56:07" for a tooltip */
+export const fullDateTime = (ts: number) =>
+  new Date(ts).toLocaleString(t.locale, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
 export function lastSeen(u: UserDTO) {
   if (u.isBot) return t.bots.subtitle;
   if (u.online) return t.format.online;

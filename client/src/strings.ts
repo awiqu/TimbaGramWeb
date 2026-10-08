@@ -198,6 +198,8 @@ export const t = {
     views: (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n)),
     forwardedFrom: 'Переслано от',
     fallback: 'Сообщение',
+    /** the tooltip over the time of a message */
+    timeTitle: (sent: string, edited: string | null) => (edited ? `${sent}\nИзменено: ${edited}` : sent),
   },
 
   composer: {
@@ -227,6 +229,8 @@ export const t = {
     tooManyAttachments: (n: number) => `Не больше ${n} вложений`,
     fileTooLarge: (name: string, mb: number) => `«${name}» больше ${mb} МБ`,
     messageTooLong: (n: number) => `Сообщение длиннее ${n} символов`,
+    partsCount: (n: number) => `×${n}`,
+    willSplit: (n: number) => `Текст длинный: уйдёт ${n} ${pl(n, 'сообщением', 'сообщениями', 'сообщениями')}`,
     slowMode: (sec: number) => `Медленный режим: следующее сообщение через ${sec} с`,
     slowModeHint: 'Медленный режим',
     sendSilent: 'Отправить без звука',

@@ -1,5 +1,5 @@
 import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, StickerDTO, UserDTO } from '@timba/shared';
-import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR } from '@timba/shared';
+import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR, splitLongText } from '@timba/shared';
 import {
   BarChart3,
   Bell,
@@ -428,6 +428,10 @@ export default function Composer({
     redo.forEach((a) => void startUpload(a));
   }
 
+  // close to the limit of one message: how much room is left, past it into how many messages the text goes
+  const trimmedLength = text.trim().length;
+  const charsLeft = trimmedLength > MAX_MESSAGE_LENGTH - 200 ? MAX_MESSAGE_LENGTH - trimmedLength : null;
+
   const uploading = atts.some((a) => !a.result && !a.error);
   // the whole queue: what has gone up and what is left
   const totalBytes = atts.reduce((n, a) => n + (a.error ? 0 : a.file.size), 0);
@@ -441,7 +445,8 @@ export default function Composer({
   async function submit(opts: { silent?: boolean; sendAt?: number } = {}) {
     if (!canSubmit) return;
     const body = text.trim();
-    if (body.length > MAX_MESSAGE_LENGTH) {
+    // an edit stays one message; a new long text goes as several, like in Telegram
+    if (editing && body.length > MAX_MESSAGE_LENGTH) {
       toast(t.composer.messageTooLong(MAX_MESSAGE_LENGTH), 'error');
       return;
     }
@@ -462,14 +467,17 @@ export default function Composer({
     const fileIds = readyAtts.map((a) => a.result!.id);
     // a collage is one message; otherwise every picture goes in a message of its own (the caption with the first)
     const groups = grouped || fileIds.length < 2 ? [fileIds] : fileIds.map((id) => [id]);
+    // a text too long for one message: its first piece is the caption, the others follow as messages of their own
+    const pieces = body.length > MAX_MESSAGE_LENGTH ? splitLongText(body, MAX_MESSAGE_LENGTH) : [body];
+    const parts = [...groups.map((ids, i) => ({ text: i === 0 ? pieces[0]! : '', ids })), ...pieces.slice(1).map((p) => ({ text: p, ids: [] as string[] }))];
     const replyTo = reply;
     if (opts.sendAt) {
       try {
-        for (const [i, ids] of groups.entries()) {
+        for (const [i, part] of parts.entries()) {
           await post(`/api/chats/${chat.id}/scheduled`, {
-            text: i === 0 ? body : '',
+            text: part.text,
             replyToId: i === 0 ? (replyTo?.id ?? null) : null,
-            fileIds: ids,
+            fileIds: part.ids,
             silent: !!opts.silent,
             sendAt: opts.sendAt,
           });
@@ -498,7 +506,7 @@ export default function Composer({
         senderId: me.id,
         sender: me,
         kind: 'text',
-        text: body,
+        text: pieces[0]!,
         replyTo: replyTo
           ? { id: replyTo.id, senderId: replyTo.senderId, senderName: replyTo.sender ? fullName(replyTo.sender) : '', text: messagePreview(replyTo), kind: replyTo.kind, deleted: false }
           : null,
@@ -523,16 +531,16 @@ export default function Composer({
     onSent();
     let sent = 0;
     try {
-      for (const [i, ids] of groups.entries()) {
+      for (const [i, part] of parts.entries()) {
         let id = clientId;
         if (i > 0) {
           id = `c${Date.now()}-${++pendingSeq}`;
           rememberOwnClientId(id);
         }
         const m = await post<MessageDTO>(`/api/chats/${chat.id}/messages`, {
-          text: i === 0 ? body : '',
+          text: part.text,
           replyToId: i === 0 ? (replyTo?.id ?? null) : null,
-          fileIds: ids,
+          fileIds: part.ids,
           clientId: id,
           threadId: threadId ?? null,
           silent: !!opts.silent,
@@ -546,10 +554,12 @@ export default function Composer({
         patchChat(chat.id, { me: { ...chat.me, slowModeUntil: Date.now() + chat.slowMode * 1000 } });
       }
     } catch (e) {
-      // only a message that never went out gives its text back
+      // what never went out comes back into the field
       if (!sent) {
         dropPending(chat.id, clientId);
         setText(body);
+      } else if (sent < parts.length) {
+        setText(parts.slice(sent).map((p) => p.text).filter(Boolean).join('\n\n'));
       }
       toastError(e);
     }
@@ -990,8 +1000,14 @@ export default function Composer({
             }, 150)
           }
           onPaste={onPaste}
-          maxLength={MAX_MESSAGE_LENGTH}
+          // a longer text is sent in several messages; this only keeps a mistaken paste of a whole book away
+          maxLength={MAX_MESSAGE_LENGTH * 10}
         />
+        {charsLeft !== null && (
+          <span className={`chars-left${charsLeft < 0 ? ' over' : ''}`} title={charsLeft < 0 ? t.composer.willSplit(splitLongText(text, MAX_MESSAGE_LENGTH).length) : undefined}>
+            {charsLeft < 0 ? t.composer.partsCount(splitLongText(text, MAX_MESSAGE_LENGTH).length) : charsLeft}
+          </span>
+        )}
         {!editing && canMedia && !recorder.state && !sendingRec && (
           <button
             className={`icon-btn sticker-toggle${stickersOpen ? ' accent' : ''}`}

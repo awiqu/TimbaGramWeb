@@ -5,7 +5,7 @@ import { Fragment, memo, type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fileUrl } from '../lib/api';
 import { rubber, tick } from '../lib/motion';
-import { duration, fileSize, fullName, nameColor, timeHM } from '../lib/format';
+import { duration, fileSize, fullDateTime, fullName, nameColor, timeHM } from '../lib/format';
 import { InlineKeyboard } from './BotKeyboard';
 import { PollView } from './Poll';
 import { ChecklistCard, FundCard, TranscribeButton, TransferCard } from './Cards';
@@ -412,7 +412,10 @@ function MessageBubble({
   };
 
   const time = (
-    <span className={`msg-time${mediaOnly ? ' over' : ''}`}>
+    <span
+      className={`msg-time${mediaOnly ? ' over' : ''}`}
+      title={pending ? undefined : t.message.timeTitle(fullDateTime(msg.createdAt), msg.editedAt ? fullDateTime(msg.editedAt) : null)}
+    >
       {isChannel && msg.views != null && (
         <span className="views">
           <Eye size={13} />

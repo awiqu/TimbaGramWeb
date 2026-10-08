@@ -4609,6 +4609,19 @@ a.info-row:hover,
   width: 34px;
   height: 34px;
 }
+/* near the limit of one message: the characters left, past it into how many messages the text goes */
+.chars-left {
+  flex: none;
+  align-self: center;
+  padding: 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.chars-left.over {
+  color: var(--accent);
+}
 .slow-left {
   flex: none;
   min-width: 44px;
