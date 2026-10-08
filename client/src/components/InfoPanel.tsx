@@ -613,7 +613,8 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
       )}
       {!members && <Spinner />}
       {members?.map((m) => {
-        const u = { ...m.user, ...(users[m.user.id] ?? {}) };
+        // the one looking at the list is here right now
+        const u = { ...m.user, ...(users[m.user.id] ?? {}), ...(m.user.id === me.id ? { online: true } : {}) };
         return (
           <button
             key={m.user.id}
