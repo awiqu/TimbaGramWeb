@@ -455,13 +455,15 @@ const ChatItem = memo(function ChatItem({
 }) {
   // only what this row shows: its peer and the name of who is typing, not every user and every chat
   const livePeer = useStore((s) => (chat.peer ? s.users[chat.peer.id] : undefined));
-  const typerName = useStore((s) => {
+  // "<action>|<name>" in one string, so that the row redraws only when it changes
+  const typingNow = useStore((s) => {
     const now = Date.now();
     const id = Object.entries(s.typing[chat.id] ?? {}).find(([uid, until]) => until > now && Number(uid) !== meId)?.[0];
     if (id === undefined) return null;
     const u = s.users[Number(id)];
-    return u ? u.firstName || u.username : '';
+    return `${s.typingAction[`${chat.id}:${id}`] ?? 'typing'}|${u ? u.firstName || u.username : ''}`;
   });
+  const [typingAct, typerName] = typingNow === null ? [null, null] : [typingNow.slice(0, typingNow.indexOf('|')), typingNow.slice(typingNow.indexOf('|') + 1)];
   const draft = useStore((s) => s.drafts[draftKey(chat.id)]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [muteAt, setMuteAt] = useState<{ x: number; y: number } | null>(null);
@@ -486,8 +488,15 @@ const ChatItem = memo(function ChatItem({
   let preview: React.ReactNode = messagePreview(last);
   // our own typing on another device is not news (typerName leaves it out)
   if (typerName !== null) {
+    const group = chat.type === 'group' && !!typerName;
     preview = (
-      <span className="accent">{chat.type === 'group' && typerName ? t.sidebar.userTyping(typerName) : t.sidebar.typing}</span>
+      <span className="accent">
+        {typingAct === 'voice'
+          ? group ? t.sidebar.userVoice(typerName) : t.sidebar.voice
+          : typingAct === 'round'
+            ? group ? t.sidebar.userRound(typerName) : t.sidebar.round
+            : group ? t.sidebar.userTyping(typerName) : t.sidebar.typing}
+      </span>
     );
   } else if (draft && !active) {
     preview = (

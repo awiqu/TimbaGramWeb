@@ -128,7 +128,7 @@ export function connectSocket() {
   s.on(EV.reactions, (ev: ReactionsEvent) => applyReactionsEvent(ev));
   s.on(EV.foldersUpdate, (list: FolderDTO[]) => setFolders(list));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
-  s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
+  s.on(EV.typing, (d: { chatId: number; userId: number; action?: string }) => setTyping(d.chatId, d.userId, d.action));
   s.on(EV.presence, (d: Pick<UserDTO, 'online' | 'lastSeenAt' | 'lastSeenApprox'> & { userId: number }) => {
     if (d.userId === useStore.getState().me?.id) return;
     patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt, lastSeenApprox: d.lastSeenApprox ?? null });
@@ -202,11 +202,14 @@ export function disconnectSocket() {
 }
 
 let lastTyping = 0;
-export function emitTyping(chatId: number) {
+export type TypingAction = 'typing' | 'voice' | 'round';
+let lastAction: TypingAction = 'typing';
+export function emitTyping(chatId: number, action: TypingAction = 'typing') {
   const t = Date.now();
-  if (t - lastTyping < 3000) return;
+  if (t - lastTyping < 3000 && action === lastAction) return;
   lastTyping = t;
-  socket?.emit('typing', { chatId });
+  lastAction = action;
+  socket?.emit('typing', { chatId, action });
 }
 
 export function watchChat(chatId: number) {

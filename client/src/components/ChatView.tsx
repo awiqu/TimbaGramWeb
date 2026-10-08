@@ -117,6 +117,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const msgs = useStore((s) => s.messages[feedKey(chatId, threadId)]);
   const users = useStore((s) => s.users);
   const typing = useStore((s) => s.typing[chatId]);
+  const typingAction = useStore((s) => s.typingAction);
   const navigate = useNavigate();
 
   const [reply, setReply] = useState<MessageDTO | null>(null);
@@ -562,22 +563,24 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     : {};
 
   // subtitle
-  const typers = Object.entries(typing ?? {})
+  const typerIds = Object.entries(typing ?? {})
     .filter(([id, until]) => until > Date.now() && Number(id) !== me.id)
-    .map(([id]) => users[Number(id)]);
+    .map(([id]) => Number(id));
+  const typers = typerIds.map((id) => users[id]);
+  // the first of them may be recording a voice message or a round video rather than typing
+  const action = typerIds.length ? typingAction[`${chatId}:${typerIds[0]}`] : undefined;
+  const typerName = (u: (typeof typers)[number]) => u?.firstName || u?.username || t.common.someone;
   let subtitle: React.ReactNode = '';
   if (typers.length) {
     subtitle = (
       <span className="accent">
-        {isGroup
-          ? t.chat.groupTyping(
-              typers
-                .slice(0, 2)
-                .map((u) => u?.firstName || u?.username || t.common.someone)
-                .join(', '),
-              typers.length > 1,
-            )
-          : t.chat.typing}
+        {action === 'voice'
+          ? isGroup ? t.chat.groupVoice(typerName(typers[0])) : t.chat.voice
+          : action === 'round'
+            ? isGroup ? t.chat.groupRound(typerName(typers[0])) : t.chat.round
+            : isGroup
+              ? t.chat.groupTyping(typers.slice(0, 2).map(typerName).join(', '), typers.length > 1)
+              : t.chat.typing}
       </span>
     );
   } else if (isChannel) {

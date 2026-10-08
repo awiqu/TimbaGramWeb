@@ -134,6 +134,14 @@ export default function Composer({
   };
   const [sendingRec, setSendingRec] = useState(false);
   const recorder = useRecorder((r) => void sendRecording(r));
+  // while a voice message or a round video is being recorded the others see «записывает…»
+  const recKind = recorder.state?.kind;
+  useEffect(() => {
+    if (!recKind || chat.type === 'channel') return;
+    emitTyping(chat.id, recKind);
+    const timer = setInterval(() => emitTyping(chat.id, recKind), 3000);
+    return () => clearInterval(timer);
+  }, [recKind, chat.id, chat.type]);
   // @mention autocomplete
   const [members, setMembers] = useState<UserDTO[] | null>(null);
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null);

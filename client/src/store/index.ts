@@ -113,6 +113,8 @@ interface State {
   /** bumped when the contacts changed (a profile, the import): the "Контакты" tab loads the list again */
   contactsRev: number;
   typing: Record<number, Record<number, number>>;
+  /** what each of them is making: 'typing', 'voice' or 'round' ("chatId:userId") */
+  typingAction: Record<string, string>;
   membersVersion: Record<number, number>;
   pendingJump: { chatId: number; messageId: number } | null;
   folders: FolderDTO[];
@@ -185,6 +187,7 @@ export const useStore = create<State>(() => ({
   profileRev: 0,
   contactsRev: 0,
   typing: {},
+  typingAction: {},
   membersVersion: {},
   pendingJump: null,
   folders: [],
@@ -723,6 +726,12 @@ function notifyIncoming(m: MessageDTO) {
   void import('../lib/push').then((p) => p.playNotificationSound());
 }
 
+/** "печатает…", "записывает голосовое…" or "записывает видео…" for whoever does it first. */
+export function typingLabel(chatId: number, userId: number): 'typing' | 'voice' | 'round' {
+  const a = st().typingAction[`${chatId}:${userId}`];
+  return a === 'voice' || a === 'round' ? a : 'typing';
+}
+
 /** Total unread in chats with notifications on — shown in the tab title. */
 export function unreadTotal(chats: Record<number, ChatDTO>) {
   let n = 0;
@@ -902,9 +911,12 @@ export function markRead(chatId: number) {
 }
 
 // ---------- typing ----------
-export function setTyping(chatId: number, userId: number) {
+export function setTyping(chatId: number, userId: number, action = 'typing') {
   const until = Date.now() + 5000;
-  set((s) => ({ typing: { ...s.typing, [chatId]: { ...(s.typing[chatId] ?? {}), [userId]: until } } }));
+  set((s) => ({
+    typing: { ...s.typing, [chatId]: { ...(s.typing[chatId] ?? {}), [userId]: until } },
+    typingAction: s.typingAction[`${chatId}:${userId}`] === action ? s.typingAction : { ...s.typingAction, [`${chatId}:${userId}`]: action },
+  }));
   setTimeout(() => {
     set((s) => {
       const t = { ...(s.typing[chatId] ?? {}) };
