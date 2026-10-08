@@ -4,7 +4,7 @@ import { buildTrack, distToTrack, pointInPoly } from '../core/geom';
 import { customMaps } from '../core/maps';
 import { type MapDef, WORLD_H, WORLD_W } from '../core/types';
 import { checkAchievements, getProfile, liveMaps, update } from '../profile';
-import { THEMES, paintMap } from '../render/mapArt';
+import { THEMES, drawBlocker, paintMap } from '../render/mapArt';
 import { Btn, Modal, fmt, toast } from './common';
 import type { Screen } from './Menus';
 
@@ -191,6 +191,8 @@ export function Editor({ id, go }: { id?: string; go: (s: Screen) => void }) {
     const k = c.width / WORLD_W;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     const d = draftRef.current;
+    // trees and rocks are drawn here, not in the painted layer: placing one costs a frame, not a repaint
+    for (const b of d.blockers) drawBlocker(ctx, b, THEMES[d.theme]);
     // where each track starts and ends
     d.paths.forEach((p, i) => {
       const inside = p.filter(([x, y]) => x >= 0 && y >= 0 && x <= WORLD_W && y <= WORLD_H);
@@ -225,7 +227,7 @@ export function Editor({ id, go }: { id?: string; go: (s: Screen) => void }) {
     }
   }, [tool]);
 
-  // the painted map is kept and painted again only when the map or the size changes
+  // the ground, water and tracks are kept and painted again only when they or the size change
   const paintRef = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     const c = canvasRef.current!;
@@ -242,11 +244,12 @@ export function Editor({ id, go }: { id?: string; go: (s: Screen) => void }) {
       base.height = h;
       const ctx = base.getContext('2d')!;
       ctx.setTransform(w / WORLD_W, 0, 0, w / WORLD_W, 0, 0);
-      paintMap(ctx, { ...draftRef.current, id: mapId ?? 'draft', tier: 'intermediate' }, THEMES[draftRef.current.theme]);
+      paintMap(ctx, { ...draftRef.current, blockers: [], id: mapId ?? 'draft', tier: 'intermediate' }, THEMES[draftRef.current.theme]);
       redraw();
     };
     paintRef.current();
-  }, [draft, mapId, redraw]);
+  }, [draft.paths, draft.water, draft.theme, mapId, redraw]);
+  useLayoutEffect(() => redraw(), [draft.blockers, redraw]);
   useEffect(() => {
     const ro = new ResizeObserver(() => paintRef.current());
     ro.observe(canvasRef.current!);
