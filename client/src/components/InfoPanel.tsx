@@ -417,6 +417,9 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
   );
 }
 
+/** how many shared files the server sends at once */
+const SHARED_PAGE = 60;
+
 interface SharedItem {
   messageId: number;
   senderId: number | null;
@@ -428,14 +431,37 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
   const [tab, setTab] = useState<'extra' | 'media' | 'file' | 'voice'>(extraTab ? 'extra' : 'media');
   const [items, setItems] = useState<SharedItem[] | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
+  // the server gives 60 at a time: a full page means there may be more
+  const [more, setMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     if (tab === 'extra') return;
     setItems(null);
+    setMore(false);
     get<SharedItem[]>(`/api/chats/${chatId}/media?kind=${tab}`)
-      .then(setItems)
+      .then((list) => {
+        setItems(list);
+        setMore(list.length >= SHARED_PAGE);
+      })
       .catch(toastError);
   }, [tab, chatId]);
+
+  async function loadMore() {
+    if (!items?.length || loadingMore) return;
+    setLoadingMore(true);
+    // the last message of the page may be an album cut in two: it comes again, whole
+    const lastId = items[items.length - 1]!.messageId;
+    try {
+      const next = await get<SharedItem[]>(`/api/chats/${chatId}/media?kind=${tab}&before=${lastId + 1}`);
+      setItems((cur) => [...(cur ?? []).filter((x) => x.messageId !== lastId), ...next]);
+      setMore(next.length >= SHARED_PAGE && next.some((x) => x.messageId !== lastId));
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   return (
     <div className="shared">
@@ -499,6 +525,11 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
             <FileRow key={`${it.messageId}-${it.file.id}`} f={it.file} />
           ))}
         </div>
+      )}
+      {tab !== 'extra' && items && more && (
+        <button className="list-more" disabled={loadingMore} onClick={() => void loadMore()}>
+          {loadingMore ? t.common.loading : t.search.more}
+        </button>
       )}
       {viewer !== null && items && (
         <MediaViewer
