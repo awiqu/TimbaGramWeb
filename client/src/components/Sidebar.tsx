@@ -54,6 +54,7 @@ import { useSwipeRow } from '../lib/swipeRow';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
 import { t } from '../strings';
 import { ChatTitle, UserName } from './UserName';
+import { marked } from './MessageBubble';
 
 export default function Sidebar({ activeChatId }: { activeChatId: number | null }) {
   const view = useStore((s) => s.sidebar);
@@ -162,6 +163,23 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   };
 
   const searching = searchFocused || !!q;
+
+  // Alt+↑ / Alt+↓ open the chat above or below the open one, like in Telegram Desktop
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      if (document.querySelector('.modal-backdrop, .ctx-menu')) return;
+      const ids = [...(listRef.current?.querySelectorAll<HTMLElement>('.chat-swipe[data-chat]') ?? [])].map((el) => Number(el.dataset.chat));
+      if (!ids.length) return;
+      e.preventDefault();
+      const at = activeChatId === null ? -1 : ids.indexOf(activeChatId);
+      const next = e.key === 'ArrowDown' ? (at < 0 ? 0 : Math.min(at + 1, ids.length - 1)) : at < 0 ? ids.length - 1 : Math.max(at - 1, 0);
+      if (ids[next] !== activeChatId) navigate(`/c/${ids[next]}`);
+      document.querySelector(`.chat-swipe[data-chat="${ids[next]}"]`)?.scrollIntoView({ block: 'nearest' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeChatId, navigate]);
 
   // when the order changes (a chat is pinned, a new message lifts a chat) the rows glide to their places instead of jumping
   const listRef = useRef<HTMLDivElement>(null);
@@ -368,8 +386,12 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                     </div>
                     <div className="chat-item-bottom">
                       <span className="chat-item-preview">
-                        {m.sender && c?.type === 'group' && <span className="sender">{m.sender.firstName || m.sender.username}: </span>}
-                        {messagePreview(m)}
+                        {m.senderId === meId && c?.type !== 'channel' && !(c?.type === 'private' && c.peer?.id === meId) ? (
+                          <span className="sender">{t.common.you}: </span>
+                        ) : (
+                          m.sender && c?.type === 'group' && <span className="sender">{m.sender.firstName || m.sender.username}: </span>
+                        )}
+                        {marked(messagePreview(m), query.trim(), `m${m.id}`)}
                       </span>
                     </div>
                   </div>
@@ -443,8 +465,9 @@ const ChatItem = memo(function ChatItem({
   const saved = chat.type === 'private' && peer?.id === meId;
   const last = chat.lastMessage;
   const mine = last && last.senderId === meId && last.kind !== 'service';
+  // our own typing on another device is not news
   const typers = Object.entries(typing ?? {})
-    .filter(([, until]) => until > Date.now())
+    .filter(([id, until]) => until > Date.now() && Number(id) !== meId)
     .map(([id]) => users[Number(id)]);
 
   let preview: React.ReactNode = messagePreview(last);

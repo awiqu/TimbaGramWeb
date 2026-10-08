@@ -538,6 +538,8 @@ a.btn.primary {
 }
 .search-box {
   flex: 1;
+  /* a text field is wide by nature: without this the box would push «Отмена» next to it out of the column */
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3787,6 +3789,12 @@ a.info-row:hover,
   color: inherit;
   border-radius: 3px;
   padding: 0 1px;
+}
+/* the found words in the message results of the chat list search */
+.chat-item-preview mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
 }
 .search-result-text {
   display: -webkit-box;

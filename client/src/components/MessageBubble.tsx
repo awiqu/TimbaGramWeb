@@ -41,7 +41,7 @@ export function appPath(url: string): string | null {
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Wrap words that start with a search term in <mark>. */
-function marked(text: string, highlight: string | undefined, key: string): ReactNode {
+export function marked(text: string, highlight: string | undefined, key: string): ReactNode {
   const words = highlight?.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words?.length) return text;
   const re = new RegExp(`(?<![\\p{L}\\p{N}_])(${words.map(escapeRe).join('|')})`, 'giu');

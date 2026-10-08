@@ -196,6 +196,20 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     return () => window.removeEventListener('tg-hashtag', onTag);
   }, []);
 
+  // Ctrl+F searches in the open chat (on a computer, when nothing is open over it)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== 'KeyF') return;
+      if (window.matchMedia('(pointer: coarse)').matches || document.querySelector('.modal-backdrop, .ctx-menu')) return;
+      e.preventDefault();
+      setSelected(new Set());
+      if (searchOpen) document.querySelector<HTMLInputElement>('.search-head input')?.focus();
+      else setSearchOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [searchOpen]);
+
   // edit via ArrowUp from composer
   useEffect(() => {
     const onEdit = (e: Event) => {
