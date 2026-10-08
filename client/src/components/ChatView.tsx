@@ -150,6 +150,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   const items = msgs?.items ?? [];
   const selectionMode = selected.size > 0;
+  // ТК, fundraisers and checklists belong to their chat: with one of them picked there is nothing to forward as asked
+  const selectedCard = selectionMode && !!msgs?.items.some((m) => selected.has(m.id) && (m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist'));
   const peer = chat.peer ? (users[chat.peer.id] ?? chat.peer) : null;
   const saved = chat.type === 'private' && peer?.id === me.id;
   const isGroup = chat.type === 'group';
@@ -702,9 +704,11 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           <button className="icon-btn" onClick={() => void copySelected()} aria-label={t.chat.copySelected} title={t.chat.copySelected}>
             <Copy size={21} />
           </button>
-          <button className="icon-btn" onClick={() => setForwardIds([...selected])} aria-label={t.chat.forward}>
-            <Forward size={22} />
-          </button>
+          {!selectedCard && (
+            <button className="icon-btn" onClick={() => setForwardIds([...selected])} aria-label={t.chat.forward}>
+              <Forward size={22} />
+            </button>
+          )}
           <button className="icon-btn danger" onClick={() => setDeleteIds([...selected])} aria-label={t.chat.delete}>
             <Trash2 size={22} />
           </button>

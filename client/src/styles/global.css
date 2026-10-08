@@ -714,6 +714,12 @@ a.btn.primary {
 :root[data-theme='dark'] .badge.muted {
   background: #3e546a;
 }
+/* on the highlighted row a muted counter stays readable in both themes */
+.chat-item.active .badge.muted,
+:root[data-theme='dark'] .chat-item.active .badge.muted {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--accent);
+}
 .danger-text {
   color: var(--danger);
 }
