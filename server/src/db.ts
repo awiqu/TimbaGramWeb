@@ -742,7 +742,7 @@ const migrations: string[] = [
   // v29: unsent drafts follow the user from one device to another. An empty text is a draft that was sent or
   // erased: it stays for a while, so that a device which still has the old text learns that it is gone
   `
-  CREATE TABLE drafts (
+  CREATE TABLE IF NOT EXISTS drafts (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     key TEXT NOT NULL,
     text TEXT NOT NULL,
