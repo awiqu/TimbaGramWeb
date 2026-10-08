@@ -56,12 +56,15 @@ export function FundCard({ msg }: { msg: MessageDTO }) {
           <i style={{ width: `${pct}%` }} />
         </div>
       )}
-      <div className="card-fund-people">
-        {fund.recent.map((r) => (
-          <Avatar key={r.user.id} id={r.user.id} name={fullName(r.user)} fileId={r.user.avatarFileId} size={20} />
-        ))}
-        <small>{fund.contributors ? t.cards.fundPeople(fund.contributors) : ''}</small>
-      </div>
+      {/* nobody has given yet: no empty row */}
+      {(fund.recent.length > 0 || fund.contributors > 0) && (
+        <div className="card-fund-people">
+          {fund.recent.map((r) => (
+            <Avatar key={r.user.id} id={r.user.id} name={fullName(r.user)} fileId={r.user.avatarFileId} size={20} />
+          ))}
+          <small>{fund.contributors ? t.cards.fundPeople(fund.contributors) : ''}</small>
+        </div>
+      )}
       {fund.closed ? (
         <div className="card-note">
           <Lock size={14} /> {reached ? t.cards.fundDone : t.cards.fundClosed}
