@@ -2385,6 +2385,16 @@ export const t = {
   },
 
   stickers: {
+    emojiTab: 'Эмодзи',
+    emojiGroups: {
+      recent: 'Недавние',
+      smileys: 'Смайлы',
+      people: 'Люди и жесты',
+      hearts: 'Сердца и символы',
+      nature: 'Животные и природа',
+      food: 'Еда и напитки',
+      things: 'Занятия и предметы',
+    },
     title: 'Стикеры',
     button: 'Стикеры',
     preview: (emoji: string) => `${emoji} Стикер`,

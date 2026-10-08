@@ -599,6 +599,27 @@ export default function Composer({
     }
   }
 
+  // where the caret was in the field: an emoji goes there (the end, before the field was ever touched)
+  const caret = useRef<number | null>(null);
+  function insertEmoji(e: string) {
+    const ta = taRef.current;
+    const focused = !!ta && document.activeElement === ta;
+    const a = focused ? ta.selectionStart : (caret.current ?? text.length);
+    const b = focused ? ta.selectionEnd : a;
+    const next = text.slice(0, a) + e + text.slice(b);
+    if (next.length > MAX_MESSAGE_LENGTH * 10) return;
+    typed.current = true;
+    setText(next);
+    caret.current = a + e.length;
+    emitTyping(chat.id);
+    requestAnimationFrame(() => {
+      if (!ta) return;
+      // a phone keeps its keyboard down while emoji are picked
+      if (!isTouch()) ta.focus();
+      ta.setSelectionRange(a + e.length, a + e.length);
+    });
+  }
+
   async function pickSticker(s: StickerDTO) {
     if (slowLeft) {
       toast(t.composer.slowMode(slowLeft), 'error');
@@ -962,7 +983,14 @@ export default function Composer({
         </div>
       )}
       {botKeyboard && kbOpen && !editing && <ReplyKeyboard chat={chat} onPress={(txt) => void quickSend(txt)} />}
-      {stickersOpen && !editing && <StickerPanel onPick={(s) => void pickSticker(s)} onClose={() => setStickersOpen(false)} />}
+      {stickersOpen && !editing && (
+        <StickerPanel
+          onPick={(s) => void pickSticker(s)}
+          onEmoji={insertEmoji}
+          noStickers={!canMedia}
+          onClose={() => setStickersOpen(false)}
+        />
+      )}
       {bar}
       {/* floats over the chat (a portal, the composer clips its content): a bar that pushed the field down made a phone drop the selection it was shown for */}
       {hasSelection && !recorder.state && barPos &&
@@ -1038,7 +1066,10 @@ export default function Composer({
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}
           onKeyDown={onKeyDown}
-          onSelect={syncSelection}
+          onSelect={(e) => {
+            caret.current = e.currentTarget.selectionStart;
+            syncSelection();
+          }}
           onKeyUp={syncSelection}
           onMouseUp={() => setTimeout(syncSelection, 0)}
           onTouchEnd={() => setTimeout(syncSelection, 50)}
@@ -1063,7 +1094,7 @@ export default function Composer({
               {charsLeft < 0 ? t.composer.partsCount(splitLongText(text, MAX_MESSAGE_LENGTH).length) : charsLeft}
             </span>
           ))}
-        {!editing && canMedia && !recorder.state && !sendingRec && (
+        {!editing && !recorder.state && !sendingRec && (
           <button
             className={`icon-btn sticker-toggle${stickersOpen ? ' accent' : ''}`}
             aria-label={t.stickers.button}

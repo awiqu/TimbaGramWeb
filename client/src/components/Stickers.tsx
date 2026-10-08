@@ -1,9 +1,10 @@
 import type { MessageDTO, StickerDTO, StickerPackDTO } from '@timba/shared';
 import { MAX_STICKER_PACKS, MAX_STICKERS_PER_PACK, STICKER_PACK_TITLE_MAX } from '@timba/shared';
-import { ChevronLeft, ChevronRight, Clock, ImagePlus, Link2, Pencil, Plus, RefreshCw, Settings2, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, ImagePlus, Link2, Pencil, Plus, RefreshCw, Settings2, Smile, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { del, fileUrl, get, patch, post, uploadFile } from '../lib/api';
 import { copyText } from '../lib/clipboard';
+import { EMOJI_GROUPS, recentEmoji, rememberEmoji } from '../lib/emoji';
 import { fullName } from '../lib/format';
 import { goHome } from '../lib/socket';
 import { pickFile } from '../lib/pick';
@@ -50,11 +51,87 @@ export async function sendSticker(chatId: number, sticker: StickerDTO, opts: { r
 
 // ---------- the panel above the composer ----------
 
-type Tab = 'recent' | 'builtin' | number;
+type Tab = 'emoji' | 'recent' | 'builtin' | number;
 
-export function StickerPanel({ onPick, onClose }: { onPick: (s: StickerDTO) => void; onClose: () => void }) {
+/** the panel opens where it was left last time: emoji or stickers */
+const PANEL_TAB_KEY = 'stickerPanelTab';
+function lastPanelTab(): 'emoji' | 'stickers' {
+  try {
+    return localStorage.getItem(PANEL_TAB_KEY) === 'emoji' ? 'emoji' : 'stickers';
+  } catch {
+    return 'stickers';
+  }
+}
+
+/** Emoji by category, the recent ones first; a tap puts one into the text. */
+function EmojiGrid({ onEmoji }: { onEmoji: (e: string) => void }) {
+  // taken when the panel opens: the recent row does not jump under the finger
+  const [recent] = useState(recentEmoji);
+  const box = useRef<HTMLDivElement>(null);
+  const groups = recent.length ? [{ id: 'recent', icon: '🕘', list: recent }, ...EMOJI_GROUPS] : EMOJI_GROUPS;
+  return (
+    <>
+      <div className="emoji-cats">
+        {groups.map((g) => (
+          <button
+            key={g.id}
+            title={t.stickers.emojiGroups[g.id as keyof typeof t.stickers.emojiGroups]}
+            onClick={() => box.current?.querySelector(`[data-group="${g.id}"]`)?.scrollIntoView({ block: 'start' })}
+          >
+            {g.icon}
+          </button>
+        ))}
+      </div>
+      <div className="emoji-grid" ref={box}>
+        {groups.map((g) => (
+          <div key={g.id} className="emoji-group" data-group={g.id}>
+            <div className="sticker-panel-title">{t.stickers.emojiGroups[g.id as keyof typeof t.stickers.emojiGroups]}</div>
+            <div className="emoji-cells">
+              {g.list.map((e) => (
+                <button
+                  key={e}
+                  onMouseDown={(ev) => ev.preventDefault()}
+                  onClick={() => {
+                    onEmoji(e);
+                    rememberEmoji(e);
+                  }}
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function StickerPanel({
+  onPick,
+  onEmoji,
+  noStickers,
+  onClose,
+}: {
+  onPick: (s: StickerDTO) => void;
+  /** where emoji go: the composer's text; without it the panel has stickers only */
+  onEmoji?: (e: string) => void;
+  /** media is not allowed in the chat: emoji only */
+  noStickers?: boolean;
+  onClose: () => void;
+}) {
   const { packs, recent } = useStickers();
-  const [tab, setTab] = useState<Tab>(() => (useStickers.getState().recent.length ? 'recent' : 'builtin'));
+  const [tab, setTabState] = useState<Tab>(() =>
+    onEmoji && (noStickers || lastPanelTab() === 'emoji') ? 'emoji' : useStickers.getState().recent.length ? 'recent' : 'builtin',
+  );
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    try {
+      localStorage.setItem(PANEL_TAB_KEY, next === 'emoji' ? 'emoji' : 'stickers');
+    } catch {
+      /* private mode */
+    }
+  };
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -82,11 +159,18 @@ export function StickerPanel({ onPick, onClose }: { onPick: (s: StickerDTO) => v
   return (
     <div className="sticker-panel" ref={ref}>
       <div className="sticker-tabs">
-        {recent.length > 0 && (
+        {onEmoji && (
+          <button className={`sticker-tab${tab === 'emoji' ? ' on' : ''}`} title={t.stickers.emojiTab} onClick={() => setTab('emoji')}>
+            <Smile size={22} />
+          </button>
+        )}
+        {!noStickers && recent.length > 0 && (
           <button className={`sticker-tab${tab === 'recent' ? ' on' : ''}`} title={t.stickers.recent} onClick={() => setTab('recent')}>
             <Clock size={20} />
           </button>
         )}
+        {!noStickers && (
+          <>
         <button className={`sticker-tab${tab === 'builtin' ? ' on' : ''}`} title={t.stickers.builtinTitle} onClick={() => setTab('builtin')}>
           <StickerArt name="happy" size={30} />
         </button>
@@ -106,7 +190,13 @@ export function StickerPanel({ onPick, onClose }: { onPick: (s: StickerDTO) => v
         >
           <Settings2 size={20} />
         </button>
+          </>
+        )}
       </div>
+      {tab === 'emoji' && onEmoji ? (
+        <EmojiGrid onEmoji={onEmoji} />
+      ) : (
+        <>
       <div className="sticker-panel-title">
         {tab === 'recent' ? t.stickers.recent : tab === 'builtin' ? t.stickers.builtinTitle : (pack?.title ?? '')}
       </div>
@@ -123,6 +213,8 @@ export function StickerPanel({ onPick, onClose }: { onPick: (s: StickerDTO) => v
           <div className="sticker-empty muted-text">{t.stickers.empty}</div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }
