@@ -307,6 +307,13 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
     atts.set(a.message_id, list);
   }
 
+  // authors who blocked the viewer: their photo and last seen stay hidden, as in the profile
+  const blockers = new Set<number>(
+    viewerId !== undefined
+      ? (db.prepare('SELECT user_id FROM user_blocks WHERE blocked_id = ?').all(viewerId) as { user_id: number }[]).map((b) => b.user_id)
+      : [],
+  );
+
   const replyIds = [...new Set(rows.map((r) => r.reply_to_id).filter((x): x is number => !!x))];
   const replies = new Map<number, MessageRow>();
   if (replyIds.length) {
@@ -478,7 +485,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       id: r.id,
       chatId: r.chat_id,
       senderId: showSender ? r.sender_id : null,
-      sender: sender ? userDTO(sender) : null,
+      sender: sender ? userDTO(sender, { self: sender.id === viewerId, blocked: blockers.has(sender.id) }) : null,
       kind: r.kind,
       text: r.text,
       replyTo,

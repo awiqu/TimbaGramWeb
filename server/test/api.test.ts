@@ -865,6 +865,18 @@ describe('pinned chats, archive, folders', () => {
 });
 
 describe('blocking and privacy', () => {
+  it('hides the last seen of a blocker in the messages of a shared group', async () => {
+    const a = await register('blockgrp_a');
+    const b = await register('blockgrp_b');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'Общая', memberIds: [b.id] })).body;
+    await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'привет всем' });
+    const senderSeenByB = async () =>
+      ((await b.req('GET', `/api/chats/${g.id}/messages`)).body as { text: string; sender: { lastSeenApprox: string | null } }[]).find((m) => m.text === 'привет всем')!.sender;
+    expect((await senderSeenByB()).lastSeenApprox).toBeNull();
+    await a.req('POST', `/api/users/${b.id}/block`);
+    expect(await senderSeenByB()).toMatchObject({ lastSeenAt: null, online: false, lastSeenApprox: 'long' });
+  });
+
   it('keeps the block after the blocker deleted the chat for themselves', async () => {
     const a = await register('blockdel_a');
     const b = await register('blockdel_b');
