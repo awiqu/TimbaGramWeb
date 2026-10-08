@@ -974,6 +974,13 @@ a.btn.primary {
 .pinned-lines i.on {
   background: var(--accent);
 }
+.pinned-thumb {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+}
 .pinned-body {
   flex: 1;
   min-width: 0;

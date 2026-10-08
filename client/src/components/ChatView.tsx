@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { del, get, post } from '../lib/api';
+import { del, fileUrl, get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview, timeHM } from '../lib/format';
 import { startCall } from '../lib/call';
@@ -614,6 +614,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   const pins = inThread ? [] : chat.pinned;
   const pin = pins[Math.min(pinIndex, pins.length - 1)];
+  // a pinned photo or video shows a small picture of itself
+  const pinThumb = pin?.attachments.find((a) => a.kind === 'photo' || (a.kind === 'video' && a.hasThumb));
 
   const rendered = useMemo(() => {
     const out: React.ReactNode[] = [];
@@ -777,6 +779,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               <i key={p.id} className={i === Math.min(pinIndex, pins.length - 1) % 4 ? 'on' : ''} />
             ))}
           </div>
+          {pinThumb && <img className="pinned-thumb" src={fileUrl(pinThumb.id, { thumb: pinThumb.hasThumb })} alt="" draggable={false} />}
           <div className="pinned-body">
             <b>{t.chat.pinnedMessage}{pins.length > 1 ? ` #${pins.length - Math.min(pinIndex, pins.length - 1)}` : ''}</b>
             <span>{messagePreview(pin)}</span>
