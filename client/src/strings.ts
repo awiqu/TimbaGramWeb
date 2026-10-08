@@ -238,6 +238,7 @@ export const t = {
     tooManyAttachments: (n: number) => `Не больше ${n} вложений`,
     fileTooLarge: (name: string, mb: number) => `«${name}» больше ${mb} МБ`,
     messageTooLong: (n: number) => `Сообщение длиннее ${n} символов`,
+    retryUpload: 'Загрузить ещё раз',
     partsCount: (n: number) => `×${n}`,
     willSplit: (n: number) => `Текст длинный: уйдёт ${n} ${pl(n, 'сообщением', 'сообщениями', 'сообщениями')}`,
     slowMode: (sec: number) => `Медленный режим: следующее сообщение через ${sec} с`,

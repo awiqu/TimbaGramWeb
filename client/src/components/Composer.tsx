@@ -24,6 +24,7 @@ import {
   Send,
   LayoutGrid,
   Rows3,
+  RotateCw,
   Smile,
   Strikethrough,
   X,
@@ -420,6 +421,13 @@ export default function Composer({
     };
     setAtts((list) => list.map((x) => (x.key === a.key ? next : x)));
     void startUpload(next);
+  }
+
+  /** A file that failed to go up (the network dropped) goes up again. */
+  function retryAtt(a: Attachment) {
+    const fresh: Attachment = { ...a, key: `${Date.now()}-${Math.random()}`, progress: 0, result: null, error: null, upload: null };
+    setAtts((list) => list.map((x) => (x.key === a.key ? fresh : x)));
+    void startUpload(fresh);
   }
 
   function removeAtt(a: Attachment) {
@@ -885,6 +893,11 @@ export default function Composer({
                     {a.upload ? `${mb(a.progress * a.file.size)} / ${mb(a.file.size)} ${t.composer.mb}` : t.composer.preparing}
                   </small>
                 </div>
+              )}
+              {a.error && (
+                <button className="att-retry" onClick={() => retryAtt(a)} aria-label={t.composer.retryUpload} title={t.composer.retryUpload}>
+                  <RotateCw size={20} />
+                </button>
               )}
               {a.result && (
                 <span className="att-done">

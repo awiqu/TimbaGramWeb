@@ -1570,6 +1570,16 @@ a.btn.primary {
 .att.failed {
   outline: 2px solid var(--danger);
 }
+/* a failed upload: a tap tries again */
+.att-retry {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+}
 .att img,
 .att video {
   width: 100%;
