@@ -1532,6 +1532,16 @@ html.blooms-page #root {
   font-size: 14px;
   color: #fff8c0;
   white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+/* how much is still missing for an upgrade */
+.bl-up-btn i em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffb0a0;
 }
 .bl-up-btn:active:not(:disabled) {
   transform: translateY(2px);

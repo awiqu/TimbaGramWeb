@@ -1065,9 +1065,12 @@ function UpgradePanel({ sim, t, onClose, onAim, refresh }: { sim: Sim; t: Tower;
                     <img src={towerIcon(def.id, t.up.map((v, i) => (i === p ? v + 1 : v)), 40)} alt="" draggable={false} />
                     <span>
                       <b>{next.name}</b>
-                      <small>{next.desc}</small>
+                      <small>{st.state === 'locked' ? 'Закрыто: улучшать можно две ветки, и только одну выше 2-го уровня' : next.desc}</small>
                     </span>
-                    <i>{st.state === 'locked' ? '🔒' : sim.mode.sandbox ? '✓' : `$${fmt(st.cost)}`}</i>
+                    <i>
+                      {st.state === 'locked' ? '🔒' : sim.mode.sandbox ? '✓' : `$${fmt(st.cost)}`}
+                      {st.state === 'cash' && !sim.mode.sandbox && <em>ещё ${fmt(Math.ceil(st.cost - sim.cash))}</em>}
+                    </i>
                   </button>
                 ) : (
                   <div className="bl-up-max">МАКС</div>
