@@ -278,10 +278,10 @@ export function paintMap(ctx: CanvasRenderingContext2D, m: MapDef, theme: Theme,
       }
     }
   }
-  // where a track ends inside the map there is a hole the bloons escape into
+  // where a track ends inside the map there is a hole the bloons escape into (and on drawn maps one they come out of)
   for (const t of tracks) {
-    const [ex, ey] = t.points[t.points.length - 1]!;
-    if (ex > 10 && ex < WORLD_W - 10 && ey > 10 && ey < WORLD_H - 10) {
+    for (const [ex, ey] of [t.points[t.points.length - 1]!, t.points[0]!]) {
+      if (!(ex > 10 && ex < WORLD_W - 10 && ey > 10 && ey < WORLD_H - 10)) continue;
       const hg = ctx.createRadialGradient(ex, ey, 2, ex, ey, width * 0.8);
       hg.addColorStop(0, '#000000');
       hg.addColorStop(1, 'rgba(0,0,0,0.2)');

@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { setMusic, setSound } from '../audio';
 import { BLOONS, BLOON_ORDER, RED_SPEED, rbe } from '../core/bloons';
 import { HEROES, heroXpFor } from '../core/heroes';
-import { MAPS, TIER_NAMES } from '../core/maps';
+import { MAPS, TIER_NAMES, allMaps, mapById } from '../core/maps';
 import { BRANCHES, PERKS } from '../core/knowledge';
 import { BOSS_MODE, DIFFICULTIES, MODES, SANDBOX, dailyMode, today } from '../core/modes';
 import { TOWERS } from '../core/towers';
 import type { MapDef } from '../core/types';
 import { ACHIEVEMENTS, POWERS, playerLevel, xpForLevel } from '../meta';
-import { changeSettings, fresh, linkProgress, liveSave, mm, perkPoints, powerCount, progressCode, update, useProfile } from '../profile';
+import { changeSettings, fresh, linkProgress, liveMaps, liveSave, mm, perkPoints, powerCount, progressCode, update, useProfile } from '../profile';
 import { bloonIcon } from '../render/bloonArt';
 import { mapPreview } from '../render/mapArt';
 import { towerIcon } from '../render/towerArt';
@@ -25,6 +25,7 @@ export type Screen =
   | { k: 'settings' }
   | { k: 'knowledge' }
   | { k: 'bloons' }
+  | { k: 'editor'; id?: string }
   | { k: 'game'; map: string; mode: string; resume: boolean };
 
 type Go = (s: Screen) => void;
@@ -64,7 +65,7 @@ export function Home({ go }: { go: Go }) {
   const [daily, setDaily] = useState(false);
   const last = useMemo(() => {
     let best: { map: string; mode: string; round: number; at: number } | null = null;
-    for (const m of MAPS) {
+    for (const m of allMaps()) {
       const s = liveSave(p, m.id);
       if (s && (!best || s.savedAt > best.at)) best = { map: m.id, mode: s.mode, round: s.round, at: s.savedAt };
     }
@@ -99,7 +100,7 @@ export function Home({ go }: { go: Go }) {
         </Btn>
         {last && (
           <Btn kind="yellow" onClick={() => go({ k: 'game', map: last.map, mode: last.mode, resume: true })}>
-            Продолжить: {MAPS.find((m) => m.id === last.map)?.name}, раунд {last.round}
+            Продолжить: {mapById(last.map).name}, раунд {last.round}
           </Btn>
         )}
         <Btn kind="purple" onClick={() => setDaily(true)}>
@@ -282,36 +283,62 @@ export function Knowledge({ go }: { go: Go }) {
 }
 
 const previews = new Map<string, string>();
+/** previews of drawn maps change with them: the key is the drawing itself */
 function preview(m: MapDef): string {
-  let u = previews.get(m.id);
+  const key = MAPS.includes(m) ? m.id : `${m.id}:${m.theme}:${JSON.stringify([m.paths, m.water, m.blockers]).length}:${m.paths[0]?.[1]?.join()}`;
+  let u = previews.get(key);
   if (!u) {
     u = mapPreview(m, 250, 160, Math.min(2, window.devicePixelRatio || 1)).toDataURL('image/jpeg', 0.85);
-    previews.set(m.id, u);
+    previews.set(key, u);
   }
   return u;
 }
 
+const isCustom = (id: string) => !MAPS.some((m) => m.id === id);
+
 export function MapSelect({ go }: { go: Go }) {
   const p = useProfile();
   const [tier, setTier] = useLocal<string>('mapTier', 'all');
-  const list = MAPS.filter((m) => tier === 'all' || m.tier === tier);
+  const mine = liveMaps(p).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const list = tier === 'mine' ? mine : MAPS.filter((m) => tier === 'all' || m.tier === tier);
   return (
     <div className="bl-screen">
       <TopBar title="Выберите карту" onBack={() => go({ k: 'home' })} />
       <div className="bl-tabs">
-        {(['all', 'beginner', 'intermediate', 'advanced', 'expert'] as const).map((t) => (
+        {(['all', 'beginner', 'intermediate', 'advanced', 'expert', 'mine'] as const).map((t) => (
           <button key={t} className={tier === t ? 'on' : ''} onClick={() => setTier(t)}>
-            {t === 'all' ? 'Все' : TIER_NAMES[t]}
+            {t === 'all' ? 'Все' : t === 'mine' ? `✏️ Мои${mine.length ? ` (${mine.length})` : ''}` : TIER_NAMES[t]}
           </button>
         ))}
       </div>
       <div className="bl-maps">
+        {tier === 'mine' && (
+          <button className="bl-map-card bl-map-new" onClick={() => go({ k: 'editor' })}>
+            <span>＋</span>
+            <b>Создать карту</b>
+            <small>Нарисуйте дорогу пальцем, добавьте озёра, деревья и камни</small>
+          </button>
+        )}
         {list.map((m) => {
           const save = liveSave(p, m.id);
+          const own = tier === 'mine';
           return (
             <button key={m.id} className="bl-map-card" onClick={() => go({ k: 'modes', map: m.id })}>
               <img src={preview(m)} alt="" draggable={false} />
-              <span className={`bl-map-tier ${m.tier}`}>{TIER_NAMES[m.tier]}</span>
+              {own ? (
+                <span
+                  className="bl-map-tier bl-map-edit"
+                  role="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    go({ k: 'editor', id: m.id });
+                  }}
+                >
+                  ✏️ Изменить
+                </span>
+              ) : (
+                <span className={`bl-map-tier ${m.tier}`}>{TIER_NAMES[m.tier]}</span>
+              )}
               {save && <span className="bl-map-save">▶ раунд {save.round}</span>}
               <b>{m.name}</b>
               <MedalRow map={m.id} />
@@ -325,7 +352,7 @@ export function MapSelect({ go }: { go: Go }) {
 
 export function ModeSelect({ map, go }: { map: string; go: Go }) {
   const p = useProfile();
-  const m = MAPS.find((x) => x.id === map)!;
+  const m = mapById(map);
   const save = liveSave(p, map);
   const [confirm, setConfirm] = useState<string | null>(null);
   const hero = HEROES.find((h) => h.id === p.hero) ?? HEROES[0]!;
@@ -345,6 +372,11 @@ export function ModeSelect({ map, go }: { map: string; go: Go }) {
           {save && (
             <Btn kind="yellow" big onClick={() => go({ k: 'game', map, mode: save.mode, resume: true })}>
               ▶ Продолжить: раунд {save.round}
+            </Btn>
+          )}
+          {isCustom(map) && (
+            <Btn kind="grey" onClick={() => go({ k: 'editor', id: map })}>
+              ✏️ Изменить карту
             </Btn>
           )}
           <button className="bl-hero-pick" onClick={() => go({ k: 'heroes' })}>
@@ -554,7 +586,8 @@ const STAT_NAMES: [string, string][] = [
 
 export function Stats({ go }: { go: Go }) {
   const p = useProfile();
-  const medals = Object.keys(p.medals).length;
+  // drawn maps win medals too, but the count is of the real maps
+  const medals = Object.keys(p.medals).filter((k) => !isCustom(k.split(':')[0]!)).length;
   return (
     <div className="bl-screen">
       <TopBar title="Статистика" onBack={() => go({ k: 'home' })} />

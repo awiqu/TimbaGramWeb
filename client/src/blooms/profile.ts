@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
+import { setCustomMaps } from './core/maps';
 import type { SavedGame } from './core/sim';
+import type { MapDef } from './core/types';
 import { ACHIEVEMENTS, type AchDef, playerLevel } from './meta';
 
 /**
@@ -19,6 +21,7 @@ export interface Settings {
 }
 
 export type SaveSlot = SavedGame | { deleted: true; savedAt: number };
+export type MapSlot = { def: MapDef; savedAt: number } | { deleted: true; savedAt: number };
 
 export interface Profile {
   v: 1;
@@ -44,6 +47,8 @@ export interface Profile {
   /** the last day the game was opened and how many days in a row */
   visit: string;
   streak: number;
+  /** maps drawn in the editor */
+  customMaps: Record<string, MapSlot>;
 }
 
 const KEY = 'blooms:profile';
@@ -69,6 +74,7 @@ export const fresh = (): Profile => ({
   daily: {},
   visit: '',
   streak: 0,
+  customMaps: {},
 });
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -110,8 +116,48 @@ export function sanitize(raw: unknown): Profile {
     daily: rec(r.daily),
     visit: typeof r.visit === 'string' ? r.visit : '',
     streak: num(r.streak),
+    customMaps: cleanMaps(r.customMaps),
   };
 }
+
+const isPt = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+/** a drawn map from storage: anything malformed is dropped rather than crashing the game */
+function cleanMaps(raw: unknown): Record<string, MapSlot> {
+  const out: Record<string, MapSlot> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object' || typeof (v as MapSlot).savedAt !== 'number') continue;
+    const slot = v as MapSlot;
+    if ('deleted' in slot) {
+      out[id] = { deleted: true, savedAt: slot.savedAt };
+      continue;
+    }
+    const d = slot.def;
+    if (!d || typeof d.name !== 'string' || !Array.isArray(d.paths) || !d.paths.length) continue;
+    if (!d.paths.every((p) => Array.isArray(p) && p.length >= 2 && p.every(isPt))) continue;
+    out[id] = {
+      savedAt: slot.savedAt,
+      def: {
+        id,
+        name: d.name.slice(0, 40),
+        tier: 'intermediate',
+        theme: d.theme in THEME_IDS ? d.theme : 'meadow',
+        paths: d.paths,
+        water: Array.isArray(d.water) ? d.water.filter((w) => Array.isArray(w) && w.length >= 3 && w.every(isPt)) : [],
+        blockers: Array.isArray(d.blockers) ? d.blockers.filter((b) => b && typeof b.x === 'number' && typeof b.y === 'number' && typeof b.r === 'number') : [],
+      },
+    };
+  }
+  return out;
+}
+const THEME_IDS = { meadow: 1, autumn: 1, snow: 1, desert: 1, lava: 1, beach: 1, night: 1, candy: 1 } as const;
+
+/** the drawn maps the game can play */
+export const liveMaps = (p: Profile): MapDef[] =>
+  Object.values(p.customMaps)
+    .filter((s): s is { def: MapDef; savedAt: number } => !('deleted' in s))
+    .map((s) => s.def);
 
 const maxRec = (a: Record<string, number>, b: Record<string, number>) => {
   const out = { ...a };
@@ -144,8 +190,15 @@ export function merge(a: Profile, b: Profile): Profile {
     daily: maxRec(a.daily, b.daily),
     visit: a.visit > b.visit ? a.visit : b.visit,
     streak: a.visit > b.visit ? a.streak : a.visit < b.visit ? b.streak : Math.max(a.streak, b.streak),
+    customMaps: newerSlots(a.customMaps, b.customMaps),
   };
 }
+
+const newerSlots = <T extends { savedAt: number }>(a: Record<string, T>, b: Record<string, T>): Record<string, T> => {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) if (!out[k] || v.savedAt > out[k]!.savedAt) out[k] = v;
+  return out;
+};
 
 function loadLocal(): Profile {
   try {
@@ -191,6 +244,7 @@ async function push(keepalive = false) {
 export function initProfile(server: unknown) {
   const local = loadLocal();
   profile = server ? merge(local, sanitize(server)) : local;
+  setCustomMaps(liveMaps(profile));
   saveLocal(profile);
   dirty = true;
   void push();
@@ -223,6 +277,7 @@ export async function linkProgress(code: string): Promise<string | null> {
     if (!r.ok || !d.ok) return d.message ?? 'Не получилось';
     const merged = merge(profile, sanitize(d.save));
     profile = merged;
+    setCustomMaps(liveMaps(profile));
     saveLocal(profile);
     dirty = true;
     void push();
@@ -238,6 +293,7 @@ export function update(fn: (p: Profile) => void) {
   const next = structuredClone(profile);
   fn(next);
   profile = next;
+  setCustomMaps(liveMaps(profile));
   saveLocal(profile);
   dirty = true;
   clearTimeout(pushTimer);

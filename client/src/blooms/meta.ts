@@ -59,7 +59,8 @@ export interface AchDef {
   done: (p: AchProgress) => boolean;
 }
 
-const medalCount = (p: AchProgress) => Object.keys(p.medals).length;
+/** medals of drawn maps do not count: a short track drawn for the purpose would give them away */
+const medalCount = (p: AchProgress) => Object.keys(p.medals).filter((k) => MAPS.some((m) => k.startsWith(`${m.id}:`))).length;
 const wonDiff = (p: AchProgress, d: Difficulty) => MODES.some((m) => m.difficulty === d && Object.keys(p.medals).some((k) => k.endsWith(`:${m.id}`)));
 const st = (p: AchProgress, k: string) => p.stats[k] ?? 0;
 
@@ -100,6 +101,7 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: 'daily7', name: 'Неделя побед', desc: 'Пройти 7 вызовов дня', icon: '🗓️', reward: 200, done: (p) => st(p, 'dailies') >= 7 },
   { id: 'knowledge', name: 'Учёная обезьяна', desc: 'Изучить 10 знаний', icon: '🧠', reward: 100, done: (p) => st(p, 'perks') >= 10 },
   { id: 'paragon', name: 'Парагон', desc: 'Создать парагона', icon: '✦', reward: 300, done: (p) => st(p, 'paragons') >= 1 },
+  { id: 'creator', name: 'Архитектор', desc: 'Нарисовать свою карту', icon: '✏️', reward: 30, done: (p) => st(p, 'maps') >= 1 },
   { id: 'boss', name: 'Цареубийца', desc: 'Победить Блунариуса', icon: '👑', reward: 200, done: (p) => st(p, 'bosses') >= 1 },
 ];
 

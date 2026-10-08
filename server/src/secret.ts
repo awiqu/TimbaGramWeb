@@ -10,8 +10,8 @@ import { db, now } from './db.js';
  * The table lives outside the numbered migrations, like the game saves.
  */
 export const BLOOMS_COOKIE = 'tg_blooms';
-/** one saved profile, JSON */
-export const BLOOMS_SAVE_MAX_BYTES = 256 * 1024;
+/** one saved profile, JSON (saved games on every map and the drawn maps) */
+export const BLOOMS_SAVE_MAX_BYTES = 768 * 1024;
 
 export function initSecretPages() {
   db.exec(`

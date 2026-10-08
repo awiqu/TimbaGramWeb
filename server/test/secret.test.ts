@@ -114,7 +114,7 @@ describe('/secret/blooms', () => {
   it('refuses a save that is too big', async () => {
     const right = await app.inject({ method: 'POST', url: '/api/secret/blooms/unlock', remoteAddress: `10.9.0.${++ipSeq}`, payload: { password: '5638' } });
     const cookie = cookieOf(right);
-    const save = { junk: 'x'.repeat(300 * 1024) };
+    const save = { junk: 'x'.repeat(800 * 1024) };
     const put = await app.inject({ method: 'PUT', url: '/api/secret/blooms/save', headers: { cookie }, payload: { save } });
     expect(put.statusCode).toBe(400);
   });

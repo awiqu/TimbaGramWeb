@@ -492,7 +492,18 @@ export const MAPS: MapDef[] = [
   },
 ];
 
-export const mapById = (id: string) => MAPS.find((m) => m.id === id) ?? MAPS[0]!;
+/** maps the player drew in the editor */
+const custom = new Map<string, MapDef>();
+
+export function setCustomMaps(list: MapDef[]) {
+  custom.clear();
+  for (const m of list) custom.set(m.id, m);
+}
+
+export const customMaps = (): MapDef[] => [...custom.values()];
+export const allMaps = (): MapDef[] => [...MAPS, ...custom.values()];
+
+export const mapById = (id: string): MapDef => custom.get(id) ?? MAPS.find((m) => m.id === id) ?? MAPS[0]!;
 
 export const TIER_NAMES: Record<MapDef['tier'], string> = {
   beginner: 'Новичок',

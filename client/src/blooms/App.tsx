@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { setMusic, setSound, unlockAudio } from './audio';
 import { today } from './core/modes';
 import { checkAchievements, dailyVisit, initProfile, useProfile } from './profile';
 import { Toasts, toast } from './ui/common';
+import { Editor } from './ui/Editor';
 import { GameScreen } from './ui/Game';
 import { Achievements, Bloonopedia, Heroes, Home, Knowledge, MapSelect, ModeSelect, type Screen, SettingsScreen, Shop, Stats } from './ui/Menus';
 
@@ -16,6 +17,8 @@ export default function App({ save }: { save: unknown }) {
   }
   const p = useProfile();
   const [screen, setScreen] = useState<Screen>({ k: 'home' });
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
 
   useEffect(() => {
     setSound(p.settings.sound);
@@ -36,7 +39,11 @@ export default function App({ save }: { save: unknown }) {
   useEffect(() => {
     if (screen.k === 'home') return;
     history.pushState({ blooms: screen.k }, '');
-    const back = () => setScreen((s) => (s.k === 'game' ? s : { k: 'home' }));
+    // a game or a drawing is not thrown away by a stray swipe from the edge (easy to make while drawing)
+    const back = () => {
+      if (screenRef.current.k === 'game' || screenRef.current.k === 'editor') history.pushState({ blooms: screenRef.current.k }, '');
+      else setScreen({ k: 'home' });
+    };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, [screen.k]);
@@ -53,6 +60,7 @@ export default function App({ save }: { save: unknown }) {
       {screen.k === 'settings' && <SettingsScreen go={setScreen} />}
       {screen.k === 'knowledge' && <Knowledge go={setScreen} />}
       {screen.k === 'bloons' && <Bloonopedia go={setScreen} />}
+      {screen.k === 'editor' && <Editor key={screen.id ?? 'new'} id={screen.id} go={setScreen} />}
       {screen.k === 'game' && (
         <GameScreen key={`${screen.map}:${screen.mode}:${screen.resume}`} map={screen.map} mode={screen.mode} resume={screen.resume} onExit={() => setScreen(screen.mode.startsWith('daily:') || screen.mode === 'sandbox' ? { k: 'home' } : { k: 'maps' })} />
       )}

@@ -2084,3 +2084,194 @@ html.blooms-page #root {
   background: linear-gradient(90deg, #b07aff, #ff5fa8);
   transition: width 0.2s;
 }
+
+/* ---------------------------------------------------------------- map editor */
+
+.bl-map-new {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 210px;
+  border-style: dashed;
+  background: rgba(0, 0, 0, 0.18);
+}
+.bl-map-new > span {
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 900;
+}
+.bl-map-new small {
+  font-size: 14px;
+  opacity: 0.85;
+  padding: 0 10px;
+}
+.bl-map-edit {
+  background: #fff;
+  color: #1f5fae;
+  padding: 6px 12px;
+}
+.bl-editor {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: linear-gradient(180deg, #2f8cf0 0%, #1f5fae 100%);
+  overflow: hidden;
+}
+.bl-ed-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.bl-ed-name {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.2);
+  color: #fff;
+  font: 800 19px var(--bl-font);
+  outline: none;
+}
+.bl-ed-name:focus {
+  background: rgba(0, 0, 0, 0.32);
+}
+.bl-ed-actions {
+  display: flex;
+  gap: 8px;
+}
+.bl-ed-actions .bl-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 17px;
+}
+.bl-ed-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 10px;
+  padding: 0 12px 10px;
+}
+.bl-ed-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  flex: none;
+  width: 92px;
+}
+.bl-ed-tools button {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 4px;
+  border-radius: 16px;
+  border: 3px solid transparent;
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 13px;
+  font-weight: 800;
+}
+.bl-ed-tools button i {
+  font-style: normal;
+  font-size: 26px;
+  line-height: 1.1;
+}
+.bl-ed-tools button.on {
+  background: #fff;
+  color: #1f5fae;
+  border-color: #ffc21e;
+}
+.bl-ed-tools button:disabled {
+  opacity: 0.4;
+}
+.bl-ed-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.bl-ed-canvas {
+  display: block;
+  width: min(100%, calc((100dvh - 190px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 1.5625));
+  aspect-ratio: 1000 / 640;
+  border-radius: 14px;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+.bl-ed-themes {
+  display: flex;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bl-ed-themes button {
+  flex: none;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  border: 3px solid rgba(255, 255, 255, 0.4);
+  font-size: 14px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+.bl-ed-themes button.on {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px #ffc21e;
+}
+.bl-ed-hint {
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+  opacity: 0.95;
+}
+.bl-ed-hint small {
+  font-size: 13px;
+  opacity: 0.85;
+}
+@media (orientation: portrait) {
+  .bl-ed-main {
+    flex-direction: column;
+  }
+  .bl-ed-tools {
+    flex-direction: row;
+    width: auto;
+    overflow-x: auto;
+    overflow-y: visible;
+  }
+  .bl-ed-tools button {
+    width: 84px;
+  }
+  .bl-ed-canvas {
+    width: 100%;
+  }
+}
+@media (max-width: 700px) {
+  .bl-ed-actions .bl-btn {
+    padding: 0 10px;
+    font-size: 15px;
+  }
+  .bl-ed-top {
+    flex-wrap: wrap;
+  }
+}
+.bl-ed-short {
+  color: #ffd84d;
+  font-weight: 900;
+}
