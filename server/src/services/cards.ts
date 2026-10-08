@@ -3,7 +3,7 @@ import { transfer } from '../bank/bank.js';
 import { botHooks } from '../bots/hooks.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { type ChatRow, assertSlowMode, getMember, membership, requireView, rightsOf } from '../permissions.js';
+import { type ChatRow, assertSlowMode, getMember, isChannel, membership, requireView, rightsOf } from '../permissions.js';
 import { toChat } from '../realtime.js';
 import { type MessageRow, type UserRow, getUserRow, messageDTO } from '../serialize.js';
 import { txt } from '../strings.js';
@@ -18,6 +18,8 @@ type CardKind = 'transfer' | 'fund' | 'checklist';
 
 function requireWriter(chatId: number, user: UserRow): ChatRow {
   const chat = requireView(chatId, user);
+  // posts are anonymous and subscribers hidden: a card would show who sent ТК or ticked an item
+  if (isChannel(chat)) throw badRequest(txt.errors.cardsNotInChannels);
   const me = membership(chat, user);
   if (!me.canSend) throw forbidden(me.mutedUntil ? txt.errors.cannotWriteMuted : txt.errors.cannotWrite);
   assertNotBlocked(chat, user);

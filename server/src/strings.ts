@@ -573,6 +573,7 @@ export const txt = {
     chatNotFound: 'Чат не найден',
     noAccess: 'Нет доступа к этому чату',
     groupsOnly: 'Доступно только в группах',
+    cardsNotInChannels: 'В каналах нельзя отправлять ТК и чек-листы',
     privateOnly: 'Доступно только в личных чатах',
     notAGroup: 'Это не группа',
     publicLinkRequired: 'Для публичной группы нужна ссылка (@имя)',

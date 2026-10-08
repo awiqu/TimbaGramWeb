@@ -1800,6 +1800,14 @@ describe('cards, reminders, transcripts', () => {
     expect((await x.req('GET', '/api/bank')).body.balance).toBe(before);
   });
 
+  it('refuses ТК and checklists in channels, where they would unmask people', async () => {
+    const owner = await register('chan_card_a');
+    const sub = await register('chan_card_b');
+    const ch = (await owner.req('POST', '/api/chats/channel', { title: 'Карточки', memberIds: [sub.id] })).body;
+    expect((await owner.req('POST', `/api/chats/${ch.id}/checklists`, { title: 'Список', items: ['a'] })).status).toBe(400);
+    expect((await owner.req('POST', `/api/chats/${ch.id}/send-coins`, { toUserId: sub.id, amount: 1 })).status).toBe(400);
+  });
+
   it('keeps a shared checklist', async () => {
     const a = await register('list_a');
     const b = await register('list_b');
