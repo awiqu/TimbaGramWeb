@@ -1689,6 +1689,22 @@ describe('Telegram-like extras', () => {
     expect(left[0].sendAt).toBeGreaterThan(Date.now() + 30_000);
   });
 
+  it('drops the scheduled messages of an account banned by the admin', async () => {
+    const { db } = await import('../src/db.js');
+    const { sendDueScheduled } = await import('../src/services/scheduled.js');
+    const admin = await sharedAdmin();
+    const a = await register('sched_ban_a');
+    const b = await register('sched_ban_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const s = (await a.req('POST', `/api/chats/${chat.id}/scheduled`, { text: 'спам', sendAt: Date.now() + 3600_000 })).body;
+    expect((await admin.req('POST', `/api/admin/users/${a.id}/ban`, { reason: 'спам' })).status).toBe(200);
+    db.prepare('UPDATE scheduled_messages SET send_at = ? WHERE id = ?').run(Date.now() - 1, s.id);
+    sendDueScheduled();
+    const texts = ((await b.req('GET', `/api/chats/${chat.id}/messages`)).body as { text: string }[]).map((m) => m.text);
+    expect(texts).not.toContain('спам');
+    expect(db.prepare('SELECT 1 FROM scheduled_messages WHERE id = ?').get(s.id)).toBeUndefined();
+  });
+
   it('moves a scheduled message to another time, only for its author', async () => {
     const a = await register('resched_a');
     const b = await register('resched_b');

@@ -132,7 +132,8 @@ export function sendDueScheduled() {
   const due = db.prepare('SELECT * FROM scheduled_messages WHERE send_at <= ? ORDER BY send_at, id LIMIT 100').all(now()) as ScheduledRow[];
   for (const r of due) {
     const user = getUserRow(r.user_id);
-    if (!user) {
+    // a banned account sends nothing, what it queued before the ban included
+    if (!user || user.is_banned) {
       db.prepare('DELETE FROM scheduled_messages WHERE id = ?').run(r.id);
       continue;
     }
