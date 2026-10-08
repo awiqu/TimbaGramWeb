@@ -657,7 +657,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           isGroup={groupView}
           isChannel={channelView}
           mine={mine}
-          read={mine && (inThread || chat.othersReadId >= m.id)}
+          // nobody else reads «Избранное»: its messages count as read
+          read={mine && (inThread || saved || chat.othersReadId >= m.id)}
           onOpenComments={channelView ? onOpenComments : undefined}
           first={groupBreak(prev, m) || newDay}
           last={groupBreak(m, next)}
@@ -677,7 +678,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       );
     });
     return out;
-  }, [items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
+  }, [items, selected, selectionMode, chat.othersReadId, saved, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
 
   return (
     <div className="chat-view" ref={viewRef} {...dropHandlers}>
