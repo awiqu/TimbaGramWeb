@@ -677,8 +677,9 @@ function unpinAllMethod(c: BotCall) {
 function chatActionMethod(c: BotCall) {
   const p = parseParams(z.object({ chat_id: ChatId, action: Str }).passthrough(), c.params);
   const chat = resolveChat(c.bot, p.chat_id);
-  // typing, upload_photo, record_voice…: all show «печатает…»
-  if (chat.type !== 'channel') toChatExcept(chat.id, c.user.id, EV.typing, { chatId: chat.id, userId: c.user.id });
+  // record_voice and record_video_note show «записывает…», the rest (typing, upload_photo…) «печатает…»
+  const action = p.action === 'record_voice' ? 'voice' : p.action === 'record_video_note' ? 'round' : 'typing';
+  if (chat.type !== 'channel') toChatExcept(chat.id, c.user.id, EV.typing, { chatId: chat.id, userId: c.user.id, action });
   return true;
 }
 

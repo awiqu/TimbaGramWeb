@@ -42,7 +42,7 @@
 | `stopPoll` | `chat_id`, `message_id` |
 | `sendChecklist` | `checklist` или `title` и `tasks`, `others_can_add_tasks` |
 | `editMessageChecklist` | `chat_id`, `message_id`, `checklist` |
-| `sendChatAction` | `action`: `typing`, `upload_photo`, `record_voice`… |
+| `sendChatAction` | `action`: `typing`, `upload_photo`, `record_voice`… (`record_voice` и `record_video_note` показывают «записывает голосовое…» и «записывает видео…», остальные — «печатает…») |
 | `setMessageReaction` | `chat_id`, `message_id`, `reaction` — массив эмодзи, `[]` убирает |
 | `forwardMessage`, `forwardMessages` | `from_chat_id`, `message_id` / `message_ids` |
 | `copyMessage`, `copyMessages` | то же |
