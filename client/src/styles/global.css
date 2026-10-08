@@ -10733,6 +10733,15 @@ button.sticker-cell:active:not(:disabled) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* a folder name of several words takes up to two lines, like in Telegram Desktop */
+.rail-label.words {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
+}
 .rail-divider {
   flex: none;
   height: 1px;
