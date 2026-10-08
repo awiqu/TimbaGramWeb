@@ -1689,6 +1689,19 @@ describe('Telegram-like extras', () => {
     expect(left[0].sendAt).toBeGreaterThan(Date.now() + 30_000);
   });
 
+  it('moves a scheduled message to another time, only for its author', async () => {
+    const a = await register('resched_a');
+    const b = await register('resched_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const s = (await a.req('POST', `/api/chats/${chat.id}/scheduled`, { text: 'позже', sendAt: Date.now() + 3600_000 })).body;
+    const later = Date.now() + 2 * 86400_000;
+    expect((await b.req('PATCH', `/api/scheduled/${s.id}`, { sendAt: later })).status).toBe(404);
+    expect((await a.req('PATCH', `/api/scheduled/${s.id}`, { sendAt: Date.now() - 1000 })).status).toBe(400);
+    const moved = await a.req('PATCH', `/api/scheduled/${s.id}`, { sendAt: later });
+    expect(moved.body).toMatchObject({ id: s.id, text: 'позже', sendAt: later });
+    expect((await a.req('GET', `/api/chats/${chat.id}/scheduled`)).body[0].sendAt).toBe(later);
+  });
+
   it('auto-deletes messages after the chat timer', async () => {
     const { db } = await import('../src/db.js');
     const { deleteExpiredMessages } = await import('../src/services/messages.js');

@@ -89,6 +89,15 @@ export function deleteScheduled(id: number, user: UserRow) {
   chatChanged(requireView(r.chat_id, user), user);
 }
 
+/** «Изменить время»: the message waits for another moment. */
+export function rescheduleScheduled(id: number, user: UserRow, sendAt: number): ScheduledMessageDTO {
+  const r = requireOwn(id, user);
+  const t = now();
+  if (sendAt < t + SCHEDULE_MIN_MS || sendAt > t + SCHEDULE_MAX_MS) throw badRequest(txt.errors.scheduleTime);
+  db.prepare('UPDATE scheduled_messages SET send_at = ? WHERE id = ?').run(sendAt, r.id);
+  return toDTO([{ ...r, send_at: sendAt }])[0]!;
+}
+
 /** `keepOnFail`: a manual "send now" that is refused (slow mode, blocked…) leaves the message waiting. */
 function deliver(r: ScheduledRow, user: UserRow, keepOnFail = false) {
   if (!keepOnFail) db.prepare('DELETE FROM scheduled_messages WHERE id = ?').run(r.id);

@@ -8,6 +8,7 @@ import {
   votePollSchema,
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { rateLimit, requireAuth } from '../auth.js';
 import { requireView } from '../permissions.js';
 import {
@@ -22,7 +23,7 @@ import {
   sendMessage,
 } from '../services/messages.js';
 import { createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
-import { deleteScheduled, listScheduled, scheduleMessage, sendScheduledNow } from '../services/scheduled.js';
+import { deleteScheduled, listScheduled, rescheduleScheduled, scheduleMessage, sendScheduledNow } from '../services/scheduled.js';
 import { badRequest } from '../errors.js';
 import { txt } from '../strings.js';
 import { listReactors, setReaction } from '../services/reactions.js';
@@ -93,6 +94,11 @@ export default async function messageRoutes(app: FastifyInstance) {
   });
 
   app.post<IdParams>('/api/scheduled/:id/send', async (req) => sendScheduledNow(intParam(req.params.id), req.auth.user));
+
+  app.patch<IdParams>('/api/scheduled/:id', async (req) => {
+    const { sendAt } = parse(z.object({ sendAt: z.number().int().positive() }), req.body);
+    return rescheduleScheduled(intParam(req.params.id), req.auth.user, sendAt);
+  });
 
   app.delete<IdParams>('/api/scheduled/:id', async (req) => {
     deleteScheduled(intParam(req.params.id), req.auth.user);

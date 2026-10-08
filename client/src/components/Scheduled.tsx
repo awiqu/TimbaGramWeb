@@ -1,7 +1,7 @@
 import type { ScheduledMessageDTO } from '@timba/shared';
-import { BellOff, Send, Trash2 } from 'lucide-react';
+import { BellOff, Clock, Send, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { del, get, post } from '../lib/api';
+import { del, get, patch, post } from '../lib/api';
 import { dayLabel, messagePreview, timeHM } from '../lib/format';
 import { addMessage, toastError } from '../store';
 import { RichText } from './MessageBubble';
@@ -28,13 +28,16 @@ export function ScheduleModal({
   onPick,
   title = t.schedule.title,
   confirmLabel = t.schedule.confirm,
+  initial,
 }: {
   onClose: () => void;
   onPick: (sendAt: number) => void;
   title?: string;
   confirmLabel?: string;
+  /** the time already chosen, when it is being changed */
+  initial?: number;
 }) {
-  const [value, setValue] = useState(() => localInput(Date.now() + 3600_000));
+  const [value, setValue] = useState(() => localInput(initial ?? Date.now() + 3600_000));
   const presets: [string, number][] = [
     [t.schedule.inHour, Date.now() + 3600_000],
     ...(at(21, 0, 0) > Date.now() + 60_000 ? [[t.schedule.tonight, at(21, 0, 0)] as [string, number]] : []),
@@ -79,9 +82,10 @@ export function ScheduleModal({
   );
 }
 
-/** Messages waiting to be sent in this chat: send now or delete. */
+/** Messages waiting to be sent in this chat: send now, move to another time or delete. */
 export function ScheduledListModal({ chatId, onClose }: { chatId: number; onClose: () => void }) {
   const [list, setList] = useState<ScheduledMessageDTO[] | null>(null);
+  const [moving, setMoving] = useState<ScheduledMessageDTO | null>(null);
   const load = () =>
     get<ScheduledMessageDTO[]>(`/api/chats/${chatId}/scheduled`)
       .then((l) => {
@@ -129,6 +133,9 @@ export function ScheduledListModal({ chatId, onClose }: { chatId: number; onClos
               >
                 <Send size={18} />
               </button>
+              <button className="icon-btn" title={t.schedule.reschedule} onClick={() => setMoving(s)}>
+                <Clock size={18} />
+              </button>
               <button
                 className="icon-btn danger"
                 title={t.common.delete}
@@ -146,6 +153,15 @@ export function ScheduledListModal({ chatId, onClose }: { chatId: number; onClos
             </div>
           ))}
         </div>
+      )}
+      {moving && (
+        <ScheduleModal
+          title={t.schedule.reschedule}
+          confirmLabel={t.schedule.save}
+          initial={moving.sendAt}
+          onClose={() => setMoving(null)}
+          onPick={(sendAt) => patch(`/api/scheduled/${moving.id}`, { sendAt }).then(load, toastError)}
+        />
       )}
     </Modal>
   );
