@@ -972,6 +972,12 @@ export function removeMessages(chatId: number, ids: number[]) {
 }
 
 export function markReadLocal(chatId: number, userId: number, lastReadId: number) {
+  // read on another device while this one holds no latest page of the chat: only the server can count what is left
+  const feed = st().messages[chatId];
+  if (userId === st().me?.id && (!feed?.loaded || feed.hasNewer) && lastReadId > (st().chats[chatId]?.lastReadId ?? 0)) {
+    void fetchChat(chatId);
+    return;
+  }
   set((s) => {
     const chat = s.chats[chatId];
     if (!chat) return {};
