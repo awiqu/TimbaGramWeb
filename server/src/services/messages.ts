@@ -1,5 +1,5 @@
 import type { MessageSearchResult, ReaderDTO } from '@timba/shared';
-import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS, queryHashtags } from '@timba/shared';
+import { EV, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS, queryHashtags, stripFormatting } from '@timba/shared';
 import { isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
@@ -568,9 +568,12 @@ export function setPinned(chatId: number, messageId: number, user: UserRow, pinn
   const m = getMessageRow(messageId);
   if (!m || m.chat_id !== chatId || m.thread_id !== null) throw notFound(txt.errors.messageNotFound);
   if (pinned) {
-    db.prepare('INSERT OR IGNORE INTO pinned_messages (chat_id, message_id, pinned_at) VALUES (?, ?, ?)').run(chatId, messageId, now());
-    if (chat.type !== 'private') {
-      const snippet = m.text ? txt.service.pinnedQuote(`${m.text.slice(0, 40)}${m.text.length > 40 ? '…' : ''}`) : txt.service.pinnedFallback;
+    const added = db.prepare('INSERT OR IGNORE INTO pinned_messages (chat_id, message_id, pinned_at) VALUES (?, ?, ?)').run(chatId, messageId, now()).changes > 0;
+    // pinned twice (two devices at once): one service message is enough
+    if (added && chat.type !== 'private') {
+      // the quote shows no markers and keeps a spoiler hidden
+      const plain = stripFormatting(m.text).replace(/\s+/g, ' ').trim();
+      const snippet = plain ? txt.service.pinnedQuote(`${plain.slice(0, 40)}${plain.length > 40 ? '…' : ''}`) : txt.service.pinnedFallback;
       serviceMessage(
         chatId,
         user.id,

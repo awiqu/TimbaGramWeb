@@ -695,6 +695,19 @@ describe('replies', () => {
     const r2 = (await b.req('POST', `/api/chats/${chat.id}/messages`, { text: 'да', replyToId: long.id })).body;
     expect(r2.replyTo.text.length).toBeLessThanOrEqual(201);
   });
+
+  it('a pinned message is quoted without markers and its spoiler stays hidden, once', async () => {
+    const a = await register('pinq_a');
+    const b = await register('pinq_b');
+    const g = (await a.req('POST', '/api/chats/group', { title: 'P', memberIds: [b.id] })).body;
+    const m = (await a.req('POST', `/api/chats/${g.id}/messages`, { text: '**Итог:** ||секрет||' })).body;
+    await a.req('POST', `/api/chats/${g.id}/pins`, { messageId: m.id, pinned: true });
+    await a.req('POST', `/api/chats/${g.id}/pins`, { messageId: m.id, pinned: true });
+    const service = (await b.req('GET', `/api/chats/${g.id}/messages`)).body.filter((x: { kind: string; text: string }) => x.kind === 'service' && x.text.includes('закрепил'));
+    expect(service).toHaveLength(1);
+    expect(service[0].text).toContain('«Итог: ▒▒▒▒▒▒»');
+    expect(service[0].text).not.toContain('секрет');
+  });
 });
 
 describe('mentions', () => {

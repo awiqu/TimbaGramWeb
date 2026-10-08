@@ -4,10 +4,11 @@ import { ApiError, get } from './api';
 
 const LINK_RE = /\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/;
 
-/** The link a message shows a card for: the first one in a plain text message (not in code, not one of our own pages). */
+/** The link a message shows a card for: the first one in a plain text message (not in code or a spoiler, not one of our own pages). */
 export function previewTarget(msg: Pick<MessageDTO, 'id' | 'kind' | 'text' | 'attachments'>): string | null {
   if (msg.kind !== 'text' || msg.id < 0 || msg.attachments.length || !msg.text.includes('http')) return null;
-  const m = LINK_RE.exec(msg.text.replace(/```[\s\S]*?```|`[^`\n]*`/g, ' '));
+  // a card would give away what a spoiler hides
+  const m = LINK_RE.exec(msg.text.replace(/```[\s\S]*?```|`[^`\n]*`|\|\|[\s\S]+?\|\|/g, ' '));
   const url = m?.[1] ?? m?.[2];
   if (!url || url.startsWith(`${location.origin}/`)) return null;
   return url;
