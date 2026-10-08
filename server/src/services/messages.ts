@@ -521,7 +521,13 @@ export function markRead(chatId: number, user: UserRow, messageId: number) {
   if (chat?.type === 'private' || (chat?.type === 'group' && memberCount(chatId) <= READERS_MAX_MEMBERS)) {
     db.prepare('INSERT INTO read_log (chat_id, user_id, up_to_id, read_at) VALUES (?, ?, ?, ?)').run(chatId, user.id, id, now());
   }
-  toChat(chatId, EV.messageRead, { chatId, userId: user.id, lastReadId: id });
+  if (chat?.type === 'channel') {
+    // subscribers do not see each other: the others only learn that the post was read
+    toChatExcept(chatId, user.id, EV.messageRead, { chatId, userId: 0, lastReadId: id });
+    toUser(user.id, EV.messageRead, { chatId, userId: user.id, lastReadId: id });
+  } else {
+    toChat(chatId, EV.messageRead, { chatId, userId: user.id, lastReadId: id });
+  }
 }
 
 /**

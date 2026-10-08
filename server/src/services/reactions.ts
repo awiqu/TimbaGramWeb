@@ -5,7 +5,7 @@ import { db, now } from '../db.js';
 import { botHooks } from '../bots/hooks.js';
 import { forbidden, notFound } from '../errors.js';
 import { getMember, requireView } from '../permissions.js';
-import { toChat } from '../realtime.js';
+import { toChat, toChatExcept, toUser } from '../realtime.js';
 import { type UserRow, getMessageRow, messageDTO, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
 
@@ -33,7 +33,13 @@ export function setReaction(messageId: number, user: UserRow, emoji: string | nu
     db.prepare('DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?').run(m.id, user.id);
   }
   const ev: ReactionsEvent = { chatId: chat.id, messageId: m.id, reactions: messageDTO(m).reactions, userId: user.id, emoji };
-  toChat(chat.id, EV.reactions, ev);
+  if (chat.type === 'channel' && m.thread_id === null) {
+    // reactions to posts are anonymous: subscribers do not learn who reacted, only the reactor's own tabs do
+    toChatExcept(chat.id, user.id, EV.reactions, { ...ev, userId: 0, emoji: null });
+    toUser(user.id, EV.reactions, ev);
+  } else {
+    toChat(chat.id, EV.reactions, ev);
+  }
   if (before !== emoji) botHooks.reaction(chat, user, m, before, emoji);
   return messageDTO(m, user.id).reactions;
 }
