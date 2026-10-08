@@ -712,7 +712,7 @@ export const t = {
   },
 
   group: {
-    searchUsers: 'Поиск по имени или @имени пользователя',
+    searchUsers: 'Имя или @имя пользователя',
     recent: 'Недавние',
     startTyping: 'Начните вводить имя или имя пользователя',
     addMembersTitle: 'Добавить участников',

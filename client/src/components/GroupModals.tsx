@@ -24,6 +24,11 @@ export function UserPicker({
   const meId = useStore((s) => s.me?.id);
   const [q, setQ] = useState('');
   const [found, setFound] = useState<UserDTO[] | null>(null);
+  // the contacts come after the people of the recent private chats
+  const [contacts, setContacts] = useState<UserDTO[]>([]);
+  useEffect(() => {
+    get<UserDTO[]>('/api/contacts').then(setContacts).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const qq = q.trim();
@@ -43,10 +48,16 @@ export function UserPicker({
     };
   }, [q]);
 
-  const recent = Object.values(chats)
+  const fromChats = Object.values(chats)
     .filter((c) => c.type === 'private' && c.peer && c.peer.id !== meId)
     .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
     .map((c) => c.peer!);
+  const recent = [
+    ...fromChats,
+    ...contacts
+      .filter((u) => !fromChats.some((x) => x.id === u.id))
+      .sort((a, b) => fullName(a).localeCompare(fullName(b), 'ru', { sensitivity: 'base' })),
+  ];
   const list = (found ?? recent).filter((u) => u.id !== meId && !exclude.includes(u.id));
 
   return (
