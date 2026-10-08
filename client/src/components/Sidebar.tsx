@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { get, post } from '../lib/api';
+import { fileUrl, get, post } from '../lib/api';
 import { LIST_VIEWS, useDesktop } from '../lib/desktop';
 import { chatListTime, fullName, messagePreview } from '../lib/format';
 import { inFolder, sortChats } from '../lib/folders';
@@ -485,7 +485,16 @@ const ChatItem = memo(function ChatItem({
   const saved = chat.type === 'private' && peer?.id === meId;
   const last = chat.lastMessage;
   const mine = last && last.senderId === meId && last.kind !== 'service';
-  let preview: React.ReactNode = messagePreview(last);
+  // the last message is a photo or a video: a small picture of it before the text, like in Telegram
+  const thumb = last?.attachments.find((a) => a.kind === 'photo' || (a.kind === 'video' && a.hasThumb));
+  let preview: React.ReactNode = thumb ? (
+    <>
+      <img className="preview-thumb" src={fileUrl(thumb.id, { thumb: thumb.hasThumb })} alt="" loading="lazy" draggable={false} />
+      {messagePreview(last)}
+    </>
+  ) : (
+    messagePreview(last)
+  );
   // our own typing on another device is not news (typerName leaves it out)
   if (typerName !== null) {
     const group = chat.type === 'group' && !!typerName;

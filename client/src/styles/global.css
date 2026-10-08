@@ -3868,6 +3868,14 @@ a.info-row:hover,
   padding: 0 1px;
 }
 /* the found words in the message results of the chat list search */
+.preview-thumb {
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  border-radius: 4px;
+  object-fit: cover;
+  vertical-align: -4px;
+}
 .chat-item-preview mark {
   background: none;
   color: var(--accent);
