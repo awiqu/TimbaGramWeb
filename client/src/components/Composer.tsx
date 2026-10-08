@@ -34,7 +34,7 @@ import { createPortal } from 'react-dom';
 import { type Upload, fileUrl, get, patch, post, uploadFile } from '../lib/api';
 import { type MenuCommand, commandText, useChatCommands } from '../lib/bots';
 import { addVideoMeta, compressImage, videoInfo } from '../lib/media';
-import { fileSize, fullName, messagePreview } from '../lib/format';
+import { editableKind, fileSize, fullName, messagePreview } from '../lib/format';
 import { useLingering } from '../lib/motion';
 import { emitTyping } from '../lib/socket';
 import {
@@ -807,7 +807,7 @@ export default function Composer({
     } else if (e.key === 'ArrowUp' && !text && !editing) {
       // edit last own message like in Telegram
       const items = useStore.getState().messages[feedKey(chat.id, threadId)]?.items ?? [];
-      const own = [...items].reverse().find((m) => m.senderId === me.id && m.kind !== 'service' && !m.forwardedFrom && m.id > 0);
+      const own = [...items].reverse().find((m) => m.senderId === me.id && m.id > 0 && editableKind(m));
       if (own) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('tg-edit', { detail: own }));

@@ -33,7 +33,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useNavigate } from 'react-router-dom';
 import { del, fileUrl, get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
-import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview, timeHM } from '../lib/format';
+import { chatMembersLabel, dayLabel, editableKind, fullName, isSameDay, lastSeen, messagePreview, timeHM } from '../lib/format';
 import { startCall } from '../lib/call';
 import { joinGroupCall } from '../lib/groupCall';
 import { watchChat } from '../lib/socket';
@@ -445,7 +445,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         ? chat.me.canSend
         : isChannel && chat.me.rights.editMessages;
     const isCard = m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist';
-    if (canEdit && !m.forwardedFrom && !m.poll && !isCard && m.kind !== 'sticker')
+    if (canEdit && editableKind(m))
       out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
     if (m.poll && !m.poll.closed) {
       if (pollVoted(m.poll) && !m.poll.quiz)

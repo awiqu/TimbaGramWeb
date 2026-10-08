@@ -109,6 +109,10 @@ export function timeLeft(ms: number) {
   return `${d} д${h % 24 ? ` ${h % 24} ч` : ''}`;
 }
 
+/** Kinds of message whose text can be changed: not polls, stickers, cards or forwards (the server says the same). */
+export const editableKind = (m: MessageDTO) =>
+  m.kind !== 'service' && m.kind !== 'sticker' && !m.poll && !m.forwardedFrom && m.kind !== 'transfer' && m.kind !== 'fund' && m.kind !== 'checklist';
+
 export function messagePreview(m: MessageDTO | null): string {
   if (!m) return '';
   if (m.kind === 'service') return m.text;
