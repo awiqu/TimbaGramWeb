@@ -22,7 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { LIST_VIEWS, useDesktop } from '../lib/desktop';
@@ -163,6 +163,14 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   };
 
   const searching = searchFocused || !!q;
+  // one function for every row: a row redraws only when its own chat changes
+  const openChat = useCallback(
+    (id: number) => {
+      setQuery('');
+      navigate(`/c/${id}`);
+    },
+    [navigate],
+  );
 
   // Alt+↑ / Alt+↓ open the chat above or below the open one, like in Telegram Desktop
   useEffect(() => {
@@ -300,7 +308,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
           </div>
         )}
         {local.map((c) => (
-          <ChatItem key={c.id} chat={c} active={c.id === activeChatId} meId={meId!} onOpen={() => { setQuery(''); navigate(`/c/${c.id}`); }} />
+          <ChatItem key={c.id} chat={c} active={c.id === activeChatId} meId={meId!} onOpen={openChat} />
         ))}
 
         {q && result && (
@@ -440,10 +448,17 @@ const ChatItem = memo(function ChatItem({
   chat: ChatDTO;
   active: boolean;
   meId: number;
-  onOpen: () => void;
+  onOpen: (chatId: number) => void;
 }) {
-  const typing = useStore((s) => s.typing[chat.id]);
-  const users = useStore((s) => s.users);
+  // only what this row shows: its peer and the name of who is typing, not every user and every chat
+  const livePeer = useStore((s) => (chat.peer ? s.users[chat.peer.id] : undefined));
+  const typerName = useStore((s) => {
+    const now = Date.now();
+    const id = Object.entries(s.typing[chat.id] ?? {}).find(([uid, until]) => until > now && Number(uid) !== meId)?.[0];
+    if (id === undefined) return null;
+    const u = s.users[Number(id)];
+    return u ? u.firstName || u.username : '';
+  });
   const draft = useStore((s) => s.drafts[draftKey(chat.id)]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [muteAt, setMuteAt] = useState<{ x: number; y: number } | null>(null);
@@ -461,21 +476,15 @@ const ChatItem = memo(function ChatItem({
     onFullLeft: () => void archiveChat(chat.id, !chat.archived),
   });
 
-  const peer = chat.peer ? (users[chat.peer.id] ?? chat.peer) : null;
+  const peer = chat.peer ? (livePeer ?? chat.peer) : null;
   const saved = chat.type === 'private' && peer?.id === meId;
   const last = chat.lastMessage;
   const mine = last && last.senderId === meId && last.kind !== 'service';
-  // our own typing on another device is not news
-  const typers = Object.entries(typing ?? {})
-    .filter(([id, until]) => until > Date.now() && Number(id) !== meId)
-    .map(([id]) => users[Number(id)]);
-
   let preview: React.ReactNode = messagePreview(last);
-  if (typers.length) {
+  // our own typing on another device is not news (typerName leaves it out)
+  if (typerName !== null) {
     preview = (
-      <span className="accent">
-        {chat.type === 'group' && typers[0] ? t.sidebar.userTyping(typers[0].firstName || typers[0].username) : t.sidebar.typing}
-      </span>
+      <span className="accent">{chat.type === 'group' && typerName ? t.sidebar.userTyping(typerName) : t.sidebar.typing}</span>
     );
   } else if (draft && !active) {
     preview = (
@@ -558,7 +567,7 @@ const ChatItem = memo(function ChatItem({
           </button>
         </div>
         <div className="sw-front">
-          <button className={`chat-item chat-row${active ? ' active' : ''}`} onClick={onOpen} {...press}>
+          <button className={`chat-item chat-row${active ? ' active' : ''}`} onClick={() => onOpen(chat.id)} {...press}>
             <Avatar
               id={chat.type === 'private' && peer ? peer.id : chat.id}
               name={chat.title}
