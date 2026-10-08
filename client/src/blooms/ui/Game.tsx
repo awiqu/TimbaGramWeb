@@ -576,7 +576,10 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
         </div>
         {!s.roundRunning && !s.over && threats.length > 0 && (
           <div className="bl-threat">
-            ⚠️ Раунд {s.round}: впервые {threats.map((f) => THREAT_NAMES[f] ?? BLOONS[f as BloonKind]?.name ?? f).join(', ')}
+            <b>
+              ⚠️ Раунд {s.round}: впервые {threats.map((f) => THREAT_NAMES[f] ?? BLOONS[f as BloonKind]?.name ?? f).join(', ')}
+            </b>
+            <small>{THREAT_TIPS[threats[0]!]}</small>
           </div>
         )}
         <button className={`bl-play${!s.roundRunning && !s.over ? ' idle' : ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={startOrSpeed}>
@@ -794,6 +797,20 @@ const pick = (s: Sim['stats']) => ({ pops: s.pops, moabPops: s.moabPops, badPops
 // ------------------------------------------------------------------ the shop
 
 const THREAT_NAMES: Record<string, string> = { camo: 'камуфляж', regrow: 'растущие шарики', fort: 'бронированные шарики' };
+/** what to do about it, in a line */
+const THREAT_TIPS: Record<string, string> = {
+  regrow: 'Они отращивают слои обратно — лопайте их быстро и целиком',
+  camo: 'Их видят только ниндзя, обезьяны с улучшением зрения и те, что рядом с радаром деревни',
+  purple: 'Не боятся магии, огня, энергии и плазмы — нужны дротики, гвозди или бомбы',
+  lead: 'Острое их не берёт — нужны бомбы, магия, огонь или улучшения против свинца',
+  ceramic: 'Прочные: 10 слоёв, а внутри по два радужных — нужен большой урон',
+  moab: '200 прочности и 4 керамических внутри — нужен урон по дирижаблям',
+  fort: 'Свинцовые, керамика и дирижабли с бронёй вдвое прочнее',
+  bfb: '700 прочности, медленный, а внутри четыре М.О.А.Б.',
+  zomg: '4 000 прочности, внутри четыре Б.Ф.Б. — копите на сильнейшие улучшения',
+  ddt: 'Быстрый, камуфляжный и свинцовый: не боится острого, взрывов и холода',
+  bad: '20 000 прочности, не замедляется и не останавливается — вся мощь против него',
+};
 
 /** names that fit under a shop tile */
 const SHORT: Record<string, string> = { dart: 'Дротики', ice: 'Ледяная', super: 'Супер', farm: 'Ферма', village: 'Деревня' };

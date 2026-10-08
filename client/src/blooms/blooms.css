@@ -2391,6 +2391,14 @@ html.blooms-page #root {
   text-align: center;
   pointer-events: none;
   animation: bl-threat-in 0.4s ease-out;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bl-threat small {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.9;
 }
 @keyframes bl-threat-in {
   from {
