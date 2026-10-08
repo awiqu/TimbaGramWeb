@@ -217,3 +217,25 @@ export function roundPreview(round: number): { kind: BloonKind; count: number; c
 }
 
 export const ROUND_COUNT = ROUNDS.length;
+
+/** bloons worth a warning the first time they come */
+const THREATS: BloonKind[] = ['lead', 'purple', 'ceramic', 'moab', 'bfb', 'zomg', 'ddt', 'bad'];
+
+function features(round: number): Set<string> {
+  const out = new Set<string>();
+  for (const g of roundGroups(round)) {
+    if (THREATS.includes(g.kind)) out.add(g.kind);
+    if (g.camo) out.add('camo');
+    if (g.regrow) out.add('regrow');
+    if (g.fort) out.add('fort');
+  }
+  return out;
+}
+
+/** what a round brings that no round before it had: the first lead, the first M.O.A.B., the first camo… */
+export function newThreats(round: number): string[] {
+  if (round < 2 || round > ROUNDS.length) return [];
+  const seen = new Set<string>();
+  for (let r = 1; r < round; r++) for (const f of features(r)) seen.add(f);
+  return [...features(round)].filter((f) => !seen.has(f));
+}

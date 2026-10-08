@@ -2373,3 +2373,36 @@ html.blooms-page #root {
     font-size: 15px;
   }
 }
+
+/* a warning before a round that brings something new */
+.bl-threat {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 2;
+  max-width: calc(100% - 220px);
+  padding: 7px 14px;
+  border-radius: 16px;
+  background: rgba(150, 30, 20, 0.82);
+  border: 2px solid #ffb02e;
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+  pointer-events: none;
+  animation: bl-threat-in 0.4s ease-out;
+}
+@keyframes bl-threat-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+}
+/* in portrait the strip below the map holds the abilities: the warning sits just above it */
+@media (orientation: portrait) {
+  .bl-threat {
+    bottom: 80px;
+    max-width: calc(100% - 32px);
+    font-size: 13px;
+  }
+}

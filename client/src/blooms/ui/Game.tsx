@@ -4,7 +4,7 @@ import { BLOONS, BLOON_ORDER } from '../core/bloons';
 import { HEROES, heroXpFor } from '../core/heroes';
 import { mapById } from '../core/maps';
 import { DIFFICULTIES, modeById } from '../core/modes';
-import { roundPreview } from '../core/rounds';
+import { newThreats, roundPreview } from '../core/rounds';
 import { Sim, type SavedGame, type Tower } from '../core/sim';
 import { PARAGONS } from '../core/paragons';
 import { CATEGORY_NAMES, TOWERS } from '../core/towers';
@@ -511,6 +511,8 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   const diff = DIFFICULTIES.find((d) => d.id === s.mode.difficulty)!;
   const allAbilities = s.towers.flatMap((t) => s.abilities(t).map((ab) => ({ t, ab }))).slice(0, 12);
   const ownedPowers = POWERS.filter((w) => powerCount(profile, w.id) > 0).length;
+  // the first lead, camo, M.O.A.B. and the like get a warning before their round
+  const threats = useMemo(() => (s.mode.apopalypse || s.mode.sandbox ? [] : newThreats(s.round)), [s, s.round]);
   const runningLabel = s.over === 'lose' ? '✖' : !s.roundRunning && !s.mode.sandbox ? '▶' : speed === 1 ? '▶▶' : speed === 2 ? '▶▶×2' : '▶▶×3';
 
   return (
@@ -572,6 +574,11 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
             );
           })}
         </div>
+        {!s.roundRunning && !s.over && threats.length > 0 && (
+          <div className="bl-threat">
+            ⚠️ Раунд {s.round}: впервые {threats.map((f) => THREAT_NAMES[f] ?? BLOONS[f as BloonKind]?.name ?? f).join(', ')}
+          </div>
+        )}
         <button className={`bl-play${!s.roundRunning && !s.over ? ' idle' : ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={startOrSpeed}>
           {runningLabel}
         </button>
@@ -785,6 +792,8 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
 const pick = (s: Sim['stats']) => ({ pops: s.pops, moabPops: s.moabPops, badPops: s.badPops, cashEarned: s.cashEarned, abilities: s.abilities, powers: s.powers, towersPlaced: s.towersPlaced, paragons: s.paragons ?? 0, bosses: s.bosses ?? 0 });
 
 // ------------------------------------------------------------------ the shop
+
+const THREAT_NAMES: Record<string, string> = { camo: 'камуфляж', regrow: 'растущие шарики', fort: 'бронированные шарики' };
 
 /** names that fit under a shop tile */
 const SHORT: Record<string, string> = { dart: 'Дротики', ice: 'Ледяная', super: 'Супер', farm: 'Ферма', village: 'Деревня' };
