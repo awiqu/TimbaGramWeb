@@ -758,6 +758,8 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
       let items = cm.items;
       if (items.some((x) => x.id === m.id)) {
         items = items.map((x) => (x.id === m.id ? mergeMessage(x, m) : x));
+        // a reload already brought the real message: its pending copy goes
+        if (m.clientId) items = items.filter((x) => !(x.id < 0 && x.clientId === m.clientId));
       } else if (m.clientId && items.some((x) => x.clientId === m.clientId)) {
         items = items.map((x) => (x.clientId === m.clientId ? m : x));
       } else if (!cm.hasNewer) {
