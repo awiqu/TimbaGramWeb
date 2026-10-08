@@ -634,8 +634,21 @@ export async function loadNewer(chatId: number, threadId?: number | null) {
 }
 
 /** Replace the loaded window with one around a message or a date (search results, calendar). */
+/** Resolves once the feed has no page on its way (a jump must not be dropped because the latest page is still loading). */
+function feedIdle(key: number): Promise<void> {
+  if (!st().messages[key]?.loading) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useStore.subscribe((s) => {
+      if (s.messages[key]?.loading) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 export async function loadAround(chatId: number, where: { id?: number; date?: number }, threadId?: number | null) {
   const query = where.id ? `&around=${where.id}` : `&date=${where.date}`;
+  await feedIdle(feedKey(chatId, threadId));
   await loadFeed(chatId, threadId, query, (list) => {
     const latest = threadId ? undefined : st().chats[chatId]?.lastMessage?.id;
     const last = list[list.length - 1]?.id ?? 0;
