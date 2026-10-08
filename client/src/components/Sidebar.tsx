@@ -177,6 +177,9 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
       if (document.querySelector('.modal-backdrop, .ctx-menu')) return;
+      // in a field with text the keys move the caret (by paragraph on a Mac)
+      const el = e.target as HTMLElement;
+      if ((el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && el.value) return;
       const ids = [...(listRef.current?.querySelectorAll<HTMLElement>('.chat-swipe[data-chat]') ?? [])].map((el) => Number(el.dataset.chat));
       if (!ids.length) return;
       e.preventDefault();
