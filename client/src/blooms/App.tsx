@@ -51,7 +51,7 @@ export default function App({ save }: { save: unknown }) {
   return (
     <div className="bl-root">
       {screen.k === 'home' && <Home go={setScreen} />}
-      {screen.k === 'maps' && <MapSelect go={setScreen} />}
+      {screen.k === 'maps' && <MapSelect go={setScreen} tab={screen.tab} />}
       {screen.k === 'modes' && <ModeSelect map={screen.map} go={setScreen} />}
       {screen.k === 'heroes' && <Heroes go={setScreen} />}
       {screen.k === 'shop' && <Shop go={setScreen} />}

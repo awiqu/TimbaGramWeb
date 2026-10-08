@@ -16,7 +16,7 @@ import { Btn, MedalRow, Modal, MoneyPill, fmt, toast, useLocal } from './common'
 
 export type Screen =
   | { k: 'home' }
-  | { k: 'maps' }
+  | { k: 'maps'; tab?: 'mine' }
   | { k: 'modes'; map: string }
   | { k: 'heroes' }
   | { k: 'shop' }
@@ -103,9 +103,14 @@ export function Home({ go }: { go: Go }) {
             Продолжить: {mapById(last.map).name}, раунд {last.round}
           </Btn>
         )}
-        <Btn kind="purple" onClick={() => setDaily(true)}>
-          📅 Вызов дня {p.daily[today()] ? '✓' : ''}
-        </Btn>
+        <div className="bl-home-row">
+          <Btn kind="purple" onClick={() => setDaily(true)}>
+            📅 Вызов дня {p.daily[today()] ? '✓' : ''}
+          </Btn>
+          <Btn kind="blue" onClick={() => go({ k: 'maps', tab: 'mine' })}>
+            ✏️ Мои карты
+          </Btn>
+        </div>
         <div className="bl-home-grid">
           <Btn onClick={() => go({ k: 'heroes' })}>🦸 Герои</Btn>
           <Btn kind="green" onClick={() => go({ k: 'knowledge' })}>
@@ -296,9 +301,13 @@ function preview(m: MapDef, big = false): string {
 
 const isCustom = (id: string) => !MAPS.some((m) => m.id === id);
 
-export function MapSelect({ go }: { go: Go }) {
+export function MapSelect({ go, tab }: { go: Go; tab?: 'mine' }) {
   const p = useProfile();
   const [tier, setTier] = useLocal<string>('mapTier', 'all');
+  // «my maps» on the home screen opens straight on the drawn maps
+  useEffect(() => {
+    if (tab) setTier(tab);
+  }, [tab]);
   const mine = liveMaps(p).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const list = tier === 'mine' ? mine : MAPS.filter((m) => tier === 'all' || m.tier === tier);
   return (
