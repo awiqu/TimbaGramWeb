@@ -1,4 +1,4 @@
-import { SCHEDULE_MAX_MS, SCHEDULE_MIN_MS } from '@timba/shared';
+import { SCHEDULE_MAX_MS, SCHEDULE_MIN_MS, stripFormatting } from '@timba/shared';
 import { db, now } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { getChat, requireView } from '../permissions.js';
@@ -55,7 +55,8 @@ function deliver(r: ReminderRow) {
   // own messages never ring: this one should
   notifyUser(user.id, {
     title: txt.labels.reminder,
-    body: r.snapshot.slice(0, 200) || txt.labels.media,
+    // a push shows on the lock screen: no markers, spoilers stay hidden
+    body: stripFormatting(r.snapshot).replace(/\s+/g, ' ').trim().slice(0, 200) || txt.labels.media,
     chatId: saved.id,
     url: `/c/${saved.id}`,
     tag: `reminder-${r.id}`,
