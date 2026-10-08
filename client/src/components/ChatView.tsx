@@ -250,9 +250,27 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   // no automatic paging while a jump scrolls to its target
   const jumpingUntil = useRef(0);
 
+  // the date pill that sticks to the top floats over the messages only while the list moves, like in Telegram
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideFloatingDate = useCallback(() => {
+    scrollRef.current?.querySelectorAll<HTMLElement>('.day-sep').forEach((d) => {
+      const next = d.nextElementSibling;
+      // stuck to the top = lying over the element that follows it
+      const over = !!next && next.getBoundingClientRect().top < d.getBoundingClientRect().bottom - 2;
+      d.classList.toggle('floating', over);
+    });
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(hideFloatingDate, 600);
+    return () => clearTimeout(timer);
+  }, [items.length, hideFloatingDate]);
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    el.querySelectorAll('.day-sep.floating').forEach((d) => d.classList.remove('floating'));
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(hideFloatingDate, 1200);
     if (Date.now() < jumpingUntil.current) return;
     const fromTop = el.scrollHeight - el.clientHeight + el.scrollTop;
     if (fromTop < 400 && msgs?.hasMore && !msgs.loading) loadMessages(chatId, true, threadId).catch(() => {});

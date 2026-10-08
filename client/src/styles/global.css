@@ -1025,6 +1025,14 @@ a.btn.primary {
   top: 6px;
   z-index: 1;
 }
+/* the pill stuck over the messages fades away once the scrolling stops */
+.day-sep > * {
+  transition: opacity 0.3s;
+}
+.day-sep.floating > * {
+  opacity: 0;
+  pointer-events: none;
+}
 .day-sep span,
 .day-sep button,
 .service-pill {
