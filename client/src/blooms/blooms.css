@@ -2350,3 +2350,26 @@ html.blooms-page #root {
   opacity: 0.85;
   white-space: nowrap;
 }
+
+/* Slide Over and other narrow windows */
+@media (max-width: 520px) {
+  .bl-pill.mode {
+    display: none;
+  }
+  .bl-hud {
+    max-width: calc(100% - 70px);
+    gap: 6px;
+  }
+  .bl-pill {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 15px;
+  }
+  .bl-home-grid .bl-btn,
+  .bl-home-row .bl-btn {
+    white-space: nowrap;
+    padding-left: 10px;
+    padding-right: 10px;
+    font-size: 15px;
+  }
+}
