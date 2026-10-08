@@ -1036,6 +1036,12 @@ a.btn.primary {
   border-radius: 14px;
   backdrop-filter: blur(6px);
 }
+/* a narrow phone keeps the room for the name: video calls are one tap away in the profile */
+@media (max-width: 420px) {
+  .chat-head .head-video {
+    display: none;
+  }
+}
 .day-sep button {
   cursor: pointer;
   transition: filter 0.15s, transform 0.15s;

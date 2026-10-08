@@ -689,7 +689,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           </button>
           {canCall ? (
             <>
-              <button className="icon-btn" onClick={() => call(true)} aria-label={t.call.video} title={t.call.video}>
+              <button className="icon-btn head-video" onClick={() => call(true)} aria-label={t.call.video} title={t.call.video}>
                 <Video size={22} />
               </button>
               <button className="icon-btn" onClick={() => call(false)} aria-label={t.call.call} title={t.call.call}>
