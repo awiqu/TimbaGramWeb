@@ -5938,6 +5938,16 @@ a.info-row:hover,
   color: var(--text-2);
   background: var(--bg);
 }
+/* people from the chats who are not in the list: a row with its own «Добавить» button */
+.contact-suggest .contact-row {
+  padding-right: 16px;
+}
+.contact-suggest .contact-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+}
 .contact-row {
   display: flex;
   align-items: center;

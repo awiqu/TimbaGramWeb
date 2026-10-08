@@ -23,7 +23,7 @@ import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
 import { startCall, useCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
-import { inviteFriends } from '../lib/contacts';
+import { addContact, inviteFriends } from '../lib/contacts';
 import { LIST_VIEWS } from '../lib/desktop';
 import { inFolder } from '../lib/folders';
 import { fullName, lastSeen, timeHM } from '../lib/format';
@@ -470,6 +470,51 @@ export function ContactsView() {
   const rank = (l: string) => (l === '#' ? 2 : /[А-ЯЁ]/.test(l) ? 0 : 1);
   sections.sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], 'ru'));
 
+  // people you write to who are not in the list yet: one tap adds them
+  const chats = useStore((s) => s.chats);
+  const meId = useStore((s) => s.me?.id);
+  const suggested = useMemo(() => {
+    if (!users) return [];
+    const have = new Set(users.map((u) => u.id));
+    return Object.values(chats)
+      .filter((c) => c.type === 'private' && c.me.isMember && c.peer && !c.peer.isBot && c.peer.id !== meId && !have.has(c.peer.id) && c.lastMessage)
+      .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+      .slice(0, 5)
+      .map((c) => ({ ...c.peer!, ...(live[c.peer!.id] ?? {}) }) as UserDTO);
+  }, [chats, users, live, meId]);
+  const [addingId, setAddingId] = useState<number | null>(null);
+  const suggestNode = !q && suggested.length > 0 && (
+    <div className="contact-suggest">
+      <div className="contact-letter">{t.contacts.suggested}</div>
+      {suggested.map((u) => (
+        <div key={u.id} className="contact-row">
+          <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={44} online={u.online} />
+          <button className="contact-text" onClick={() => void openPrivate(u.id, navigate)}>
+            <b><UserName user={u} /></b>
+            <small className={u.online ? 'accent' : ''}>{lastSeen(u)}</small>
+          </button>
+          <button
+            className="btn small primary"
+            disabled={addingId === u.id}
+            onClick={async () => {
+              setAddingId(u.id);
+              try {
+                await addContact(u);
+                toast(t.contacts.addedToast(fullName(u)));
+              } catch (e) {
+                toastError(e);
+              } finally {
+                setAddingId(null);
+              }
+            }}
+          >
+            {t.contacts.addButton}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+
   const jump = (l: string) => {
     const el = listRef.current?.querySelector<HTMLElement>(`[data-letter="${CSS.escape(l)}"]`);
     el?.scrollIntoView({ block: 'start' });
@@ -517,10 +562,13 @@ export function ContactsView() {
                   <Link2 size={22} /> {t.contacts.invite}
                 </button>
               </div>
+              {suggestNode}
             </>
           )
         ) : (
-          sections.map(([letter, list]) => (
+          <>
+          {suggestNode}
+          {sections.map(([letter, list]) => (
             <div key={letter} data-letter={letter}>
               <div className="contact-letter">{letter}</div>
               {list.map((u) => (
@@ -533,7 +581,8 @@ export function ContactsView() {
                 </button>
               ))}
             </div>
-          ))
+          ))}
+          </>
         )}
       </div>
       {adding !== null && (
