@@ -1022,11 +1022,17 @@ export default function Composer({
           // a longer text is sent in several messages; this only keeps a mistaken paste of a whole book away
           maxLength={MAX_MESSAGE_LENGTH * 10}
         />
-        {charsLeft !== null && (
-          <span className={`chars-left${charsLeft < 0 ? ' over' : ''}`} title={charsLeft < 0 ? t.composer.willSplit(splitLongText(text, MAX_MESSAGE_LENGTH).length) : undefined}>
-            {charsLeft < 0 ? t.composer.partsCount(splitLongText(text, MAX_MESSAGE_LENGTH).length) : charsLeft}
-          </span>
-        )}
+        {charsLeft !== null &&
+          (charsLeft < 0 && editing ? (
+            // an edit stays one message: how much has to go
+            <span className="chars-left too-long" title={t.composer.messageTooLong(MAX_MESSAGE_LENGTH)}>
+              {charsLeft}
+            </span>
+          ) : (
+            <span className={`chars-left${charsLeft < 0 ? ' over' : ''}`} title={charsLeft < 0 ? t.composer.willSplit(splitLongText(text, MAX_MESSAGE_LENGTH).length) : undefined}>
+              {charsLeft < 0 ? t.composer.partsCount(splitLongText(text, MAX_MESSAGE_LENGTH).length) : charsLeft}
+            </span>
+          ))}
         {!editing && canMedia && !recorder.state && !sendingRec && (
           <button
             className={`icon-btn sticker-toggle${stickersOpen ? ' accent' : ''}`}

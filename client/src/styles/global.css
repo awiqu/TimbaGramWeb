@@ -4694,6 +4694,9 @@ a.info-row:hover,
 .chars-left.over {
   color: var(--accent);
 }
+.chars-left.too-long {
+  color: var(--danger);
+}
 .slow-left {
   flex: none;
   min-width: 44px;
