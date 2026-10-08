@@ -340,10 +340,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               }}
             >
               <Banknote size={22} />
-              <div>
-                <div>{t.bank.sendTo}</div>
-                <small>{t.bank.title}</small>
-              </div>
+              <div>{t.bank.sendTo}</div>
             </button>
           )}
           {!isPeerOfChat && (

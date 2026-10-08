@@ -378,9 +378,17 @@ export function VoicePlayer({ f, mine }: { f: FileDTO; mine: boolean }) {
         preload="none"
         onPlay={() => setOn(true)}
         onPause={() => setOn(false)}
-        onEnded={() => {
+        onEnded={(e) => {
           setOn(false);
           setTime(0);
+          // the next voice message of the chat plays on by itself, like in Telegram
+          const all = [...document.querySelectorAll<HTMLAudioElement>('.messages .voice audio')];
+          const at = all.indexOf(e.currentTarget);
+          const next = at >= 0 ? all[at + 1] : undefined;
+          const voice = next?.closest('.voice');
+          if (!voice) return;
+          voice.querySelector<HTMLButtonElement>('.voice-play')?.click();
+          voice.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
       />
