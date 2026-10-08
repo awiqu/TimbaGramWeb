@@ -2414,3 +2414,35 @@ html.blooms-page #root {
     font-size: 13px;
   }
 }
+
+/* the bonus of a finished round shows under the cash */
+.bl-pill.cash {
+  position: relative;
+}
+.bl-cash-gain {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  font-style: normal;
+  font-size: 17px;
+  font-weight: 900;
+  color: #7fe05f;
+  text-shadow: 0 2px 2px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  animation: bl-gain 1.6s ease-out forwards;
+}
+/* it drifts down from under the counter, so the sum itself stays readable */
+@keyframes bl-gain {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, 2px) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 20px) scale(1);
+  }
+}

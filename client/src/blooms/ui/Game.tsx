@@ -49,6 +49,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   const [trap, setTrap] = useState<string | null>(null);
   const [speed, setSpeed] = useState<1 | 2 | 3>(profile.settings.speed);
   const [reward, setReward] = useState<{ mm: number; first: boolean; xp: number } | null>(null);
+  const [gain, setGain] = useState<{ id: number; amount: number } | null>(null);
   const [cat, setCat] = useLocal<Category | 'all'>('shopCat', 'all');
   const [info, setInfo] = useState<string | null>(null);
   const [runId, setRunId] = useState(0);
@@ -146,6 +147,17 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
     const s = simRef.current!;
     for (const ev of s.events) {
       if (ev.k === 'roundEnd') {
+        // the round's bonus floats up over the cash
+        if (ev.bonus > 0 && !s.mode.sandbox) {
+          const id = Date.now();
+          setGain({ id, amount: ev.bonus });
+          setTimeout(() => setGain((g) => (g?.id === id ? null : g)), 1700);
+        }
+        // the first game: after two rounds without an upgrade, say where upgrades are
+        if (getProfile().tutorial === 1 && ev.round >= 2 && !s.mode.sandbox) {
+          if (!s.towers.some((t) => t.def && t.up.some((u) => u > 0))) toast('💡', 'Совет: нажмите на обезьяну', 'Там её улучшения — они делают её намного сильнее');
+          update((q) => (q.tutorial = 2));
+        }
         const before = playerLevel(getProfile().xp);
         const xp = s.mode.sandbox ? 0 : roundXp(ev.round, s.mode.difficulty);
         update((q) => {
@@ -531,7 +543,14 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
         <canvas ref={canvasRef} />
         <div className="bl-hud" onPointerDown={(e) => e.stopPropagation()}>
           <span className="bl-pill lives">❤️ {s.mode.sandbox ? '∞' : fmt(s.lives)}</span>
-          <span className="bl-pill cash">💰 {s.mode.sandbox ? '∞' : fmt(s.cash)}</span>
+          <span className="bl-pill cash">
+            💰 {s.mode.sandbox ? '∞' : fmt(s.cash)}
+            {gain && (
+              <em key={gain.id} className="bl-cash-gain">
+                +${fmt(gain.amount)}
+              </em>
+            )}
+          </span>
           <button className="bl-pill round" onClick={() => setDialog('round')}>
             Раунд {s.round > s.endRound && !s.freeplay ? s.endRound : s.round}
             {!s.freeplay && !s.mode.sandbox && <small>/{s.endRound}</small>}
