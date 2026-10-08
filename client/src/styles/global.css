@@ -3868,6 +3868,18 @@ a.info-row:hover,
   padding: 0 1px;
 }
 /* the found words in the message results of the chat list search */
+/* more results of the message search, at the end of the list */
+.list-more {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  color: var(--accent);
+  font-weight: 500;
+  border-radius: 12px;
+}
+.list-more:hover:not(:disabled) {
+  background: var(--hover);
+}
 .preview-thumb {
   width: 20px;
   height: 20px;

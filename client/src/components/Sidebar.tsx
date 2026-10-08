@@ -100,6 +100,9 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const [searchFocused, setSearchFocused] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [found, setFound] = useState<MessageDTO[]>([]);
+  // the search answers 40 messages at a time; older ones come on request
+  const [foundMore, setFoundMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [fabMenu, setFabMenu] = useState<{ x: number; y: number } | null>(null);
   const [callLink, setCallLink] = useState(false);
   const folders = useStore((s) => s.folders);
@@ -120,6 +123,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
     if (!q) {
       setResult(null);
       setFound([]);
+      setFoundMore(false);
       return;
     }
     // answers of an older query must not overwrite the newer ones
@@ -129,7 +133,11 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         .then((r) => !stale && setResult(r))
         .catch(() => {});
       get<MessageSearchResult>(`/api/search/messages?q=${encodeURIComponent(q)}`)
-        .then((r) => !stale && setFound(r.messages))
+        .then((r) => {
+          if (stale) return;
+          setFound(r.messages);
+          setFoundMore(r.hasMore);
+        })
         .catch(() => {});
     }, 250);
     return () => {
@@ -409,6 +417,26 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
                 </button>
               );
             })}
+            {foundMore && found.length > 0 && (
+              <button
+                className="list-more"
+                disabled={loadingMore}
+                onClick={async () => {
+                  setLoadingMore(true);
+                  try {
+                    const r = await get<MessageSearchResult>(`/api/search/messages?q=${encodeURIComponent(query.trim())}&before=${found[found.length - 1]!.id}`);
+                    setFound((cur) => [...cur, ...r.messages.filter((m) => !cur.some((x) => x.id === m.id))]);
+                    setFoundMore(r.hasMore);
+                  } catch (e) {
+                    toastError(e);
+                  } finally {
+                    setLoadingMore(false);
+                  }
+                }}
+              >
+                {loadingMore ? t.common.loading : t.search.more}
+              </button>
+            )}
             {!local.length && !result.users.length && !result.groups.length && !found.length && (
               <div className="list-hint">{t.common.nothingFound}</div>
             )}

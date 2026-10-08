@@ -544,6 +544,7 @@ export const t = {
 
   search: {
     inChat: 'Поиск',
+    more: 'Показать ещё',
     counter: (i: number, n: number, more: boolean) => `${i} из ${n}${more ? '+' : ''}`,
     none: 'Не найдено',
     older: 'Раньше',
