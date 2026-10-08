@@ -1,7 +1,7 @@
 import type { ScheduledMessageDTO } from '@timba/shared';
 import { EV, SCHEDULE_MAX_MS, SCHEDULE_MIN_MS } from '@timba/shared';
 import { db, now } from '../db.js';
-import { badRequest, forbidden, notFound } from '../errors.js';
+import { HttpError, badRequest, forbidden, notFound } from '../errors.js';
 import { type ChatRow, membership, requireView } from '../permissions.js';
 import { toUser } from '../realtime.js';
 import { type FileRow, type UserRow, fileDTO, getUserRow } from '../serialize.js';
@@ -114,16 +114,30 @@ export function sendScheduledNow(id: number, user: UserRow) {
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
-/** Every few seconds: send what is due. A message that can no longer be sent is dropped. */
+/**
+ * Every few seconds: send what is due, in the order it was scheduled (a long text and an album of single photos
+ * are several messages with the same time). Slow mode makes a message wait for its turn; one that can no longer
+ * be sent (no rights any more, blocked…) is dropped.
+ */
 export function sendDueScheduled() {
-  const due = db.prepare('SELECT * FROM scheduled_messages WHERE send_at <= ? ORDER BY send_at LIMIT 100').all(now()) as ScheduledRow[];
+  const due = db.prepare('SELECT * FROM scheduled_messages WHERE send_at <= ? ORDER BY send_at, id LIMIT 100').all(now()) as ScheduledRow[];
   for (const r of due) {
     const user = getUserRow(r.user_id);
-    if (!user) continue;
+    if (!user) {
+      db.prepare('DELETE FROM scheduled_messages WHERE id = ?').run(r.id);
+      continue;
+    }
     try {
       deliver(r, user);
-    } catch {
-      /* no rights any more, blocked, slow mode… */
+    } catch (e) {
+      const until = e instanceof HttpError && e.code === 'slow_mode' ? Number(e.extra.until) : 0;
+      if (until) {
+        // back in the queue for the moment slow mode lets it through
+        db.prepare(
+          `INSERT INTO scheduled_messages (id, chat_id, user_id, text, reply_to_id, file_ids, silent, send_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(r.id, r.chat_id, r.user_id, r.text, r.reply_to_id, r.file_ids, r.silent, until, r.created_at);
+      }
     }
   }
 }

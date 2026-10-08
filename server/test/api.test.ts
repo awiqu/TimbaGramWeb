@@ -1647,6 +1647,28 @@ describe('Telegram-like extras', () => {
     expect((await member.req('GET', `/api/chats/${g.id}`)).body.scheduledCount).toBe(1);
   });
 
+  it('sends scheduled messages of the same moment in order, and slow mode makes the next one wait', async () => {
+    const { db } = await import('../src/db.js');
+    const { sendDueScheduled } = await import('../src/services/scheduled.js');
+    const owner = await register('order_a');
+    const member = await register('order_b');
+    const g = (await owner.req('POST', '/api/chats/group', { title: 'Order', memberIds: [member.id] })).body;
+    await owner.req('PATCH', `/api/chats/${g.id}`, { slowMode: 60 });
+    const at = Date.now() + 3600_000;
+    const s1 = (await member.req('POST', `/api/chats/${g.id}/scheduled`, { text: 'часть 1', sendAt: at })).body;
+    const s2 = (await member.req('POST', `/api/chats/${g.id}/scheduled`, { text: 'часть 2', sendAt: at })).body;
+    db.prepare('UPDATE scheduled_messages SET send_at = ? WHERE id IN (?, ?)').run(Date.now() - 1, s2.id, s1.id);
+    sendDueScheduled();
+    const texts = ((await owner.req('GET', `/api/chats/${g.id}/messages`)).body as { text: string }[]).map((m) => m.text);
+    expect(texts.at(-1)).toBe('часть 1');
+    expect(texts).not.toContain('часть 2');
+    // the second one waits for the end of slow mode instead of vanishing
+    const left = (await member.req('GET', `/api/chats/${g.id}/scheduled`)).body;
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({ id: s2.id, text: 'часть 2' });
+    expect(left[0].sendAt).toBeGreaterThan(Date.now() + 30_000);
+  });
+
   it('auto-deletes messages after the chat timer', async () => {
     const { db } = await import('../src/db.js');
     const { deleteExpiredMessages } = await import('../src/services/messages.js');
