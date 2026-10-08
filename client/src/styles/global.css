@@ -1093,6 +1093,9 @@ a.btn.primary {
   justify-content: center;
   align-self: center;
   color: #fff;
+}
+/* the dot stays at the left edge; only own messages are pushed away from it to the right */
+.msg-row.out .select-dot {
   margin-right: auto;
 }
 .msg-row .select-dot {

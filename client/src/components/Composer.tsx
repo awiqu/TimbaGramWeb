@@ -285,6 +285,9 @@ export default function Composer({
   // leaving the chat within 300 ms of the last keystroke must not lose the end of the draft
   const latest = useRef({ text, editing: !!editing });
   latest.current = { text, editing: !!editing };
+  // the unsent text while a message is being edited: it comes back when the edit ends
+  const draftText = useRef(text);
+  if (!editing) draftText.current = text;
   useEffect(
     () => () => {
       if (!latest.current.editing) setDraft(dKey, latest.current.text);
@@ -294,6 +297,7 @@ export default function Composer({
 
   useEffect(() => {
     if (editing) {
+      setDraft(dKey, draftText.current);
       setText(editing.text);
       setTimeout(() => {
         taRef.current?.focus();
@@ -306,6 +310,12 @@ export default function Composer({
   useEffect(() => {
     if (reply && !isTouch()) taRef.current?.focus();
   }, [reply]);
+
+  /** The edit is over (saved or cancelled): the field gets its draft back. */
+  function endEdit() {
+    onCancelEdit();
+    setText(draftText.current);
+  }
 
   // autosize
   useEffect(() => {
@@ -437,14 +447,12 @@ export default function Composer({
     }
     if (editing) {
       if (body === editing.text) {
-        onCancelEdit();
-        setText('');
+        endEdit();
         return;
       }
       try {
         replaceMessage(await patch<MessageDTO>(`/api/messages/${editing.id}`, { text: body }));
-        onCancelEdit();
-        setText('');
+        endEdit();
       } catch (e) {
         toastError(e);
       }
@@ -729,10 +737,8 @@ export default function Composer({
       e.preventDefault();
       void submit();
     } else if (e.key === 'Escape') {
-      if (editing) {
-        onCancelEdit();
-        setText('');
-      } else if (reply) onCancelReply();
+      if (editing) endEdit();
+      else if (reply) onCancelReply();
     } else if (e.key === 'ArrowUp' && !text && !editing) {
       // edit last own message like in Telegram
       const items = useStore.getState().messages[feedKey(chat.id, threadId)]?.items ?? [];
@@ -771,10 +777,8 @@ export default function Composer({
         <button
           className="icon-btn"
           onClick={() => {
-            if (barShown.kind === 'edit') {
-              onCancelEdit();
-              setText('');
-            } else onCancelReply();
+            if (barShown.kind === 'edit') endEdit();
+            else onCancelReply();
           }}
         >
           <X size={20} />

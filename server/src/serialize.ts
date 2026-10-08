@@ -14,7 +14,7 @@ import type {
   StickerDTO,
   UserDTO,
 } from '@timba/shared';
-import { ADMIN_USERNAME, BUILTIN_STICKER_PREFIX } from '@timba/shared';
+import { ADMIN_USERNAME, BUILTIN_STICKER_PREFIX, stripFormatting } from '@timba/shared';
 import { db } from './db.js';
 import { badgeOf } from './profile.js';
 import { isOnline } from './realtime.js';
@@ -284,6 +284,12 @@ export function pollsDTO(pollIds: number[], viewerId?: number): Map<number, Poll
  * `viewerId` personalizes the result (own poll votes; in channels the author sees themself as the sender).
  * Without it the DTO is safe to broadcast to everybody in the chat.
  */
+/** The answered message as one line over a reply: no markers, spoilers hidden, only as long as the bar can show. */
+function replyQuote(text: string): string {
+  const line = stripFormatting(text).replace(/\s+/g, ' ').trim();
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line;
+}
+
 export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[] {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
@@ -431,7 +437,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
             : su
               ? displayName(su)
               : txt.labels.deletedAccount,
-          text: rep.kind === 'sticker' ? txt.labels.sticker(rep.text) : rep.text || (pollQ ? txt.labels.pollPreview(pollQ) : replyAtt.get(rep.id) ? txt.labels.media : ''),
+          text: rep.kind === 'sticker' ? txt.labels.sticker(rep.text) : replyQuote(rep.text) || (pollQ ? txt.labels.pollPreview(pollQ) : replyAtt.get(rep.id) ? txt.labels.media : ''),
           kind: rep.kind,
           deleted: false,
         };

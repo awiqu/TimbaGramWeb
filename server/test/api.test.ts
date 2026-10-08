@@ -683,6 +683,20 @@ describe('reactions', () => {
   });
 });
 
+describe('replies', () => {
+  it('quotes the answered message without its markers and keeps a spoiler hidden', async () => {
+    const a = await register('quote_a');
+    const b = await register('quote_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const first = (await a.req('POST', `/api/chats/${chat.id}/messages`, { text: '**Жирный** и\n||тайна||' })).body;
+    const reply = (await b.req('POST', `/api/chats/${chat.id}/messages`, { text: 'ок', replyToId: first.id })).body;
+    expect(reply.replyTo.text).toBe('Жирный и ▒▒▒▒▒');
+    const long = (await a.req('POST', `/api/chats/${chat.id}/messages`, { text: 'а'.repeat(1000) })).body;
+    const r2 = (await b.req('POST', `/api/chats/${chat.id}/messages`, { text: 'да', replyToId: long.id })).body;
+    expect(r2.replyTo.text.length).toBeLessThanOrEqual(201);
+  });
+});
+
 describe('mentions', () => {
   it('tracks @mentions and replies as unread mentions', async () => {
     const a = await register('menta');

@@ -312,8 +312,9 @@ function MessageBubble({
   // the row (it keeps still and holds the reply button) and what slides over it
   const rowRef = useRef<HTMLDivElement>(null);
   const shiftRef = useRef<HTMLDivElement>(null);
-  const swipe = useRef<{ x: number; y: number; dx: number; active: boolean; armed: boolean } | null>(null);
-  const lastTap = useRef(0);
+  const swipe = useRef<{ x: number; y: number; dx: number; active: boolean; armed: boolean; moved: boolean } | null>(null);
+  // the last plain tap: a second one soon after and close by is a double tap
+  const lastTap = useRef<{ at: number; x: number; y: number } | null>(null);
 
   // double click / double tap = quick reaction ❤️, like in Telegram
   const quickReact = () => {
@@ -351,7 +352,7 @@ function MessageBubble({
     onTouchStart: (e: React.TouchEvent) => {
       press.onTouchStart(e);
       const touch = e.touches[0]!;
-      swipe.current = { x: touch.clientX, y: touch.clientY, dx: 0, active: false, armed: false };
+      swipe.current = { x: touch.clientX, y: touch.clientY, dx: 0, active: false, armed: false, moved: false };
     },
     onTouchMove: (e: React.TouchEvent) => {
       press.onTouchMove(e);
@@ -360,6 +361,8 @@ function MessageBubble({
       const touch = e.touches[0]!;
       const dx = touch.clientX - s.x;
       const dy = touch.clientY - s.y;
+      // a finger that scrolled the list did not tap
+      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) s.moved = true;
       if (!s.active && dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.4) {
         s.active = true;
         rowRef.current?.classList.remove('swipe-release');
@@ -383,13 +386,15 @@ function MessageBubble({
     onTouchEnd: (e: React.TouchEvent) => {
       press.onTouchEnd(e);
       const s = swipe.current;
-      if (s && !s.active) {
-        const tapAt = Date.now();
-        if (tapAt - lastTap.current < 300) {
-          lastTap.current = 0;
+      // a double tap on the bubble itself, not on its links, buttons, poll or player
+      if (s && !s.active && !s.moved && !(e.target as HTMLElement).closest('a,button,video,input,.poll,.spoiler')) {
+        const tap = { at: Date.now(), x: s.x, y: s.y };
+        const prev = lastTap.current;
+        if (prev && tap.at - prev.at < 300 && Math.hypot(tap.x - prev.x, tap.y - prev.y) < 40) {
+          lastTap.current = null;
           quickReact();
-        } else lastTap.current = tapAt;
-      }
+        } else lastTap.current = tap;
+      } else lastTap.current = null;
       if (s?.active) {
         if (s.armed) onSwipeReply(msg);
         // back to its place: a long soft landing, and the button fades out
@@ -452,7 +457,7 @@ function MessageBubble({
             className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}`}
             onContextMenu={press.onContextMenu}
             onDoubleClick={(e) => {
-              if ((e.target as HTMLElement).closest('a,button,video,.poll')) return;
+              if ((e.target as HTMLElement).closest('a,button,video,input,.poll,.spoiler')) return;
               quickReact();
             }}
             {...touchHandlers}

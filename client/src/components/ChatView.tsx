@@ -31,7 +31,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
-import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview } from '../lib/format';
+import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview, timeHM } from '../lib/format';
 import { startCall } from '../lib/call';
 import { joinGroupCall } from '../lib/groupCall';
 import { watchChat } from '../lib/socket';
@@ -418,6 +418,29 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     return out;
   }
 
+  /** The text of the selected messages, oldest first; several of them get their author and time like in Telegram. */
+  async function copySelected() {
+    const picked = items.filter((m) => selected.has(m.id) && m.text.trim() && m.kind !== 'sticker');
+    if (!picked.length) return toast(t.chat.nothingToCopy);
+    const author = (m: MessageDTO) => (channelView ? chat.title : m.signature ?? (m.sender ? fullName(m.sender) : t.common.someone));
+    const body =
+      picked.length === 1 ? picked[0]!.text : picked.map((m) => `${author(m)}, [${timeHM(m.createdAt)}]\n${m.text}`).join('\n\n');
+    if (await copyText(body)) {
+      toast(t.chat.selectedCopied(picked.length));
+      setSelected(new Set());
+    } else toast(t.common.copyFailed);
+  }
+
+  // Esc leaves the selection (a window open over the chat closes first)
+  useEffect(() => {
+    if (!selectionMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.modal-backdrop, .ctx-menu')) setSelected(new Set());
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectionMode]);
+
   async function doDelete(ids: number[], forAll: boolean) {
     try {
       await post('/api/messages/delete', { ids, forAll });
@@ -570,6 +593,9 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
             <X size={22} />
           </button>
           <div className="chat-head-title">{t.chat.selected(selected.size)}</div>
+          <button className="icon-btn" onClick={() => void copySelected()} aria-label={t.chat.copySelected} title={t.chat.copySelected}>
+            <Copy size={21} />
+          </button>
           <button className="icon-btn" onClick={() => setForwardIds([...selected])} aria-label={t.chat.forward}>
             <Forward size={22} />
           </button>
