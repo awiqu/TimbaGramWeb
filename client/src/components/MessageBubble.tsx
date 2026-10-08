@@ -482,12 +482,15 @@ function MessageBubble({
             )}
             {msg.replyTo && (
               <div
-                className="msg-reply"
+                className={`msg-reply${msg.replyTo.thumb ? ' with-thumb' : ''}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (!msg.replyTo!.deleted) onReplyClick(msg.replyTo!.id);
                 }}
               >
+                {msg.replyTo.thumb && (
+                  <img className="msg-reply-thumb" src={fileUrl(msg.replyTo.thumb.fileId, { thumb: msg.replyTo.thumb.hasThumb })} alt="" loading="lazy" draggable={false} />
+                )}
                 <b>
                   <UserNameById id={msg.replyTo.senderId} name={msg.replyTo.senderName} />
                 </b>

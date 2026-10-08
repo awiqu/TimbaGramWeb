@@ -132,6 +132,8 @@ export interface ReplyPreview {
   text: string;
   kind: MessageKind;
   deleted: boolean;
+  /** the first photo or video of the answered message, for a small picture in the quote */
+  thumb?: { fileId: string; hasThumb: boolean } | null;
 }
 
 export interface PollOptionDTO {

@@ -352,6 +352,13 @@ describe('channels', () => {
     expect(priv).toHaveLength(1);
     expect(priv[0]).toMatchObject({ senderId: owner.id });
     expect(typeof priv[0].createdAt).toBe('number');
+    // a reply to the photo carries a small picture of it; a reply to text does not
+    const photoMsg = (await sub.req('GET', `/api/chats/${pm.id}/messages`)).body.at(-1);
+    const toPhoto = (await sub.req('POST', `/api/chats/${pm.id}/messages`, { text: 'красиво', replyToId: photoMsg.id })).body;
+    expect(toPhoto.replyTo.thumb).toMatchObject({ fileId: photoMsg.attachments[0].id });
+    expect(toPhoto.replyTo.text).toBe('Фото');
+    const toText = (await owner.req('POST', `/api/chats/${pm.id}/messages`, { text: 'спасибо', replyToId: toPhoto.id })).body;
+    expect(toText.replyTo.thumb).toBeNull();
 
     // a channel: subscribers do not learn who posted, the author does
     const ch = (await owner.req('POST', '/api/chats/channel', { title: 'Pics', isPublic: true, publicUsername: 'picschan' })).body;

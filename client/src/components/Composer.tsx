@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { type Ref, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { type Upload, get, patch, post, uploadFile } from '../lib/api';
+import { type Upload, fileUrl, get, patch, post, uploadFile } from '../lib/api';
 import { type MenuCommand, commandText, useChatCommands } from '../lib/bots';
 import { addVideoMeta, compressImage, videoInfo } from '../lib/media';
 import { fileSize, fullName, messagePreview } from '../lib/format';
@@ -774,10 +774,13 @@ export default function Composer({
     [editing, reply],
   );
   const [barShown, barLeaving] = useLingering(barSource, 240);
+  // a photo or a video being answered shows a small picture of itself, like in Telegram
+  const barThumb = barShown?.msg.attachments.find((a) => a.kind === 'photo' || (a.kind === 'video' && a.hasThumb));
   const bar = barShown && (
     <div className={`compose-bar-wrap${barLeaving ? ' leaving' : ''}`}>
       <div className="compose-bar">
         {barShown.kind === 'edit' ? <Pencil size={20} className="accent" /> : <Reply size={20} className="accent" />}
+        {barThumb && <img className="compose-bar-thumb" src={fileUrl(barThumb.id, { thumb: barThumb.hasThumb })} alt="" draggable={false} />}
         <div className="compose-bar-body">
           <b>
             {barShown.kind === 'edit' ? t.composer.editing : barShown.msg.sender ? <UserName user={barShown.msg.sender} /> : t.composer.reply}

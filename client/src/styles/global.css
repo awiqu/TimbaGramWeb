@@ -1222,6 +1222,20 @@ a.btn.primary {
   color: var(--accent);
   font-weight: 600;
 }
+/* a photo being answered: its small picture beside the name and the text */
+.msg-reply.with-thumb {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+}
+.msg-reply-thumb {
+  grid-row: span 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+}
 .msg-reply span,
 .msg-reply b {
   white-space: nowrap;
@@ -1479,6 +1493,14 @@ a.btn.primary {
   align-items: center;
   gap: 12px;
   padding: 6px 6px 0 14px;
+}
+.compose-bar-thumb {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  margin-right: -4px;
+  border-radius: 8px;
+  object-fit: cover;
 }
 .compose-bar-body {
   flex: 1;

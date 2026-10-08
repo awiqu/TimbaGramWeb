@@ -313,14 +313,30 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
     const rr = db.prepare(`SELECT * FROM messages WHERE id IN (${ph(replyIds.length)})`).all(...replyIds) as MessageRow[];
     for (const r of rr) replies.set(r.id, r);
   }
-  const replyAtt = new Map<number, number>();
+  // the files of the answered messages: what kind they are (for the quote's text) and the first picture (shown small)
+  const replyMedia = new Map<number, string>();
+  const replyThumb = new Map<number, { fileId: string; hasThumb: boolean }>();
   if (replies.size) {
-    const cnt = db
+    const files = db
       .prepare(
-        `SELECT message_id, COUNT(*) c FROM message_files WHERE message_id IN (${ph(replies.size)}) GROUP BY message_id`,
+        `SELECT mf.message_id, f.* FROM message_files mf JOIN files f ON f.id = mf.file_id
+         WHERE mf.message_id IN (${ph(replies.size)}) ORDER BY mf.position`,
       )
-      .all(...replies.keys()) as { message_id: number; c: number }[];
-    for (const c of cnt) replyAtt.set(c.message_id, c.c);
+      .all(...replies.keys()) as (FileRow & { message_id: number })[];
+    const kinds = new Map<number, string[]>();
+    for (const f of files) {
+      kinds.set(f.message_id, [...(kinds.get(f.message_id) ?? []), f.kind]);
+      if (replyThumb.has(f.message_id) || (f.kind !== 'photo' && f.kind !== 'video')) continue;
+      const dto = fileDTO(f);
+      if (dto.kind === 'photo' || dto.hasThumb) replyThumb.set(f.message_id, { fileId: dto.id, hasThumb: !!dto.hasThumb });
+    }
+    for (const [id, list] of kinds) {
+      const only = (k: string) => list.every((x) => x === k);
+      replyMedia.set(
+        id,
+        list[0] === 'voice' ? txt.labels.voice : list[0] === 'round' ? txt.labels.round : only('photo') ? txt.labels.photo : only('video') ? txt.labels.video : txt.labels.media,
+      );
+    }
   }
 
   // chats involved (channel posts hide their author)
@@ -437,9 +453,10 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
             : su
               ? displayName(su)
               : txt.labels.deletedAccount,
-          text: rep.kind === 'sticker' ? txt.labels.sticker(rep.text) : replyQuote(rep.text) || (pollQ ? txt.labels.pollPreview(pollQ) : replyAtt.get(rep.id) ? txt.labels.media : ''),
+          text: rep.kind === 'sticker' ? txt.labels.sticker(rep.text) : replyQuote(rep.text) || (pollQ ? txt.labels.pollPreview(pollQ) : (replyMedia.get(rep.id) ?? '')),
           kind: rep.kind,
           deleted: false,
+          thumb: replyThumb.get(rep.id) ?? null,
         };
       } else {
         replyTo = {
