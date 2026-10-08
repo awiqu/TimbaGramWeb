@@ -306,6 +306,21 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     if (first) void jumpTo(first.id);
   };
 
+  // a tap on a date pill opens a calendar to jump to another day (the main feed only)
+  const dateRef = useRef<HTMLInputElement>(null);
+  const openCalendar = useCallback((ts: number) => {
+    const el = dateRef.current;
+    if (!el) return;
+    const d = new Date(ts);
+    // the calendar opens on the month of the tapped day
+    el.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    try {
+      el.showPicker();
+    } catch {
+      el.click();
+    }
+  }, []);
+
   // opened from the global message search
   const pendingJump = useStore((s) => s.pendingJump);
   useEffect(() => {
@@ -556,7 +571,13 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       if (newDay) {
         out.push(
           <div key={`d${m.id}`} className="day-sep">
-            <span>{dayLabel(m.createdAt)}</span>
+            {inThread ? (
+              <span>{dayLabel(m.createdAt)}</span>
+            ) : (
+              <button type="button" title={t.search.toDate} onClick={() => openCalendar(m.createdAt)}>
+                {dayLabel(m.createdAt)}
+              </button>
+            )}
           </div>,
         );
       }
@@ -597,7 +618,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       );
     });
     return out;
-  }, [items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick]);
+  }, [items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
 
   return (
     <div className="chat-view" ref={viewRef} {...dropHandlers}>
@@ -846,6 +867,21 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         )}
       </footer>
 
+      {!inThread && (
+        <input
+          ref={dateRef}
+          type="date"
+          className="hidden-date"
+          max={new Date().toISOString().slice(0, 10)}
+          onChange={(e) => {
+            if (!e.target.value) return;
+            const [y, mo, d] = e.target.value.split('-').map(Number);
+            void jumpToDate(new Date(y!, mo! - 1, d!).getTime());
+          }}
+          tabIndex={-1}
+          aria-hidden
+        />
+      )}
       {requestsOpen && <RequestsModal chat={chat} onClose={() => setRequestsOpen(false)} />}
       {remindMsg && (
         <ScheduleModal
