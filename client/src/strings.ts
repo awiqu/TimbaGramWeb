@@ -612,6 +612,8 @@ export const t = {
     counter: (i: number, n: number) => `${i} из ${n}`,
     download: 'Скачать',
     forward: 'Переслать',
+    copy: 'Копировать изображение',
+    copied: 'Изображение скопировано',
     unknownAuthor: 'Неизвестно',
     sec: 'сек',
     videoFailed: 'Не удалось воспроизвести видео',

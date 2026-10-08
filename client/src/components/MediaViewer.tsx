@@ -1,10 +1,11 @@
 import type { FileDTO } from '@timba/shared';
-import { ChevronLeft, ChevronRight, Download, Forward, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Download, Forward, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fileUrl } from '../lib/api';
 import { fullName, viewerDate } from '../lib/format';
-import { useStore } from '../store';
+import { canCopyImage, copyImage } from '../lib/clipboard';
+import { toast, useStore } from '../store';
 import { t } from '../strings';
 import ForwardDialog from './ForwardDialog';
 import { Avatar } from './ui';
@@ -517,6 +518,16 @@ export default function MediaViewer({
           {canForward && (
             <button className="viewer-act" onClick={() => setForwarding(true)} aria-label={t.viewer.forward}>
               <Forward size={24} />
+            </button>
+          )}
+          {f.kind === 'photo' && canCopyImage() && (
+            <button
+              className="viewer-act"
+              onClick={async () => toast((await copyImage(fileUrl(f.id))) ? t.viewer.copied : t.common.copyFailed)}
+              aria-label={t.viewer.copy}
+              title={t.viewer.copy}
+            >
+              <Copy size={22} />
             </button>
           )}
           <a className="viewer-act" href={fileUrl(f.id, { download: true })} download={f.name} aria-label={t.viewer.download}>
