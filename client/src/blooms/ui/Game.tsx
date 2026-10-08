@@ -344,6 +344,8 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
 
   const onStageDown = (e: RPointerEvent<HTMLDivElement>) => {
     unlockAudio();
+    // only the first finger counts: a second one would place or select by accident
+    if (!e.isPrimary) return;
     const lift = placingRef.current ? liftOf(e) : 0;
     press.current = { x: e.clientX, y: e.clientY, id: e.pointerId, lift, drag: false };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -358,6 +360,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   };
 
   const onStageMove = (e: RPointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary) return;
     const p = press.current;
     if (placingRef.current && (p || e.pointerType === 'mouse')) {
       const w = worldOf(e, p?.lift ?? 0);
@@ -368,6 +371,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
   };
 
   const onStageUp = (e: RPointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary) return;
     const p = press.current;
     press.current = null;
     if (!p) return;
@@ -517,7 +521,7 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
         onPointerDown={onStageDown}
         onPointerMove={onStageMove}
         onPointerUp={onStageUp}
-        onPointerCancel={() => (press.current = null)}
+        onPointerCancel={(e) => e.isPrimary && (press.current = null)}
         onPointerLeave={onStageLeave}
         onContextMenu={(e) => e.preventDefault()}
       >

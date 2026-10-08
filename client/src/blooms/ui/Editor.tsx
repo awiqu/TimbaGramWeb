@@ -284,6 +284,8 @@ export function Editor({ id, go }: { id?: string; go: (s: Screen) => void }) {
 
   const down = (e: React.PointerEvent) => {
     e.preventDefault();
+    // a second finger (a pinch, a palm) draws nothing
+    if (!e.isPrimary) return;
     (e.target as Element).setPointerCapture?.(e.pointerId);
     const p = worldOf(e);
     stroke.current = [p];
@@ -304,7 +306,7 @@ export function Editor({ id, go }: { id?: string; go: (s: Screen) => void }) {
 
   const move = (e: React.PointerEvent) => {
     const s = stroke.current;
-    if (!s) return;
+    if (!s || !e.isPrimary) return;
     const p = worldOf(e);
     const last = s[s.length - 1]!;
     if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 5) return;
@@ -325,7 +327,8 @@ export function Editor({ id, go }: { id?: string; go: (s: Screen) => void }) {
     } else redraw();
   };
 
-  const up = () => {
+  const up = (e: React.PointerEvent) => {
+    if (!e.isPrimary) return;
     const s = stroke.current;
     stroke.current = null;
     if (!s) return;
