@@ -11054,32 +11054,14 @@ button.sticker-cell:active:not(:disabled) {
   }
 }
 
-/* screens slide over each other */
+/* the side panel slides in */
 @media (max-width: 1279px) {
   .info-panel {
     animation: slide-in 0.34s var(--ease) both;
   }
 }
-@media (max-width: 767px) {
-  .layout:not(.has-chat) .sidebar {
-    animation: slide-back 0.3s var(--ease) both;
-  }
-  .layout.has-chat .main {
-    animation: slide-in-r 0.34s var(--ease) both;
-  }
-}
-@keyframes slide-back {
-  from {
-    transform: translateX(-28px);
-    opacity: 0;
-  }
-}
-@keyframes slide-in-r {
-  from {
-    transform: translateX(40px);
-    opacity: 0;
-  }
-}
+/* on a phone the chat list and the chat are not animated by us: the system swipe-back of iOS slides them already,
+   and a second animation on top of it made the way out of a chat jerky */
 
 @media (prefers-reduced-motion: reduce) {
   .modal,
