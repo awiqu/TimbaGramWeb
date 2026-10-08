@@ -756,11 +756,24 @@ describe('read receipts', () => {
     const readers = (await a.req('GET', `/api/messages/${m.id}/readers`)).body;
     expect(readers.map((r: { user: { id: number } }) => r.user.id)).toEqual([b.id]);
     expect(readers[0].readAt).toBeGreaterThan(0);
-    // only the author may ask, and only in groups
+    // only the author may ask
     expect((await b.req('GET', `/api/messages/${m.id}/readers`)).status).toBe(403);
+  });
+
+  it('tells when the peer read your message in a private chat, unless one of you hides the last seen time', async () => {
+    const a = await register('pread_a');
+    const b = await register('pread_b');
     const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
     const pmsg = (await a.req('POST', `/api/chats/${pm.id}/messages`, { text: 'x' })).body;
-    expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).status).toBe(403);
+    expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).body).toEqual([]);
+    expect((await b.req('GET', `/api/messages/${pmsg.id}/readers`)).status).toBe(403);
+    await b.req('POST', `/api/chats/${pm.id}/read`, { messageId: pmsg.id });
+    const readers = (await a.req('GET', `/api/messages/${pmsg.id}/readers`)).body;
+    expect(readers.map((r: { user: { id: number } }) => r.user.id)).toEqual([b.id]);
+    expect(readers[0].readAt).toBeGreaterThan(0);
+    // the peer hides the last seen time: read, but no time
+    expect((await b.req('PUT', '/api/me/privacy', { lastSeen: 'nobody' })).status).toBe(200);
+    expect((await a.req('GET', `/api/messages/${pmsg.id}/readers`)).body[0].readAt).toBe(0);
   });
 });
 

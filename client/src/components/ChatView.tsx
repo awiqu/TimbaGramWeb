@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   AtSign,
   Bell,
+  CheckCheck,
   BellOff,
   CheckSquare,
   CircleStop,
@@ -418,6 +419,19 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       chat.othersReadId >= m.id
     ) {
       out.push({ label: t.readers.menu, icon: <Eye size={18} />, onClick: () => setReadersMsg(m) });
+    }
+    // "read at" in a private chat, like in Telegram
+    if (
+      chat.type === 'private' &&
+      !saved &&
+      peer &&
+      !peer.isBot &&
+      m.senderId === me.id &&
+      m.id > 0 &&
+      Date.now() - m.createdAt < READERS_DAYS * 86400_000 &&
+      chat.othersReadId >= m.id
+    ) {
+      out.push({ label: t.readers.menuPrivate, icon: <CheckCheck size={18} />, onClick: () => setReadersMsg(m) });
     }
     if (canWrite) out.push({ label: t.chat.reply, icon: <Reply size={18} />, onClick: () => { setEditing(null); setReply(m); } });
     // in a group: answer the author in a private chat, with the message quoted in the field
@@ -981,7 +995,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         />
       )}
       {viewer && <MediaViewer files={viewer.files} index={viewer.index} meta={viewer.meta} onClose={() => setViewer(null)} />}
-      {readersMsg && <ReadersModal msg={readersMsg} onClose={() => setReadersMsg(null)} />}
+      {readersMsg && <ReadersModal msg={readersMsg} single={chat.type === 'private'} onClose={() => setReadersMsg(null)} />}
       {reactorsMsg && <ReactorsModal msg={reactorsMsg} onClose={() => setReactorsMsg(null)} />}
       {stopPollMsg && (
         <Confirm

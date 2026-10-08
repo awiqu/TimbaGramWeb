@@ -28,7 +28,9 @@ import {
   isBlockedBy,
   messageDTO,
   messagesDTO,
+  parsePrivacy,
   userDTO,
+  userDTOFor,
   usersByIds,
 } from '../serialize.js';
 import { restorePrivate, serviceMessage, touchChat } from './chats.js';
@@ -514,26 +516,44 @@ export function markRead(chatId: number, user: UserRow, messageId: number) {
   const maxId = (db.prepare('SELECT COALESCE(MAX(id), 0) id FROM messages WHERE chat_id = ?').get(chatId) as { id: number }).id;
   const id = Math.min(messageId, maxId);
   db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(id, chatId, user.id);
-  // remember when, for "who read" in small groups
+  // remember when, for "who read" in small groups and "read at" in private chats
   const chat = getChat(chatId);
-  if (chat?.type === 'group' && memberCount(chatId) <= READERS_MAX_MEMBERS) {
+  if (chat?.type === 'private' || (chat?.type === 'group' && memberCount(chatId) <= READERS_MAX_MEMBERS)) {
     db.prepare('INSERT INTO read_log (chat_id, user_id, up_to_id, read_at) VALUES (?, ?, ?, ?)').run(chatId, user.id, id, now());
   }
   toChat(chatId, EV.messageRead, { chatId, userId: user.id, lastReadId: id });
 }
 
+/**
+ * The peer of a private chat, once they have read the message. The time is shown only when neither side hides
+ * when they were last seen (Telegram does the same); a message read before the times were kept has none either.
+ */
+function privateReader(chatId: number, m: MessageRow, user: UserRow): ReaderDTO[] {
+  const peer = db.prepare('SELECT user_id, last_read_id FROM chat_members WHERE chat_id = ? AND user_id != ?').get(chatId, user.id) as
+    | { user_id: number; last_read_id: number }
+    | undefined;
+  const row = peer ? getUserRow(peer.user_id) : undefined;
+  if (!peer || !row || peer.last_read_id < m.id) return [];
+  const hidden = parsePrivacy(row).lastSeen === 'nobody' || parsePrivacy(user).lastSeen === 'nobody' || isBlockedBy(row.id, user.id);
+  const at = hidden
+    ? 0
+    : ((db.prepare('SELECT MIN(read_at) t FROM read_log WHERE chat_id = ? AND user_id = ? AND up_to_id >= ?').get(chatId, row.id, m.id) as { t: number | null }).t ?? 0);
+  return [{ user: userDTOFor(row, user.id), readAt: at }];
+}
+
 const memberCount = (chatId: number) =>
   (db.prepare('SELECT COUNT(*) c FROM chat_members WHERE chat_id = ?').get(chatId) as { c: number }).c;
 
-/** Who has read the user's own message (small groups, recent messages only — like Telegram). */
+/** Who has read the user's own message (small groups and private chats, recent messages only — like Telegram). */
 export function messageReaders(messageId: number, user: UserRow): ReaderDTO[] {
   const m = getMessageRow(messageId);
   if (!m) throw notFound(txt.errors.messageNotFound);
   const chat = requireView(m.chat_id, user);
-  if (m.sender_id !== user.id || chat.type !== 'group') throw forbidden(txt.errors.readersUnavailable);
-  if (memberCount(chat.id) > READERS_MAX_MEMBERS || m.created_at < now() - READERS_DAYS * 86400_000) {
+  if (m.sender_id !== user.id || (chat.type !== 'group' && chat.type !== 'private')) throw forbidden(txt.errors.readersUnavailable);
+  if ((chat.type === 'group' && memberCount(chat.id) > READERS_MAX_MEMBERS) || m.created_at < now() - READERS_DAYS * 86400_000) {
     throw forbidden(txt.errors.readersUnavailable);
   }
+  if (chat.type === 'private') return privateReader(chat.id, m, user);
   const rows = db
     .prepare(
       `SELECT l.user_id, MIN(l.read_at) read_at FROM read_log l

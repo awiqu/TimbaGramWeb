@@ -10,8 +10,8 @@ import { UserName } from './UserName';
 const readTime = (ts: number) =>
   isSameDay(ts, Date.now()) ? t.readers.at(timeHM(ts)) : t.readers.on(dayLabel(ts).toLowerCase(), timeHM(ts));
 
-/** Who read my group message (and how they reacted). */
-export function ReadersModal({ msg, onClose }: { msg: MessageDTO; onClose: () => void }) {
+/** Who read my group message (and how they reacted); in a private chat (`single`) when the peer read it. */
+export function ReadersModal({ msg, single, onClose }: { msg: MessageDTO; single?: boolean; onClose: () => void }) {
   const [readers, setReaders] = useState<ReaderDTO[] | null>(null);
   const [reactors, setReactors] = useState<ReactorDTO[]>([]);
 
@@ -37,7 +37,7 @@ export function ReadersModal({ msg, onClose }: { msg: MessageDTO; onClose: () =>
     : null;
 
   return (
-    <Modal title={list ? t.readers.title(list.length) : t.readers.loading} onClose={onClose} className="picker-modal">
+    <Modal title={single ? t.readers.privateTitle : list ? t.readers.title(list.length) : t.readers.loading} onClose={onClose} className="picker-modal">
       {!list && <Spinner />}
       {list && !list.length && <div className="list-hint">{t.readers.nobody}</div>}
       <div className="picker-list">
@@ -48,7 +48,12 @@ export function ReadersModal({ msg, onClose }: { msg: MessageDTO; onClose: () =>
               <Avatar id={r.user.id} name={fullName(r.user)} fileId={r.user.avatarFileId} size={36} />
               <div className="chat-item-body">
                 <span className="chat-item-title"><UserName user={r.user} /></span>
-                {r.readAt > 0 && <span className="chat-item-preview">{readTime(r.readAt)}</span>}
+                {r.readAt > 0 ? (
+                  <span className="chat-item-preview">{readTime(r.readAt)}</span>
+                ) : (
+                  // the peer hides when they were last seen (or it was read before the times were kept)
+                  single && <span className="chat-item-preview">{t.readers.noTime}</span>
+                )}
               </div>
               {emoji && <span className="reaction-emoji big">{emoji}</span>}
             </div>

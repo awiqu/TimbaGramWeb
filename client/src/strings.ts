@@ -546,6 +546,9 @@ export const t = {
 
   readers: {
     menu: 'Кто прочитал',
+    menuPrivate: 'Когда прочитано',
+    privateTitle: 'Прочитано',
+    noTime: 'прочитано, время скрыто',
     title: (n: number) => `Прочитали: ${n}`,
     loading: 'Прочитали',
     nobody: 'Пока никто не прочитал',
