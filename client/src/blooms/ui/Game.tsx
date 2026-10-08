@@ -262,9 +262,14 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
     };
   }, [sim, handleEvents]);
 
-  // leaving the page keeps the game
+  // leaving the page keeps the game, and a round in progress waits on the pause menu until the player is back
   useEffect(() => {
-    const hide = () => document.visibilityState === 'hidden' && saveGame();
+    const hide = () => {
+      if (document.visibilityState !== 'hidden') return;
+      saveGame();
+      const s = simRef.current;
+      if (s?.roundRunning && !s.over) setDialog((d) => d ?? 'pause');
+    };
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', saveGame);
     return () => {
