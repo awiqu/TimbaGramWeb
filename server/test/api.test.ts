@@ -1773,6 +1773,17 @@ describe('cards, reminders, transcripts', () => {
     expect((await y.req('POST', `/api/funds/${card.fund.id}/contribute`, { amount: 1 })).status).toBe(400);
   });
 
+  it('takes no coins for a fundraiser whose card was deleted', async () => {
+    const owner = await register('fund_del_a');
+    const x = await register('fund_del_b');
+    const g = (await owner.req('POST', '/api/chats/group', { title: 'Отмена', memberIds: [x.id] })).body;
+    const card = (await owner.req('POST', `/api/chats/${g.id}/funds`, { title: 'Передумали', goal: 10 })).body;
+    const before = (await x.req('GET', '/api/bank')).body.balance;
+    await owner.req('POST', '/api/messages/delete', { ids: [card.id], forAll: true });
+    expect((await x.req('POST', `/api/funds/${card.fund.id}/contribute`, { amount: 3 })).status).toBe(404);
+    expect((await x.req('GET', '/api/bank')).body.balance).toBe(before);
+  });
+
   it('keeps a shared checklist', async () => {
     const a = await register('list_a');
     const b = await register('list_b');

@@ -96,6 +96,8 @@ export function contributeToFund(fundId: number, user: UserRow, amount: number) 
   requireView(fund.chat_id, user);
   if (!getMember(fund.chat_id, user.id)) throw forbidden(txt.errors.notMember);
   if (fund.closed) throw badRequest(txt.errors.fundClosed);
+  // the card was deleted: nobody can see what the coins would go to
+  cardMessage('fund', fund.id);
   const creator = fund.creator_id ? getUserRow(fund.creator_id) : undefined;
   if (!creator) throw badRequest(txt.errors.fundClosed);
   const res = transfer(user, creator, amount, txt.labels.fundTransfer(fund.title));
@@ -156,6 +158,7 @@ function requireChecklistMember(checklistId: number, user: UserRow) {
   if (!list) throw notFound(txt.errors.checklistNotFound);
   const chat = requireView(list.chat_id, user);
   if (!getMember(chat.id, user.id)) throw forbidden(txt.errors.notMember);
+  cardMessage('checklist', list.id);
   return { list, chat };
 }
 
