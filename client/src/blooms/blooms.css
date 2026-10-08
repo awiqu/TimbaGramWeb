@@ -1667,6 +1667,18 @@ html.blooms-page #root {
 .bl-power-use:disabled {
   opacity: 0.4;
 }
+.bl-power-use.buy {
+  border-style: dashed;
+}
+.bl-power-use em {
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: var(--bl-purple);
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 900;
+}
 .bl-result {
   display: flex;
   flex-direction: column;

@@ -510,8 +510,7 @@ export class Sim {
         if (t.level !== before) {
           t.stats = t.hero.stats(t.level);
           this.syncCd(t);
-          this.events.push({ k: 'heroLevel', level: t.level });
-          this.sounds.push('level');
+          this.heroLevelFx(t);
         }
       }
       t.bananaLeft = 0;
@@ -1841,9 +1840,15 @@ export class Sim {
     t.xp = heroXpFor(t.level + 1);
     t.level = heroLevel(t.xp);
     this.recompute(t);
+    this.heroLevelFx(t);
+    return true;
+  }
+
+  /** a new hero level shows over the hero itself rather than over the whole screen */
+  private heroLevelFx(t: Tower) {
     this.events.push({ k: 'heroLevel', level: t.level });
     this.sounds.push('level');
-    return true;
+    this.addFx({ k: 'text', x: t.x, y: t.y - 30, t: 1.6, max: 1.6, text: `Ур. ${t.level}!`, color: '#7fe0ff' });
   }
 
   // ------------------------------------------------------------------ abilities and powers

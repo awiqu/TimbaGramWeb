@@ -189,8 +189,6 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
         syncStats();
         update((q) => (q.stats.losses = (q.stats.losses ?? 0) + 1));
         setDialog('lose');
-      } else if (ev.k === 'heroLevel') {
-        toast('🦸', `Герой: уровень ${ev.level}`);
       }
     }
     s.events.length = 0;
@@ -679,17 +677,31 @@ export function GameScreen({ map, mode, resume, onExit }: { map: string; mode: s
           <div className="bl-powers-use">
             {POWERS.map((w) => {
               const n = powerCount(profile, w.id);
+              // none left: it can be bought right here, without leaving the game
+              const buy = n <= 0;
               return (
-                <button key={w.id} className="bl-power-use" disabled={n <= 0} onClick={() => usePower(w.id)}>
+                <button
+                  key={w.id}
+                  className={`bl-power-use${buy ? ' buy' : ''}`}
+                  disabled={buy && mm(profile) < w.price}
+                  onClick={() =>
+                    buy
+                      ? update((q) => {
+                          q.mmSpent += w.price;
+                          q.powersBought[w.id] = (q.powersBought[w.id] ?? 0) + 1;
+                        })
+                      : usePower(w.id)
+                  }
+                >
                   <span>{w.icon}</span>
                   <b>{w.name}</b>
                   <small>{w.desc}</small>
-                  <i>×{n}</i>
+                  {buy ? <em>Купить · 🐵 {w.price}</em> : <i>×{n}</i>}
                 </button>
               );
             })}
           </div>
-          <p className="bl-note">Усиления покупаются в магазине в главном меню.</p>
+          <p className="bl-note">Обезьяньи монеты: 🐵 {fmt(mm(profile))}. Нажмите на усиление, чтобы применить его, или купите новое.</p>
         </Modal>
       )}
       {dialog === 'win' && (
