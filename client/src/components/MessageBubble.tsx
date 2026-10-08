@@ -247,7 +247,14 @@ export function MediaGrid({ files, onOpen }: { files: FileDTO[]; onOpen: (index:
   );
 }
 
+/** "long name.pdf" as the name and its extension: a long name is cut in the middle, the extension stays in sight. */
+function splitExt(name: string): [string, string] {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && name.length - dot <= 8 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+}
+
 export function FileRow({ f }: { f: FileDTO }) {
+  const [base, ext] = splitExt(f.name);
   return (
     <a className="file-row" href={fileUrl(f.id, { download: true })} download={f.name} onClick={(e) => e.stopPropagation()}>
       <span className="file-icon">
@@ -255,7 +262,10 @@ export function FileRow({ f }: { f: FileDTO }) {
         <Download size={14} className="file-dl" />
       </span>
       <span className="file-meta">
-        <span className="file-name">{f.name}</span>
+        <span className="file-name" title={f.name}>
+          <span className="file-base">{base}</span>
+          {ext && <span className="file-ext">{ext}</span>}
+        </span>
         <span className="file-size">{fileSize(f.size)}</span>
       </span>
     </a>

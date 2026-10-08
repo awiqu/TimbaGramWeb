@@ -1406,10 +1406,22 @@ a.btn.primary {
   flex-direction: column;
 }
 .file-name {
+  display: flex;
+  min-width: 0;
   font-weight: 500;
   white-space: nowrap;
+}
+.file-base {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.file-ext {
+  flex: none;
+}
+/* a file alone in a message: its time rises into the line of the size */
+.bubble > .file-row + .msg-time {
+  margin-top: -22px;
 }
 .file-size {
   font-size: 13px;
