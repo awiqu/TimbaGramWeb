@@ -2341,6 +2341,7 @@ export const t = {
     openLink: 'Открыть',
     today: 'Сегодня',
     yesterday: 'Вчера',
+    tomorrow: 'Завтра',
     online: 'в сети',
     seenLongAgo: 'был(а) давно',
     approx: {

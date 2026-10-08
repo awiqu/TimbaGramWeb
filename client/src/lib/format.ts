@@ -43,6 +43,10 @@ export function dayLabel(ts: number) {
   const y = new Date(n);
   y.setDate(n.getDate() - 1);
   if (sameDay(d, y)) return t.format.yesterday;
+  // scheduled messages and reminders look ahead
+  const tm = new Date(n);
+  tm.setDate(n.getDate() + 1);
+  if (sameDay(d, tm)) return t.format.tomorrow;
   return d.toLocaleDateString(t.locale, {
     day: 'numeric',
     month: 'long',
