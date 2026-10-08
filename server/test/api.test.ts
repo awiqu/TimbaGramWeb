@@ -1796,6 +1796,22 @@ describe('cards, reminders, transcripts', () => {
     expect(msgs.at(-1)).toMatchObject({ text: 'Позвони бабушке', forwardedFrom: { name: 'rem_b' } });
   });
 
+  it('reminds about a checklist with its title instead of an empty note', async () => {
+    const { db } = await import('../src/db.js');
+    const { sendDueReminders } = await import('../src/services/reminders.js');
+    const a = await register('rem_list_a');
+    const b = await register('rem_list_b');
+    const chat = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;
+    const card = (await b.req('POST', `/api/chats/${chat.id}/checklists`, { title: 'Купить к празднику', items: ['Торт'] })).body;
+    const r = await a.req('POST', `/api/messages/${card.id}/remind`, { at: Date.now() + 3600_000 });
+    db.prepare('UPDATE reminders SET remind_at = ? WHERE id = ?').run(Date.now() - 1, r.body.id);
+    sendDueReminders();
+    const saved = ((await a.req('GET', '/api/chats')).body as { id: number; peer: { id: number } | null }[]).find((c) => c.peer?.id === a.id)!;
+    const msgs = (await a.req('GET', `/api/chats/${saved.id}/messages`)).body as { text: string }[];
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]!.text).toBe('⏰ Напоминание\n\nКупить к празднику');
+  });
+
   it('transcribes voice messages once and keeps the text', async () => {
     const saved = config.transcribeKey;
     const a = await register('voice_a');

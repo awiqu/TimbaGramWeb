@@ -1,7 +1,7 @@
 import { SCHEDULE_MAX_MS, SCHEDULE_MIN_MS, stripFormatting } from '@timba/shared';
 import { db, now } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
-import { getChat, requireView } from '../permissions.js';
+import { canView, getChat, requireView } from '../permissions.js';
 import { notifyUser } from '../push.js';
 import { type UserRow, getMessageRow, getUserRow, messageDTO } from '../serialize.js';
 import { txt } from '../strings.js';
@@ -25,12 +25,15 @@ export function createReminder(messageId: number, user: UserRow, at: number) {
   const t = now();
   if (at < t + SCHEDULE_MIN_MS || at > t + SCHEDULE_MAX_MS) throw badRequest(txt.errors.reminderTime);
   const dto = messageDTO(m, user.id);
-  const snapshot = (dto.text || (dto.attachments.length ? txt.labels.media : '')).slice(0, 500);
+  // a checklist or a fundraiser has no text of its own: its title stands in
+  const snapshot = (dto.text || (dto.attachments.length ? txt.labels.media : '') || dto.checklist?.title || dto.fund?.title || '').slice(0, 500);
   const res = db
     .prepare('INSERT INTO reminders (user_id, message_id, chat_id, snapshot, remind_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(user.id, m.id, m.chat_id, snapshot, at, t);
   return { id: Number(res.lastInsertRowid), remindAt: at };
 }
+
+const CARD_KINDS = new Set(['transfer', 'fund', 'checklist']);
 
 function deliver(r: ReminderRow) {
   db.prepare('DELETE FROM reminders WHERE id = ?').run(r.id);
@@ -40,13 +43,14 @@ function deliver(r: ReminderRow) {
   broadcastChat(saved.id);
   const original = r.message_id ? getMessageRow(r.message_id) : undefined;
   let forwarded = false;
-  if (original && getChat(original.chat_id)) {
+  // cards (ТК, fundraisers, checklists) are never forwarded: the kept text comes back instead
+  const chat = original && !CARD_KINDS.has(original.kind) ? getChat(original.chat_id) : undefined;
+  if (original && chat && canView(chat, user)) {
     publishMessage(saved, user, insertMessage(saved, user, { text: txt.labels.reminder, files: [] }));
     try {
-      forwardMessages([original.id], original.chat_id, saved.id, user);
-      forwarded = true;
+      forwarded = forwardMessages([original.id], original.chat_id, saved.id, user).length > 0;
     } catch {
-      /* no access any more: fall back to the text we kept */
+      /* not forwardable after all: fall back to the text we kept */
     }
   }
   if (!forwarded) {
