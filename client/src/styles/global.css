@@ -4088,6 +4088,10 @@ a.info-row:hover,
 .voice-wave i.on {
   background: var(--accent);
 }
+/* nothing under a voice message: its time rises into the line of the duration, like in Telegram */
+.bubble > .voice + .msg-time {
+  margin-top: -17px;
+}
 .voice-meta {
   display: flex;
   align-items: center;
