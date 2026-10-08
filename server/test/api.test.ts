@@ -3317,3 +3317,12 @@ describe('file sizes', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe('preferences', () => {
+  it('keeps the quick reaction, one of the allowed ones only', async () => {
+    const a = await register('prefs_a');
+    expect((await a.req('PUT', '/api/me/prefs', { theme: 'dark', quickReaction: '🔥' })).status).toBe(200);
+    expect((await a.req('GET', '/api/auth/me')).body.prefs).toMatchObject({ theme: 'dark', quickReaction: '🔥' });
+    expect((await a.req('PUT', '/api/me/prefs', { quickReaction: '🦄' })).status).toBe(400);
+  });
+});

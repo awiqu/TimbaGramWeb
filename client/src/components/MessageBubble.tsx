@@ -15,7 +15,7 @@ import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
 import { UserName, UserNameById } from './UserName';
 import { StickerImage, openStickerPack } from './Stickers';
-import { toast } from '../store';
+import { toast, useStore } from '../store';
 import { previewTarget, useLinkPreview } from '../lib/linkPreview';
 import LinkCard from './LinkCard';
 
@@ -316,11 +316,12 @@ function MessageBubble({
   // the last plain tap: a second one soon after and close by is a double tap
   const lastTap = useRef<{ at: number; x: number; y: number } | null>(null);
 
-  // double click / double tap = quick reaction ❤️, like in Telegram
+  // double click / double tap = the quick reaction (❤️ unless another one is chosen in the settings), like in Telegram
+  const quickEmoji = useStore((s) => s.prefs.quickReaction ?? '❤️');
   const quickReact = () => {
     if (!canReact || selectionMode || msg.id < 0) return;
     window.getSelection()?.removeAllRanges();
-    onReact(msg, '❤️');
+    onReact(msg, quickEmoji);
   };
 
   // a card for the first link of a text message

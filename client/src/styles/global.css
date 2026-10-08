@@ -6182,6 +6182,32 @@ button.contact-row:hover {
 .theme-preview .msg-row {
   margin: 0;
 }
+/* the reaction a double tap puts: a grid of emoji, the chosen one in an accent ring */
+.quick-reaction-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 4px;
+  padding: 10px;
+}
+.quick-reaction-grid button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  height: 44px;
+  border-radius: 14px;
+  font-size: 24px;
+  line-height: 1;
+  transition: background 0.15s, transform 0.2s var(--spring, ease);
+}
+.quick-reaction-grid button:hover {
+  background: var(--fill);
+}
+.quick-reaction-grid button.on {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  transform: scale(1.06);
+}
 .theme-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));

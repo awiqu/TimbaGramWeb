@@ -1,5 +1,5 @@
 import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/shared';
-import { APP_NAME, APP_VERSION, PREMIUM_UPLOAD_FACTOR } from '@timba/shared';
+import { APP_NAME, APP_VERSION, PREMIUM_UPLOAD_FACTOR, REACTIONS } from '@timba/shared';
 import {
   ArrowLeft,
   BookOpen,
@@ -599,6 +599,18 @@ function Appearance() {
       </div>
       <div className="ios-footnote">{t.settings.colorThemeHint}</div>
 
+      <div className="ios-caption">{t.settings.quickReaction}</div>
+      <div className="ios-group quick-reaction-grid" role="radiogroup" aria-label={t.settings.quickReaction}>
+        {REACTIONS.map((e) => {
+          const on = (prefs.quickReaction ?? '❤️') === e;
+          return (
+            <button key={e} role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => updatePrefs({ quickReaction: e })}>
+              {e}
+            </button>
+          );
+        })}
+      </div>
+      <div className="ios-footnote">{t.settings.quickReactionHint}</div>
     </div>
   );
 }
