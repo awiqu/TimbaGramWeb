@@ -770,6 +770,9 @@ const pick = (s: Sim['stats']) => ({ pops: s.pops, moabPops: s.moabPops, badPops
 
 // ------------------------------------------------------------------ the shop
 
+/** names that fit under a shop tile */
+const SHORT: Record<string, string> = { dart: 'Дротики', ice: 'Ледяная', super: 'Супер', farm: 'Ферма', village: 'Деревня' };
+
 function ShopPanel({
   sim,
   level,
@@ -815,7 +818,8 @@ function ShopPanel({
         title={name}
       >
         <img src={icon} alt="" draggable={false} />
-        <small>{locked ?? (sim.mode.sandbox ? name.split(' ')[0] : `$${fmt(cost)}`)}</small>
+        <span className="bl-tile-name">{SHORT[id] ?? name.split(' ')[0]}</span>
+        {!sim.mode.sandbox || locked ? <small>{locked ?? `$${fmt(cost)}`}</small> : null}
         {water && <i className="bl-tile-water">💧</i>}
       </button>
     );

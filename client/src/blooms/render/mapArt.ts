@@ -362,12 +362,12 @@ function decoration(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: n
 }
 
 /** a small picture of a map for the menu */
-export function mapPreview(m: MapDef, w: number, h: number, dpr: number): HTMLCanvasElement {
+export function mapPreview(m: MapDef, w: number, h: number, dpr: number, detail = false): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = Math.round(w * dpr);
   c.height = Math.round(h * dpr);
   const ctx = c.getContext('2d')!;
   ctx.scale((w * dpr) / WORLD_W, (h * dpr) / WORLD_H);
-  paintMap(ctx, m, THEMES[m.theme], false);
+  paintMap(ctx, m, THEMES[m.theme], detail);
   return c;
 }

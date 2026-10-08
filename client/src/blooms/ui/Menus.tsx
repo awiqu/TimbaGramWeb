@@ -283,12 +283,12 @@ export function Knowledge({ go }: { go: Go }) {
 }
 
 const previews = new Map<string, string>();
-/** previews of drawn maps change with them: the key is the drawing itself */
-function preview(m: MapDef): string {
-  const key = MAPS.includes(m) ? m.id : `${m.id}:${m.theme}:${JSON.stringify([m.paths, m.water, m.blockers]).length}:${m.paths[0]?.[1]?.join()}`;
+/** previews of drawn maps change with them: the key is the drawing itself; the big one is for the mode screen */
+function preview(m: MapDef, big = false): string {
+  const key = `${MAPS.includes(m) ? m.id : `${m.id}:${m.theme}:${JSON.stringify([m.paths, m.water, m.blockers]).length}:${m.paths[0]?.[1]?.join()}`}${big ? ':big' : ''}`;
   let u = previews.get(key);
   if (!u) {
-    u = mapPreview(m, 250, 160, Math.min(2, window.devicePixelRatio || 1)).toDataURL('image/jpeg', 0.85);
+    u = mapPreview(m, big ? 500 : 250, big ? 320 : 160, Math.min(2, window.devicePixelRatio || 1), big).toDataURL('image/jpeg', 0.85);
     previews.set(key, u);
   }
   return u;
@@ -368,7 +368,7 @@ export function ModeSelect({ map, go }: { map: string; go: Go }) {
       <TopBar title={m.name} onBack={() => go({ k: 'maps' })} />
       <div className="bl-modes-wrap">
         <div className="bl-modes-side">
-          <img className="bl-modes-preview" src={preview(m)} alt="" draggable={false} />
+          <img className="bl-modes-preview" src={preview(m, true)} alt="" draggable={false} />
           {save && (
             <Btn kind="yellow" big onClick={() => go({ k: 'game', map, mode: save.mode, resume: true })}>
               ▶ Продолжить: раунд {save.round}

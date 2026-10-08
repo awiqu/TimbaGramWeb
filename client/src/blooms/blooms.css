@@ -56,6 +56,12 @@ html.blooms-page #root {
   -webkit-user-drag: none;
   user-select: none;
 }
+/* iOS will not let anybody type into a field inside unselectable text */
+.bl-root input:not([type='checkbox']) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
 
 /* ---------------------------------------------------------------- logo, splash, PIN */
 
@@ -1245,10 +1251,12 @@ html.blooms-page #root {
   padding: 10px 10px 8px;
   gap: 6px;
   flex: none;
+  /* five categories do not fit the narrow side panel in one row */
+  flex-wrap: wrap;
 }
 .bl-cats button {
-  height: 32px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 11px;
   font-size: 14px;
 }
 .bl-tiles {
@@ -1281,6 +1289,16 @@ html.blooms-page #root {
   max-width: 62px;
   aspect-ratio: 1;
   pointer-events: none;
+}
+.bl-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.1;
+  opacity: 0.92;
 }
 .bl-tile small {
   max-width: 100%;
@@ -1683,9 +1701,11 @@ html.blooms-page #root {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
   }
+  /* the map plus a strip above it for the counters and one below for the buttons, so neither hides a monkey */
   .bl-stage {
-    aspect-ratio: 1000 / 640;
     width: 100%;
+    height: calc(100vw * 0.64 + 140px);
+    max-height: 62vh;
   }
   .bl-panel {
     border-left: none;
@@ -1709,10 +1729,12 @@ html.blooms-page #root {
     grid-template-columns: repeat(2, minmax(150px, 220px));
   }
   .bl-play {
-    width: 70px;
-    min-width: 70px;
-    height: 70px;
-    font-size: 20px;
+    width: 62px;
+    min-width: 62px;
+    height: 62px;
+    right: 10px;
+    bottom: 5px;
+    font-size: 19px;
   }
   .bl-abilities {
     flex-wrap: nowrap;
@@ -2274,4 +2296,11 @@ html.blooms-page #root {
 .bl-ed-short {
   color: #ffd84d;
   font-weight: 900;
+}
+
+/* keyboard hints mean nothing on a touch screen */
+@media (hover: none) and (pointer: coarse) {
+  .bl-keys {
+    display: none;
+  }
 }
