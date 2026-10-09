@@ -11021,9 +11021,24 @@ button.sticker-cell:active:not(:disabled) {
     display: flex;
     flex: none;
     justify-content: center;
-    padding: 10px 0 4px;
+    padding: 12px 0 8px;
     cursor: grab;
     touch-action: none;
+  }
+  /* the title is a grip as well: the handle alone is a small thing to hit with a thumb */
+  .modal-head {
+    touch-action: none;
+  }
+  /* the sheet is closed by pulling it down or tapping outside, so no cross */
+  .modal:not(.game-modal):not(.rating-modal) .modal-head .icon-btn {
+    display: none;
+  }
+  .modal.full {
+    height: calc(100dvh - 12px - max(12px, env(safe-area-inset-top, 0px)));
+    max-height: none;
+  }
+  .modal.full .modal-body {
+    flex: 1;
   }
   .modal-grab i {
     width: 42px;

@@ -311,7 +311,9 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
           </div>
         )}
         {local.map((c) => (
-          <ChatItem key={c.id} chat={c} active={c.id === activeChatId} meId={meId!} onOpen={openChat} />
+          // on a phone the open chat has the whole screen, so the list marks nothing: the mark would only show while the
+          // list slides in under a swipe back (and fade out on it)
+          <ChatItem key={c.id} chat={c} active={desktop && c.id === activeChatId} meId={meId!} onOpen={openChat} />
         ))}
 
         {q && result && (

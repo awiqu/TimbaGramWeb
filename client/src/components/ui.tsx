@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { fileUrl } from '../lib/api';
 import { avatarColor, initials } from '../lib/format';
 import { useStore } from '../store';
@@ -71,7 +71,8 @@ export function Modal({
   closeCb.current = onClose;
   const backdrop = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ y: number; t: number; dy: number; vy: number } | null>(null);
+  const drag = useRef<{ y: number; t: number; dy: number; vy: number; h0: number; hMax: number; hNat: number; full: boolean; canFull: boolean } | null>(null);
+  const [full, setFull] = useState(false);
 
   // the box fades out before it is gone; a close the parent does on its own just unmounts it
   const requestClose = useCallback((after = 160) => {
@@ -92,33 +93,84 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKey);
   }, [requestClose]);
 
-  // on a phone the box is a sheet: pull the handle down to dismiss it
+  // on a phone the box is a sheet, and its handle (and title) are the grip: pull down to dismiss it,
+  // pull up to stretch it over the screen, pull a stretched one down to shrink it back
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearInline = () => {
+    const el = sheet.current;
+    if (!el) return;
+    el.style.height = '';
+    el.style.maxHeight = '';
+    el.style.transition = '';
+    el.style.transform = '';
+  };
+  /** glide the box to a height (and back from any offset), then keep it there as `full` or not */
+  const settle = (height: number, toFull: boolean) => {
+    const el = sheet.current;
+    if (!el) return;
+    el.style.transition = 'height 0.34s var(--ease), transform 0.34s var(--ease)';
+    el.style.height = `${height}px`;
+    el.style.transform = '';
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = null;
+      flushSync(() => setFull(toFull));
+      clearInline();
+    }, 350);
+  };
+  useEffect(
+    () => () => {
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+    },
+    [],
+  );
+
   const grabDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'mouse' || leavingRef.current) return;
+    const el = sheet.current;
+    if (!el || !window.matchMedia('(max-width: 767px)').matches || leavingRef.current || settleTimer.current || (e.target as HTMLElement).closest('button,a,input,textarea,select')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { y: e.clientY, t: performance.now(), dy: 0, vy: 0 };
-    if (sheet.current) {
-      sheet.current.style.animation = 'none';
-      sheet.current.style.transition = 'none';
-    }
+    // the two heights it can have: its own, and the whole screen (measured, the CSS decides what that is)
+    const wasFull = el.classList.contains('full');
+    const h0 = el.offsetHeight;
+    el.classList.toggle('full', !wasFull);
+    const other = el.offsetHeight;
+    el.classList.toggle('full', wasFull);
+    const hMax = Math.max(h0, other);
+    const hNat = Math.min(h0, other);
+    drag.current = { y: e.clientY, t: performance.now(), dy: 0, vy: 0, h0, hMax, hNat, full: wasFull, canFull: hMax - hNat > 40 };
+    el.style.animation = 'none';
+    el.style.transition = 'none';
+    el.style.maxHeight = 'none';
+    if (backdrop.current) backdrop.current.style.animation = 'none';
   };
   const grabMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    if (!d || !sheet.current) return;
+    const el = sheet.current;
+    if (!d || !el) return;
     const now = performance.now();
-    const dy = Math.max(0, e.clientY - d.y);
+    const dy = e.clientY - d.y;
     d.vy = (dy - d.dy) / Math.max(1, now - d.t);
     d.dy = dy;
     d.t = now;
-    sheet.current.style.transform = `translateY(${dy}px)`;
-    if (backdrop.current) backdrop.current.style.opacity = String(1 - Math.min(1, dy / (sheet.current.offsetHeight || 400)) * 0.9);
+    let height = d.h0;
+    let down = 0;
+    if (d.full) {
+      const shrink = Math.min(Math.max(dy, 0), d.hMax - d.hNat);
+      height = d.hMax - shrink;
+      down = Math.max(0, dy - (d.hMax - d.hNat));
+    } else if (dy < 0 && d.canFull) {
+      height = Math.min(d.hMax, d.h0 - dy);
+    } else down = Math.max(0, dy);
+    el.style.height = height === d.h0 && !d.full ? '' : `${height}px`;
+    el.style.transform = down ? `translateY(${down}px)` : '';
+    if (backdrop.current) backdrop.current.style.opacity = String(1 - Math.min(1, down / (el.offsetHeight || 400)) * 0.9);
   };
   const grabUp = () => {
     const d = drag.current;
     drag.current = null;
     const el = sheet.current;
     if (!d || !el) return;
-    if (d.dy > 90 || d.vy > 0.6) {
+    const down = d.full ? d.dy - (d.hMax - d.hNat) : d.dy;
+    if (down > 90 || d.vy > 0.9 || (!d.full && d.vy > 0.6 && d.dy > 20)) {
       el.style.transition = 'transform 0.22s var(--ease)';
       el.style.transform = 'translateY(100%)';
       if (backdrop.current) {
@@ -127,15 +179,29 @@ export function Modal({
       }
       leavingRef.current = true;
       timer.current = setTimeout(() => closeCb.current(), 200);
+      return;
+    }
+    if (backdrop.current) {
+      backdrop.current.style.transition = 'opacity 0.25s ease';
+      backdrop.current.style.opacity = '';
+    }
+    if (d.full) {
+      // a pull down from the stretched box shrinks it, a short one is not enough
+      if (d.dy > 40 || (d.dy > 12 && d.vy > 0.4)) settle(d.hNat, false);
+      else settle(d.hMax, true);
+    } else if (d.canFull && d.dy < 0) {
+      if (-d.dy > 50 || d.vy < -0.5) settle(d.hMax, true);
+      else settle(d.h0, false);
     } else {
       el.style.transition = 'transform 0.35s var(--spring)';
       el.style.transform = '';
-      if (backdrop.current) {
-        backdrop.current.style.transition = 'opacity 0.25s ease';
-        backdrop.current.style.opacity = '';
-      }
+      settleTimer.current = setTimeout(() => {
+        settleTimer.current = null;
+        clearInline();
+      }, 360);
     }
   };
+  const grip = { onPointerDown: grabDown, onPointerMove: grabMove, onPointerUp: grabUp, onPointerCancel: grabUp };
 
   return createPortal(
     <div
@@ -143,12 +209,12 @@ export function Modal({
       className={`modal-backdrop${leaving ? ' leaving' : ''}`}
       onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
     >
-      <div ref={sheet} className={`modal${wide ? ' wide' : ''} ${className ?? ''}`}>
-        <div className="modal-grab" onPointerDown={grabDown} onPointerMove={grabMove} onPointerUp={grabUp} onPointerCancel={grabUp}>
+      <div ref={sheet} className={`modal${wide ? ' wide' : ''}${full ? ' full' : ''} ${className ?? ''}`}>
+        <div className="modal-grab" {...grip}>
           <i />
         </div>
         {title !== undefined && (
-          <div className="modal-head">
+          <div className="modal-head" {...grip}>
             <div className="modal-title">{title}</div>
             <button className="icon-btn" onClick={() => requestClose()} aria-label={t.common.close}>
               <X size={20} />
