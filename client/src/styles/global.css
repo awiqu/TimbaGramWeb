@@ -1196,6 +1196,18 @@ a.btn.primary {
   padding-bottom: 2px;
   margin-top: 4px;
 }
+/* the photo sets the width of its bubble, like in Telegram: a long caption, reactions or a name wrap
+   under it instead of widening the bubble past the picture */
+.bubble.has-media > :not(.media-grid, .msg-time) {
+  contain: inline-size;
+}
+.media-grid.single .media-cell {
+  min-width: max(140px, 100%);
+}
+/* the time under a caption keeps clear of the rounded corner, the bubble cuts off what sticks out */
+.bubble.has-media .msg-text > .msg-time {
+  margin-bottom: 1px;
+}
 .bubble.media-only {
   background: transparent !important;
   box-shadow: none;
@@ -1299,7 +1311,8 @@ a.btn.primary {
   gap: 2px;
   border-radius: 12px;
   overflow: hidden;
-  width: min(420px, 100%);
+  width: 420px;
+  max-width: 100%;
 }
 .media-grid.single {
   display: block;
@@ -1327,7 +1340,6 @@ a.btn.primary {
 }
 .media-grid.single .media-cell {
   max-height: 460px;
-  min-width: 140px;
   max-width: 100%;
 }
 .media-grid.n3 .media-cell:first-child {
