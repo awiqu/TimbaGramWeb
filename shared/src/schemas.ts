@@ -104,6 +104,14 @@ export const prefsSchema = z.object({
   wallpaper: z.string().max(32).optional(),
   fontSize: z.number().min(12).max(22).optional(),
   notifySound: z.boolean().optional(),
+  quietHours: z
+    .object({
+      on: z.boolean(),
+      from: z.number().int().min(0).max(1439),
+      to: z.number().int().min(0).max(1439),
+      tz: z.number().int().min(-840).max(840),
+    })
+    .optional(),
   quickReaction: z.enum(REACTIONS as unknown as [string, ...string[]]).optional(),
 });
 

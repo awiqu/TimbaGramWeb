@@ -1,5 +1,5 @@
-import type { MeDTO, Privacy, PrivacyValue, SessionDTO, UserDTO } from '@timba/shared';
-import { APP_NAME, APP_VERSION, PREMIUM_UPLOAD_FACTOR, REACTIONS } from '@timba/shared';
+import type { MeDTO, Privacy, PrivacyValue, QuietHours, SessionDTO, UserDTO } from '@timba/shared';
+import { APP_NAME, APP_VERSION, DEFAULT_QUIET_HOURS, PREMIUM_UPLOAD_FACTOR, REACTIONS, minutesToTime, timeToMinutes } from '@timba/shared';
 import {
   ArrowLeft,
   BookOpen,
@@ -686,6 +686,44 @@ function Notifications() {
           {t.settings.notifyTest}
         </button>
       </div>
+      <QuietHoursSettings />
+    </div>
+  );
+}
+
+function QuietHoursSettings() {
+  const prefs = useStore((s) => s.prefs);
+  const q = prefs.quietHours ?? { ...DEFAULT_QUIET_HOURS, on: false };
+  // the device's time zone goes with the setting: the server decides about pushes in the user's local time
+  const save = (patch: Partial<QuietHours>) =>
+    updatePrefs({ quietHours: { ...q, ...patch, tz: new Date().getTimezoneOffset() } });
+  const time = (key: 'from' | 'to') => (
+    <input
+      type="time"
+      value={minutesToTime(q[key])}
+      onChange={(e) => {
+        const m = timeToMinutes(e.target.value);
+        if (m !== null) save({ [key]: m });
+      }}
+    />
+  );
+  return (
+    <div className="settings-group">
+      <div className="settings-row">
+        <div>
+          <div>{t.settings.quietTitle}</div>
+          <small className="muted-text">{t.settings.quietHint}</small>
+        </div>
+        <Toggle checked={q.on} onChange={(v) => save({ on: v })} />
+      </div>
+      {q.on && (
+        <div className="settings-row quiet-times">
+          <span>{t.settings.quietFrom}</span>
+          {time('from')}
+          <span>{t.settings.quietTo}</span>
+          {time('to')}
+        </div>
+      )}
     </div>
   );
 }

@@ -3359,4 +3359,12 @@ describe('preferences', () => {
     expect((await a.req('GET', '/api/auth/me')).body.prefs).toMatchObject({ theme: 'dark', quickReaction: '🔥' });
     expect((await a.req('PUT', '/api/me/prefs', { quickReaction: '🦄' })).status).toBe(400);
   });
+
+  it('keeps quiet hours, rejects a time of day that does not exist', async () => {
+    const a = await register('prefs_q');
+    const quietHours = { on: true, from: 1320, to: 480, tz: -180 };
+    expect((await a.req('PUT', '/api/me/prefs', { quietHours })).status).toBe(200);
+    expect((await a.req('GET', '/api/auth/me')).body.prefs.quietHours).toEqual(quietHours);
+    expect((await a.req('PUT', '/api/me/prefs', { quietHours: { ...quietHours, from: 1440 } })).status).toBe(400);
+  });
 });

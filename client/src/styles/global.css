@@ -13115,3 +13115,16 @@ button.sticker-cell:active:not(:disabled) {
 .check-row input[type='radio']:checked::after {
   transform: scale(1);
 }
+
+.quiet-times {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.quiet-times input[type='time'] {
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+}

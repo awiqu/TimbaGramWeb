@@ -1,4 +1,4 @@
-import { FORMAT_RE, splitLongText, stripFormatting, unquote } from '@timba/shared';
+import { FORMAT_RE, isQuietNow, minutesToTime, splitLongText, stripFormatting, timeToMinutes, unquote } from '@timba/shared';
 import { describe, expect, it } from 'vitest';
 
 describe('message formatting', () => {
@@ -65,5 +65,36 @@ describe('long texts', () => {
     expect(parts.every((p) => p.length <= 50)).toBe(true);
     expect(parts.join(' ')).toBe(words);
     expect(splitLongText('я'.repeat(25), 10)).toEqual(['я'.repeat(10), 'я'.repeat(10), 'я'.repeat(5)]);
+  });
+});
+
+describe('quiet hours', () => {
+  // the device is at UTC+3 (getTimezoneOffset() = -180); 22:00 → 08:00 goes over midnight
+  const q = { on: true, from: 22 * 60, to: 8 * 60, tz: -180 };
+  const at = (h: number, m = 0) => Date.UTC(2026, 0, 10, h - 3, m);
+
+  it('covers an interval over midnight in the local time', () => {
+    expect(isQuietNow(q, at(23))).toBe(true);
+    expect(isQuietNow(q, at(3))).toBe(true);
+    expect(isQuietNow(q, at(7, 59))).toBe(true);
+    expect(isQuietNow(q, at(8))).toBe(false);
+    expect(isQuietNow(q, at(15))).toBe(false);
+    expect(isQuietNow(q, at(22))).toBe(true);
+  });
+
+  it('handles a daytime interval, an empty one and the switch', () => {
+    const day = { on: true, from: 13 * 60, to: 15 * 60, tz: 0 };
+    expect(isQuietNow(day, Date.UTC(2026, 0, 10, 14))).toBe(true);
+    expect(isQuietNow(day, Date.UTC(2026, 0, 10, 15))).toBe(false);
+    expect(isQuietNow({ ...q, from: 60, to: 60 }, at(1))).toBe(false);
+    expect(isQuietNow({ ...q, on: false }, at(23))).toBe(false);
+    expect(isQuietNow(undefined)).toBe(false);
+  });
+
+  it('reads and writes the time as HH:MM', () => {
+    expect(minutesToTime(1350)).toBe('22:30');
+    expect(timeToMinutes('07:05')).toBe(425);
+    expect(timeToMinutes('24:00')).toBeNull();
+    expect(timeToMinutes('abc')).toBeNull();
   });
 });

@@ -13,7 +13,7 @@ import type {
   ReactionsEvent,
   UserDTO,
 } from '@timba/shared';
-import { MESSAGES_PAGE } from '@timba/shared';
+import { MESSAGES_PAGE, isQuietNow } from '@timba/shared';
 import { create } from 'zustand';
 import { ApiError, del, get, post, put, setApiErrorHook } from '../lib/api';
 import { showIncoming } from '../lib/incoming';
@@ -720,6 +720,8 @@ function notifyIncoming(m: MessageDTO) {
   // the app is open on another screen: a card over it, like a push
   if (document.visibilityState === 'visible' && activeChat() !== m.chatId) showIncoming(m);
   if (s.prefs.notifySound === false || seen) return;
+  // quiet hours: no sound, except for a mention
+  if (isQuietNow(s.prefs.quietHours) && !(s.me && mentionsMe(m, s.me))) return;
   void import('../lib/push').then((p) => p.playNotificationSound());
 }
 

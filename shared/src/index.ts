@@ -8,3 +8,4 @@ export * from './leaderboard.js';
 export * from './gameSaves.js';
 export * from './pvp.js';
 export * from './clicker.js';
+export * from './quiet.js';
