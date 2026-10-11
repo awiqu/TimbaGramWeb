@@ -656,6 +656,8 @@ export const t = {
     phoneCopied: 'Номер скопирован',
     phone: 'Телефон',
     usernameLabel: 'Имя пользователя',
+    profileLink: 'Ссылка на профиль',
+    profileLinkCopied: 'Ссылка на профиль скопирована',
     bio: 'О себе',
     writeMessage: 'Написать сообщение',
     members: 'Участники',

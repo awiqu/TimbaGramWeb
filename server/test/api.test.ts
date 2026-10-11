@@ -3352,6 +3352,17 @@ describe('file sizes', () => {
   });
 });
 
+describe('profile links', () => {
+  it('opens a person by /api/resolve/<username>, the target of «Ссылка на профиль»', async () => {
+    const a = await register('plink_a');
+    const b = await register('plink_b');
+    const r = await a.req('GET', '/api/resolve/plink_b');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ type: 'user', user: { username: 'plink_b' } });
+    expect(r.body.user.id).toBe((await b.req('GET', '/api/auth/me')).body.id);
+  });
+});
+
 describe('preferences', () => {
   it('keeps the quick reaction, one of the allowed ones only', async () => {
     const a = await register('prefs_a');

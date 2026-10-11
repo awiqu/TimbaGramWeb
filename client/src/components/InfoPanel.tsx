@@ -265,6 +265,13 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               <small>{t.info.usernameLabel}</small>
             </div>
           </button>
+          <button className="info-row" onClick={async () => toast((await copyText(`${location.origin}/u/${u.username}`)) ? t.info.profileLinkCopied : t.common.copyFailed)}>
+            <Link2 size={22} />
+            <div>
+              <div className="break">{`${location.host}/u/${u.username}`}</div>
+              <small>{t.info.profileLink}</small>
+            </div>
+          </button>
           {user?.phone && (
             <button className="info-row" onClick={async () => toast((await copyText(user.phone!)) ? t.info.phoneCopied : t.common.copyFailed)}>
               <Phone size={22} />
