@@ -452,7 +452,7 @@ export function deleteMessages(ids: number[], user: UserRow, forAll: boolean) {
   }
 }
 
-export function forwardMessages(ids: number[], fromChatId: number, toChatId: number, user: UserRow) {
+export function forwardMessages(ids: number[], fromChatId: number, toChatId: number, user: UserRow, hideSender = false) {
   const source = requireView(fromChatId, user);
   const target = requireView(toChatId, user);
   const tm = membership(target, user);
@@ -473,9 +473,9 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
       .all(r.id) as FileRow[];
     if ((files.length || r.kind === 'sticker') && !tm.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
     if (r.poll_id && !tm.canSendPolls) throw forbidden(txt.errors.pollsForbidden);
-    let fwdId = r.forwarded_from_id;
-    let fwdName = r.forwarded_from_name;
-    if (!fwdName) {
+    let fwdId = hideSender ? null : r.forwarded_from_id;
+    let fwdName = hideSender ? null : r.forwarded_from_name;
+    if (!fwdName && !hideSender) {
       if (isChannel(source) && r.thread_id === null) {
         // posts are forwarded "from the channel", never from the admin who wrote them
         fwdId = null;

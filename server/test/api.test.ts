@@ -415,6 +415,11 @@ describe('channels', () => {
     const pm = await sub.req('POST', '/api/chats/private', { userId: other.id });
     const fwd = await sub.req('POST', '/api/messages/forward', { ids: [post.body.id], fromChatId: id, toChatId: pm.body.id });
     expect(fwd.body[0].forwardedFrom.name).toBe('News');
+    // «hide sender» sends a plain copy, also of an already forwarded message
+    const copy = await sub.req('POST', '/api/messages/forward', { ids: [post.body.id], fromChatId: id, toChatId: pm.body.id, hideSender: true });
+    expect(copy.body[0].forwardedFrom).toBeNull();
+    const copy2 = await sub.req('POST', '/api/messages/forward', { ids: [fwd.body[0].id], fromChatId: pm.body.id, toChatId: pm.body.id, hideSender: true });
+    expect(copy2.body[0].forwardedFrom).toBeNull();
 
     // an admin with post rights can write, without it cannot
     await owner.req('POST', `/api/chats/${id}/members`, { userIds: [other.id] });

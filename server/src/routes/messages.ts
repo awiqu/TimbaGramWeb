@@ -136,7 +136,7 @@ export default async function messageRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/messages/forward', async (req) => {
-    const { ids, fromChatId, toChatId } = parse(forwardSchema, req.body);
-    return forwardMessages(ids, fromChatId, toChatId, req.auth.user);
+    const { ids, fromChatId, toChatId, hideSender } = parse(forwardSchema, req.body);
+    return forwardMessages(ids, fromChatId, toChatId, req.auth.user, hideSender);
   });
 }

@@ -145,6 +145,8 @@ export const forwardSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1).max(100),
   fromChatId: z.number().int().positive(),
   toChatId: z.number().int().positive(),
+  /** send as a copy: no «Переслано от» line */
+  hideSender: z.boolean().optional().default(false),
 });
 
 export const createPollSchema = z

@@ -23,6 +23,7 @@ export default function ForwardDialog({
   const meId = useStore((s) => s.me?.id);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
+  const [hideSender, setHideSender] = useState(false);
   const navigate = useNavigate();
   const isSaved = (c: ChatDTO) => c.type === 'private' && c.peer?.id === meId;
   const savedChat = useMemo(() => Object.values(chatsMap).find(isSaved), [chatsMap, meId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,7 +56,7 @@ export default function ForwardDialog({
         upsertChat(c);
         toChatId = c.id;
       } else toChatId = target;
-      const list = await post<MessageDTO[]>('/api/messages/forward', { ids, fromChatId, toChatId });
+      const list = await post<MessageDTO[]>('/api/messages/forward', { ids, fromChatId, toChatId, hideSender });
       list.forEach((m) => addMessage(m, { fromSelf: true }));
       onDone();
       onClose();
@@ -77,6 +78,10 @@ export default function ForwardDialog({
         <Search size={18} />
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.forward.search} />
       </div>
+      <label className="check-row">
+        <input type="checkbox" checked={hideSender} onChange={(e) => setHideSender(e.target.checked)} />
+        <span>{t.forward.hideSender}</span>
+      </label>
       <div className="picker-list">
         {showSaved && meId !== undefined && (
           <button className="chat-item compact" onClick={() => forward('saved')}>
