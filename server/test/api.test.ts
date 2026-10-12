@@ -3352,6 +3352,26 @@ describe('file sizes', () => {
   });
 });
 
+describe('common groups', () => {
+  it('lists the groups both people are in, not channels or the groups of one of them', async () => {
+    const a = await register('cg_a');
+    const b = await register('cg_b');
+    const c = await register('cg_c');
+    const idOf = async (u: typeof a) => (await u.req('GET', '/api/auth/me')).body.id as number;
+    const [bId, cId] = [await idOf(b), await idOf(c)];
+    const shared = (await a.req('POST', '/api/chats/group', { title: 'Вместе', memberIds: [bId] })).body;
+    await a.req('POST', '/api/chats/group', { title: 'Без Б', memberIds: [cId] });
+    await a.req('POST', '/api/chats/channel', { title: 'Канал', memberIds: [bId] });
+    const r = await a.req('GET', `/api/users/${bId}/common-chats`);
+    expect(r.status).toBe(200);
+    expect(r.body.map((x: { id: number }) => x.id)).toEqual([shared.id]);
+    // the same list from the other side; nothing for oneself
+    expect((await b.req('GET', `/api/users/${await idOf(a)}/common-chats`)).body).toHaveLength(1);
+    expect((await a.req('GET', `/api/users/${await idOf(a)}/common-chats`)).body).toEqual([]);
+    expect((await a.req('GET', '/api/users/999999/common-chats')).status).toBe(404);
+  });
+});
+
 describe('save to favorites', () => {
   it('a message from a chat lands in the own chat with the author kept', async () => {
     const a = await register('fav_a');

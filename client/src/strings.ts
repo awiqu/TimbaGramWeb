@@ -658,6 +658,7 @@ export const t = {
     phone: 'Телефон',
     usernameLabel: 'Имя пользователя',
     profileLink: 'Ссылка на профиль',
+    commonGroups: (n: number) => `Общие группы: ${n}`,
     profileLinkCopied: 'Ссылка на профиль скопирована',
     bio: 'О себе',
     writeMessage: 'Написать сообщение',
