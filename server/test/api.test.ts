@@ -3352,6 +3352,20 @@ describe('file sizes', () => {
   });
 });
 
+describe('save to favorites', () => {
+  it('a message from a chat lands in the own chat with the author kept', async () => {
+    const a = await register('fav_a');
+    const b = await register('fav_b');
+    const me = (await a.req('GET', '/api/auth/me')).body;
+    const pm = (await a.req('POST', '/api/chats/private', { userId: (await b.req('GET', '/api/auth/me')).body.id })).body;
+    const sent = (await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'сохрани меня' })).body;
+    const saved = (await a.req('POST', '/api/chats/private', { userId: me.id })).body;
+    const r = await a.req('POST', '/api/messages/forward', { ids: [sent.id], fromChatId: pm.id, toChatId: saved.id });
+    expect(r.status).toBe(200);
+    expect(r.body[0]).toMatchObject({ text: 'сохрани меня', chatId: saved.id, forwardedFrom: { name: expect.stringContaining('fav_b') } });
+  });
+});
+
 describe('profile links', () => {
   it('opens a person by /api/resolve/<username>, the target of «Ссылка на профиль»', async () => {
     const a = await register('plink_a');

@@ -143,6 +143,7 @@ export const t = {
     replyPrivately: 'Ответить лично',
     edit: 'Изменить',
     copyText: 'Копировать текст',
+    saveToFavorites: 'В Избранное',
     copyLink: 'Копировать ссылку',
     linkCopied: 'Ссылка на сообщение скопирована',
     remind: 'Напомнить',
