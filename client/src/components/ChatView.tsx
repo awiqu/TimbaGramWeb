@@ -681,6 +681,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           key={searchSeed.n}
           chatId={chatId}
           initialQuery={searchSeed.q}
+          byAuthor={chat.type === 'group' && chat.me.canSeeMembers}
           onClose={() => {
             setSearchOpen(false);
             setSearchSeed((s) => ({ q: '', n: s.n + 1 }));

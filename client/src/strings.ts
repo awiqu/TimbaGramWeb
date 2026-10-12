@@ -542,6 +542,8 @@ export const t = {
     older: 'Раньше',
     newer: 'Позже',
     toDate: 'Перейти к дате',
+    fromMember: 'Сообщения участника',
+    anyMember: 'Все',
     messages: 'Сообщения',
   },
 

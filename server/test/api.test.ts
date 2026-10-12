@@ -3352,6 +3352,28 @@ describe('file sizes', () => {
   });
 });
 
+describe('search by author', () => {
+  it('narrows the search in a group to one member, also without words', async () => {
+    const a = await register('sa_a');
+    const b = await register('sa_b');
+    const bId = (await b.req('GET', '/api/auth/me')).body.id as number;
+    const aId = (await a.req('GET', '/api/auth/me')).body.id as number;
+    const g = (await a.req('POST', '/api/chats/group', { title: 'Поиск', memberIds: [bId] })).body;
+    await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'яблоко от первого' });
+    await b.req('POST', `/api/chats/${g.id}/messages`, { text: 'яблоко от второго' });
+    await b.req('POST', `/api/chats/${g.id}/messages`, { text: 'груша от второго' });
+    const ids = (r: { body: { messages: { senderId: number }[] } }) => r.body.messages.map((m) => m.senderId);
+    expect(ids(await a.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('яблоко')}`))).toHaveLength(2);
+    expect(ids(await a.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('яблоко')}&from=${bId}`))).toEqual([bId]);
+    // no words: everything from this person, newest first
+    const all = await a.req('GET', `/api/chats/${g.id}/search?q=&from=${bId}`);
+    expect(all.body.messages.map((m: { text: string }) => m.text)).toEqual(['груша от второго', 'яблоко от второго']);
+    // no words and no author is still an empty answer
+    expect((await a.req('GET', `/api/chats/${g.id}/search?q=`)).body.messages).toEqual([]);
+    expect(ids(await a.req('GET', `/api/chats/${g.id}/search?q=&from=${aId}`))).toEqual([aId]);
+  });
+});
+
 describe('common groups', () => {
   it('lists the groups both people are in, not channels or the groups of one of them', async () => {
     const a = await register('cg_a');
