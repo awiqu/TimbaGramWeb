@@ -8,10 +8,18 @@ import { Big, type BigLike, E } from './bignum.js';
 export { Big, E, big } from './bignum.js';
 export type { BigLike } from './bignum.js';
 
-/** С какого заработка за один заход можно перерождаться */
+/** С какого заработка за один заход можно переродиться в первый раз */
 export const PRESTIGE_MIN = 1e10;
+/** Во сколько раз порог растёт с каждым перерождением: ядро всегда одно, а заработать надо больше */
+export const PRESTIGE_GROWTH = 5;
 /** Бонус каждого ядра ко всей добыче, доля */
-export const CORE_BONUS = 0.01;
+export const CORE_BONUS = 0.25;
+/** Бонус каждого достижения к добыче и к силе нажатия, доля */
+export const ACH_BONUS = 0.02;
+/** Комбо: нажатия подряд (не реже, чем раз в COMBO_GAP_MS) растят множитель клика */
+export const COMBO_GAP_MS = 1500;
+export const COMBO_BASE_CAP = 30;
+export const COMBO_BASE_STEP = 0.01;
 /** КПД фоновой добычи в самом начале (потолка по времени у фона нет) */
 export const OFFLINE_BASE_EFF = 0.25;
 
@@ -73,8 +81,8 @@ export function formatBig(value: BigLike): string {
 
 // ---------- улучшения ----------
 
-export type ClickerPage = 'click' | 'auto' | 'boost' | 'offline';
-export const CLICKER_PAGES: readonly ClickerPage[] = ['click', 'auto', 'boost', 'offline'];
+export type ClickerPage = 'click' | 'auto' | 'boost' | 'lab' | 'offline';
+export const CLICKER_PAGES: readonly ClickerPage[] = ['click', 'auto', 'boost', 'lab', 'offline'];
 
 /** Что делает улучшение со страниц «Бусты» и «Фон» (за каждый уровень, значение — в `step`) */
 export type BoostEffect =
@@ -88,7 +96,19 @@ export type BoostEffect =
   | 'goldenboost' // золотая звезда даёт ещё step секунд добычи
   | 'discount' // цены ниже на step
   | 'offeff' // фоновая добыча: +step к КПД
-  | 'offmult'; // фоновая добыча: ещё +step к множителю
+  | 'offmult' // фоновая добыча: ещё +step к множителю
+  | 'combostep' // комбо: +step к приросту множителя за нажатие
+  | 'combocap' // комбо: предел растёт на step нажатий
+  | 'luck' // золотая звезда появляется с шансом выше на step
+  | 'goldenlife' // звезда висит ещё step секунд
+  | 'frenzypow' // «Ярость»: множитель выше на step
+  | 'frenzylen' // «Ярость» длится ещё step секунд
+  | 'stormpow' // «Клик-шторм»: множитель выше на step
+  | 'rainstars' // «Звёздный дождь»: ещё step звёзд
+  | 'raingain' // звезда дождя даёт ещё step от базы (доля)
+  | 'synergy' // +step к добыче за каждый уровень зданий страницы «Авто»
+  | 'achboost' // каждое достижение даёт ещё +step
+  | 'coreboost'; // каждое ядро даёт ещё +step
 
 export interface ClickerItem {
   id: string;
@@ -181,6 +201,19 @@ const DEFS: Def[] = [
   { id: 'golden', page: 'boost', icon: '🌠', price: 3e4, growth: 3, max: 10, effect: 'golden', step: 1.5 },
   { id: 'goldenboost', page: 'boost', icon: '🌟', price: 2e5, growth: 2.4, max: 20, effect: 'goldenboost', step: 15 },
   { id: 'discount', page: 'boost', icon: '🏷️', price: 1e6, growth: 3, max: 20, effect: 'discount', step: 0.01 },
+  // ---- Лаборатория: комбо, золотые события, синергия ----
+  { id: 'combostep', page: 'lab', icon: '🔥', price: 5e5, growth: 2.8, max: 20, effect: 'combostep', step: 0.005 },
+  { id: 'combocap', page: 'lab', icon: '📶', price: 2e6, growth: 2.8, max: 20, effect: 'combocap', step: 10 },
+  { id: 'luck', page: 'lab', icon: '🍀', price: 5e6, growth: 3, max: 15, effect: 'luck', step: 0.02 },
+  { id: 'goldenlife', page: 'lab', icon: '⏱️', price: 1e7, growth: 3, max: 12, effect: 'goldenlife', step: 0.5 },
+  { id: 'synergy', page: 'lab', icon: '🧩', price: 1e9, growth: 3.5, max: 20, effect: 'synergy', step: 0.0001 },
+  { id: 'frenzypow', page: 'lab', icon: '🌋', price: 5e8, growth: 3.2, max: 20, effect: 'frenzypow', step: 0.5 },
+  { id: 'frenzylen', page: 'lab', icon: '⌛', price: 2e9, growth: 3, max: 15, effect: 'frenzylen', step: 3 },
+  { id: 'stormpow', page: 'lab', icon: '🌪️', price: 1e11, growth: 3.2, max: 15, effect: 'stormpow', step: 2 },
+  { id: 'rainstars', page: 'lab', icon: '🌧️', price: 5e12, growth: 3.5, max: 10, effect: 'rainstars', step: 1 },
+  { id: 'raingain', page: 'lab', icon: '💧', price: 1e15, growth: 3, max: 15, effect: 'raingain', step: 0.2 },
+  { id: 'achboost', page: 'lab', icon: '🏆', price: 1e18, growth: 4, max: 10, effect: 'achboost', step: 0.01 },
+  { id: 'coreboost', page: 'lab', icon: '☢️', price: 1e25, growth: 5, max: 10, effect: 'coreboost', step: 0.05 },
   // ---- Фон: добыча, пока игры нет (по времени она не ограничена) ----
   { id: 'autopilot', page: 'offline', icon: '🛰️', price: 1e4, growth: 2.2, max: 15, effect: 'offeff', step: 0.05 },
   { id: 'overclock', page: 'offline', icon: '🚄', price: 3e5, growth: 2.7, max: 20, effect: 'offmult', step: 0.5 },
@@ -198,7 +231,7 @@ export const CLICKER_ITEMS: readonly ClickerItem[] = DEFS.map((d) => ({
   ...(d.effect ? { effect: d.effect, step: d.step } : {}),
 }));
 
-export type CoreEffect = 'start' | 'prod' | 'click' | 'discount' | 'cap' | 'offeff';
+export type CoreEffect = 'start' | 'prod' | 'click' | 'discount' | 'cap' | 'offeff' | 'combo' | 'luck';
 export interface CoreItem {
   id: string;
   icon: string;
@@ -212,12 +245,14 @@ export interface CoreItem {
 
 /** Покупки за ядра: остаются навсегда, перерождение их не сбрасывает */
 export const CORE_ITEMS: readonly CoreItem[] = [
-  { id: 'c_start', icon: '🚀', price: 1, growth: 2, max: 10, effect: 'start', step: 10 },
-  { id: 'c_prod', icon: '⚙️', price: 3, growth: 2.5, max: 10, effect: 'prod', step: 1.5 },
-  { id: 'c_click', icon: '👊', price: 3, growth: 2.5, max: 10, effect: 'click', step: 1.5 },
-  { id: 'c_discount', icon: '💸', price: 5, growth: 2, max: 15, effect: 'discount', step: 0.02 },
-  { id: 'c_cap', icon: '🏗️', price: 10, growth: 3, max: 10, effect: 'cap', step: 5 },
-  { id: 'c_offline', icon: '🌙', price: 4, growth: 2, max: 5, effect: 'offeff', step: 0.1 },
+  { id: 'c_start', icon: '🚀', price: 1, growth: 1.6, max: 10, effect: 'start', step: 10 },
+  { id: 'c_prod', icon: '⚙️', price: 2, growth: 1.7, max: 10, effect: 'prod', step: 1.5 },
+  { id: 'c_click', icon: '👊', price: 2, growth: 1.7, max: 10, effect: 'click', step: 1.5 },
+  { id: 'c_discount', icon: '💸', price: 3, growth: 1.5, max: 15, effect: 'discount', step: 0.02 },
+  { id: 'c_cap', icon: '🏗️', price: 4, growth: 1.8, max: 10, effect: 'cap', step: 5 },
+  { id: 'c_offline', icon: '🌙', price: 2, growth: 1.6, max: 5, effect: 'offeff', step: 0.1 },
+  { id: 'c_combo', icon: '🥁', price: 3, growth: 1.7, max: 8, effect: 'combo', step: 0.01 },
+  { id: 'c_luck', icon: '🎰', price: 3, growth: 1.7, max: 8, effect: 'luck', step: 0.03 },
 ];
 
 export const clickerItem = (id: string) => CLICKER_ITEMS.find((i) => i.id === id);
@@ -242,13 +277,16 @@ export interface ClickerState {
   resets: number;
   /** сколько раз нажали */
   clicks: number;
+  /** сколько золотых звёзд поймано и какое комбо было самым длинным (для достижений) */
+  goldens: number;
+  bestCombo: number;
   savedAt: number;
   /** начало новой эпохи после «Сбросить прогресс» */
   epoch?: number;
 }
 
 export function freshClicker(now = Date.now()): ClickerState {
-  return { points: Big.ZERO, total: Big.ZERO, run: Big.ZERO, levels: {}, cores: Big.ZERO, coresTotal: Big.ZERO, coreLevels: {}, resets: 0, clicks: 0, savedAt: now };
+  return { points: Big.ZERO, total: Big.ZERO, run: Big.ZERO, levels: {}, cores: Big.ZERO, coresTotal: Big.ZERO, coreLevels: {}, resets: 0, clicks: 0, goldens: 0, bestCombo: 0, savedAt: now };
 }
 
 const count = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : fallback);
@@ -274,6 +312,8 @@ export function normalizeClicker(raw: unknown, now = Date.now()): ClickerState {
   s.coresTotal = Big.decode(r.coresTotal).floor().max(s.cores);
   s.resets = count(r.resets);
   s.clicks = count(r.clicks);
+  s.goldens = count(r.goldens);
+  s.bestCombo = count(r.bestCombo);
   s.savedAt = typeof r.savedAt === 'number' && Number.isFinite(r.savedAt) && r.savedAt > 0 ? r.savedAt : now;
   // сохранения до «total»: заработанное ≈ очки на счету + цена купленного
   const hasTotal = Big.decode(r.total).gt(0);
@@ -296,6 +336,8 @@ export function serializeClicker(s: ClickerState): Record<string, unknown> {
     coreLevels: s.coreLevels,
     resets: s.resets,
     clicks: s.clicks,
+    goldens: s.goldens,
+    bestCombo: s.bestCombo,
     savedAt: s.savedAt,
     ...(s.epoch !== undefined ? { epoch: s.epoch } : {}),
   };
@@ -337,6 +379,22 @@ export interface ClickerStats {
   offEff: number;
   offMult: number;
   startPoints: Big;
+  /** комбо: на сколько растёт множитель за нажатие и до скольки нажатий */
+  comboStep: number;
+  comboCap: number;
+  /** золотая звезда: шанс появиться при каждом броске, сколько секунд висит */
+  goldenChance: number;
+  goldenLife: number;
+  /** «Ярость»: множитель добычи и длительность, секунд */
+  frenzyMult: number;
+  frenzySecs: number;
+  /** «Клик-шторм»: множитель клика (15 с) */
+  stormMult: number;
+  /** «Звёздный дождь»: сколько звёзд и сколько секунд добычи в каждой */
+  rainStars: number;
+  rainSecs: number;
+  /** сколько достижений получено */
+  achievements: number;
 }
 
 function boostSum(s: Pick<ClickerState, 'levels'>, effect: BoostEffect): number {
@@ -347,9 +405,15 @@ function boostSum(s: Pick<ClickerState, 'levels'>, effect: BoostEffect): number 
 
 export function clickerStats(s: ClickerState): ClickerStats {
   const cl = (id: string) => s.coreLevels[id] ?? 0;
-  const coreBonus = Big.ONE.add(s.coresTotal.mul(CORE_BONUS));
-  const prodMult = coreBonus.mul((1 + boostSum(s, 'power')) * coreStep('c_prod') ** cl('c_prod'));
-  const clickMult = coreBonus.mul((1 + boostSum(s, 'clickpower')) * coreStep('c_click') ** cl('c_click'));
+  const coreBonus = Big.ONE.add(s.coresTotal.mul(CORE_BONUS + boostSum(s, 'coreboost')));
+  const achievements = achievementsEarned(s).length;
+  const achBonus = 1 + achievements * (ACH_BONUS + boostSum(s, 'achboost'));
+  // «Синергия»: каждый уровень зданий страницы «Авто» чуть поднимает добычу
+  let autoLevels = 0;
+  for (const item of CLICKER_ITEMS) if (item.page === 'auto') autoLevels += s.levels[item.id] ?? 0;
+  const synergy = 1 + autoLevels * boostSum(s, 'synergy');
+  const prodMult = coreBonus.mul((1 + boostSum(s, 'power')) * coreStep('c_prod') ** cl('c_prod') * achBonus * synergy);
+  const clickMult = coreBonus.mul((1 + boostSum(s, 'clickpower')) * coreStep('c_click') ** cl('c_click') * achBonus);
   let baseClick = Big.ONE;
   let baseSec = Big.ZERO;
   for (const item of CLICKER_ITEMS) {
@@ -380,6 +444,16 @@ export function clickerStats(s: ClickerState): ClickerStats {
     offEff: Math.min(1, OFFLINE_BASE_EFF + boostSum(s, 'offeff') + cl('c_offline') * coreItem('c_offline')!.step),
     offMult: 1 + boostSum(s, 'offmult'),
     startPoints: cl('c_start') ? Big.from(100 * 10 ** cl('c_start')) : Big.ZERO,
+    comboStep: COMBO_BASE_STEP + boostSum(s, 'combostep') + cl('c_combo') * coreItem('c_combo')!.step,
+    comboCap: COMBO_BASE_CAP + boostSum(s, 'combocap'),
+    goldenChance: Math.min(0.9, 0.35 + boostSum(s, 'luck') + cl('c_luck') * coreItem('c_luck')!.step),
+    goldenLife: 6 + boostSum(s, 'goldenlife'),
+    frenzyMult: 7 + boostSum(s, 'frenzypow'),
+    frenzySecs: 30 + boostSum(s, 'frenzylen'),
+    stormMult: 10 + boostSum(s, 'stormpow'),
+    rainStars: 6 + boostSum(s, 'rainstars'),
+    rainSecs: 5 * (1 + boostSum(s, 'raingain')),
+    achievements,
   };
 }
 
@@ -434,12 +508,15 @@ export function buyCore(s: ClickerState, id: string): ClickerState | null {
   return { ...s, cores: s.cores.sub(price), coreLevels: { ...s.coreLevels, [id]: owned + 1 } };
 }
 
-/** Заработанное за заход → сколько ядер дало бы перерождение сейчас */
-export const prestigeGain = (run: Big): Big => (run.lt(PRESTIGE_MIN) ? Big.ZERO : run.div(PRESTIGE_MIN).sqrt().floor());
+/** Сколько надо заработать за заход, чтобы переродиться в (resets + 1)-й раз */
+export const prestigeNeed = (resets: number): Big => Big.of(PRESTIGE_MIN).mul(PRESTIGE_GROWTH ** Math.min(resets, 400));
 
-/** Перерождение: очки и улучшения четырёх страниц сгорают, ядра и их покупки остаются. */
+/** Перерождение даёт ровно одно ядро, но порог с каждым разом выше: 1 или 0 */
+export const prestigeGain = (run: Big, resets = 0): Big => (run.lt(prestigeNeed(resets)) ? Big.ZERO : Big.ONE);
+
+/** Перерождение: очки и улучшения страниц сгорают, ядро и покупки за ядра остаются. */
 export function prestige(s: ClickerState, now = Date.now()): ClickerState | null {
-  const gain = prestigeGain(s.run);
+  const gain = prestigeGain(s.run, s.resets);
   if (gain.lt(1)) return null;
   const next: ClickerState = { ...s, points: Big.ZERO, run: Big.ZERO, levels: {}, cores: s.cores.add(gain), coresTotal: s.coresTotal.add(gain), resets: s.resets + 1, savedAt: now };
   next.points = clickerStats(next).startPoints;
@@ -461,4 +538,79 @@ export function offlineGain(s: ClickerState, now: number): { seconds: number; ga
   const st = clickerStats(s);
   const seconds = Math.max(0, (now - s.savedAt) / 1000);
   return { seconds, gained: st.perSec.mul(seconds * st.offEff * st.offMult).floor() };
+}
+
+
+// ---------- достижения ----------
+
+export type AchKind = 'clicks' | 'total' | 'resets' | 'goldens' | 'levels' | 'combo';
+export interface Achievement {
+  id: string;
+  kind: AchKind;
+  /** порог (для `total` — порядок: 6 = 1e6) */
+  need: number;
+  icon: string;
+}
+
+const ACH_TABLE: Record<AchKind, { icon: string; needs: number[] }> = {
+  clicks: { icon: '👆', needs: [100, 1000, 10_000, 100_000, 1_000_000] },
+  total: { icon: '💰', needs: [3, 6, 9, 12, 18, 30, 45, 60, 90, 120] },
+  resets: { icon: '☢️', needs: [1, 2, 3, 5, 8, 12, 20, 30] },
+  goldens: { icon: '🌟', needs: [1, 10, 50, 200, 1000] },
+  levels: { icon: '🏗️', needs: [25, 100, 300, 700, 1500, 3000] },
+  combo: { icon: '🔥', needs: [10, 25, 50, 100, 200] },
+};
+
+export const ACHIEVEMENTS: readonly Achievement[] = (Object.keys(ACH_TABLE) as AchKind[]).flatMap((kind) =>
+  ACH_TABLE[kind].needs.map((need) => ({ id: `${kind}_${need}`, kind, need, icon: ACH_TABLE[kind].icon })),
+);
+
+/** Достижения считаются по самому состоянию, отдельно их хранить не нужно */
+export function achievementsEarned(s: ClickerState): string[] {
+  let levels = 0;
+  for (const v of Object.values(s.levels)) levels += v;
+  const order = s.total.isZero ? 0 : s.total.e;
+  const value: Record<AchKind, number> = { clicks: s.clicks, total: order, resets: s.resets, goldens: s.goldens, levels, combo: s.bestCombo };
+  return ACHIEVEMENTS.filter((a) => value[a.kind] >= a.need).map((a) => a.id);
+}
+
+/** Прогресс к достижению для показа: текущее значение того же вида */
+export function achievementValue(s: ClickerState, kind: AchKind): number {
+  let levels = 0;
+  for (const v of Object.values(s.levels)) levels += v;
+  return { clicks: s.clicks, total: s.total.isZero ? 0 : s.total.e, resets: s.resets, goldens: s.goldens, levels, combo: s.bestCombo }[kind];
+}
+
+// ---------- комбо и золотые события ----------
+
+/** Множитель силы нажатия от комбо: 1 + нажатия подряд × шаг (до предела) */
+export const comboMult = (combo: number, st: Pick<ClickerStats, 'comboStep' | 'comboCap'>): number =>
+  1 + Math.min(Math.max(0, Math.floor(combo)), st.comboCap) * st.comboStep;
+
+export type GoldenKind = 'lucky' | 'frenzy' | 'storm' | 'rain';
+export const GOLDEN_KINDS: readonly GoldenKind[] = ['lucky', 'frenzy', 'storm', 'rain'];
+
+/** Что даст пойманная звезда: r — случайное число от 0 до 1 */
+export function rollGolden(r: number): GoldenKind {
+  if (r < 0.4) return 'lucky';
+  if (r < 0.65) return 'frenzy';
+  if (r < 0.85) return 'storm';
+  return 'rain';
+}
+
+// ---------- фон по доходу ----------
+
+export interface IncomeTier {
+  /** 0 — доход меньше 1 в секунду, дальше ступень растёт на каждые 6 порядков */
+  tier: number;
+  /** оттенок фона, 0..359 */
+  hue: number;
+}
+
+export const INCOME_TIERS = 25;
+
+/** Ступень дохода в секунду: от неё зависит цвет фона игры */
+export function incomeTier(perSec: Big): IncomeTier {
+  const tier = perSec.lt(1) ? 0 : Math.min(INCOME_TIERS - 1, 1 + Math.floor(perSec.e / 6));
+  return { tier, hue: (205 + tier * 47) % 360 };
 }

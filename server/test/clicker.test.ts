@@ -6,7 +6,13 @@ import {
   CORE_ITEMS,
   E,
   MAX_NAMED_ORDER,
+  ACH_BONUS,
+  ACHIEVEMENTS,
+  COMBO_BASE_CAP,
+  COMBO_BASE_STEP,
+  INCOME_TIERS,
   PRESTIGE_MIN,
+  achievementsEarned,
   affordable,
   betterSave,
   bigSuffix,
@@ -14,15 +20,19 @@ import {
   buyCore,
   buyItem,
   clickerStats,
+  comboMult,
   earn,
   formatBig,
+  incomeTier,
   freshClicker,
   maxLevel,
   normalizeClicker,
   offlineGain,
   prestige,
   prestigeGain,
+  prestigeNeed,
   priceOf,
+  rollGolden,
   serializeClicker,
 } from '@timba/shared';
 
@@ -151,9 +161,9 @@ describe('clicker: economy', () => {
     s = { ...s, levels: { finger: 10, glove: 2, cursor: 5, cat: 2 } };
     expect(clickerStats(s).perClick.toNumber()).toBe(1 + 10 + 20);
     expect(clickerStats(s).perSec.toNumber()).toBe(15);
-    // +25% to production for every level of «Усилитель»; +1% for every core
-    s = { ...s, levels: { ...s.levels, power: 2 }, coresTotal: b(50) };
-    expect(clickerStats(s).buildingsSec.toNumber()).toBeCloseTo(15 * 1.5 * 1.5);
+    // +25% to production for every level of «Усилитель»; +25% for every core
+    s = { ...s, levels: { ...s.levels, power: 2 }, coresTotal: b(4) };
+    expect(clickerStats(s).buildingsSec.toNumber()).toBeCloseTo(15 * 1.5 * 2);
     // autoclicks add to the production
     s = { ...freshClicker(0), levels: { finger: 4, auto: 4 } };
     const st = clickerStats(s);
@@ -222,10 +232,11 @@ describe('clicker: background farming', () => {
   it('«Автопилот» raises the share, «Разгон» multiplies it, the autoclickers work too', () => {
     const s = { ...freshClicker(0), levels: { cursor: 10, autopilot: 15 } };
     expect(clickerStats(s).offEff).toBeCloseTo(1);
-    expect(offlineGain(s, hour).gained.toNumber()).toBe(10 * 3600);
+    // 25 levels in all: the first «levels» achievement adds +2% to the production
+    expect(offlineGain(s, hour).gained.toNumber()).toBe(Math.floor(10 * 3600 * 1.02));
     const fast = { ...s, levels: { ...s.levels, overclock: 4 } };
     expect(clickerStats(fast).offMult).toBe(3);
-    expect(offlineGain(fast, hour).gained.toNumber()).toBe(10 * 3600 * 3);
+    expect(Math.abs(offlineGain(fast, hour).gained.toNumber() - 10 * 3600 * 3 * 1.02)).toBeLessThanOrEqual(1);
     const auto = { ...freshClicker(0), levels: { finger: 4, auto: 4 } };
     expect(offlineGain(auto, hour).gained.toNumber()).toBe(Math.floor(3600 * 10 * 0.25));
     // in a huge economy the gain goes beyond a double and stays exact enough
@@ -235,31 +246,98 @@ describe('clicker: background farming', () => {
 });
 
 describe('clicker: rebirth', () => {
-  it('gives cores for what was earned, resets the run and keeps the cores and their upgrades', () => {
+  it('gives exactly one core, asks five times more each time, resets the run and keeps the cores and their upgrades', () => {
+    expect(prestigeNeed(0).toNumber()).toBe(PRESTIGE_MIN);
+    expect(prestigeNeed(2).toNumber()).toBe(PRESTIGE_MIN * 25);
     expect(prestigeGain(b(PRESTIGE_MIN - 1)).isZero).toBe(true);
     expect(prestigeGain(b(PRESTIGE_MIN)).toNumber()).toBe(1);
-    expect(prestigeGain(b(PRESTIGE_MIN * 100)).toNumber()).toBe(10);
-    // cores are big numbers too
-    expect(prestigeGain(E(1, 410)).cmp(E(1, 200))).toBe(0);
+    // a huge run is still one core
+    expect(prestigeGain(E(1, 410)).toNumber()).toBe(1);
+    // the next rebirth asks for more
+    expect(prestigeGain(b(PRESTIGE_MIN * 4), 1).isZero).toBe(true);
+    expect(prestigeGain(b(PRESTIGE_MIN * 5), 1).toNumber()).toBe(1);
     let s: ClickerState = { ...freshClicker(0), points: b(5e10), total: b(5e10), run: b(4e12), levels: { cursor: 30, power: 3 }, coreLevels: { c_start: 2 }, clicks: 77 };
     expect(prestige({ ...s, run: b(1) })).toBeNull();
     const r = prestige(s, 99)!;
     expect(r).toMatchObject({ levels: {}, resets: 1, clicks: 77, savedAt: 99 });
     expect(r.run.isZero).toBe(true);
     expect(r.total.toNumber()).toBe(5e10);
-    expect(r.cores.toNumber()).toBe(20);
-    expect(r.coresTotal.toNumber()).toBe(20);
+    expect(r.cores.toNumber()).toBe(1);
+    expect(r.coresTotal.toNumber()).toBe(1);
     // «Стартовый капитал» level 2 = 100 × 10² points to begin with
     expect(r.points.toNumber()).toBe(10_000);
     expect(r.coreLevels).toEqual({ c_start: 2 });
-    s = { ...r };
+    // the second rebirth needs 5e10: 4e10 is not enough
+    expect(prestige({ ...r, run: b(4e10) })).toBeNull();
+    expect(prestige({ ...r, run: b(5e10) })!.cores.toNumber()).toBe(2);
+    s = { ...r, cores: b(20), coresTotal: b(20) };
     const bought = buyCore(s, 'c_prod')!;
     expect(bought.coreLevels.c_prod).toBe(1);
-    expect(bought.cores.toNumber()).toBe(20 - 3);
+    expect(bought.cores.toNumber()).toBe(20 - 2);
     expect(buyCore({ ...s, cores: Big.ZERO }, 'c_prod')).toBeNull();
     expect(buyCore({ ...s, cores: b(1e9), coreLevels: { c_prod: 10 } }, 'c_prod')).toBeNull();
-    // every core gives +1% to everything
-    expect(clickerStats({ ...freshClicker(0), levels: { cursor: 100 }, coresTotal: b(100) }).perSec.toNumber()).toBeCloseTo(200);
+    // every core gives +25% to everything
+    expect(clickerStats({ ...freshClicker(0), levels: { cursor: 24 }, coresTotal: b(4) }).perSec.toNumber()).toBeCloseTo(24 * 2);
+  });
+});
+
+describe('clicker: achievements, combo, golden events, backgrounds', () => {
+  it('counts achievements from the state itself and each one adds +2%', () => {
+    const none = freshClicker(0);
+    expect(achievementsEarned(none)).toEqual([]);
+    const some: ClickerState = { ...none, clicks: 1500, goldens: 1, resets: 2, bestCombo: 30, total: E(1, 9) };
+    const ids = achievementsEarned(some);
+    expect(ids).toEqual(expect.arrayContaining(['clicks_100', 'clicks_1000', 'goldens_1', 'resets_1', 'resets_2', 'combo_10', 'combo_25', 'total_3', 'total_6', 'total_9']));
+    expect(ids).not.toContain('clicks_10000');
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
+    const base = clickerStats({ ...none, levels: { finger: 10 } }).perClick.toNumber();
+    const withAch = clickerStats({ ...some, levels: { finger: 10 } });
+    expect(withAch.achievements).toBe(ids.length);
+    expect(withAch.perClick.toNumber()).toBeCloseTo(base * (1 + ids.length * ACH_BONUS));
+    // «Трофейная полка» makes each one worth more
+    const more = clickerStats({ ...some, levels: { finger: 10, achboost: 5 } });
+    expect(more.perClick.toNumber()).toBeCloseTo(base * (1 + ids.length * (ACH_BONUS + 0.05)));
+  });
+
+  it('combo grows the click up to a cap, the lab raises both', () => {
+    const base = clickerStats(freshClicker(0));
+    expect(comboMult(0, base)).toBe(1);
+    expect(comboMult(10, base)).toBeCloseTo(1.1);
+    expect(comboMult(1000, base)).toBeCloseTo(1 + COMBO_BASE_CAP * COMBO_BASE_STEP);
+    const lab = clickerStats({ ...freshClicker(0), levels: { combocap: 3, combostep: 2 }, coreLevels: { c_combo: 1 } });
+    expect(lab.comboCap).toBe(COMBO_BASE_CAP + 30);
+    expect(lab.comboStep).toBeCloseTo(COMBO_BASE_STEP + 0.01 + 0.01);
+    expect(comboMult(-5, lab)).toBe(1);
+  });
+
+  it('lab upgrades change stars, frenzy, storm and rain; synergy follows the buildings', () => {
+    const base = clickerStats(freshClicker(0));
+    expect([base.goldenChance, base.goldenLife, base.frenzyMult, base.frenzySecs, base.stormMult, base.rainStars]).toEqual([0.35, 6, 7, 30, 10, 6]);
+    const lab = clickerStats({ ...freshClicker(0), levels: { luck: 5, goldenlife: 2, frenzypow: 4, frenzylen: 2, stormpow: 3, rainstars: 2, raingain: 5 }, coreLevels: { c_luck: 2 } });
+    expect(lab.goldenChance).toBeCloseTo(0.35 + 0.1 + 0.06);
+    expect(lab.goldenLife).toBe(7);
+    expect(lab.frenzyMult).toBe(9);
+    expect(lab.frenzySecs).toBe(36);
+    expect(lab.stormMult).toBe(16);
+    expect(lab.rainStars).toBe(8);
+    expect(lab.rainSecs).toBeCloseTo(10);
+    // 100 levels of buildings × 10 levels of «Синергия» × 0.0001 = +10%
+    const syn = clickerStats({ ...freshClicker(0), levels: { cursor: 100, synergy: 10 } });
+    // two «levels» achievements (25 and 100) add +4%
+    expect(syn.buildingsSec.toNumber()).toBeCloseTo(100 * 1.1 * 1.04);
+    // the odds of the four kinds
+    expect([0, 0.39, 0.4, 0.64, 0.65, 0.84, 0.85, 0.99].map(rollGolden)).toEqual(['lucky', 'lucky', 'frenzy', 'frenzy', 'storm', 'storm', 'rain', 'rain']);
+  });
+
+  it('the background tier follows the income per second: a new colour every 6 orders', () => {
+    expect(incomeTier(Big.ZERO)).toEqual({ tier: 0, hue: 205 });
+    expect(incomeTier(b(1)).tier).toBe(1);
+    expect(incomeTier(b(999_999)).tier).toBe(1);
+    expect(incomeTier(b(1e6)).tier).toBe(2);
+    expect(incomeTier(E(1, 600)).tier).toBe(INCOME_TIERS - 1);
+    const hues = new Set(Array.from({ length: INCOME_TIERS }, (_, i) => incomeTier(i === 0 ? Big.ZERO : E(1, (i - 1) * 6)).hue));
+    expect(hues.size).toBe(INCOME_TIERS);
+    expect(incomeTier(b(5)).hue).toBe((205 + 47) % 360);
   });
 });
 

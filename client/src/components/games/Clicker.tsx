@@ -1,28 +1,37 @@
-import type { BigLike, ClickerItem, ClickerPage, ClickerState, CoreItem } from '@timba/shared';
+import type { Achievement, BigLike, ClickerItem, ClickerPage, ClickerState, CoreItem, GoldenKind } from '@timba/shared';
 import {
+  ACHIEVEMENTS,
+  ACH_BONUS,
   Big,
   CLICKER_ITEMS,
   CLICKER_PAGES,
+  COMBO_GAP_MS,
   CORE_BONUS,
   CORE_ITEMS,
-  PRESTIGE_MIN,
+  E,
+  achievementValue,
+  achievementsEarned,
   affordable,
   buyCore,
   buyItem,
   bulkPrice,
   clickerStats,
+  comboMult,
   corePrice,
   earn,
   formatBig,
   freshClicker,
+  incomeTier,
   maxLevel,
   normalizeClicker,
   offlineGain,
   prestige,
   prestigeGain,
+  prestigeNeed,
+  rollGolden,
   serializeClicker,
 } from '@timba/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../strings';
 import { Confirm } from '../ui';
 import { buzz, load, save } from './common';
@@ -34,15 +43,24 @@ import { buzz, load, save } from './common';
  * Вся арифметика в shared/src/clicker.ts.
  */
 
-type Tab = ClickerPage | 'core';
-const TABS: Tab[] = [...CLICKER_PAGES, 'core'];
+type Tab = ClickerPage | 'core' | 'ach';
+const TABS: Tab[] = [...CLICKER_PAGES, 'core', 'ach'];
 const QTY: (1 | 10 | 100 | 'max')[] = [1, 10, 100, 'max'];
-/** золотая звезда висит столько секунд */
-const GOLDEN_MS = 6000;
-const FRENZY_MS = 30_000;
-const FRENZY_X = 7;
+/** «Клик-шторм» длится столько секунд */
+const STORM_SECS = 15;
+/** звёзды дождя висят столько мс */
+const RAIN_LIFE_MS = 4500;
 
 const pct = (v: number) => formatBig(Math.round(v * 1000) / 10);
+/** доли процента («0,01») для мелких шагов */
+const pctFine = (v: number) => String(Math.round(v * 10_000) / 100).replace('.', ',');
+const PERCENT_EFFECTS = ['power', 'clickpower', 'resonance', 'crit', 'discount', 'offeff', 'combostep', 'luck', 'raingain', 'achboost', 'coreboost'];
+
+/** «красный», «синий»… по оттенку фона */
+const hueName = (hue: number) => t.clicker.colors[Math.min(t.clicker.colors.length - 1, Math.floor(((hue + 15) % 360) / 33))]!;
+const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const achName = (a: Achievement) => `${t.clicker.achKinds[a.kind]} ${roman[ACHIEVEMENTS.filter((x) => x.kind === a.kind).indexOf(a)] ?? ''}`;
+const achNeed = (a: Achievement) => t.clicker.achNeed[a.kind]!(a.kind === 'total' ? num(E(1, a.need)) : num(a.need));
 const num = (v: BigLike) => formatBig(v);
 
 /** «3 ч 12 мин», «5 мин», «40 с» */
@@ -62,13 +80,13 @@ function effectText(item: ClickerItem): string {
   if (item.click) return r.clickEffect(num(item.click));
   if (item.sec) return r.secEffect(num(item.sec));
   const step = item.step!;
-  const asPercent = ['power', 'clickpower', 'resonance', 'crit', 'discount', 'offeff'].includes(item.effect!);
-  return r.boost[item.effect!]!(asPercent ? pct(step) : num(step));
+  if (item.effect === 'synergy') return r.boost.synergy!(pctFine(step));
+  return r.boost[item.effect!]!(PERCENT_EFFECTS.includes(item.effect!) ? pct(step) : num(step));
 }
 
 function coreEffectText(item: CoreItem): string {
   const c = t.clicker.core[item.effect]!;
-  if (item.effect === 'discount' || item.effect === 'offeff') return c(pct(item.step));
+  if (item.effect === 'discount' || item.effect === 'offeff' || item.effect === 'combo' || item.effect === 'luck') return c(pct(item.step));
   return c(num(item.step));
 }
 
@@ -79,6 +97,18 @@ interface Pop {
   text: string;
   crit: boolean;
 }
+
+/** a spark that flies off the star */
+interface Bit {
+  id: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  emoji: string;
+}
+
+const SPARKS = ['✨', '⭐', '💫', '🌟'];
 
 export function Clicker() {
   // the save is read once; whatever was earned while the game was closed is added at once
@@ -94,17 +124,32 @@ export function Clicker() {
   const [tab, setTab] = useState<Tab>('click');
   const [qty, setQty] = useState<1 | 10 | 100 | 'max'>(1);
   const [pops, setPops] = useState<Pop[]>([]);
+  const [bits, setBits] = useState<Bit[]>([]);
   const [golden, setGolden] = useState<{ x: number; y: number } | null>(null);
+  const [rain, setRain] = useState<{ id: number; x: number; y: number }[]>([]);
   const [frenzy, setFrenzy] = useState(0);
+  const [storm, setStorm] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [shake, setShake] = useState(false);
   const [confirm, setConfirm] = useState<'prestige' | 'reset' | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
 
-  const stats = useMemo(() => clickerStats(st), [st.levels, st.coreLevels, st.coresTotal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what counts for the numbers: the levels, the cores and how many achievements there are
+  const achIds = achievementsEarned(st);
+  const stats = useMemo(() => clickerStats(st), [st.levels, st.coreLevels, st.coresTotal, achIds.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const stRef = useRef(st);
   stRef.current = st;
   const statsRef = useRef(stats);
   statsRef.current = stats;
   const frenzyUntil = useRef(0);
+  const frenzyX = useRef(1);
+  const stormUntil = useRef(0);
+  const comboRef = useRef({ n: 0, last: 0 });
+
+  const showToast = (text: string) => {
+    setToastText(text);
+    setTimeout(() => setToastText((cur) => (cur === text ? null : cur)), 3000);
+  };
 
   // production: by the real time that passed, so a throttled background tab loses nothing; a long
   // gap (the phone slept) is treated as time away, with the efficiency and the limit of the background
@@ -124,9 +169,16 @@ export function Clicker() {
         }
         return;
       }
-      const boost = now < frenzyUntil.current ? FRENZY_X : 1;
+      const boost = now < frenzyUntil.current ? frenzyX.current : 1;
       if (!sx.perSec.isZero) setSt((s) => earn(s, sx.perSec.mul(boost * dt)));
       setFrenzy(boost > 1 ? Math.ceil((frenzyUntil.current - now) / 1000) : 0);
+      setStorm(now < stormUntil.current ? Math.ceil((stormUntil.current - now) / 1000) : 0);
+      // the combo falls apart when the taps stop
+      const c = comboRef.current;
+      if (c.n > 0 && now - c.last > COMBO_GAP_MS) {
+        c.n = 0;
+        setCombo(0);
+      }
     }, 100);
     return () => clearInterval(id);
   }, []);
@@ -146,14 +198,14 @@ export function Clicker() {
     save('clicker', serializeClicker({ ...stRef.current, savedAt: Date.now() }));
   }, [st.levels, st.coreLevels, st.resets, st.epoch]);
 
-  // a golden star shows up now and then: catch it for a bonus or for the frenzy
+  // a golden star shows up now and then: catch it for a bonus, the frenzy, a click storm or a star rain
   useEffect(() => {
     let hide: ReturnType<typeof setTimeout> | undefined;
     const id = setInterval(() => {
-      if (Math.random() < 0.35) {
+      if (Math.random() < statsRef.current.goldenChance) {
         setGolden({ x: 8 + Math.random() * 78, y: 6 + Math.random() * 40 });
         clearTimeout(hide);
-        hide = setTimeout(() => setGolden(null), GOLDEN_MS);
+        hide = setTimeout(() => setGolden(null), statsRef.current.goldenLife * 1000);
       }
     }, stats.goldenEvery * 1000);
     return () => {
@@ -162,34 +214,103 @@ export function Clicker() {
     };
   }, [stats.goldenEvery]);
 
+  // the background changes colour with the income; a new step is announced
+  const tier = incomeTier(stats.perSec.mul(frenzy ? frenzyX.current : 1));
+  const prevTier = useRef(tier.tier);
+  useEffect(() => {
+    if (tier.tier > prevTier.current && tier.tier > 1) showToast(t.clicker.tierUp(hueName(tier.hue)));
+    prevTier.current = tier.tier;
+  }, [tier.tier]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a new achievement
+  const seenAch = useRef(new Set(achIds));
+  useEffect(() => {
+    for (const a of ACHIEVEMENTS) {
+      if (achIds.includes(a.id) && !seenAch.current.has(a.id)) {
+        seenAch.current.add(a.id);
+        showToast(t.clicker.achDone(achName(a)));
+        buzz(30);
+      }
+    }
+  }, [achIds.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const addPop = (x: number, y: number, text: string, crit = false) => {
     const pop = { id: Math.random(), x, y, text, crit };
     setPops((p) => [...p.slice(-10), pop]);
     setTimeout(() => setPops((p) => p.filter((q) => q.id !== pop.id)), 800);
   };
 
+  const burst = (x: number, y: number, n: number) => {
+    const fresh: Bit[] = Array.from({ length: n }, () => {
+      const a = Math.random() * Math.PI * 2;
+      const d = 40 + Math.random() * 60;
+      return { id: Math.random(), x, y, dx: Math.cos(a) * d, dy: Math.sin(a) * d - 20, emoji: SPARKS[Math.floor(Math.random() * SPARKS.length)]! };
+    });
+    setBits((b) => [...b.slice(-30), ...fresh]);
+    setTimeout(() => setBits((b) => b.filter((q) => !fresh.includes(q))), 700);
+  };
+
   const click = (e: React.PointerEvent) => {
     const sx = statsRef.current;
+    const now = Date.now();
     const crit = Math.random() < sx.critChance;
-    const boost = Date.now() < frenzyUntil.current ? FRENZY_X : 1;
-    const gain = sx.perClick.mul((crit ? sx.critMult : 1) * boost);
-    setSt((s) => ({ ...earn(s, gain), clicks: s.clicks + 1 }));
+    const c = comboRef.current;
+    c.n = now - c.last > COMBO_GAP_MS ? 1 : c.n + 1;
+    c.last = now;
+    setCombo(c.n);
+    const boost = (now < frenzyUntil.current ? frenzyX.current : 1) * (now < stormUntil.current ? sx.stormMult : 1);
+    const gain = sx.perClick.mul((crit ? sx.critMult : 1) * boost * comboMult(c.n, sx));
+    setSt((s) => ({ ...earn(s, gain), clicks: s.clicks + 1, bestCombo: Math.max(s.bestCombo, c.n) }));
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    addPop(e.clientX - r.left, e.clientY - r.top, `${crit ? '⚡ ' : '+'}${num(gain)}`, crit);
-    if (crit) buzz(10);
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    addPop(x, y, `${crit ? '⚡ ' : '+'}${num(gain)}`, crit);
+    burst(x, y, crit ? 8 : c.n >= 20 ? 4 : 2);
+    if (crit) {
+      buzz(10);
+      setShake(true);
+      setTimeout(() => setShake(false), 260);
+    }
+  };
+
+  const catchRainStar = (id: number) => {
+    const sx = statsRef.current;
+    setRain((r) => r.filter((q) => q.id !== id));
+    const bonus = sx.perSec.mul(sx.rainSecs).max(sx.perClick.mul(10));
+    setSt((s) => earn(s, bonus));
+    addPop(150, 60, t.clicker.rainGain(num(bonus)), true);
+    buzz(12);
   };
 
   const catchGolden = () => {
     const sx = statsRef.current;
+    const kind: GoldenKind = rollGolden(Math.random());
     setGolden(null);
+    setSt((s) => ({ ...s, goldens: s.goldens + 1 }));
     buzz(25);
-    if (Math.random() < 0.5) {
+    burst(150, 120, 10);
+    if (kind === 'lucky') {
       const bonus = sx.perSec.mul(sx.goldenSecs).max(sx.perClick.mul(50));
       setSt((s) => earn(s, bonus));
       addPop(150, 40, t.clicker.goldenGain(num(bonus)), true);
+    } else if (kind === 'frenzy') {
+      frenzyX.current = sx.frenzyMult;
+      frenzyUntil.current = Date.now() + sx.frenzySecs * 1000;
+      setFrenzy(sx.frenzySecs);
+      showToast(t.clicker.frenzyStart(sx.frenzyMult));
+    } else if (kind === 'storm') {
+      stormUntil.current = Date.now() + STORM_SECS * 1000;
+      setStorm(STORM_SECS);
+      showToast(t.clicker.stormStart(sx.stormMult));
     } else {
-      frenzyUntil.current = Date.now() + FRENZY_MS;
-      setFrenzy(Math.ceil(FRENZY_MS / 1000));
+      showToast(t.clicker.rainStart);
+      for (let k = 0; k < sx.rainStars; k++) {
+        setTimeout(() => {
+          const star = { id: Math.random(), x: 6 + Math.random() * 80, y: 8 + Math.random() * 45 };
+          setRain((r) => [...r, star]);
+          setTimeout(() => setRain((r) => r.filter((q) => q.id !== star.id)), RAIN_LIFE_MS);
+        }, k * 350);
+      }
     }
   };
 
@@ -201,20 +322,23 @@ export function Clicker() {
     }
   };
 
-  const gain = prestigeGain(st.run);
+  const need = prestigeNeed(st.resets);
+  const gain = prestigeGain(st.run, st.resets);
   const canRebirth = gain.gte(1);
   const doPrestige = () => {
     const next = prestige(st);
     if (!next) return;
     setSt(next);
     setTab('click');
-    setToastText(t.clicker.coreDone(num(gain)));
-    setTimeout(() => setToastText(null), 3000);
+    frenzyUntil.current = 0;
+    stormUntil.current = 0;
+    setRain([]);
+    showToast(t.clicker.coreDone(num(gain)));
     buzz(60);
   };
 
   const items = CLICKER_ITEMS.filter((i) => i.page === tab);
-  
+
   const row = (item: ClickerItem) => {
     const owned = st.levels[item.id] ?? 0;
     const maxLv = maxLevel(item, st);
@@ -257,8 +381,28 @@ export function Clicker() {
     );
   };
 
+  const achRow = (a: Achievement) => {
+    const done = achIds.includes(a.id);
+    const have = achievementValue(st, a.kind);
+    return (
+      <div key={a.id} className={`clicker-item ach${done ? ' done' : ''}`}>
+        <span className="clicker-icon">{done ? a.icon : '🔒'}</span>
+        <span className="clicker-item-body">
+          <b>{achName(a)}</b>
+          <small>{achNeed(a)}</small>
+        </span>
+        <span className="clicker-price">{done ? '✓' : `${Math.min(have, a.need)}/${a.need}`}</span>
+      </div>
+    );
+  };
+
+  const cmult = comboMult(combo, stats);
+  const style = { '--tier-h': tier.hue, '--tier-i': tier.tier / 24 } as CSSProperties;
+  const classes = ['game', 'clicker', 'tiered', shake ? 'shake' : '', frenzy ? 'is-frenzy' : '', storm ? 'is-storm' : ''].filter(Boolean).join(' ');
+
   return (
-    <div className="game clicker">
+    <div className={classes} style={style}>
+      <div className="clicker-bg" aria-hidden />
       {away && (
         <button className="clicker-away" onClick={() => setAway(null)}>
           <span>🌙 {t.clicker.away(duration(away.seconds), num(away.gained))}</span>
@@ -268,24 +412,44 @@ export function Clicker() {
       <div className="clicker-score">
         <b>{formatBig(st.points.floor())}</b>
         <span className="muted-text">
-          {t.clicker.points} · {t.clicker.perClick(num(stats.perClick))} · {t.clicker.perSec(num(stats.perSec.mul(frenzy ? FRENZY_X : 1)))}
+          {t.clicker.points} · {t.clicker.perClick(num(stats.perClick))} · {t.clicker.perSec(num(stats.perSec.mul(frenzy ? frenzyX.current : 1)))}
         </span>
         {stats.critChance > 0 && <span className="muted-text">{t.clicker.crit(Math.round(stats.critChance * 100), stats.critMult)}</span>}
+        <span className="clicker-tier">{t.clicker.tierLabel(tier.tier, hueName(tier.hue))}</span>
       </div>
-      {frenzy > 0 && <div className="clicker-frenzy">{t.clicker.frenzy(frenzy)}</div>}
-      <button className={`clicker-button${frenzy ? ' frenzy' : ''}`} onPointerDown={click}>
-        <span>⭐</span>
-        {pops.map((p) => (
-          <i key={p.id} className={`clicker-pop${p.crit ? ' crit' : ''}`} style={{ left: p.x, top: p.y }}>
-            {p.text}
-          </i>
-        ))}
-      </button>
+      {frenzy > 0 && <div className="clicker-frenzy">{t.clicker.frenzy(frenzyX.current, frenzy)}</div>}
+      {storm > 0 && <div className="clicker-frenzy storm">{t.clicker.storm(stats.stormMult, storm)}</div>}
+      <div className="clicker-stage">
+        <button className={`clicker-button${frenzy ? ' frenzy' : ''}${storm ? ' storm' : ''}${combo >= 10 ? ' hot' : ''}${combo >= 40 ? ' blaze' : ''}`} onPointerDown={click}>
+          <span>⭐</span>
+          {pops.map((p) => (
+            <i key={p.id} className={`clicker-pop${p.crit ? ' crit' : ''}`} style={{ left: p.x, top: p.y }}>
+              {p.text}
+            </i>
+          ))}
+          {bits.map((b) => (
+            <i key={b.id} className="clicker-bit" style={{ left: b.x, top: b.y, '--dx': `${b.dx}px`, '--dy': `${b.dy}px` } as CSSProperties}>
+              {b.emoji}
+            </i>
+          ))}
+        </button>
+        <div className={`clicker-combo${combo >= 2 ? ' on' : ''}`}>
+          <div className="clicker-combo-bar">
+            <i style={{ width: `${Math.min(100, (combo / stats.comboCap) * 100)}%` }} />
+          </div>
+          <small>{combo >= 2 ? t.clicker.combo(combo, (Math.round(cmult * 100) / 100).toString().replace('.', ',')) : t.clicker.comboHint}</small>
+        </div>
+      </div>
       {golden && (
         <button className="clicker-golden" style={{ left: `${golden.x}%`, top: `${golden.y}%` }} onClick={catchGolden}>
           🌟
         </button>
       )}
+      {rain.map((r) => (
+        <button key={r.id} className="clicker-golden rain" style={{ left: `${r.x}%`, top: `${r.y}%` }} onClick={() => catchRainStar(r.id)}>
+          ⭐
+        </button>
+      ))}
       {toastText && <div className="clicker-toast">{toastText}</div>}
 
       <div className="clicker-tabs" role="tablist">
@@ -298,7 +462,7 @@ export function Clicker() {
         ))}
       </div>
 
-      {tab !== 'core' && (
+      {tab !== 'core' && tab !== 'ach' && (
         <>
           {tab === 'offline' && (
             <div className="clicker-note">
@@ -319,16 +483,26 @@ export function Clicker() {
         </>
       )}
 
+      {tab === 'ach' && (
+        <div className="clicker-shop">
+          <div className="clicker-note">
+            <b>{t.clicker.achTitle}</b>
+            <small>{t.clicker.achText(achIds.length, ACHIEVEMENTS.length, pct(ACH_BONUS + (st.levels.achboost ?? 0) * CLICKER_ITEMS.find((i) => i.id === 'achboost')!.step!))}</small>
+          </div>
+          {ACHIEVEMENTS.map(achRow)}
+        </div>
+      )}
+
       {tab === 'core' && (
         <div className="clicker-shop">
           <div className="clicker-note">
             <b>{t.clicker.coreTitle}</b>
-            <small>{t.clicker.coreText(num(PRESTIGE_MIN))}</small>
+            <small>{t.clicker.coreText(num(prestigeNeed(0)))}</small>
             <small>{t.clicker.coreHave(num(st.cores), num(st.coresTotal), num(st.coresTotal.mul(CORE_BONUS * 100)))}</small>
             <small>{t.clicker.coreResets(st.resets)}</small>
           </div>
           <button className="clicker-rebirth" disabled={!canRebirth} onClick={() => setConfirm('prestige')}>
-            {canRebirth ? t.clicker.coreButton(num(gain)) : t.clicker.coreLocked(num(PRESTIGE_MIN), num(st.run))}
+            {canRebirth ? t.clicker.coreButton(num(gain)) : t.clicker.coreLocked(num(need), num(st.run))}
           </button>
           {CORE_ITEMS.map(coreRow)}
         </div>
