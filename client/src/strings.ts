@@ -103,6 +103,9 @@ export const t = {
     newMessage: 'Новое сообщение',
     typing: 'печатает…',
     userTyping: (name: string) => `${name} печатает…`,
+    typingAction: (action?: 'voice' | 'round') => (action === 'voice' ? 'записывает голосовое…' : action === 'round' ? 'записывает кружок…' : 'печатает…'),
+    userTypingAction: (name: string, action?: 'voice' | 'round') =>
+      `${name} ${action === 'voice' ? 'записывает голосовое' : action === 'round' ? 'записывает кружок' : 'печатает'}…`,
     markRead: 'Пометить прочитанным',
     markUnread: 'Пометить непрочитанным',
     readAll: 'Прочитать все чаты',
@@ -159,7 +162,12 @@ export const t = {
     select: 'Выделить',
     delete: 'Удалить',
     typing: 'печатает…',
-    groupTyping: (names: string, many: boolean) => `${names} ${many ? 'печатают' : 'печатает'}…`,
+    groupTyping: (names: string, many: boolean, action?: 'voice' | 'round') => {
+      const what = action === 'voice' ? 'голосовое' : action === 'round' ? 'кружок' : '';
+      const verb = what ? (many ? 'записывают' : 'записывает') : many ? 'печатают' : 'печатает';
+      return `${names} ${verb}${what ? ` ${what}` : ''}…`;
+    },
+    typingAction: (action?: 'voice' | 'round') => (action === 'voice' ? 'записывает голосовое…' : action === 'round' ? 'записывает кружок…' : 'печатает…'),
     online: (n: number) => `, ${n} в сети`,
     selected: (n: number) => `${n} выбрано`,
     info: 'Информация',

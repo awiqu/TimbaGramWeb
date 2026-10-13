@@ -159,3 +159,26 @@ describe('group calls', () => {
     expect(contacts.some((u) => u.id === x.id || u.bot)).toBe(false);
   });
 });
+
+describe('typing indicator', () => {
+  it('relays «typing» and what is being recorded, and drops what is not known', async () => {
+    const ann = await register('ty_ann');
+    const ben = await register('ty_ben');
+    const group = (await ann.req('POST', '/api/chats/group', { title: 'Печать', memberIds: [ben.id] })).body;
+    for (const u of [ann, ben]) u.socket.emit('chat:watch', { chatId: group.id });
+    await new Promise((r) => setTimeout(r, 50));
+
+    const plain = next<{ userId: number; action?: string }>(ben.socket, 'typing');
+    ann.socket.emit('typing', { chatId: group.id });
+    expect(await plain).toMatchObject({ userId: ann.id });
+    expect((await plain).action).toBeUndefined();
+
+    const voice = next<{ userId: number; action?: string }>(ben.socket, 'typing');
+    ann.socket.emit('typing', { chatId: group.id, action: 'voice' });
+    expect((await voice).action).toBe('voice');
+
+    const odd = next<{ userId: number; action?: string }>(ben.socket, 'typing');
+    ann.socket.emit('typing', { chatId: group.id, action: 'rm -rf' });
+    expect((await odd).action).toBeUndefined();
+  });
+});

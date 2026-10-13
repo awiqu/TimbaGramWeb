@@ -1,5 +1,8 @@
 import type { QuietHours } from './quiet.js';
 
+/** what the person in a chat is doing besides typing a text (shown as «записывает голосовое…») */
+export type TypingAction = 'voice' | 'round';
+
 export type Role = 'owner' | 'admin' | 'member';
 export type ChatType = 'private' | 'group' | 'channel';
 export type FileKind = 'photo' | 'video' | 'file' | 'voice' | 'round';

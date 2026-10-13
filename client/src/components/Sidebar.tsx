@@ -468,6 +468,11 @@ const ChatItem = memo(function ChatItem({
     const u = s.users[Number(id)];
     return u ? u.firstName || u.username : '';
   });
+  const typerAction = useStore((s) => {
+    const now = Date.now();
+    const id = Object.entries(s.typing[chat.id] ?? {}).find(([uid, until]) => until > now && Number(uid) !== meId)?.[0];
+    return id === undefined ? undefined : s.typingAction[chat.id]?.[Number(id)];
+  });
   const draft = useStore((s) => s.drafts[draftKey(chat.id)]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [muteAt, setMuteAt] = useState<{ x: number; y: number } | null>(null);
@@ -493,7 +498,9 @@ const ChatItem = memo(function ChatItem({
   // our own typing on another device is not news (typerName leaves it out)
   if (typerName !== null) {
     preview = (
-      <span className="accent">{chat.type === 'group' && typerName ? t.sidebar.userTyping(typerName) : t.sidebar.typing}</span>
+      <span className="accent">
+        {chat.type === 'group' && typerName ? t.sidebar.userTypingAction(typerName, typerAction) : t.sidebar.typingAction(typerAction)}
+      </span>
     );
   } else if (draft && !active) {
     preview = (

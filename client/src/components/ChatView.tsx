@@ -117,6 +117,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const msgs = useStore((s) => s.messages[feedKey(chatId, threadId)]);
   const users = useStore((s) => s.users);
   const typing = useStore((s) => s.typing[chatId]);
+  const typingAction = useStore((s) => s.typingAction[chatId]);
   const navigate = useNavigate();
 
   const [reply, setReply] = useState<MessageDTO | null>(null);
@@ -549,6 +550,13 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const typers = Object.entries(typing ?? {})
     .filter(([id, until]) => until > Date.now() && Number(id) !== me.id)
     .map(([id]) => users[Number(id)]);
+  // one verb only when everybody does the same thing
+  const acts = new Set(
+    Object.entries(typing ?? {})
+      .filter(([id, until]) => until > Date.now() && Number(id) !== me.id)
+      .map(([id]) => typingAction?.[Number(id)] ?? ''),
+  );
+  const sharedAction = acts.size === 1 ? ([...acts][0] || undefined) as 'voice' | 'round' | undefined : undefined;
   let subtitle: React.ReactNode = '';
   if (typers.length) {
     subtitle = (
@@ -560,8 +568,9 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
                 .map((u) => u?.firstName || u?.username || t.common.someone)
                 .join(', '),
               typers.length > 1,
+              sharedAction,
             )
-          : t.chat.typing}
+          : t.chat.typingAction(sharedAction)}
       </span>
     );
   } else if (isChannel) {

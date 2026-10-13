@@ -14,6 +14,7 @@ import type {
   UserDTO,
 } from '@timba/shared';
 import { MESSAGES_PAGE, isQuietNow } from '@timba/shared';
+import type { TypingAction } from '@timba/shared';
 import { create } from 'zustand';
 import { ApiError, del, get, post, put, setApiErrorHook } from '../lib/api';
 import { showIncoming } from '../lib/incoming';
@@ -113,6 +114,8 @@ interface State {
   /** bumped when the contacts changed (a profile, the import): the "Контакты" tab loads the list again */
   contactsRev: number;
   typing: Record<number, Record<number, number>>;
+  /** who of them is recording a voice message or a circle instead of typing */
+  typingAction: Record<number, Record<number, TypingAction>>;
   membersVersion: Record<number, number>;
   pendingJump: { chatId: number; messageId: number } | null;
   folders: FolderDTO[];
@@ -185,6 +188,7 @@ export const useStore = create<State>(() => ({
   profileRev: 0,
   contactsRev: 0,
   typing: {},
+  typingAction: {},
   membersVersion: {},
   pendingJump: null,
   folders: [],
@@ -247,6 +251,7 @@ export function resetSession() {
     messages: {},
     users: {},
     typing: {},
+  typingAction: {},
     folders: [],
     pendingJump: null,
     sidebar: 'chats',
@@ -904,9 +909,17 @@ export function markRead(chatId: number) {
 }
 
 // ---------- typing ----------
-export function setTyping(chatId: number, userId: number) {
+export function setTyping(chatId: number, userId: number, action?: TypingAction) {
   const until = Date.now() + 5000;
-  set((s) => ({ typing: { ...s.typing, [chatId]: { ...(s.typing[chatId] ?? {}), [userId]: until } } }));
+  set((s) => {
+    const acts = { ...(s.typingAction[chatId] ?? {}) };
+    if (action) acts[userId] = action;
+    else delete acts[userId];
+    return {
+      typing: { ...s.typing, [chatId]: { ...(s.typing[chatId] ?? {}), [userId]: until } },
+      typingAction: { ...s.typingAction, [chatId]: acts },
+    };
+  });
   setTimeout(() => {
     set((s) => {
       const t = { ...(s.typing[chatId] ?? {}) };

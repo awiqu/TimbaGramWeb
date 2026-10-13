@@ -1,4 +1,4 @@
-import type { AppStatus, ChatDTO, FolderDTO, MessageDTO, PollDTO, ReactionsEvent, UserDTO } from '@timba/shared';
+import type { AppStatus, ChatDTO, FolderDTO, MessageDTO, PollDTO, ReactionsEvent, TypingAction, UserDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { useSyncExternalStore } from 'react';
 import { type Socket, io } from 'socket.io-client';
@@ -128,7 +128,7 @@ export function connectSocket() {
   s.on(EV.reactions, (ev: ReactionsEvent) => applyReactionsEvent(ev));
   s.on(EV.foldersUpdate, (list: FolderDTO[]) => setFolders(list));
   s.on(EV.pinsChanged, (d: { chatId: number; pinned: MessageDTO[] }) => patchChat(d.chatId, { pinned: d.pinned }));
-  s.on(EV.typing, (d: { chatId: number; userId: number }) => setTyping(d.chatId, d.userId));
+  s.on(EV.typing, (d: { chatId: number; userId: number; action?: TypingAction }) => setTyping(d.chatId, d.userId, d.action));
   s.on(EV.presence, (d: Pick<UserDTO, 'online' | 'lastSeenAt' | 'lastSeenApprox'> & { userId: number }) => {
     if (d.userId === useStore.getState().me?.id) return;
     patchUser(d.userId, { online: d.online, lastSeenAt: d.lastSeenAt, lastSeenApprox: d.lastSeenApprox ?? null });
@@ -202,11 +202,11 @@ export function disconnectSocket() {
 }
 
 let lastTyping = 0;
-export function emitTyping(chatId: number) {
+export function emitTyping(chatId: number, action?: TypingAction) {
   const t = Date.now();
   if (t - lastTyping < 3000) return;
   lastTyping = t;
-  socket?.emit('typing', { chatId });
+  socket?.emit('typing', { chatId, ...(action ? { action } : {}) });
 }
 
 export function watchChat(chatId: number) {
