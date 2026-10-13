@@ -1,5 +1,5 @@
-import type { MessageDTO, PushNotificationPayload } from '@timba/shared';
-import { stripFormatting } from '@timba/shared';
+import type { MessageDTO, Prefs, PushNotificationPayload } from '@timba/shared';
+import { isQuietNow, stripFormatting } from '@timba/shared';
 import webpush from 'web-push';
 import { config } from './config.js';
 import { db, now } from './db.js';
@@ -103,6 +103,8 @@ export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, 
     .prepare(`SELECT * FROM push_subscriptions WHERE user_id IN (${recipients.map(() => '?').join(',')})`)
     .all(...recipients) as SubscriptionRow[];
   if (!subs.length) return;
+  // quiet hours: the notification still shows, but without a sound — unless the message is meant for this very person
+  const quiet = quietUsers(recipients.filter((id) => !mentioned.includes(id)));
 
   const body = preview(m);
   const payload: PushNotificationPayload = {
@@ -113,7 +115,32 @@ export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, 
     tag: `chat-${chat.id}`,
     ...(m.silent ? { silent: true } : {}),
   };
-  void sendToSubscriptions(subs, payload);
+  if (!quiet.size) return void sendToSubscriptions(subs, payload);
+  void sendToSubscriptions(
+    subs.filter((s) => !quiet.has(s.user_id)),
+    payload,
+  );
+  void sendToSubscriptions(
+    subs.filter((s) => quiet.has(s.user_id)),
+    { ...payload, silent: true },
+  );
+}
+
+/** Of these users, the ones whose «Тихие часы» are on right now. */
+function quietUsers(userIds: number[]): Set<number> {
+  const out = new Set<number>();
+  if (!userIds.length) return out;
+  const rows = db
+    .prepare(`SELECT id, prefs FROM users WHERE id IN (${userIds.map(() => '?').join(',')})`)
+    .all(...userIds) as { id: number; prefs: string }[];
+  for (const r of rows) {
+    try {
+      if (isQuietNow((JSON.parse(r.prefs || '{}') as Prefs).quietHours)) out.add(r.id);
+    } catch {
+      /* broken prefs: not quiet */
+    }
+  }
+  return out;
 }
 
 /** A push to one user, whatever the chat (reminders come from the user's own saved messages). */

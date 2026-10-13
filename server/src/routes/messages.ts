@@ -64,12 +64,13 @@ export default async function messageRoutes(app: FastifyInstance) {
 
   app.get<IdParams>('/api/messages/:id', async (req) => getMessage(intParam(req.params.id), req.auth.user));
 
-  app.get<{ Params: { id: string }; Querystring: { q?: string; before?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { q?: string; before?: string; from?: string } }>(
     '/api/chats/:id/search',
     async (req) =>
       searchMessages(req.auth.user, String(req.query.q ?? ''), {
         chatId: intParam(req.params.id),
         before: optInt(req.query.before),
+        fromId: optInt(req.query.from),
       }),
   );
 
@@ -136,7 +137,7 @@ export default async function messageRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/messages/forward', async (req) => {
-    const { ids, fromChatId, toChatId } = parse(forwardSchema, req.body);
-    return forwardMessages(ids, fromChatId, toChatId, req.auth.user);
+    const { ids, fromChatId, toChatId, hideSender } = parse(forwardSchema, req.body);
+    return forwardMessages(ids, fromChatId, toChatId, req.auth.user, hideSender);
   });
 }

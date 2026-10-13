@@ -1,3 +1,5 @@
+import type { QuietHours } from './quiet.js';
+
 export type Role = 'owner' | 'admin' | 'member';
 export type ChatType = 'private' | 'group' | 'channel';
 export type FileKind = 'photo' | 'video' | 'file' | 'voice' | 'round';
@@ -107,6 +109,8 @@ export interface Prefs {
   notifySound?: boolean;
   /** the reaction a double tap puts on a message (one of REACTIONS) */
   quickReaction?: string;
+  /** push and sound without a ring at night */
+  quietHours?: QuietHours;
 }
 
 export interface FileDTO {

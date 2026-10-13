@@ -13115,3 +13115,45 @@ button.sticker-cell:active:not(:disabled) {
 .check-row input[type='radio']:checked::after {
   transform: scale(1);
 }
+
+.quiet-times {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.quiet-times input[type='time'] {
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.search-from {
+  max-width: 110px;
+  min-width: 0;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.pick-mark {
+  margin-left: auto;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.pick-mark.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}

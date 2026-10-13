@@ -25,6 +25,7 @@ import {
   ShieldOff,
   Trash2,
   User,
+  Users,
   UserMinus,
   UserPlus,
   UserX,
@@ -183,6 +184,50 @@ function AutoDeleteRow({ chat }: { chat: ChatDTO }) {
   );
 }
 
+/** «Общие группы»: a row that opens the list of groups both of you are in. */
+function CommonGroups({ userId }: { userId: number }) {
+  const [groups, setGroups] = useState<ChatDTO[]>([]);
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  useEffect(() => {
+    let alive = true;
+    get<ChatDTO[]>(`/api/users/${userId}/common-chats`)
+      .then((r) => alive && setGroups(r))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+  if (!groups.length) return null;
+  return (
+    <>
+      <button className="info-row" onClick={() => setOpen((v) => !v)}>
+        <Users size={22} />
+        <div>
+          <div>{t.info.commonGroups(groups.length)}</div>
+        </div>
+      </button>
+      {open &&
+        groups.map((g) => (
+          <button
+            key={g.id}
+            className="info-row"
+            onClick={() => {
+              upsertChat(g);
+              navigate(`/c/${g.id}`);
+            }}
+          >
+            <Avatar id={g.id} name={g.title} fileId={g.avatarFileId} size={32} />
+            <div>
+              <div className="break">{g.title}</div>
+              <small>{chatMembersLabel(g)}</small>
+            </div>
+          </button>
+        ))}
+    </>
+  );
+}
+
 function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?: () => void }) {
   const cached = useStore((s) => s.users[userId]);
   const meId = useStore((s) => s.me?.id);
@@ -265,6 +310,13 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               <small>{t.info.usernameLabel}</small>
             </div>
           </button>
+          <button className="info-row" onClick={async () => toast((await copyText(`${location.origin}/u/${u.username}`)) ? t.info.profileLinkCopied : t.common.copyFailed)}>
+            <Link2 size={22} />
+            <div>
+              <div className="break">{`${location.host}/u/${u.username}`}</div>
+              <small>{t.info.profileLink}</small>
+            </div>
+          </button>
           {user?.phone && (
             <button className="info-row" onClick={async () => toast((await copyText(user.phone!)) ? t.info.phoneCopied : t.common.copyFailed)}>
               <Phone size={22} />
@@ -315,6 +367,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               </div>
             </div>
           )}
+          {!saved && !isABot && !impersonating && user && <CommonGroups userId={userId} />}
           {!saved && !isABot && !impersonating && user && (
             <button className={`info-row${user.isContact ? '' : ' accent-text'}`} onClick={() => void toggleContact()}>
               {user.isContact ? <UserMinus size={22} /> : <UserPlus size={22} />}

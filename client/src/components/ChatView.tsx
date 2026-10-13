@@ -27,6 +27,7 @@ import {
   X,
   AlarmClock,
   MessageCircleReply,
+  Bookmark,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -449,6 +450,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     }
     if (m.id > 0) out.push({ label: t.chat.remind, icon: <AlarmClock size={18} />, onClick: () => setRemindMsg(m) });
     if (!isCard) out.push({ label: t.chat.forward, icon: <Forward size={18} />, onClick: () => setForwardIds([m.id]) });
+    if (!isCard && m.id > 0 && !impersonating && !(chat.type === 'private' && chat.peer?.id === me.id))
+      out.push({ label: t.chat.saveToFavorites, icon: <Bookmark size={18} />, onClick: () => void saveToFavorites(m) });
     out.push({ label: t.chat.select, icon: <CheckSquare size={18} />, onClick: () => toggleSelect(m) });
     out.push({ label: t.chat.delete, icon: <Trash2 size={18} />, danger: true, onClick: () => setDeleteIds([m.id]) });
     return out;
@@ -476,6 +479,19 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selectionMode]);
+
+  /** One tap: a copy of the message goes to «Избранное», the chat stays open. */
+  async function saveToFavorites(m: MessageDTO) {
+    try {
+      const c = await post<ChatDTO>('/api/chats/private', { userId: me.id });
+      upsertChat(c);
+      const list = await post<MessageDTO[]>('/api/messages/forward', { ids: [m.id], fromChatId: chatId, toChatId: c.id });
+      list.forEach((x) => addMessage(x, { fromSelf: true }));
+      toast(t.forward.savedOne);
+    } catch (e) {
+      toastError(e);
+    }
+  }
 
   async function replyPrivately(m: MessageDTO) {
     try {
@@ -665,6 +681,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           key={searchSeed.n}
           chatId={chatId}
           initialQuery={searchSeed.q}
+          byAuthor={chat.type === 'group' && chat.me.canSeeMembers}
           onClose={() => {
             setSearchOpen(false);
             setSearchSeed((s) => ({ q: '', n: s.n + 1 }));

@@ -98,9 +98,26 @@ function ftsQuery(q: string): string | null {
 const SEARCH_PAGE = 40;
 
 /** Full-text search in one chat (chatId) or in every chat the viewer is a member of. */
-export function searchMessages(viewer: UserRow, q: string, opts: { chatId?: number; before?: number }): MessageSearchResult {
+export function searchMessages(
+  viewer: UserRow,
+  q: string,
+  opts: { chatId?: number; before?: number; fromId?: number },
+): MessageSearchResult {
   const match = ftsQuery(q);
-  if (!match) return { messages: [], hasMore: false };
+  // without words only "everything from this person" in one chat makes sense
+  if (!match && !(opts.fromId && opts.chatId)) return { messages: [], hasMore: false };
+  if (!match) {
+    requireView(opts.chatId!, viewer);
+    const rows = db
+      .prepare(
+        `SELECT m.* FROM messages m
+         WHERE m.chat_id = @chat AND m.sender_id = @from AND m.id < @before AND m.thread_id IS NULL AND m.kind != 'service'
+         AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = @viewer)
+         ORDER BY m.id DESC LIMIT @limit`,
+      )
+      .all({ chat: opts.chatId, from: opts.fromId, before: opts.before ?? Number.MAX_SAFE_INTEGER, viewer: viewer.id, limit: SEARCH_PAGE + 1 }) as MessageRow[];
+    return { messages: messagesDTO(rows.slice(0, SEARCH_PAGE), viewer.id), hasMore: rows.length > SEARCH_PAGE };
+  }
   // "#новости" finds the tag itself, not every "новости"
   const tags = queryHashtags(q);
   if (opts.chatId) requireView(opts.chatId, viewer);
@@ -109,6 +126,7 @@ export function searchMessages(viewer: UserRow, q: string, opts: { chatId?: numb
       `SELECT m.* FROM messages_fts f JOIN messages m ON m.id = f.rowid
        WHERE messages_fts MATCH @match AND m.id < @before AND m.thread_id IS NULL
        ${tags.length ? 'AND tg_has_tags(m.text, @tags)' : ''}
+       ${opts.fromId ? 'AND m.sender_id = @from' : ''}
        AND ${opts.chatId ? 'm.chat_id = @chat' : 'm.chat_id IN (SELECT chat_id FROM chat_members WHERE user_id = @viewer)'}
        AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = @viewer)
        ORDER BY m.id DESC LIMIT @limit`,
@@ -116,6 +134,7 @@ export function searchMessages(viewer: UserRow, q: string, opts: { chatId?: numb
     .all({
       match,
       ...(tags.length ? { tags: tags.join(' ') } : {}),
+      ...(opts.fromId ? { from: opts.fromId } : {}),
       before: opts.before ?? Number.MAX_SAFE_INTEGER,
       chat: opts.chatId ?? null,
       viewer: viewer.id,
@@ -452,7 +471,7 @@ export function deleteMessages(ids: number[], user: UserRow, forAll: boolean) {
   }
 }
 
-export function forwardMessages(ids: number[], fromChatId: number, toChatId: number, user: UserRow) {
+export function forwardMessages(ids: number[], fromChatId: number, toChatId: number, user: UserRow, hideSender = false) {
   const source = requireView(fromChatId, user);
   const target = requireView(toChatId, user);
   const tm = membership(target, user);
@@ -473,9 +492,9 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
       .all(r.id) as FileRow[];
     if ((files.length || r.kind === 'sticker') && !tm.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
     if (r.poll_id && !tm.canSendPolls) throw forbidden(txt.errors.pollsForbidden);
-    let fwdId = r.forwarded_from_id;
-    let fwdName = r.forwarded_from_name;
-    if (!fwdName) {
+    let fwdId = hideSender ? null : r.forwarded_from_id;
+    let fwdName = hideSender ? null : r.forwarded_from_name;
+    if (!fwdName && !hideSender) {
       if (isChannel(source) && r.thread_id === null) {
         // posts are forwarded "from the channel", never from the admin who wrote them
         fwdId = null;

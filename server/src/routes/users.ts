@@ -110,6 +110,23 @@ export default async function userRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  /** Groups where both the viewer and this person are members (channels are left out: their subscribers are not public). */
+  app.get<{ Params: { id: string } }>('/api/users/:id/common-chats', async (req) => {
+    const me = req.auth.user;
+    const other = getUserRow(intParam(req.params.id));
+    if (!other) throw notFound(txt.errors.userNotFound);
+    if (other.id === me.id || other.is_bot) return [];
+    const rows = db
+      .prepare(
+        `SELECT c.* FROM chats c
+         JOIN chat_members a ON a.chat_id = c.id AND a.user_id = ?
+         JOIN chat_members b ON b.chat_id = c.id AND b.user_id = ?
+         WHERE c.type = 'group' ORDER BY c.last_activity_at DESC LIMIT 100`,
+      )
+      .all(me.id, other.id) as ChatRow[];
+    return rows.map((c) => chatDTO(c, me));
+  });
+
   app.get('/api/me/blocks', async (req) => {
     const users = usersByIds(blockedIdsOf(req.auth.user.id));
     return [...users.values()].map((u) => userDTO(u));

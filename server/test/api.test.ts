@@ -415,6 +415,11 @@ describe('channels', () => {
     const pm = await sub.req('POST', '/api/chats/private', { userId: other.id });
     const fwd = await sub.req('POST', '/api/messages/forward', { ids: [post.body.id], fromChatId: id, toChatId: pm.body.id });
     expect(fwd.body[0].forwardedFrom.name).toBe('News');
+    // «hide sender» sends a plain copy, also of an already forwarded message
+    const copy = await sub.req('POST', '/api/messages/forward', { ids: [post.body.id], fromChatId: id, toChatId: pm.body.id, hideSender: true });
+    expect(copy.body[0].forwardedFrom).toBeNull();
+    const copy2 = await sub.req('POST', '/api/messages/forward', { ids: [fwd.body[0].id], fromChatId: pm.body.id, toChatId: pm.body.id, hideSender: true });
+    expect(copy2.body[0].forwardedFrom).toBeNull();
 
     // an admin with post rights can write, without it cannot
     await owner.req('POST', `/api/chats/${id}/members`, { userIds: [other.id] });
@@ -3347,11 +3352,86 @@ describe('file sizes', () => {
   });
 });
 
+describe('search by author', () => {
+  it('narrows the search in a group to one member, also without words', async () => {
+    const a = await register('sa_a');
+    const b = await register('sa_b');
+    const bId = (await b.req('GET', '/api/auth/me')).body.id as number;
+    const aId = (await a.req('GET', '/api/auth/me')).body.id as number;
+    const g = (await a.req('POST', '/api/chats/group', { title: 'Поиск', memberIds: [bId] })).body;
+    await a.req('POST', `/api/chats/${g.id}/messages`, { text: 'яблоко от первого' });
+    await b.req('POST', `/api/chats/${g.id}/messages`, { text: 'яблоко от второго' });
+    await b.req('POST', `/api/chats/${g.id}/messages`, { text: 'груша от второго' });
+    const ids = (r: { body: { messages: { senderId: number }[] } }) => r.body.messages.map((m) => m.senderId);
+    expect(ids(await a.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('яблоко')}`))).toHaveLength(2);
+    expect(ids(await a.req('GET', `/api/chats/${g.id}/search?q=${encodeURIComponent('яблоко')}&from=${bId}`))).toEqual([bId]);
+    // no words: everything from this person, newest first
+    const all = await a.req('GET', `/api/chats/${g.id}/search?q=&from=${bId}`);
+    expect(all.body.messages.map((m: { text: string }) => m.text)).toEqual(['груша от второго', 'яблоко от второго']);
+    // no words and no author is still an empty answer
+    expect((await a.req('GET', `/api/chats/${g.id}/search?q=`)).body.messages).toEqual([]);
+    expect(ids(await a.req('GET', `/api/chats/${g.id}/search?q=&from=${aId}`))).toEqual([aId]);
+  });
+});
+
+describe('common groups', () => {
+  it('lists the groups both people are in, not channels or the groups of one of them', async () => {
+    const a = await register('cg_a');
+    const b = await register('cg_b');
+    const c = await register('cg_c');
+    const idOf = async (u: typeof a) => (await u.req('GET', '/api/auth/me')).body.id as number;
+    const [bId, cId] = [await idOf(b), await idOf(c)];
+    const shared = (await a.req('POST', '/api/chats/group', { title: 'Вместе', memberIds: [bId] })).body;
+    await a.req('POST', '/api/chats/group', { title: 'Без Б', memberIds: [cId] });
+    await a.req('POST', '/api/chats/channel', { title: 'Канал', memberIds: [bId] });
+    const r = await a.req('GET', `/api/users/${bId}/common-chats`);
+    expect(r.status).toBe(200);
+    expect(r.body.map((x: { id: number }) => x.id)).toEqual([shared.id]);
+    // the same list from the other side; nothing for oneself
+    expect((await b.req('GET', `/api/users/${await idOf(a)}/common-chats`)).body).toHaveLength(1);
+    expect((await a.req('GET', `/api/users/${await idOf(a)}/common-chats`)).body).toEqual([]);
+    expect((await a.req('GET', '/api/users/999999/common-chats')).status).toBe(404);
+  });
+});
+
+describe('save to favorites', () => {
+  it('a message from a chat lands in the own chat with the author kept', async () => {
+    const a = await register('fav_a');
+    const b = await register('fav_b');
+    const me = (await a.req('GET', '/api/auth/me')).body;
+    const pm = (await a.req('POST', '/api/chats/private', { userId: (await b.req('GET', '/api/auth/me')).body.id })).body;
+    const sent = (await b.req('POST', `/api/chats/${pm.id}/messages`, { text: 'сохрани меня' })).body;
+    const saved = (await a.req('POST', '/api/chats/private', { userId: me.id })).body;
+    const r = await a.req('POST', '/api/messages/forward', { ids: [sent.id], fromChatId: pm.id, toChatId: saved.id });
+    expect(r.status).toBe(200);
+    expect(r.body[0]).toMatchObject({ text: 'сохрани меня', chatId: saved.id, forwardedFrom: { name: expect.stringContaining('fav_b') } });
+  });
+});
+
+describe('profile links', () => {
+  it('opens a person by /api/resolve/<username>, the target of «Ссылка на профиль»', async () => {
+    const a = await register('plink_a');
+    const b = await register('plink_b');
+    const r = await a.req('GET', '/api/resolve/plink_b');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ type: 'user', user: { username: 'plink_b' } });
+    expect(r.body.user.id).toBe((await b.req('GET', '/api/auth/me')).body.id);
+  });
+});
+
 describe('preferences', () => {
   it('keeps the quick reaction, one of the allowed ones only', async () => {
     const a = await register('prefs_a');
     expect((await a.req('PUT', '/api/me/prefs', { theme: 'dark', quickReaction: '🔥' })).status).toBe(200);
     expect((await a.req('GET', '/api/auth/me')).body.prefs).toMatchObject({ theme: 'dark', quickReaction: '🔥' });
     expect((await a.req('PUT', '/api/me/prefs', { quickReaction: '🦄' })).status).toBe(400);
+  });
+
+  it('keeps quiet hours, rejects a time of day that does not exist', async () => {
+    const a = await register('prefs_q');
+    const quietHours = { on: true, from: 1320, to: 480, tz: -180 };
+    expect((await a.req('PUT', '/api/me/prefs', { quietHours })).status).toBe(200);
+    expect((await a.req('GET', '/api/auth/me')).body.prefs.quietHours).toEqual(quietHours);
+    expect((await a.req('PUT', '/api/me/prefs', { quietHours: { ...quietHours, from: 1440 } })).status).toBe(400);
   });
 });

@@ -1,8 +1,9 @@
-import type { MessageSearchResult } from '@timba/shared';
+import type { MemberDTO, MessageSearchResult } from '@timba/shared';
 import { ArrowLeft, CalendarDays, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { get } from '../lib/api';
 import { toastError } from '../store';
+import { fullName } from '../lib/format';
 import { Spinner } from './ui';
 import { t } from '../strings';
 
@@ -13,6 +14,7 @@ import { t } from '../strings';
 export default function ChatSearch({
   chatId,
   initialQuery = '',
+  byAuthor = false,
   onClose,
   onJump,
   onQuery,
@@ -20,6 +22,8 @@ export default function ChatSearch({
 }: {
   chatId: number;
   initialQuery?: string;
+  /** a group: the results can be narrowed to one member */
+  byAuthor?: boolean;
   onClose: () => void;
   onJump: (messageId: number) => void;
   onQuery: (q: string) => void;
@@ -31,11 +35,14 @@ export default function ChatSearch({
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const dateRef = useRef<HTMLInputElement>(null);
+  const [members, setMembers] = useState<MemberDTO[] | null>(null);
+  const [from, setFrom] = useState(0);
+  const fromParam = from ? `&from=${from}` : '';
 
   useEffect(() => {
     const query = q.trim();
     onQuery(query);
-    if (!query) {
+    if (!query && !from) {
       setIds(null);
       setLoading(false);
       return;
@@ -44,7 +51,7 @@ export default function ChatSearch({
     // an answer to an older query is dropped
     let stale = false;
     const timer = setTimeout(() => {
-      get<MessageSearchResult>(`/api/chats/${chatId}/search?q=${encodeURIComponent(query)}`)
+      get<MessageSearchResult>(`/api/chats/${chatId}/search?q=${encodeURIComponent(query)}${fromParam}`)
         .then((r) => {
           if (stale) return;
           setIds(r.messages.map((m) => m.id));
@@ -60,7 +67,13 @@ export default function ChatSearch({
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, chatId]);
+  }, [q, chatId, from]);
+
+  // the member list is fetched when the search opens in a group
+  useEffect(() => {
+    if (!byAuthor) return;
+    get<MemberDTO[]>(`/api/chats/${chatId}/members`).then(setMembers).catch(() => {});
+  }, [byAuthor, chatId]);
 
   async function go(delta: number) {
     if (!ids?.length) return;
@@ -68,7 +81,7 @@ export default function ChatSearch({
     const next = index + delta;
     if (next >= list.length && hasMore) {
       const r = await get<MessageSearchResult>(
-        `/api/chats/${chatId}/search?q=${encodeURIComponent(q.trim())}&before=${list[list.length - 1]}`,
+        `/api/chats/${chatId}/search?q=${encodeURIComponent(q.trim())}&before=${list[list.length - 1]}${fromParam}`,
       ).catch(() => null);
       if (r) {
         list = [...list, ...r.messages.map((m) => m.id)];
@@ -99,6 +112,16 @@ export default function ChatSearch({
           }}
         />
       </div>
+      {byAuthor && members && (
+        <select className="search-from" value={from} onChange={(e) => setFrom(Number(e.target.value))} aria-label={t.search.fromMember}>
+          <option value={0}>{t.search.anyMember}</option>
+          {members.map((m) => (
+            <option key={m.user.id} value={m.user.id}>
+              {fullName(m.user)}
+            </option>
+          ))}
+        </select>
+      )}
       <span className="search-count">
         {loading ? <Spinner size={16} /> : ids ? (ids.length ? t.search.counter(index + 1, ids.length, hasMore) : t.search.none) : ''}
       </span>
