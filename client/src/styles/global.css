@@ -7410,7 +7410,7 @@ button.contact-row:hover {
   color: #1f9d55;
   animation: pop 0.3s;
 }
-.casino-spin {
+.btn.casino-spin {
   color: #3b2300 !important;
   font-weight: 700;
   border: 0;
