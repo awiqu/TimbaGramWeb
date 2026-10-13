@@ -49,6 +49,7 @@ import { NewCallLinkModal } from './GroupCallScreen';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
+import { NotificationBell } from './NotificationCenter';
 import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, Rail, RoundPlus, TabBar } from './Tabs';
 import { useSwipeRow } from '../lib/swipeRow';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
@@ -224,13 +225,16 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         <LargeHead
           title={t.tabs.chats}
           action={
-            <RoundPlus
-              label={t.sidebar.newChat}
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setFabMenu({ x: r.right - 230, y: r.bottom + 6 });
-              }}
-            />
+            <div className="head-actions">
+              <NotificationBell />
+              <RoundPlus
+                label={t.sidebar.newChat}
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setFabMenu({ x: r.right - 230, y: r.bottom + 6 });
+                }}
+              />
+            </div>
           }
         />
       )}

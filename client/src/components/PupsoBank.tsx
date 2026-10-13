@@ -33,7 +33,7 @@ import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { dayLabel, fullName, timeHM } from '../lib/format';
-import { useNotificationsUnread } from '../lib/notifications';
+import { openNotifications, useNotificationsUnread } from '../lib/notifications';
 import { loadBank, openBankTransfer, setBankBalance, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { Avatar, Confirm, Modal, Spinner } from './ui';
 import { t } from '../strings';
@@ -73,7 +73,7 @@ export function BankHome() {
         <button disabled={off} onClick={() => setDialog('promo')}>
           <Ticket size={22} /> {t.bank.promoTitle}
         </button>
-        <button onClick={() => ui.setSidebar('bankNotifications')}>
+        <button onClick={() => openNotifications('bank')}>
           <Bell size={22} /> {t.notify.title}
           {unread > 0 && <span className="badge">{unread}</span>}
         </button>

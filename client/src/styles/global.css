@@ -13157,3 +13157,72 @@ button.sticker-cell:active:not(:disabled) {
   background: var(--accent);
   border-color: var(--accent);
 }
+
+/* notifications of the bank and the support: a card over the screen, a sheet with the lists, a bell in the chat list */
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.notify-bell {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--bg-2, rgba(128, 128, 128, 0.12));
+}
+.notify-bell .badge {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  min-width: 18px;
+  border: 2px solid var(--bg);
+  box-sizing: content-box;
+}
+.notify-popup {
+  z-index: 895;
+}
+.notify-popup-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: var(--accent);
+}
+.notify-popup-icon.support {
+  background: #34c759;
+}
+.notify-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.notify-tabs button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: var(--text-2);
+  background: transparent;
+  border: 1px solid var(--border);
+}
+.notify-tabs button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.notify-center .modal-body {
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}

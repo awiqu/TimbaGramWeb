@@ -2039,6 +2039,9 @@ export const t = {
     title: 'Уведомления',
     supportTitle: 'Уведомления поддержки',
     empty: 'Уведомлений пока нет',
+    bankName: 'ТимбаКоины',
+    supportName: 'Поддержка',
+    readAll: 'Прочитать все',
   },
 
   install: {

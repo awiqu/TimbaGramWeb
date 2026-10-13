@@ -4,7 +4,7 @@ import { Bell, Headset, LifeBuoy, Plus, Send, Trash2, X } from 'lucide-react';
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { del, get, post } from '../lib/api';
 import { chatListTime, dayLabel, fullName, timeHM } from '../lib/format';
-import { useNotificationsUnread } from '../lib/notifications';
+import { openNotifications, useNotificationsUnread } from '../lib/notifications';
 import { refreshSupportBadge, useSupport } from '../lib/support';
 import { toast, toastError, ui, useStore } from '../store';
 import { t } from '../strings';
@@ -49,7 +49,7 @@ export function SupportHome() {
       </div>
       {isAdmin && (
         <div className="menu-list coins-menu">
-          <button onClick={() => ui.setSidebar('supportNotifications')}>
+          <button onClick={() => openNotifications('support')}>
             <Bell size={22} /> {t.notify.supportTitle}
             {unreadNotes > 0 && <span className="badge">{unreadNotes}</span>}
           </button>

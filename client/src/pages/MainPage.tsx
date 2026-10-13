@@ -12,6 +12,8 @@ import { BotAlertHost, PayInvoiceHost } from '../components/BotKeyboard';
 import { LinkConfirmHost } from '../components/LinkConfirm';
 import { StickerPackHost, openStickerPack } from '../components/Stickers';
 import { IncomingPopup } from '../components/IncomingPopup';
+import { NotificationCenter, NotificationPopup } from '../components/NotificationCenter';
+import { openNotifications } from '../lib/notifications';
 import { lazyNamed, prefetchWhenIdle } from '../lib/lazy';
 import { openMatch, usePvp } from '../lib/pvp';
 import { Avatar, Modal } from '../components/ui';
@@ -161,7 +163,7 @@ export default function MainPage() {
   useEffect(() => {
     const m = matchPath('/notifications/:kind', location.pathname);
     if (!m) return;
-    ui.setSidebar(m.params.kind === 'support' ? 'supportNotifications' : 'bankNotifications');
+    openNotifications(m.params.kind === 'support' ? 'support' : 'bank');
     navigate('/', { replace: true });
   }, [location.pathname, navigate]);
 
@@ -261,6 +263,8 @@ export default function MainPage() {
       <GroupCallScreen />
       <PvpInviteHost />
       <IncomingPopup activeChatId={chatId} />
+      <NotificationPopup />
+      <NotificationCenter />
     </div>
   );
 }
