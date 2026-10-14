@@ -2865,10 +2865,10 @@ describe('monthly rating of the games', () => {
 
     // only Премиум plays; unknown games and absurd results are refused
     expect((await free.req('POST', '/api/games/score', { game: 'tetris', score: 10 })).body.error).toBe('premium_required');
-    expect((await a.req('POST', '/api/games/score', { game: 'clicker', score: 10 })).status).toBe(400);
+    expect((await a.req('POST', '/api/games/score', { game: 'hangman', score: 10 })).status).toBe(400);
     expect((await a.req('POST', '/api/games/score', { game: 'tetris', score: -5 })).status).toBe(400);
     expect((await a.req('POST', '/api/games/score', { game: 'reaction', score: 5 })).status).toBe(400);
-    expect((await free.req('GET', '/api/games/clicker/leaderboard')).status).toBe(400);
+    expect((await free.req('GET', '/api/games/hangman/leaderboard')).status).toBe(400);
 
     // a worse result does not replace a better one
     await a.req('POST', '/api/games/score', { game: 'tetris', score: 500 });
@@ -2880,6 +2880,14 @@ describe('monthly rating of the games', () => {
     expect(top.entries.map((e: { score: number }) => e.score)).toEqual([900, 500, 103, 102, 101]);
     expect(top.entries[0].user.id).toBe(b.id);
     expect(top.me).toBeNull();
+    // the clicker is rated by rebirths: the more of them, the higher
+    await a.req('POST', '/api/games/score', { game: 'clicker', score: 3 });
+    await b.req('POST', '/api/games/score', { game: 'clicker', score: 7 });
+    await a.req('POST', '/api/games/score', { game: 'clicker', score: 2 });
+    const rebirths = (await free.req('GET', '/api/games/clicker/leaderboard')).body;
+    expect(rebirths.entries.map((e: { score: number }) => e.score)).toEqual([7, 3]);
+    expect(rebirths.entries[0].user.id).toBe(b.id);
+    expect((await a.req('POST', '/api/games/score', { game: 'clicker', score: 0 })).status).toBe(400);
     // somebody outside the top still sees their place
     const last = (await players[2]!.req('GET', '/api/games/tetris/leaderboard')).body;
     expect(last.me).toEqual({ rank: 6, score: 100 });

@@ -9,7 +9,7 @@ export const LEADERBOARD_SIZE = 5;
 export const LEADER_AWARD_DEGREE = 7;
 
 /** what the result means; the client writes it as «1 200 очков», «Ур. 7», «42 с» */
-export type ScoreUnit = 'points' | 'level' | 'seconds' | 'moves' | 'tries' | 'ms' | 'percent';
+export type ScoreUnit = 'points' | 'level' | 'seconds' | 'moves' | 'tries' | 'ms' | 'percent' | 'rebirths';
 
 export interface ScoreGame {
   id: string;
@@ -23,7 +23,7 @@ export interface ScoreGame {
   caption: string;
 }
 
-/** Games with a result. Clicker, hangman, sudoku, boards against the bot and the like have none. */
+/** Games with a result. Hangman, sudoku, boards against the bot and the like have none. The clicker is rated by its rebirths. */
 export const SCORE_GAMES: readonly ScoreGame[] = [
   { id: 'tetris', unit: 'points', min: 1, max: 5_000_000, caption: 'тетрису' },
   { id: 'subway', unit: 'points', min: 1, max: 10_000_000, caption: 'Тимба Серфу' },
@@ -39,6 +39,7 @@ export const SCORE_GAMES: readonly ScoreGame[] = [
   { id: 'reaction', unit: 'ms', lower: true, min: 90, max: 5000, caption: 'реакции' },
   { id: 'breakout', unit: 'points', min: 1, max: 1_000_000, caption: 'арканоиду' },
   { id: 'stack', unit: 'points', min: 1, max: 100_000, caption: 'башне' },
+  { id: 'clicker', unit: 'rebirths', min: 1, max: 100_000, caption: 'кликеру' },
 ];
 
 export const scoreGame = (id: string): ScoreGame | undefined => SCORE_GAMES.find((g) => g.id === id);

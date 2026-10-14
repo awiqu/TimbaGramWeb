@@ -5,10 +5,11 @@ import {
   Big,
   CLICKER_ITEMS,
   CLICKER_PAGES,
-  COMBO_GAP_MS,
   CORE_BONUS,
   CORE_ITEMS,
   E,
+  milestoneMult,
+  nextMilestone,
   achievementValue,
   achievementsEarned,
   affordable,
@@ -34,7 +35,7 @@ import {
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../strings';
 import { Confirm } from '../ui';
-import { buzz, load, save } from './common';
+import { buzz, load, postScore, save } from './common';
 
 /**
  * Тимба Кликер. Нажимайте на звезду, покупайте улучшения на четырёх страницах (у каждого есть предел
@@ -54,7 +55,7 @@ const RAIN_LIFE_MS = 4500;
 const pct = (v: number) => formatBig(Math.round(v * 1000) / 10);
 /** доли процента («0,01») для мелких шагов */
 const pctFine = (v: number) => String(Math.round(v * 10_000) / 100).replace('.', ',');
-const PERCENT_EFFECTS = ['power', 'clickpower', 'resonance', 'crit', 'discount', 'offeff', 'combostep', 'luck', 'raingain', 'achboost', 'coreboost'];
+const PERCENT_EFFECTS = ['power', 'clickpower', 'resonance', 'crit', 'discount', 'offeff', 'combostep', 'raingain', 'achboost', 'coreboost', 'echo', 'autocombo'];
 
 /** «красный», «синий»… по оттенку фона */
 const hueName = (hue: number) => t.clicker.colors[Math.min(t.clicker.colors.length - 1, Math.floor(((hue + 15) % 360) / 33))]!;
@@ -81,12 +82,14 @@ function effectText(item: ClickerItem): string {
   if (item.sec) return r.secEffect(num(item.sec));
   const step = item.step!;
   if (item.effect === 'synergy') return r.boost.synergy!(pctFine(step));
+  if (item.effect === 'hunter') return r.boost.hunter!('');
   return r.boost[item.effect!]!(PERCENT_EFFECTS.includes(item.effect!) ? pct(step) : num(step));
 }
 
 function coreEffectText(item: CoreItem): string {
   const c = t.clicker.core[item.effect]!;
-  if (item.effect === 'discount' || item.effect === 'offeff' || item.effect === 'combo' || item.effect === 'luck') return c(pct(item.step));
+  if (item.effect === 'start') return c('');
+  if (item.effect === 'discount' || item.effect === 'offeff' || item.effect === 'combo' || item.effect === 'memory' || item.effect === 'synth') return c(pct(item.step));
   return c(num(item.step));
 }
 
@@ -145,6 +148,12 @@ export function Clicker() {
   const frenzyX = useRef(1);
   const stormUntil = useRef(0);
   const comboRef = useRef({ n: 0, last: 0 });
+  const goldenRef = useRef<{ x: number; y: number } | null>(null);
+  goldenRef.current = golden;
+  const rainRef = useRef<{ id: number }[]>([]);
+  rainRef.current = rain;
+  const catchRef = useRef<() => void>(() => {});
+  const catchRainRef = useRef<(id: number) => void>(() => {});
 
   const showToast = (text: string) => {
     setToastText(text);
@@ -175,7 +184,7 @@ export function Clicker() {
       setStorm(now < stormUntil.current ? Math.ceil((stormUntil.current - now) / 1000) : 0);
       // the combo falls apart when the taps stop
       const c = comboRef.current;
-      if (c.n > 0 && now - c.last > COMBO_GAP_MS) {
+      if (c.n > 0 && now - c.last > sx.comboGapMs) {
         c.n = 0;
         setCombo(0);
       }
@@ -197,20 +206,32 @@ export function Clicker() {
   useEffect(() => {
     save('clicker', serializeClicker({ ...stRef.current, savedAt: Date.now() }));
   }, [st.levels, st.coreLevels, st.resets, st.epoch]);
+  // the rating of the month counts rebirths: every rebirth goes there, and the number of rebirths when the game opens
+  useEffect(() => {
+    if (st.resets > 0) postScore('clicker', st.resets);
+  }, [st.resets]);
 
   // a golden star shows up now and then: catch it for a bonus, the frenzy, a click storm or a star rain
   useEffect(() => {
     let hide: ReturnType<typeof setTimeout> | undefined;
+    let hunt: ReturnType<typeof setTimeout> | undefined;
     const id = setInterval(() => {
       if (Math.random() < statsRef.current.goldenChance) {
         setGolden({ x: 8 + Math.random() * 78, y: 6 + Math.random() * 40 });
         clearTimeout(hide);
         hide = setTimeout(() => setGolden(null), statsRef.current.goldenLife * 1000);
+        // «Охотник за звёздами» catches it by itself
+        const delay = statsRef.current.hunterDelay;
+        if (delay > 0) {
+          clearTimeout(hunt);
+          hunt = setTimeout(() => goldenRef.current && catchRef.current(), delay * 1000);
+        }
       }
     }, stats.goldenEvery * 1000);
     return () => {
       clearInterval(id);
       clearTimeout(hide);
+      clearTimeout(hunt);
     };
   }, [stats.goldenEvery]);
 
@@ -255,7 +276,7 @@ export function Clicker() {
     const now = Date.now();
     const crit = Math.random() < sx.critChance;
     const c = comboRef.current;
-    c.n = now - c.last > COMBO_GAP_MS ? 1 : c.n + 1;
+    c.n = now - c.last > sx.comboGapMs ? 1 : c.n + 1;
     c.last = now;
     setCombo(c.n);
     const boost = (now < frenzyUntil.current ? frenzyX.current : 1) * (now < stormUntil.current ? sx.stormMult : 1);
@@ -274,6 +295,8 @@ export function Clicker() {
   };
 
   const catchRainStar = (id: number) => {
+    // a star the hunter has already taken is not taken twice
+    if (!rainRef.current.some((q) => q.id === id)) return;
     const sx = statsRef.current;
     setRain((r) => r.filter((q) => q.id !== id));
     const bonus = sx.perSec.mul(sx.rainSecs).max(sx.perClick.mul(10));
@@ -281,14 +304,11 @@ export function Clicker() {
     addPop(150, 60, t.clicker.rainGain(num(bonus)), true);
     buzz(12);
   };
+  catchRainRef.current = catchRainStar;
 
-  const catchGolden = () => {
+  /** what a golden star does; the echo plays it once more */
+  const applyGolden = (kind: GoldenKind) => {
     const sx = statsRef.current;
-    const kind: GoldenKind = rollGolden(Math.random());
-    setGolden(null);
-    setSt((s) => ({ ...s, goldens: s.goldens + 1 }));
-    buzz(25);
-    burst(150, 120, 10);
     if (kind === 'lucky') {
       const bonus = sx.perSec.mul(sx.goldenSecs).max(sx.perClick.mul(50));
       setSt((s) => earn(s, bonus));
@@ -309,13 +329,31 @@ export function Clicker() {
           const star = { id: Math.random(), x: 6 + Math.random() * 80, y: 8 + Math.random() * 45 };
           setRain((r) => [...r, star]);
           setTimeout(() => setRain((r) => r.filter((q) => q.id !== star.id)), RAIN_LIFE_MS);
+          // the hunter picks the star up a moment after it appears
+          if (sx.hunterDelay > 0) setTimeout(() => catchRainRef.current(star.id), Math.min(sx.hunterDelay * 600, RAIN_LIFE_MS - 300));
         }, k * 350);
       }
     }
   };
 
+  const catchGolden = () => {
+    const sx = statsRef.current;
+    setGolden(null);
+    setSt((s) => ({ ...s, goldens: s.goldens + 1 }));
+    buzz(25);
+    burst(150, 120, 10);
+    applyGolden(rollGolden(Math.random()));
+    if (Math.random() < sx.echoChance) {
+      setTimeout(() => {
+        showToast(t.clicker.echo);
+        applyGolden(rollGolden(Math.random()));
+      }, 600);
+    }
+  };
+  catchRef.current = catchGolden;
+
   const buy = (id: string, count: number) => {
-    const next = buyItem(st, id, count);
+    const next = buyItem(stRef.current, id, count);
     if (next) {
       setSt(next);
       buzz(8);
@@ -338,13 +376,21 @@ export function Clicker() {
   };
 
   const items = CLICKER_ITEMS.filter((i) => i.page === tab);
+  // the list of upgrades is worked out a few times a second (and at once after a purchase), not on every tick of the income:
+  // on a phone ninety rows of big-number arithmetic ten times a second made the screen stutter
+  const [shopPoints, setShopPoints] = useState(st.points);
+  useEffect(() => {
+    const id = setInterval(() => setShopPoints(stRef.current.points), 500);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => setShopPoints(stRef.current.points), [st.levels, st.coreLevels, st.cores, tab, qty]);
 
   const row = (item: ClickerItem) => {
     const owned = st.levels[item.id] ?? 0;
     const maxLv = maxLevel(item, st);
     const room = maxLv - owned;
     const want = qty === 'max' ? room : Math.min(qty, room);
-    const can = affordable(item, owned, maxLv, st.points, stats.priceFactor, want);
+    const can = affordable(item, owned, maxLv, shopPoints, stats.priceFactor, want);
     // the price shown is of what a tap buys now (or of one level when nothing is affordable)
     const n = can || Math.min(1, room);
     const price = bulkPrice(item, owned, n, stats.priceFactor);
@@ -357,11 +403,14 @@ export function Clicker() {
             {t.clicker.items[item.id]} <i className="clicker-lv">{t.clicker.level(owned, maxLv)}</i>
           </b>
           <small>{effectText(item)}</small>
+          {(item.click || item.sec) && <small className="clicker-ms">{t.clicker.milestone(nextMilestone(owned) ?? 0, milestoneMult(owned))}</small>}
         </span>
         <span className="clicker-price">{done ? t.clicker.maxed : `${n > 1 ? `×${n} ` : ''}⭐ ${num(price)}`}</span>
       </button>
     );
   };
+
+  const shop = useMemo(() => items.map(row), [tab, qty, shopPoints, st.levels, st.coreLevels, stats]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const coreRow = (item: CoreItem) => {
     const owned = st.coreLevels[item.id] ?? 0;
@@ -417,8 +466,10 @@ export function Clicker() {
         {stats.critChance > 0 && <span className="muted-text">{t.clicker.crit(Math.round(stats.critChance * 100), stats.critMult)}</span>}
         <span className="clicker-tier">{t.clicker.tierLabel(tier.tier, hueName(tier.hue))}</span>
       </div>
-      {frenzy > 0 && <div className="clicker-frenzy">{t.clicker.frenzy(frenzyX.current, frenzy)}</div>}
-      {storm > 0 && <div className="clicker-frenzy storm">{t.clicker.storm(stats.stormMult, storm)}</div>}
+      <div className="clicker-events">
+        {frenzy > 0 && <div className="clicker-frenzy">{t.clicker.frenzy(frenzyX.current, frenzy)}</div>}
+        {storm > 0 && <div className="clicker-frenzy storm">{t.clicker.storm(stats.stormMult, storm)}</div>}
+      </div>
       <div className="clicker-stage">
         <button className={`clicker-button${frenzy ? ' frenzy' : ''}${storm ? ' storm' : ''}${combo >= 10 ? ' hot' : ''}${combo >= 40 ? ' blaze' : ''}`} onPointerDown={click}>
           <span>⭐</span>
@@ -479,7 +530,7 @@ export function Clicker() {
               ))}
             </div>
           )}
-          <div className="clicker-shop">{items.map(row)}</div>
+          <div className="clicker-shop">{shop}</div>
         </>
       )}
 

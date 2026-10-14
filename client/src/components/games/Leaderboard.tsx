@@ -33,6 +33,8 @@ export function formatScore(game: string, n: number): string {
       return u.ms(n);
     case 'percent':
       return u.percent(n);
+    case 'rebirths':
+      return u.rebirths(n);
     default:
       return n.toLocaleString('ru-RU');
   }

@@ -26,6 +26,8 @@ import {
   incomeTier,
   freshClicker,
   maxLevel,
+  milestoneMult,
+  nextMilestone,
   normalizeClicker,
   offlineGain,
   prestige,
@@ -159,17 +161,18 @@ describe('clicker: economy', () => {
     expect(clickerStats(s).perClick.toNumber()).toBe(1);
     expect(clickerStats(s).perSec.isZero).toBe(true);
     s = { ...s, levels: { finger: 10, glove: 2, cursor: 5, cat: 2 } };
-    expect(clickerStats(s).perClick.toNumber()).toBe(1 + 10 + 20);
+    // ten levels of «Сильный палец» reach the first milestone: its +10 become +20
+    expect(clickerStats(s).perClick.toNumber()).toBe(1 + 20 + 20);
     expect(clickerStats(s).perSec.toNumber()).toBe(15);
-    // +25% to production for every level of «Усилитель»; +25% for every core
+    // +50% to production for every level of «Усилитель»; +25% for every core
     s = { ...s, levels: { ...s.levels, power: 2 }, coresTotal: b(4) };
-    expect(clickerStats(s).buildingsSec.toNumber()).toBeCloseTo(15 * 1.5 * 2);
+    expect(clickerStats(s).buildingsSec.toNumber()).toBeCloseTo(15 * 2 * 2);
     // autoclicks add to the production
     s = { ...freshClicker(0), levels: { finger: 4, auto: 4 } };
     const st = clickerStats(s);
     expect(st.perClick.toNumber()).toBe(5);
-    expect(st.autoRate).toBe(2);
-    expect(st.perSec.toNumber()).toBe(10);
+    expect(st.autoRate).toBe(4);
+    expect(st.perSec.toNumber()).toBe(20);
   });
 
   it('prices grow, bulk buys add up, the limit of a level stops the purchase', () => {
@@ -200,8 +203,8 @@ describe('clicker: economy', () => {
   });
 
   it('discounts lower the prices but never below 30%', () => {
-    const s = { ...freshClicker(0), levels: { discount: 20 }, coreLevels: { c_discount: 15 } };
-    expect(clickerStats(s).priceFactor).toBeCloseTo(0.5);
+    const s = { ...freshClicker(0), levels: { discount: 10 }, coreLevels: { c_discount: 10 } };
+    expect(clickerStats(s).priceFactor).toBeCloseTo(0.6);
     expect(clickerStats({ ...s, coreLevels: { c_discount: 15 }, levels: { discount: 40 } }).priceFactor).toBeGreaterThanOrEqual(0.3);
   });
 
@@ -219,26 +222,26 @@ describe('clicker: background farming', () => {
   const hour = 3600 * 1000;
 
   it('gives the production for the whole time away, with no limit', () => {
-    const s = { ...freshClicker(0), levels: { cursor: 10 } }; // 10 per second
+    const s = { ...freshClicker(0), levels: { cursor: 9 } }; // 9 per second
     // 25% by default
-    expect(offlineGain(s, hour).gained.toNumber()).toBe(10 * 3600 * 0.25);
+    expect(offlineGain(s, hour).gained.toNumber()).toBe(9 * 3600 * 0.25);
     // a week away is a week of production, not 8 hours of it
-    expect(offlineGain(s, 168 * hour).gained.toNumber()).toBe(10 * 3600 * 168 * 0.25);
+    expect(offlineGain(s, 168 * hour).gained.toNumber()).toBe(9 * 3600 * 168 * 0.25);
     expect(offlineGain(s, 168 * hour).seconds).toBe(168 * 3600);
     // a clock set back gives nothing
     expect(offlineGain({ ...s, savedAt: 5000 }, 1000).gained.isZero).toBe(true);
   });
 
   it('«Автопилот» raises the share, «Разгон» multiplies it, the autoclickers work too', () => {
-    const s = { ...freshClicker(0), levels: { cursor: 10, autopilot: 15 } };
+    // 5 + 15 + 4 = 24 levels: no milestone and no «levels» achievement yet
+    const s = { ...freshClicker(0), levels: { cursor: 5, autopilot: 15 } };
     expect(clickerStats(s).offEff).toBeCloseTo(1);
-    // 25 levels in all: the first «levels» achievement adds +2% to the production
-    expect(offlineGain(s, hour).gained.toNumber()).toBe(Math.floor(10 * 3600 * 1.02));
+    expect(Math.abs(offlineGain(s, hour).gained.toNumber() - 5 * 3600)).toBeLessThanOrEqual(1);
     const fast = { ...s, levels: { ...s.levels, overclock: 4 } };
     expect(clickerStats(fast).offMult).toBe(3);
-    expect(Math.abs(offlineGain(fast, hour).gained.toNumber() - 10 * 3600 * 3 * 1.02)).toBeLessThanOrEqual(1);
+    expect(Math.abs(offlineGain(fast, hour).gained.toNumber() - 5 * 3600 * 3)).toBeLessThanOrEqual(1);
     const auto = { ...freshClicker(0), levels: { finger: 4, auto: 4 } };
-    expect(offlineGain(auto, hour).gained.toNumber()).toBe(Math.floor(3600 * 10 * 0.25));
+    expect(offlineGain(auto, hour).gained.toNumber()).toBe(Math.floor(3600 * 20 * 0.25));
     // in a huge economy the gain goes beyond a double and stays exact enough
     const mega = { ...freshClicker(0), levels: { timbaverse: 20 } };
     expect(offlineGain(mega, 1000 * hour).gained.e).toBeGreaterThan(140);
@@ -277,7 +280,8 @@ describe('clicker: rebirth', () => {
     expect(buyCore({ ...s, cores: Big.ZERO }, 'c_prod')).toBeNull();
     expect(buyCore({ ...s, cores: b(1e9), coreLevels: { c_prod: 10 } }, 'c_prod')).toBeNull();
     // every core gives +25% to everything
-    expect(clickerStats({ ...freshClicker(0), levels: { cursor: 24 }, coresTotal: b(4) }).perSec.toNumber()).toBeCloseTo(24 * 2);
+    // (24 levels: the milestone of 10 doubles the output, the core bonus is ×2 on top)
+    expect(clickerStats({ ...freshClicker(0), levels: { cursor: 24 }, coresTotal: b(4) }).perSec.toNumber()).toBeCloseTo(24 * 2 * 2);
   });
 });
 
@@ -296,7 +300,7 @@ describe('clicker: achievements, combo, golden events, backgrounds', () => {
     expect(withAch.perClick.toNumber()).toBeCloseTo(base * (1 + ids.length * ACH_BONUS));
     // «Трофейная полка» makes each one worth more
     const more = clickerStats({ ...some, levels: { finger: 10, achboost: 5 } });
-    expect(more.perClick.toNumber()).toBeCloseTo(base * (1 + ids.length * (ACH_BONUS + 0.05)));
+    expect(more.perClick.toNumber()).toBeCloseTo(base * (1 + ids.length * (ACH_BONUS + 0.1)));
   });
 
   it('combo grows the click up to a cap, the lab raises both', () => {
@@ -310,23 +314,64 @@ describe('clicker: achievements, combo, golden events, backgrounds', () => {
     expect(comboMult(-5, lab)).toBe(1);
   });
 
-  it('lab upgrades change stars, frenzy, storm and rain; synergy follows the buildings', () => {
+  it('lab upgrades multiply the economy and change the golden events', () => {
     const base = clickerStats(freshClicker(0));
-    expect([base.goldenChance, base.goldenLife, base.frenzyMult, base.frenzySecs, base.stormMult, base.rainStars]).toEqual([0.35, 6, 7, 30, 10, 6]);
-    const lab = clickerStats({ ...freshClicker(0), levels: { luck: 5, goldenlife: 2, frenzypow: 4, frenzylen: 2, stormpow: 3, rainstars: 2, raingain: 5 }, coreLevels: { c_luck: 2 } });
-    expect(lab.goldenChance).toBeCloseTo(0.35 + 0.1 + 0.06);
-    expect(lab.goldenLife).toBe(7);
-    expect(lab.frenzyMult).toBe(9);
-    expect(lab.frenzySecs).toBe(36);
-    expect(lab.stormMult).toBe(16);
-    expect(lab.rainStars).toBe(8);
-    expect(lab.rainSecs).toBeCloseTo(10);
-    // 100 levels of buildings × 10 levels of «Синергия» × 0.0001 = +10%
+    expect([base.frenzyMult, base.frenzySecs, base.stormMult, base.rainStars, base.hunterDelay, base.echoChance, base.comboGapMs]).toEqual([7, 30, 10, 6, 0, 0, 1500]);
+    const lab = clickerStats({ ...freshClicker(0), levels: { frenzypow: 4, frenzylen: 2, stormpow: 3, rainstars: 2, raingain: 4, echo: 4, combogap: 5 } });
+    expect(lab.frenzyMult).toBe(11);
+    expect(lab.frenzySecs).toBe(40);
+    expect(lab.stormMult).toBe(19);
+    expect(lab.rainStars).toBe(10);
+    expect(lab.rainSecs).toBeCloseTo(15);
+    expect(lab.echoChance).toBeCloseTo(0.2);
+    expect(lab.comboGapMs).toBe(3000);
+    // the hunter: the first level catches in 3.4 s, the fifth in 0.4 s
+    expect(clickerStats({ ...freshClicker(0), levels: { hunter: 1 } }).hunterDelay).toBeCloseTo(3.4);
+    expect(clickerStats({ ...freshClicker(0), levels: { hunter: 5 } }).hunterDelay).toBeCloseTo(0.4);
+    // «Двигатель» and «Кулак-мультипликатор» compound: ×1.1 per level
+    const mult = clickerStats({ ...freshClicker(0), levels: { cursor: 4, finger: 4, prodx: 8, clickx: 8 } });
+    expect(mult.buildingsSec.toNumber()).toBeCloseTo(4 * 1.1 ** 8);
+    expect(mult.perClick.toNumber()).toBeCloseTo((1 + 4) * 1.1 ** 8);
+    // «Синергия»: 100 levels of «Авто» × 10 levels × 0.03% = +30% (two «levels» achievements add +4% more)
     const syn = clickerStats({ ...freshClicker(0), levels: { cursor: 100, synergy: 10 } });
-    // two «levels» achievements (25 and 100) add +4%
-    expect(syn.buildingsSec.toNumber()).toBeCloseTo(100 * 1.1 * 1.04);
+    expect(syn.buildingsSec.toNumber()).toBeCloseTo(100 * 32 * 1.3 * 1.04);
+    // «Метроном»: the autoclicks get the best bonus of the combo (cap 30 × 1%) = +30%
+    const metro = clickerStats({ ...freshClicker(0), levels: { auto: 2, autocombo: 10 } });
+    const plain = clickerStats({ ...freshClicker(0), levels: { auto: 2 } });
+    expect(metro.autoSec.toNumber() / plain.autoSec.toNumber()).toBeCloseTo(1.3);
     // the odds of the four kinds
     expect([0, 0.39, 0.4, 0.64, 0.65, 0.84, 0.85, 0.99].map(rollGolden)).toEqual(['lucky', 'lucky', 'frenzy', 'frenzy', 'storm', 'storm', 'rain', 'rain']);
+  });
+
+  it('every milestone of an upgrade level doubles its output', () => {
+    expect([0, 9, 10, 24, 25, 49, 50, 100, 200, 250].map(milestoneMult)).toEqual([1, 1, 2, 2, 4, 4, 8, 32, 128, 128]);
+    expect(nextMilestone(0)).toBe(10);
+    expect(nextMilestone(30)).toBe(50);
+    expect(nextMilestone(200)).toBeNull();
+    // 10 levels of «Автокликер» (+1 each): 10 × 2
+    expect(clickerStats({ ...freshClicker(0), levels: { cursor: 10 } }).buildingsSec.toNumber()).toBe(20);
+    expect(clickerStats({ ...freshClicker(0), levels: { cursor: 25 } }).buildingsSec.toNumber()).toBeCloseTo(25 * 4 * 1.02);
+  });
+
+  it('core upgrades: the rebirth keeps part of the boosts and gives a head start to the cheap upgrades', () => {
+    const rich: ClickerState = { ...freshClicker(0), run: b(1e12), levels: { power: 10, prodx: 5, cursor: 80, finger: 40 }, coreLevels: { c_memory: 3, c_head: 2 }, cores: b(1), coresTotal: b(1) };
+    const r = prestige(rich, 1)!;
+    // «Память» level 3 keeps 30% of the levels of the pages «Бусты» and «Лаборатория»
+    expect(r.levels.power).toBe(3);
+    expect(r.levels.prodx).toBe(1);
+    // «Быстрый старт» level 2: the first five upgrades of «Клик» and the first five of «Авто» are on level 10
+    expect(r.levels.finger).toBe(10);
+    expect(r.levels.cursor).toBe(10);
+    expect(r.levels.glove).toBe(10);
+    expect(r.levels.magnet).toBe(10);
+    expect(r.levels.lucky).toBe(10);
+    expect(r.levels.hand).toBe(10);
+    expect(r.levels.titan).toBeUndefined();
+    // without these upgrades nothing is kept
+    expect(prestige({ ...rich, coreLevels: {} }, 1)!.levels).toEqual({});
+    // «Ядерный синтез»: each core gives +5% more per level
+    const synth = clickerStats({ ...freshClicker(0), levels: { cursor: 9 }, coresTotal: b(4), coreLevels: { c_synth: 2 } });
+    expect(synth.buildingsSec.toNumber()).toBeCloseTo(9 * (1 + 4 * 0.35));
   });
 
   it('the background tier follows the income per second: a new colour every 6 orders', () => {
