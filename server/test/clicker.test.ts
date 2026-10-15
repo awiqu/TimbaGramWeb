@@ -410,6 +410,27 @@ describe('clicker: saves', () => {
     expect(serializeClicker({ ...freshClicker(1), points: b(42), total: b(42) })).toMatchObject({ points: 42, total: 42 });
   });
 
+  it('keeps a run of zero after a rebirth (it must not fall back to the total and allow another rebirth at once)', () => {
+    const rich: ClickerState = { ...freshClicker(5), total: E(1, 12), run: E(1, 12), points: E(1, 12) };
+    const reborn = prestige(rich, 6)!;
+    expect(reborn.run.isZero).toBe(true);
+    const back = normalizeClicker(JSON.parse(JSON.stringify(serializeClicker(reborn))), 7);
+    expect(back.run.isZero).toBe(true);
+    expect(back.resets).toBe(1);
+    expect(prestigeGain(back.run, back.resets).isZero).toBe(true);
+    // a save from before the field existed still falls back to the total
+    expect(normalizeClicker({ total: 500 }, 1).run.toNumber()).toBe(500);
+  });
+
+  it('equal totals go to the later save, so a purchase is not undone by the older copy', () => {
+    const before = { total: 5000, resets: 0, savedAt: 1000, levels: { finger: 1 } };
+    const bought = { total: 5000, resets: 0, savedAt: 2000, levels: { finger: 2 } };
+    expect(betterSave('clicker', before, bought)).toBe(true);
+    expect(betterSave('clicker', bought, before)).toBe(false);
+    // but a lower total never wins, whatever the time
+    expect(betterSave('clicker', bought, { total: 10, savedAt: 9999 })).toBe(false);
+  });
+
   it('a rebirth beats a save from before it, otherwise the more earned wins (also beyond a double)', () => {
     const a = { total: 1e12, resets: 0, savedAt: 1 };
     expect(betterSave('clicker', a, { total: 5e11, resets: 1, savedAt: 2 })).toBe(true);

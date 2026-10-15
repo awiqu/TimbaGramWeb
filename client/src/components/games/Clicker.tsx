@@ -35,7 +35,7 @@ import {
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../strings';
 import { Confirm } from '../ui';
-import { buzz, load, postScore, save } from './common';
+import { buzz, flushSaves, load, postScore, save } from './common';
 
 /**
  * Тимба Кликер. Нажимайте на звезду, покупайте улучшения на четырёх страницах (у каждого есть предел
@@ -196,10 +196,19 @@ export function Clicker() {
   useEffect(() => {
     const persist = () => save('clicker', serializeClicker({ ...stRef.current, savedAt: Date.now() }));
     const id = setInterval(persist, 2000);
+    // a phone that hides the page may never fire pagehide: the latest state must be queued before the
+    // page-wide listener in common.tsx sends the queue to the server
+    const onHide = () => {
+      if (document.visibilityState !== 'hidden') return;
+      persist();
+      flushSaves(true);
+    };
     window.addEventListener('pagehide', persist);
+    document.addEventListener('visibilitychange', onHide);
     return () => {
       clearInterval(id);
       window.removeEventListener('pagehide', persist);
+      document.removeEventListener('visibilitychange', onHide);
       persist();
     };
   }, []);
@@ -212,28 +221,31 @@ export function Clicker() {
   }, [st.resets]);
 
   // a golden star shows up now and then: catch it for a bonus, the frenzy, a click storm or a star rain
+  // (the timers of the visible star live outside this effect: buying «Золотой поток» restarts the effect,
+  // and a star must neither hang on the screen for ever nor be caught by a hunter timer of the old one)
+  const goldenTimers = useRef<{ hide?: ReturnType<typeof setTimeout>; hunt?: ReturnType<typeof setTimeout> }>({});
   useEffect(() => {
-    let hide: ReturnType<typeof setTimeout> | undefined;
-    let hunt: ReturnType<typeof setTimeout> | undefined;
     const id = setInterval(() => {
       if (Math.random() < statsRef.current.goldenChance) {
+        const timers = goldenTimers.current;
         setGolden({ x: 8 + Math.random() * 78, y: 6 + Math.random() * 40 });
-        clearTimeout(hide);
-        hide = setTimeout(() => setGolden(null), statsRef.current.goldenLife * 1000);
+        clearTimeout(timers.hide);
+        timers.hide = setTimeout(() => setGolden(null), statsRef.current.goldenLife * 1000);
         // «Охотник за звёздами» catches it by itself
         const delay = statsRef.current.hunterDelay;
-        if (delay > 0) {
-          clearTimeout(hunt);
-          hunt = setTimeout(() => goldenRef.current && catchRef.current(), delay * 1000);
-        }
+        clearTimeout(timers.hunt);
+        if (delay > 0) timers.hunt = setTimeout(() => goldenRef.current && catchRef.current(), delay * 1000);
       }
     }, stats.goldenEvery * 1000);
-    return () => {
-      clearInterval(id);
-      clearTimeout(hide);
-      clearTimeout(hunt);
-    };
+    return () => clearInterval(id);
   }, [stats.goldenEvery]);
+  useEffect(
+    () => () => {
+      clearTimeout(goldenTimers.current.hide);
+      clearTimeout(goldenTimers.current.hunt);
+    },
+    [],
+  );
 
   // the background changes colour with the income; a new step is announced
   const tier = incomeTier(stats.perSec.mul(frenzy ? frenzyX.current : 1));
@@ -338,6 +350,8 @@ export function Clicker() {
 
   const catchGolden = () => {
     const sx = statsRef.current;
+    clearTimeout(goldenTimers.current.hide);
+    clearTimeout(goldenTimers.current.hunt);
     setGolden(null);
     setSt((s) => ({ ...s, goldens: s.goldens + 1 }));
     buzz(25);
@@ -352,21 +366,19 @@ export function Clicker() {
   };
   catchRef.current = catchGolden;
 
+  // purchases and the rebirth are applied to the latest state (not to the one of the last render), otherwise
+  // the points earned since that render, or a click made in the same frame, would be thrown away with it
   const buy = (id: string, count: number) => {
-    const next = buyItem(stRef.current, id, count);
-    if (next) {
-      setSt(next);
-      buzz(8);
-    }
+    setSt((s) => buyItem(s, id, count) ?? s);
+    buzz(8);
   };
 
   const need = prestigeNeed(st.resets);
   const gain = prestigeGain(st.run, st.resets);
   const canRebirth = gain.gte(1);
   const doPrestige = () => {
-    const next = prestige(st);
-    if (!next) return;
-    setSt(next);
+    if (!prestige(stRef.current)) return;
+    setSt((s) => prestige(s) ?? s);
     setTab('click');
     frenzyUntil.current = 0;
     stormUntil.current = 0;

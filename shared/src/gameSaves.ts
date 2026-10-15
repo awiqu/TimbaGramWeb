@@ -42,7 +42,9 @@ export function betterSave(key: string, old: unknown, next: unknown): boolean {
     // totals can be beyond a double: they are saved as a number or as a pair [mantissa, exponent]
     const dec = (v: unknown) => (v === undefined || v === null ? null : Big.decode(v));
     const [a, b] = [dec(field(old, 'total')), dec(field(next, 'total'))];
-    if (a && b) return b.gt(a);
+    // equal totals (nothing was earned between two saves, e.g. only upgrades were bought) go to the later save,
+    // otherwise the purchase would be thrown away by the older copy
+    if (a && b) return b.cmp(a) !== 0 ? b.gt(a) : Number(field(next, 'savedAt') ?? 0) >= Number(field(old, 'savedAt') ?? 0);
     if (b && !a) return true;
     if (a && !b) return false;
     return Number(field(next, 'savedAt') ?? 0) >= Number(field(old, 'savedAt') ?? 0);

@@ -328,8 +328,8 @@ export function normalizeClicker(raw: unknown, now = Date.now()): ClickerState {
   // сохранения до «total»: заработанное ≈ очки на счету + цена купленного
   const hasTotal = Big.decode(r.total).gt(0);
   s.total = hasTotal ? Big.decode(r.total) : s.points.add(spentOn(s));
-  const hasRun = r.run !== undefined && Big.decode(r.run).gt(0);
-  s.run = hasRun ? Big.decode(r.run).min(s.total) : s.total;
+  // 0 is a real value right after a rebirth; only a save without the field falls back to the total
+  s.run = r.run === undefined || r.run === null ? s.total : Big.decode(r.run).min(s.total);
   if (typeof r.epoch === 'number' && Number.isFinite(r.epoch)) s.epoch = r.epoch;
   return s;
 }
