@@ -255,7 +255,7 @@ function AdvancedSettings() {
     <>
       <div className="bm-advanced-hint">{t.bots.mgr.advancedHint}</div>
       <Group>
-        <Row icon={<Bot size={19} />} color="linear-gradient(135deg, #3aa0ff, #2b63e0)" label={t.bots.mgr.rowBots} value={count ? String(count) : undefined} to="bots" />
+        <Row icon={<Bot size={19} />} color="#3b82ee" label={t.bots.mgr.rowBots} value={count ? String(count) : undefined} to="bots" />
       </Group>
     </>
   );
@@ -322,7 +322,7 @@ function SettingsHome() {
         />
         <Row
           icon={<PremiumStar size={20} className="on-white" />}
-          color="linear-gradient(135deg, #7b5cff, #e056fd 60%, #ff9a3c)"
+          color="#6f5bd6"
           label={t.premium.row}
           value={bonusReady ? t.premium.bonusRow : premium ? t.premium.active : undefined}
           valueClass={bonusReady ? 'prem-bonus-row' : undefined}
@@ -589,7 +589,7 @@ function Appearance() {
               <button key={th.id} className={`theme-item${on ? ' on' : ''}`} onClick={() => updatePrefs({ colorTheme: th.id })}>
                 <span className="theme-thumb" style={{ background: dark ? th.dark : th.light }}>
                   <i className="in" />
-                  <i className="out" style={{ background: `linear-gradient(90deg, ${th.accent}, color-mix(in srgb, ${th.accent} 70%, #7a5cff))` }} />
+                  <i className="out" style={{ background: `${th.accent}` }} />
                 </span>
                 <span>{th.name}</span>
               </button>

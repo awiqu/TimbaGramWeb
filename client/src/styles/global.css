@@ -12,7 +12,7 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   /* motion: a long soft landing, and a spring with a small overshoot */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring: cubic-bezier(0.25, 1, 0.4, 1);
 
   --bg: #ffffff;
   --bg-2: #f2f2f7;
@@ -4189,8 +4189,7 @@ a.info-row:hover,
   padding: 18px 20px;
   border-radius: 20px;
   color: #fff;
-  background: linear-gradient(135deg, #2e9e5b 0%, #1f7a8c 55%, #3a4fb8 100%);
-  box-shadow: 0 8px 24px rgba(31, 122, 140, 0.3);
+  background: #1f7a8c;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4797,7 +4796,7 @@ a.info-row:hover,
   margin: 2px 0 4px;
   border-radius: 12px;
   color: #fff;
-  background: linear-gradient(135deg, #2e9e5b 0%, #1f7a8c 100%);
+  background: #1f7a8c;
 }
 .card-transfer-sum {
   display: flex;
@@ -5020,7 +5019,7 @@ a.info-row:hover,
   justify-content: space-between;
   padding: max(48px, env(safe-area-inset-top, 0px)) 16px calc(32px + var(--safe-bottom));
   color: #fff;
-  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--accent) 55%, #1a2230), #0d1219 75%);
+  background: color-mix(in srgb, var(--accent) 30%, #11161d);
   animation: fade 0.15s;
   overflow: hidden;
 }
@@ -5630,8 +5629,7 @@ a.info-row:hover,
   align-items: center;
   justify-content: center;
   color: #fff;
-  background: radial-gradient(circle at 30% 25%, #ffd66b, #f0a019 70%);
-  box-shadow: 0 6px 20px rgba(240, 160, 25, 0.35);
+  background: #f0a019;
 }
 .coins-balance {
   font-size: 40px;
@@ -5867,7 +5865,7 @@ a.info-row:hover,
   align-items: center;
   justify-content: center;
   color: #fff;
-  background: linear-gradient(160deg, #8e7bff, #5b6cf0);
+  background: #6f64e0;
 }
 .call-picker-list {
   max-height: 60vh;
@@ -6361,7 +6359,7 @@ button.contact-row:hover {
   align-items: center;
   margin-left: 4px;
   vertical-align: -2px;
-  filter: drop-shadow(0 1px 2px rgba(176, 80, 255, 0.35));
+  
 }
 .chat-head-title .premium-badge,
 .msg-sender .premium-badge {
@@ -6405,86 +6403,16 @@ button.contact-row:hover {
   justify-content: center;
   overflow: hidden;
 }
-.prem-rays {
-  position: absolute;
-  width: 420px;
-  height: 420px;
-  border-radius: 50%;
-  background: repeating-conic-gradient(
-    from 0deg,
-    rgba(160, 90, 255, 0.28) 0deg 6deg,
-    transparent 6deg 18deg,
-    rgba(255, 110, 180, 0.22) 18deg 22deg,
-    transparent 22deg 30deg
-  );
-  -webkit-mask: radial-gradient(circle, #000 12%, transparent 62%);
-  mask: radial-gradient(circle, #000 12%, transparent 62%);
-  animation: prem-spin 26s linear infinite;
-}
-.prem-glow {
-  position: absolute;
-  width: 190px;
-  height: 190px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(224, 86, 253, 0.5), rgba(123, 92, 255, 0.25) 45%, transparent 70%);
-  animation: prem-pulse 2.8s ease-in-out infinite;
-}
-.prem-spark {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  margin: -3px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 8px 2px rgba(224, 86, 253, 0.8);
-  opacity: 0;
-  transform: rotate(var(--a)) translateX(40px);
-  animation: prem-spark 2.4s ease-out var(--d) infinite;
-}
-.prem-spark:nth-child(3n) {
-  background: #ffcf70;
-  box-shadow: 0 0 8px 2px rgba(255, 154, 60, 0.8);
-}
 .prem-star {
   position: relative;
-  filter: drop-shadow(0 8px 22px rgba(176, 80, 255, 0.55));
   animation: prem-float 3.2s ease-in-out infinite;
-}
-@keyframes prem-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes prem-pulse {
-  50% {
-    transform: scale(1.15);
-    opacity: 0.75;
-  }
-}
-@keyframes prem-spark {
-  0% {
-    opacity: 0;
-    transform: rotate(var(--a)) translateX(40px) scale(0.6);
-  }
-  20% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: rotate(var(--a)) translateX(130px) scale(0.2);
-  }
 }
 @keyframes prem-float {
   50% {
-    transform: translateY(-7px) rotate(6deg) scale(1.03);
+    transform: translateY(-4px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .prem-rays,
-  .prem-glow,
-  .prem-spark,
   .prem-star {
     animation: none;
   }
@@ -6492,10 +6420,7 @@ button.contact-row:hover {
 .prem-title {
   margin: 4px 0 6px;
   font-size: 24px;
-  background: linear-gradient(90deg, #7b5cff, #e056fd, #ff9a3c);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--text);
 }
 .prem-sub {
   margin: 0 auto 18px;
@@ -6571,22 +6496,14 @@ button.contact-row:hover {
   border: 0;
   color: #fff !important;
   font-weight: 600;
-  background: linear-gradient(90deg, #7b5cff, #e056fd 55%, #ff9a3c);
-  background-size: 200% 100%;
-  box-shadow: 0 6px 18px rgba(176, 80, 255, 0.35);
-  animation: prem-shine 4s ease-in-out infinite;
+  background: #6f5bd6;
   text-decoration: none;
-}
-@keyframes prem-shine {
-  50% {
-    background-position: 100% 0;
-  }
 }
 .prem-pending {
   padding: 10px;
   border-radius: 12px;
-  background: color-mix(in srgb, #e056fd 12%, var(--bg));
-  color: #b03fd0;
+  background: color-mix(in srgb, #6f5bd6 12%, var(--bg));
+  color: #5a47b8;
   font-weight: 500;
 }
 .prem-hint {
@@ -6595,7 +6512,7 @@ button.contact-row:hover {
 }
 .admin-badge.premium {
   margin-left: 6px;
-  background: linear-gradient(90deg, #7b5cff, #e056fd);
+  background: #6f5bd6;
   color: #fff;
 }
 .admin-premium {
@@ -6666,7 +6583,7 @@ button.contact-row:hover {
   border-radius: 14px;
   text-align: left;
   color: var(--text);
-  background: linear-gradient(135deg, color-mix(in srgb, #7b5cff 14%, var(--bg)), color-mix(in srgb, #ff9a3c 14%, var(--bg)));
+  background: color-mix(in srgb, #6f5bd6 10%, var(--bg));
 }
 .games-locked > span:nth-child(2) {
   flex: 1 1 150px;
@@ -6732,8 +6649,7 @@ button.contact-row:hover {
   font-size: 16px;
   font-weight: 600;
   color: #4a3200;
-  background: linear-gradient(135deg, #ffd84d, #ffb52e);
-  box-shadow: 0 2px 8px rgba(255, 181, 46, 0.35);
+  background: #ffc53d;
   transition: transform 0.12s;
 }
 .games-rating-btn:hover {
@@ -7015,7 +6931,7 @@ button.contact-row:hover {
   animation: c4-drop 0.25s ease-in;
 }
 .c4-disc.win {
-  box-shadow: 0 0 0 3px #fff, 0 0 12px 3px #fff;
+  box-shadow: 0 0 0 3px #fff;
 }
 @keyframes c4-drop {
   from {
@@ -7084,7 +7000,7 @@ button.contact-row:hover {
   font-size: 30px;
 }
 .memory-back {
-  background: linear-gradient(135deg, #7b5cff, #e056fd);
+  background: #6f5bd6;
   color: #fff;
   font-weight: 700;
 }
@@ -7106,7 +7022,7 @@ button.contact-row:hover {
 .fifteen-tile {
   aspect-ratio: 1;
   border-radius: 12px;
-  background: linear-gradient(135deg, #f5a524, #ff7a45);
+  background: #f5a524;
   color: #fff;
   font-size: 24px;
   font-weight: 700;
@@ -7148,7 +7064,7 @@ button.contact-row:hover {
 .g2048-tile.v512 { background: #edc850; color: #fff; font-size: 22px; }
 .g2048-tile.v1024 { background: #edc53f; color: #fff; font-size: 18px; }
 .g2048-tile.v2048,
-.g2048-tile.v4096 { background: linear-gradient(135deg, #7b5cff, #e056fd); color: #fff; font-size: 18px; }
+.g2048-tile.v4096 { background: #6f5bd6; color: #fff; font-size: 18px; }
 /* виселица */
 .hangman-pic {
   width: 180px;
@@ -7211,8 +7127,7 @@ button.contact-row:hover {
   width: 150px;
   height: 150px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #b28bff, #7b5cff 55%, #e056fd);
-  box-shadow: 0 10px 30px rgba(123, 92, 255, 0.45);
+  background: #6f5bd6;
   font-size: 70px;
   transition: transform 0.06s;
   touch-action: manipulation;
@@ -7414,8 +7329,7 @@ button.contact-row:hover {
   color: #3b2300 !important;
   font-weight: 700;
   border: 0;
-  background: linear-gradient(180deg, #ffd66b, #f0a019);
-  box-shadow: 0 6px 16px rgba(240, 160, 25, 0.35);
+  background: #f0a019;
 }
 .casino-bet {
   display: flex;
@@ -7488,22 +7402,22 @@ button.contact-row:hover {
   gap: 8px;
   padding: 14px;
   border-radius: 20px;
-  background: linear-gradient(180deg, #8b1e3f, #4a0d24);
-  box-shadow: inset 0 0 0 3px #e0a82e, 0 8px 24px rgba(74, 13, 36, 0.35);
+  background: #6b1731;
+  box-shadow: inset 0 0 0 3px #e0a82e;
 }
 .slots-machine.won {
   animation: slots-glow 0.6s ease-in-out 3;
 }
 @keyframes slots-glow {
   50% {
-    box-shadow: inset 0 0 0 3px #ffe08a, 0 0 30px 6px rgba(255, 214, 107, 0.8);
+    box-shadow: inset 0 0 0 3px #ffe08a;
   }
 }
 .slots-window {
   height: 86px;
   overflow: hidden;
   border-radius: 12px;
-  background: linear-gradient(180deg, #ddd, #fff 30% 70%, #ddd);
+  background: #f4f4f4;
 }
 .slots-strip {
   display: flex;
@@ -7725,7 +7639,7 @@ button.contact-row:hover {
   display: block;
   height: 100%;
   border-radius: 5px;
-  background: linear-gradient(90deg, #ff5f9e, #ffc83d);
+  background: #ff7a45;
   transition: width 0.2s;
 }
 .helix-stage,
@@ -7870,7 +7784,7 @@ button.contact-row:hover {
   z-index: 2;
   font-size: 40px;
   animation: golden 1.2s ease-in-out infinite;
-  filter: drop-shadow(0 0 10px gold);
+  
 }
 @keyframes golden {
   50% {
@@ -8225,8 +8139,7 @@ button.contact-row:hover {
   border-radius: 14px;
   text-align: left;
   color: #fff;
-  background: linear-gradient(135deg, #c0612b, #e0a82e 60%, #7b5cff);
-  box-shadow: 0 6px 18px rgba(192, 97, 43, 0.28);
+  background: #c0612b;
 }
 .pvp-banner > span:nth-child(2) {
   flex: 1;
@@ -8372,7 +8285,7 @@ button.contact-row:hover {
   color: #3b2300 !important;
   font-weight: 700;
   border: 0;
-  background: linear-gradient(180deg, #ffd66b, #f0a019);
+  background: #f0a019;
 }
 .pvp-head {
   display: flex;
@@ -8452,11 +8365,11 @@ button.contact-row:hover {
 }
 .pvp-final.win {
   color: #fff;
-  background: linear-gradient(135deg, #1f9d55, #38c172);
+  background: #1f9d55;
 }
 .pvp-final.lose {
   color: #fff;
-  background: linear-gradient(135deg, #b23a3a, #d9534f);
+  background: #b23a3a;
 }
 .pvp-final small {
   font-size: 13px;
@@ -8507,11 +8420,11 @@ button.contact-row:hover {
   gap: 8px;
   padding: 14px;
   border-radius: 18px;
-  background: linear-gradient(180deg, #f6c26b 0%, #e79a4c 45%, #c9763a 100%);
+  background: #e79a4c;
   overflow: hidden;
 }
 :root[data-theme='dark'] .duel-field {
-  background: linear-gradient(180deg, #4a2d1a 0%, #6b3d22 45%, #3a2415 100%);
+  background: #5a3420;
 }
 .duel-sand {
   height: 26px;
@@ -8533,7 +8446,7 @@ button.contact-row:hover {
   color: #ffe7c2;
 }
 .duel-side.turn {
-  box-shadow: 0 0 0 3px #fff, 0 0 18px rgba(255, 255, 255, 0.6);
+  box-shadow: 0 0 0 3px #fff;
 }
 .duel-who {
   display: flex;
@@ -8611,7 +8524,7 @@ button.contact-row:hover {
 .duel-aim i {
   position: absolute;
   inset: 0 auto 0 0;
-  background: linear-gradient(90deg, #ffd66b, #ff5f45);
+  background: #ff8a3c;
   transition: width 0.4s;
 }
 .duel-aim span {
@@ -8653,13 +8566,13 @@ button.contact-row:hover {
   opacity: 0.4;
 }
 .duel-btn.shoot {
-  background: linear-gradient(180deg, #ef5a5a, #c0392b);
+  background: #d9473a;
 }
 .duel-btn.aim {
-  background: linear-gradient(180deg, #f5a524, #d9820f);
+  background: #e8940f;
 }
 .duel-btn.knock {
-  background: linear-gradient(180deg, #5b8def, #3a6fd8);
+  background: #4a7fe6;
 }
 
 /* the dice */
@@ -8674,7 +8587,7 @@ button.contact-row:hover {
   justify-content: space-around;
   padding: 22px 10px;
   border-radius: 18px;
-  background: radial-gradient(circle at 50% 40%, #2e8b57, #1b5e3a);
+  background: #24704a;
   color: #fff;
 }
 .dice-vs {
@@ -8846,7 +8759,7 @@ button.contact-row:hover {
   place-items: center;
   font-weight: 600;
   color: #fff;
-  background: linear-gradient(135deg, #6ec1ff, #3d6fe0);
+  background: #4f93ec;
 }
 .sticker-panel-title {
   font-size: 13px;
@@ -9093,7 +9006,7 @@ button.sticker-cell:active:not(:disabled) {
   border-radius: 20px;
   text-align: left;
   color: #5a3b00;
-  background: linear-gradient(135deg, #fff1b8, #ffd66b 45%, #ffb238);
+  background: #ffd66b;
   overflow: hidden;
   cursor: pointer;
   font: inherit;
@@ -9124,24 +9037,19 @@ button.sticker-cell:active:not(:disabled) {
   height: 54px;
   border-radius: 16px;
   color: #fff;
-  background: linear-gradient(135deg, #ff9a3c, #e056fd);
-  box-shadow: 0 4px 12px rgba(224, 86, 253, 0.35);
+  background: #ff9a3c;
 }
 .prem-bonus-btn:disabled .prem-bonus-gift {
-  background: linear-gradient(135deg, #ffd66b, #ffb238);
-  box-shadow: none;
+  background: #ffb238;
 }
 .prem-bonus.ready .prem-bonus-btn {
-  box-shadow: 0 8px 26px rgba(255, 178, 56, 0.55);
-  animation: bonus-pulse 1.8s ease-in-out infinite;
+  animation: none;
 }
 .prem-bonus.ready .prem-bonus-btn::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.75) 48%, transparent 66%);
-  transform: translateX(-100%);
-  animation: bonus-sweep 2.6s ease-in-out infinite;
+  display: none;
   pointer-events: none;
 }
 .prem-bonus.ready .prem-bonus-gift {
@@ -9185,7 +9093,7 @@ button.sticker-cell:active:not(:disabled) {
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: linear-gradient(90deg, #ffd66b, #ff9a3c);
+  background: #ffb238;
   transition: width 1s linear;
 }
 .ios-value.prem-bonus-row {
@@ -9195,14 +9103,7 @@ button.sticker-cell:active:not(:disabled) {
 }
 @keyframes bonus-pulse {
   50% {
-    transform: scale(1.025);
-    box-shadow: 0 10px 34px rgba(255, 178, 56, 0.8);
-  }
-}
-@keyframes bonus-sweep {
-  60%,
-  100% {
-    transform: translateX(100%);
+    transform: scale(1.015);
   }
 }
 @keyframes bonus-wobble {
@@ -10236,7 +10137,7 @@ button.sticker-cell:active:not(:disabled) {
   box-shadow: 0 0 0 2px #fff;
 }
 .c4-disc.win {
-  box-shadow: 0 0 0 3px #fff, 0 0 10px #fff;
+  box-shadow: 0 0 0 3px #fff;
 }
 .nim {
   display: flex;
@@ -10261,7 +10162,7 @@ button.sticker-cell:active:not(:disabled) {
 .nim-bar i {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, #34c759, #ff9500);
+  background: #34c759;
   transition: width 0.25s;
 }
 .nim-actions,
@@ -10317,8 +10218,7 @@ button.sticker-cell:active:not(:disabled) {
 
 /* Helix Jump: карточки уровня, звёзды, всплывающие очки */
 .helix-level.boss {
-  background: linear-gradient(135deg, #ff2d55, #ff9500);
-  box-shadow: 0 0 0 2px rgba(255, 45, 85, 0.35);
+  background: #ff2d55;
 }
 .helix-combo {
   color: #ff7a1a;
@@ -10378,11 +10278,10 @@ button.sticker-cell:active:not(:disabled) {
   margin-top: 4px;
   padding: 10px 26px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #ff5f9e, #ff9500);
+  background: #ff7a45;
   color: #fff;
   font-weight: 700;
   font-size: 16px;
-  box-shadow: 0 4px 14px rgba(255, 95, 158, 0.45);
 }
 .helix-go:active {
   transform: scale(0.96);
@@ -10398,7 +10297,7 @@ button.sticker-cell:active:not(:disabled) {
 }
 .helix-stars span.on {
   color: #ffd84d;
-  text-shadow: 0 0 12px rgba(255, 216, 77, 0.8);
+  
   animation: helix-star 0.5s backwards;
 }
 @keyframes helix-star {
@@ -10473,7 +10372,7 @@ button.sticker-cell:active:not(:disabled) {
   white-space: nowrap;
 }
 .clicker-tab.on {
-  background: linear-gradient(135deg, #7b5cff, #e056fd);
+  background: #6f5bd6;
   color: #fff;
   font-weight: 600;
 }
@@ -10535,7 +10434,7 @@ button.sticker-cell:active:not(:disabled) {
   gap: 10px;
   padding: 9px 12px;
   border-radius: 12px;
-  background: linear-gradient(135deg, color-mix(in srgb, #5b8def 22%, var(--fill)), color-mix(in srgb, #7b5cff 22%, var(--fill)));
+  background: var(--fill);
   color: var(--text);
   text-align: left;
   font-size: 13.5px;
@@ -10551,7 +10450,7 @@ button.sticker-cell:active:not(:disabled) {
   animation: helix-pulse 1s infinite alternate;
 }
 .clicker-button.frenzy {
-  box-shadow: 0 0 0 4px rgba(255, 122, 26, 0.5), 0 10px 40px rgba(255, 122, 26, 0.6);
+  box-shadow: 0 0 0 4px rgba(255, 122, 26, 0.45);
 }
 .clicker-pop.crit {
   color: #ffd84d;
@@ -10573,7 +10472,7 @@ button.sticker-cell:active:not(:disabled) {
 .clicker-rebirth {
   padding: 12px 14px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #34c759, #0ea5c6);
+  background: #2faa57;
   color: #fff;
   font-weight: 700;
   font-size: 15px;
@@ -10690,7 +10589,7 @@ button.sticker-cell:active:not(:disabled) {
   color: #fff;
 }
 .subway-shop .clicker-tab.on {
-  background: linear-gradient(135deg, #ff5f9e, #ff9500);
+  background: var(--accent);
 }
 .subway-shop .clicker-item.picked {
   outline: 2px solid #ffd84d;
@@ -10799,12 +10698,7 @@ button.sticker-cell:active:not(:disabled) {
   border-radius: 16px;
 }
 :root[data-theme='dark'] .msg-row.out .bubble:not(.media-only):not(.sticker-msg):not(.jumbo) {
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #8a4fe0));
-}
-@supports (color: hsl(from red h s l)) {
-  :root[data-theme='dark'] .msg-row.out .bubble:not(.media-only):not(.sticker-msg):not(.jumbo) {
-    background: linear-gradient(135deg, hsl(from var(--accent) h s calc(l * 0.8)), hsl(from var(--accent) calc(h + 38) s calc(l * 0.68)));
-  }
+  background: var(--bubble-out);
 }
 .service-pill {
   -webkit-backdrop-filter: blur(10px);
@@ -10846,7 +10740,7 @@ button.sticker-cell:active:not(:disabled) {
   transform: scale(0.97);
 }
 .btn.primary {
-  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--accent) 80%, transparent);
+  box-shadow: none;
 }
 .btn.text,
 .btn.text.danger {
@@ -10912,7 +10806,7 @@ button.sticker-cell:active:not(:disabled) {
 .input-prefix:focus-within,
 .input-suffix:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .field > span {
   transition: color 0.2s;
@@ -11726,7 +11620,7 @@ button.sticker-cell:active:not(:disabled) {
   right: 10px;
 }
 .chat-item.active {
-  box-shadow: 0 10px 22px -12px color-mix(in srgb, var(--accent) 85%, transparent);
+  box-shadow: none;
 }
 .chat-item.active .chat-item-title,
 .chat-item.active .user-name {
@@ -11925,8 +11819,7 @@ button.sticker-cell:active:not(:disabled) {
   height: 80px;
   border-radius: 26px;
   color: #fff;
-  background: linear-gradient(135deg, #46b0ff, #2b63e0);
-  box-shadow: 0 16px 32px -14px rgba(43, 99, 224, 0.8);
+  background: #3b82ee;
   animation: bm-float 4.5s ease-in-out infinite;
 }
 .bm-big {
@@ -12040,7 +11933,7 @@ button.sticker-cell:active:not(:disabled) {
   gap: 4px;
   padding: 22px 12px;
   border-radius: 26px;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--fill)), var(--fill));
+  background: color-mix(in srgb, var(--accent) 10%, var(--fill));
 }
 .bm-preview b {
   margin-top: 6px;
@@ -12079,7 +11972,7 @@ button.sticker-cell:active:not(:disabled) {
 .bm-submit {
   margin-top: 14px;
   align-self: stretch;
-  box-shadow: 0 12px 26px -14px color-mix(in srgb, var(--accent) 90%, transparent);
+  box-shadow: none;
 }
 .bm-submit:disabled {
   box-shadow: none;
@@ -12128,7 +12021,7 @@ button.sticker-cell:active:not(:disabled) {
   position: relative;
 }
 .bm-photo .avatar {
-  box-shadow: 0 14px 30px -16px rgba(0, 0, 0, 0.5);
+  box-shadow: none;
 }
 .bm-photo-btn {
   position: absolute;
@@ -12601,7 +12494,7 @@ button.sticker-cell:active:not(:disabled) {
 }
 .msg-row.swiping .swipe-icon {
   background: var(--accent);
-  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--accent) 80%, transparent);
+  box-shadow: none;
   animation: reply-pop 0.38s var(--spring);
 }
 .msg-row.swipe-release .swipe-icon {
@@ -12716,12 +12609,12 @@ button.sticker-cell:active:not(:disabled) {
   background: var(--fill);
 }
 .btn.primary {
-  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--accent) 80%, transparent);
+  box-shadow: none;
 }
 .btn.danger-fill {
   background: var(--danger);
   color: #fff;
-  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--danger) 80%, transparent);
+  box-shadow: none;
 }
 .btn.pill {
   height: 52px;
@@ -12917,7 +12810,7 @@ button.sticker-cell:active:not(:disabled) {
   place-items: center;
   color: #fff;
   background: var(--accent);
-  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent) 85%, transparent);
+  box-shadow: none;
   transition: transform 0.3s var(--spring), filter 0.2s;
 }
 .round-add:active {
@@ -13077,7 +12970,7 @@ button.sticker-cell:active:not(:disabled) {
   height: 38px;
   background: var(--accent);
   border: 3px solid var(--bg);
-  box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--accent) 80%, transparent);
+  box-shadow: none;
   transition: transform 0.3s var(--spring), filter 0.2s;
 }
 .avatar-upload-icon svg {
@@ -13250,10 +13143,7 @@ button.sticker-cell:active:not(:disabled) {
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  background:
-    radial-gradient(120% 60% at 50% 0%, hsl(var(--tier-h) 85% 58% / calc(0.28 + var(--tier-i) * 0.3)), transparent 72%),
-    radial-gradient(90% 50% at 50% 100%, hsl(calc(var(--tier-h) + 50) 75% 55% / 0.22), transparent 72%),
-    linear-gradient(180deg, hsl(var(--tier-h) 70% 52% / 0.18), hsl(calc(var(--tier-h) + 30) 70% 48% / 0.24));
+  background: hsl(var(--tier-h) 55% 52% / calc(0.1 + var(--tier-i) * 0.14));
 }
 .clicker-tier {
   margin-top: 2px;
@@ -13293,20 +13183,19 @@ button.sticker-cell:active:not(:disabled) {
   gap: 8px;
 }
 .clicker-button {
-  background: radial-gradient(circle at 35% 30%, hsl(calc(var(--tier-h) + 20) 90% 78%), hsl(var(--tier-h) 80% 62%) 55%, hsl(calc(var(--tier-h) + 60) 80% 58%));
-  box-shadow: 0 10px 30px hsl(var(--tier-h) 80% 55% / 0.45);
+  background: hsl(var(--tier-h) 70% 58%);
   overflow: visible;
 }
 .clicker-button.hot {
-  box-shadow: 0 0 0 4px hsl(var(--tier-h) 90% 65% / 0.4), 0 10px 40px hsl(var(--tier-h) 90% 55% / 0.65);
+  box-shadow: 0 0 0 4px hsl(var(--tier-h) 70% 58% / 0.35);
   animation: clicker-beat 0.5s infinite alternate;
 }
 .clicker-button.blaze {
-  box-shadow: 0 0 0 6px rgba(255, 140, 30, 0.5), 0 0 50px rgba(255, 90, 20, 0.8);
+  box-shadow: 0 0 0 6px rgba(255, 140, 30, 0.45);
 }
 .clicker-button.storm {
   animation: clicker-storm 0.18s infinite;
-  box-shadow: 0 0 0 5px rgba(90, 170, 255, 0.55), 0 0 45px rgba(90, 170, 255, 0.9);
+  box-shadow: 0 0 0 5px rgba(90, 170, 255, 0.5);
 }
 @keyframes clicker-beat {
   to {
@@ -13362,21 +13251,21 @@ button.sticker-cell:active:not(:disabled) {
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: linear-gradient(90deg, #ffd84d, #ff7a1a, #ff3d6e);
+  background: #ff7a1a;
   transition: width 0.12s;
 }
 .clicker-frenzy.storm {
   color: #3a9bff;
 }
 .clicker.is-frenzy .clicker-bg {
-  box-shadow: inset 0 0 0 2px rgba(255, 122, 26, 0.6), inset 0 0 40px rgba(255, 122, 26, 0.3);
+  box-shadow: inset 0 0 0 2px rgba(255, 122, 26, 0.5);
 }
 .clicker.is-storm .clicker-bg {
-  box-shadow: inset 0 0 0 2px rgba(90, 170, 255, 0.6), inset 0 0 40px rgba(90, 170, 255, 0.3);
+  box-shadow: inset 0 0 0 2px rgba(90, 170, 255, 0.5);
 }
 .clicker-golden.rain {
   font-size: 30px;
-  filter: drop-shadow(0 0 8px #7bc6ff);
+  
   animation: golden 0.9s ease-in-out infinite;
 }
 .clicker-item.ach {
@@ -13386,7 +13275,7 @@ button.sticker-cell:active:not(:disabled) {
   opacity: 0.65;
 }
 .clicker-item.ach.done {
-  background: linear-gradient(90deg, rgba(255, 216, 77, 0.2), transparent);
+  background: rgba(255, 216, 77, 0.14);
 }
 @media (prefers-reduced-motion: reduce) {
   .clicker.shake,

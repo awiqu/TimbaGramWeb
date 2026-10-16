@@ -92,33 +92,33 @@ export function PremiumScreen() {
   const features = [
     {
       icon: <Gamepad2 size={20} />,
-      color: 'linear-gradient(135deg, #7b5cff, #b06bff)',
+      color: '#6f5bd6',
       title: t.premium.featGames,
       text: t.premium.featGamesText,
       onClick: premium ? () => ui.setSidebar('games') : undefined,
     },
     {
       icon: <PremiumStar size={20} className="on-white" />,
-      color: 'linear-gradient(135deg, #e056fd, #ff5f9e)',
+      color: '#d6477e',
       title: t.premium.featBadge,
       text: t.premium.featBadgeText,
     },
     {
       icon: <Smile size={20} />,
-      color: 'linear-gradient(135deg, #3d6fe0, #6ec1ff)',
+      color: '#3b82ee',
       title: t.premium.featStickers,
       text: t.premium.featStickersText,
       onClick: premium ? () => ui.setSidebar('stickers') : undefined,
     },
     {
       icon: <CloudUpload size={20} />,
-      color: 'linear-gradient(135deg, #ff9a3c, #ffc53d)',
+      color: '#f5a524',
       title: t.premium.featUpload,
       text: t.premium.featUploadText(baseMb * PREMIUM_UPLOAD_FACTOR, baseMb),
     },
     {
       icon: <Coins size={20} />,
-      color: 'linear-gradient(135deg, #2ecc71, #1abc9c)',
+      color: '#2faa6d',
       title: t.premium.featBonus,
       text: t.premium.featBonusText(PREMIUM_WEEKLY_BONUS),
       onClick: premium ? () => ui.setSidebar('pupsobank') : undefined,
@@ -128,11 +128,6 @@ export function PremiumScreen() {
   return (
     <div className="form-pad premium-screen">
       <div className="prem-hero">
-        <div className="prem-rays" />
-        <div className="prem-glow" />
-        {Array.from({ length: 14 }, (_, i) => (
-          <i key={i} className="prem-spark" style={{ '--a': `${(360 / 14) * i}deg`, '--d': `${(i % 5) * 0.45}s` } as React.CSSProperties} />
-        ))}
         <PremiumStar size={112} className="prem-star" />
       </div>
       <h2 className="prem-title">{t.premium.title}</h2>
