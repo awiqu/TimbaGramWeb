@@ -6,6 +6,7 @@ import { type ChatRow, membership, requireView } from '../permissions.js';
 import { toUser } from '../realtime.js';
 import { type FileRow, type UserRow, fileDTO, getUserRow } from '../serialize.js';
 import { txt } from '../strings.js';
+import { encryptText } from '../crypt.js';
 import { chatDTO } from './chats.js';
 import { assertNotBlocked, loadOwnFiles, sendMessage } from './messages.js';
 
@@ -65,7 +66,7 @@ export function scheduleMessage(
       `INSERT INTO scheduled_messages (chat_id, user_id, text, reply_to_id, file_ids, silent, send_at, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(chat.id, user.id, input.text.trim(), input.replyToId ?? null, JSON.stringify(input.fileIds), input.silent ? 1 : 0, input.sendAt, t);
+    .run(chat.id, user.id, encryptText(input.text.trim()), input.replyToId ?? null, JSON.stringify(input.fileIds), input.silent ? 1 : 0, input.sendAt, t);
   chatChanged(chat, user);
   return toDTO([db.prepare('SELECT * FROM scheduled_messages WHERE id = ?').get(res.lastInsertRowid) as ScheduledRow])[0]!;
 }
@@ -136,7 +137,7 @@ export function sendDueScheduled() {
         db.prepare(
           `INSERT INTO scheduled_messages (id, chat_id, user_id, text, reply_to_id, file_ids, silent, send_at, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(r.id, r.chat_id, r.user_id, r.text, r.reply_to_id, r.file_ids, r.silent, until, r.created_at);
+        ).run(r.id, r.chat_id, r.user_id, encryptText(r.text), r.reply_to_id, r.file_ids, r.silent, until, r.created_at);
       }
     }
   }

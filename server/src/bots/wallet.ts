@@ -26,6 +26,7 @@ import { txt } from '../strings.js';
 import { apiChat, apiMessage, apiUser } from './convert.js';
 import { enqueue } from './updates.js';
 import { type BotRow, getBot } from './store.js';
+import { encryptText } from '../crypt.js';
 
 /**
  * The tills of bots and their invoices. A bot has an account like any user (it starts empty); the owner may
@@ -216,7 +217,7 @@ function refreshMessage(inv: InvoiceRow) {
   const row = getMessageRow(inv.message_id);
   if (!row) return;
   const markup = inv.status === 'pending' ? row.reply_markup : null;
-  db.prepare('UPDATE messages SET text = ?, reply_markup = ? WHERE id = ?').run(invoiceText(inv), markup, row.id);
+  db.prepare('UPDATE messages SET text = ?, reply_markup = ? WHERE id = ?').run(encryptText(invoiceText(inv)), markup, row.id);
   toChat(row.chat_id, EV.messageEdit, messageDTO(getMessageRow(row.id)!));
 }
 

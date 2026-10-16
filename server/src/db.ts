@@ -1,5 +1,6 @@
 import { HASHTAG_RE } from '@timba/shared';
 import Database from 'better-sqlite3';
+import { encryptExisting, installDecryption } from './crypt.js';
 
 export type DB = Database.Database;
 
@@ -739,6 +740,13 @@ const migrations: string[] = [
     JOIN users u ON u.id = o.user_id AND u.is_bot = 0 AND u.bot IS NULL
     WHERE c.type = 'private';
   `,
+  // v-last: the message texts are encrypted (crypt.ts), so the full-text index, which held them in the clear, goes
+  `
+  DROP TRIGGER IF EXISTS messages_fts_ai;
+  DROP TRIGGER IF EXISTS messages_fts_ad;
+  DROP TRIGGER IF EXISTS messages_fts_au;
+  DROP TABLE IF EXISTS messages_fts;
+  `,
 ];
 
 export function initDb(file: string): DB {
@@ -757,6 +765,13 @@ export function initDb(file: string): DB {
       db.exec(migrations[v]!);
       db.pragma(`user_version = ${v + 1}`);
     })();
+  }
+  // message texts are kept encrypted: what is still plain (older messages) is encrypted once, and the old index
+  // pages and the log, which held the plain texts, are scrubbed out of the file
+  installDecryption(db);
+  if (encryptExisting(db)) {
+    db.exec('VACUUM');
+    db.pragma('wal_checkpoint(TRUNCATE)');
   }
   // the planner learns the size of the tables from time to time (a quick look at a few rows of each index)
   db.pragma('analysis_limit = 400');

@@ -29,6 +29,7 @@ import {
   usersByIds,
 } from '../serialize.js';
 import { txt } from '../strings.js';
+import { encryptText } from '../crypt.js';
 
 export const newInviteToken = () => crypto.randomBytes(12).toString('base64url');
 
@@ -247,7 +248,7 @@ export function serviceMessage(chatId: number, actorId: number | null, text: str
   const t = now();
   const res = db
     .prepare(`INSERT INTO messages (chat_id, sender_id, kind, text, created_at) VALUES (?, ?, 'service', ?, ?)`)
-    .run(chatId, actorId, text, t);
+    .run(chatId, actorId, encryptText(text), t);
   touchChat(chatId, t);
   const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(res.lastInsertRowid) as MessageRow;
   toChat(chatId, EV.messageNew, messageDTO(row));
