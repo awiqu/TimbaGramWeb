@@ -8,6 +8,7 @@ import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
 import ChatView from '../components/ChatView';
 import InfoPanel from '../components/InfoPanel';
 import Sidebar from '../components/Sidebar';
+import TicketChat from '../components/TicketChat';
 import { BotAlertHost, PayInvoiceHost } from '../components/BotKeyboard';
 import { LinkConfirmHost } from '../components/LinkConfirm';
 import { StickerPackHost, openStickerPack } from '../components/Stickers';
@@ -16,6 +17,7 @@ import { NotificationCenter, NotificationPopup } from '../components/Notificatio
 import { openNotifications } from '../lib/notifications';
 import { lazyNamed, prefetchWhenIdle } from '../lib/lazy';
 import { openMatch, usePvp } from '../lib/pvp';
+import { openSupportFolder, useSupportFolderBadge } from '../lib/support';
 import { Avatar, Modal } from '../components/ui';
 import { get, post } from '../lib/api';
 import { LIST_VIEWS, useDesktop } from '../lib/desktop';
@@ -86,6 +88,10 @@ export default function MainPage() {
   const chatMatch = matchPath('/c/:chatId', location.pathname) ?? threadMatch;
   const chatId = chatMatch ? Number(chatMatch.params.chatId) || null : null;
   const threadId = threadMatch ? Number(threadMatch.params.postId) || undefined : undefined;
+  // the admin opens a support ticket like a chat: /support/:ticketId (the others have their tickets in the profile)
+  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const ticketMatch = isAdmin ? matchPath('/support/:ticketId', location.pathname) : null;
+  const ticketId = ticketMatch ? Number(ticketMatch.params.ticketId) || null : null;
   const chatIdRef = useRef(chatId);
   chatIdRef.current = chatId;
   // useNavigate() returns a new function on every route change: the socket must not follow it
@@ -125,7 +131,8 @@ export default function MainPage() {
   }, []);
 
   // unread counter in the tab title, like "(3) TimbaGram"
-  const unread = useStore((s) => unreadTotal(s.chats));
+  // the admin's tickets are among the chats: the tab title and the icon count them too
+  const unread = useStore((s) => unreadTotal(s.chats)) + useSupportFolderBadge();
   const appName = useStore((s) => s.status?.appName ?? APP_NAME);
   useEffect(() => {
     document.title = unread ? `(${unread > 99 ? '99+' : unread}) ${appName}` : appName;
@@ -150,14 +157,26 @@ export default function MainPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId, location.key]);
 
-  // /support/:id from a push about an answer in a support ticket; bare /support (the landing page link) opens the list
+  // /support/:id from a push about a ticket; bare /support (the landing page link) opens the list. The admin gets the
+  // ticket as a chat with the folder «Поддержка» beside it, a user gets their ticket in the profile
   useEffect(() => {
     const m = matchPath('/support/:id?', location.pathname);
     if (!m) return;
-    useStore.setState({ supportTicketId: Number(m.params.id) || null });
-    ui.setSidebar(Number(m.params.id) ? 'supportTicket' : 'support');
+    const id = Number(m.params.id);
+    if (isAdmin) {
+      if (id) {
+        ui.setFolderTab('support');
+        if (!LIST_VIEWS.includes(useStore.getState().sidebar)) ui.setSidebar('chats');
+        return;
+      }
+      openSupportFolder();
+    } else {
+      useStore.setState({ supportTicketId: id || null });
+      ui.setSidebar(id ? 'supportTicket' : 'support');
+    }
     navigate('/', { replace: true });
-  }, [location.pathname, navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname, location.key, isAdmin, navigate]);
 
   // /notifications/bank|support from a push of the bank or support
   useEffect(() => {
@@ -233,11 +252,13 @@ export default function MainPage() {
   return (
     <div className="app-shell">
       <Banners />
-    <div className={`layout${chatId ? ' has-chat' : ''}${info && chatId ? ' has-info' : ''}`}>
-      <Sidebar activeChatId={chatId} />
+    <div className={`layout${chatId || ticketId ? ' has-chat' : ''}${info && chatId ? ' has-info' : ''}`}>
+      <Sidebar activeChatId={chatId} activeTicketId={ticketId} />
       {!wide && <main className="main">
         {chatId ? (
           <ChatView key={chatId} chatId={chatId} threadId={threadId} />
+        ) : ticketId ? (
+          <TicketChat key={ticketId} ticketId={ticketId} />
         ) : (
           <div className="empty-main">
             <div className="empty-pill">

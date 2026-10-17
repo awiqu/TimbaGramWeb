@@ -60,7 +60,7 @@ import { ProfilePreviewModal } from './ProfilePreview';
 import { UserName } from './UserName';
 import { useNotificationsUnread } from '../lib/notifications';
 import { usePvpWaiting } from '../lib/pvp';
-import { refreshSupportBadge, useSupport } from '../lib/support';
+import { openSupportFolder, refreshSupportBadge, useSupport, useSupportFolderBadge } from '../lib/support';
 import { NotificationList } from './NotificationList';
 import { useBankUnread } from './Tabs';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
@@ -268,8 +268,11 @@ function BotPageView() {
 function SettingsHome() {
   const me = useStore((s) => s.me)!;
   const balance = useStore((s) => s.bank?.balance);
-  const unreadTickets = useSupport((s) => s.unread) + useNotificationsUnread('support');
-  const adminBadge = useSupport((s) => s.adminBadge);
+  // the admin's tickets are the folder «Поддержка» in the chats; the admin panel keeps the payments to check
+  const ownTickets = useSupport((s) => s.unread) + useNotificationsUnread('support');
+  const folderBadge = useSupportFolderBadge();
+  const unreadTickets = me.isAdmin ? folderBadge : ownTickets;
+  const adminBadge = useSupport((s) => s.adminTopups);
   const bankUnread = useBankUnread();
   const pvpWaiting = usePvpWaiting();
   const premium = useIsPremium();
@@ -350,7 +353,7 @@ function SettingsHome() {
           color="#ff9f0a"
           label={t.support.button}
           badge={unreadTickets}
-          to="support"
+          {...(me.isAdmin ? { onClick: openSupportFolder } : { to: 'support' as const })}
         />
         <Row icon={<BookOpen size={18} />} color="#30b0c7" label={t.settings.help} onClick={() => window.open('/site/', '_blank', 'noopener')} />
         <Row icon={<SlidersHorizontal size={18} />} color="#636366" label={t.settings.advanced} to="advanced" />

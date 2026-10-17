@@ -47,6 +47,7 @@ import { DeleteChatModal } from './DeleteChat';
 import { ChatFoldersModal } from './Folders';
 import { DragGrip, type DragHandleProps, Sortable } from './Sortable';
 import { MuteMenu } from './MuteMenu';
+import { SupportFolder } from './SupportFolder';
 import { NewCallLinkModal } from './GroupCallScreen';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
@@ -54,12 +55,13 @@ import Settings from './Settings';
 import { NotificationBell } from './NotificationCenter';
 import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, Rail, RoundPlus, TabBar } from './Tabs';
 import { useSwipeRow } from '../lib/swipeRow';
+import { useSupportFolder, useSupportFolderBadge } from '../lib/support';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
 import { t } from '../strings';
 import { ChatTitle, UserName } from './UserName';
 import { marked } from './MessageBubble';
 
-export default function Sidebar({ activeChatId }: { activeChatId: number | null }) {
+export default function Sidebar({ activeChatId, activeTicketId = null }: { activeChatId: number | null; activeTicketId?: number | null }) {
   const view = useStore((s) => s.sidebar);
   const desktop = useDesktop();
   // on a computer the settings, the games and the casino take the whole window next to the rail
@@ -80,7 +82,7 @@ export default function Sidebar({ activeChatId }: { activeChatId: number | null 
     <>
       {desktop && <Rail />}
       <aside className="sidebar">
-        {view === 'chats' && <ChatsView activeChatId={activeChatId} />}
+        {view === 'chats' && <ChatsView activeChatId={activeChatId} activeTicketId={activeTicketId} />}
         {view === 'contacts' && <ContactsView />}
         {view === 'calls' && <CallsView />}
         {view === 'newGroup' && <NewGroup />}
@@ -95,7 +97,7 @@ export default function Sidebar({ activeChatId }: { activeChatId: number | null 
 /** the screens that need more room than a settings page */
 const WIDE_VIEWS = ['games', 'casino', 'pvp', 'pvpMatch'];
 
-function ChatsView({ activeChatId }: { activeChatId: number | null }) {
+function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | null; activeTicketId: number | null }) {
   const chatsMap = useStore((s) => s.chats);
   const loaded = useStore((s) => s.chatsLoaded);
   const meId = useStore((s) => s.me?.id);
@@ -113,16 +115,21 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const setTab = ui.setFolderTab;
   const [showArchive, setShowArchive] = useState(false);
   const navigate = useNavigate();
+  // the admin's folder «Поддержка» is the tickets, which look like chats
+  const showSupport = useSupportFolder();
+  const inSupport = tab === 'support' && showSupport;
+  const supportBadge = useSupportFolderBadge();
 
   const chats = useMemo(() => sortChats(Object.values(chatsMap).filter((c) => c.me.isMember)), [chatsMap]);
-  const folder = tab === 'all' ? null : (folders.find((f) => f.id === tab) ?? null);
+  const folder = typeof tab === 'number' ? (folders.find((f) => f.id === tab) ?? null) : null;
   const archived = chats.filter((c) => c.archived);
   const visible = showArchive ? archived : folder ? chats.filter((c) => inFolder(c, folder)) : chats.filter((c) => !c.archived);
   const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) {
+    // in the tickets the box filters the tickets on the screen
+    if (!q || inSupport) {
       setResult(null);
       setFound([]);
       return;
@@ -141,7 +148,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
       stale = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, inSupport]);
 
   const q = query.trim().toLowerCase().replace(/^@/, '');
   const local: ChatDTO[] = q
@@ -236,13 +243,15 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
             ) : (
               <div className="head-actions">
                 <NotificationBell />
-                <RoundPlus
-                  label={t.sidebar.newChat}
-                  onClick={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setFabMenu({ x: r.right - 230, y: r.bottom + 6 });
-                  }}
-                />
+                {!inSupport && (
+                  <RoundPlus
+                    label={t.sidebar.newChat}
+                    onClick={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setFabMenu({ x: r.right - 230, y: r.bottom + 6 });
+                    }}
+                  />
+                )}
               </div>
             )
           }
@@ -284,19 +293,30 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         )}
       </div>
 
-      {!desktop && folders.length > 0 && !searching && !showArchive && (
+      {!desktop && (folders.length > 0 || showSupport) && !searching && !showArchive && (
         <div className="folder-tabs">
           {[{ id: 'all' as const, title: t.folders.all, list: chats.filter((c) => !c.archived) }, ...folders.map((f) => ({ id: f.id, title: f.title, list: chats.filter((c) => inFolder(c, f)) }))].map((f) => {
             const n = unreadIn(f.list);
             return (
-              <button key={f.id} className={tab === f.id || (f.id === 'all' && !folder) ? 'on' : ''} onClick={() => setTab(f.id)}>
+              <button key={f.id} className={tab === f.id || (f.id === 'all' && !folder && !inSupport) ? 'on' : ''} onClick={() => setTab(f.id)}>
                 {f.title}
                 {n > 0 && <span className="badge">{n}</span>}
               </button>
             );
           })}
+          {showSupport && (
+            <button className={inSupport ? 'on' : ''} onClick={() => setTab('support')}>
+              {t.folders.support}
+              {supportBadge > 0 && <span className="badge">{supportBadge > 99 ? '99+' : supportBadge}</span>}
+            </button>
+          )}
         </div>
       )}
+      {inSupport ? (
+      <div className="chat-list scroll">
+        <SupportFolder query={query} activeId={desktop ? activeTicketId : null} />
+      </div>
+      ) : (
       <div className="chat-list scroll" ref={listRef}>
         {showArchive && !searching && <div className="list-section">{t.folders.archive}</div>}
         {!showArchive && !q && !folder && archived.length > 0 && (
@@ -444,6 +464,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
           </>
         )}
       </div>
+      )}
 
       {callLink && <NewCallLinkModal onClose={() => setCallLink(false)} />}
       {fabMenu && (

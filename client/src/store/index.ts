@@ -64,7 +64,6 @@ export type AdminTab =
   | 'bank'
   | 'premium'
   | 'badges'
-  | 'support'
   | 'payments'
   | 'brand'
   | 'access'
@@ -120,8 +119,8 @@ interface State {
   folders: FolderDTO[];
 
   sidebar: SidebarView;
-  /** the folder shown in the chat list: the tabs above the list on a phone, the rail on a computer */
-  folderTab: number | 'all';
+  /** the folder shown in the chat list: the tabs above the list on a phone, the rail on a computer ('support' is the admin's tickets) */
+  folderTab: number | 'all' | 'support';
   /** the support ticket shown in the 'supportTicket' view */
   supportTicketId: number | null;
   /** the bot whose page is open in the bot manager */
@@ -162,10 +161,11 @@ function loadDrafts(): Record<string, string> {
   }
 }
 
-function loadFolderTab(): number | 'all' {
+function loadFolderTab(): number | 'all' | 'support' {
   try {
     const v = localStorage.getItem('folderTab');
-    return v && v !== 'all' ? Number(v) : 'all';
+    if (v === 'support') return v;
+    return v && v !== 'all' ? Number(v) || 'all' : 'all';
   } catch {
     return 'all';
   }
@@ -956,7 +956,7 @@ export function bumpMembers(chatId: number) {
 
 export const ui = {
   setSidebar: (sidebar: SidebarView) => set({ sidebar }),
-  setFolderTab: (folderTab: number | 'all') => {
+  setFolderTab: (folderTab: number | 'all' | 'support') => {
     set({ folderTab });
     try {
       localStorage.setItem('folderTab', String(folderTab));

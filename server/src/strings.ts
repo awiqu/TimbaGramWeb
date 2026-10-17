@@ -110,9 +110,9 @@ export const txt = {
     fallback: (id: number) =>
       `Спасибо! Обращение №${id} зарегистрировано, мы ответим здесь же. Если вопрос срочный, нажмите «Позвать оператора» внизу.`,
     adminOperatorCall: (id: number, type: string, name: string, username: string, subject: string) =>
-      `🙋 Обращение №${id} ждёт оператора\n${type} · ${name} (@${username})\n«${subject}»\n\nОтветить: Админ-панель → Поддержка.`,
+      `🙋 Обращение №${id} ждёт оператора\n${type} · ${name} (@${username})\n«${subject}»\n\nОтветить: Чаты → папка «Поддержка».`,
     adminNewTicket: (id: number, type: string, name: string, username: string, subject: string, operator: boolean) =>
-      `📩 Новое обращение №${id}${operator ? ' — ждёт оператора' : ''}\n${type} · ${name} (@${username})\n«${subject}»\n\nОткрыть: Админ-панель → Поддержка.`,
+      `📩 Новое обращение №${id}${operator ? ' — ждёт оператора' : ''}\n${type} · ${name} (@${username})\n«${subject}»\n\nОткрыть: Чаты → папка «Поддержка».`,
     operatorAuto: 'Обращение передано оператору. Он ответит здесь же — обычно в течение дня. Когда придёт ответ, вы получите уведомление.',
     pushAdmin: (id: number) => `Новое сообщение в обращении №${id}`,
     /** системный промпт поддержки; справочник — server/src/supportGuide.ts */

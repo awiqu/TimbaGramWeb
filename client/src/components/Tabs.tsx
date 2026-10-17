@@ -2,6 +2,7 @@ import type { CallLogEntry, ChatDTO, SearchResult, UserDTO } from '@timba/shared
 import {
   FolderOpen,
   Info,
+  LifeBuoy,
   Link2,
   MessageCircle,
   Phone,
@@ -29,7 +30,7 @@ import { fullName, lastSeen, timeHM } from '../lib/format';
 import { joinGroupCall, useGroupCall } from '../lib/groupCall';
 import { useNotificationsUnread } from '../lib/notifications';
 import { usePvpWaiting } from '../lib/pvp';
-import { useSupport } from '../lib/support';
+import { useSupport, useSupportFolder, useSupportFolderBadge } from '../lib/support';
 import { type SidebarView, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { t } from '../strings';
 import { AccountsMenu, useOtherAccountsUnread } from './Accounts';
@@ -54,15 +55,15 @@ export const ROOT_VIEWS: SidebarView[] = ['contacts', 'calls', 'chats', 'setting
 /** Unread ТимбаКоины notifications (transfers, top-ups, Премиум). */
 export const useBankUnread = () => useNotificationsUnread('bank');
 
-/** The badge on "Профиль": support answers, ТимбаКоины news and, for the admin, what waits for them. */
+/** The badge on "Профиль": support answers, ТимбаКоины news and, for the admin, the payments to check (the admin's tickets are in the chats). */
 export function useSettingsBadge() {
   const bank = useBankUnread();
   const support = useSupport((s) => s.unread) + useNotificationsUnread('support');
-  const admin = useSupport((s) => s.adminBadge);
+  const topups = useSupport((s) => s.adminTopups);
   const isAdmin = useStore((s) => !!s.me?.isAdmin);
   const accounts = useOtherAccountsUnread();
   const games = usePvpWaiting();
-  return bank + support + (isAdmin ? admin : 0) + accounts + games;
+  return bank + (isAdmin ? topups : support) + accounts + games;
 }
 
 /** Long press on "Профиль" switches the account, as in Telegram */
@@ -78,7 +79,9 @@ const countBadge = (n: number) => (n > 99 ? '99+' : n);
 
 export function TabBar() {
   const view = useStore((s) => s.sidebar);
-  const unread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length);
+  const chatsUnread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length);
+  // the admin's support tickets are among the chats
+  const unread = chatsUnread + useSupportFolderBadge();
   const settingsBadge = useSettingsBadge();
   const { press, menu } = useAccountsPress();
   const me = useStore((s) => s.me);
@@ -116,11 +119,14 @@ export function Rail() {
   const me = useStore((s) => s.me);
   const chats = useMemo(() => Object.values(chatsMap).filter((c) => c.me.isMember), [chatsMap]);
   const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
+  const showSupport = useSupportFolder();
+  const supportBadge = useSupportFolderBadge();
   // a folder that was deleted shows as "all"
-  const current = folders.some((f) => f.id === folderTab) ? folderTab : 'all';
-  const items = [
-    { id: 'all' as const, title: t.folders.railAll, icon: <MessageCircle size={26} />, n: unreadIn(chats.filter((c) => !c.archived)) },
+  const current = folders.some((f) => f.id === folderTab) || (folderTab === 'support' && showSupport) ? folderTab : 'all';
+  const items: { id: number | 'all' | 'support'; title: string; icon: React.ReactNode; n: number }[] = [
+    { id: 'all', title: t.folders.railAll, icon: <MessageCircle size={26} />, n: unreadIn(chats.filter((c) => !c.archived)) },
     ...folders.map((f) => ({ id: f.id, title: f.title, icon: <FolderOpen size={26} />, n: unreadIn(chats.filter((c) => inFolder(c, f))) })),
+    ...(showSupport ? [{ id: 'support' as const, title: t.folders.support, icon: <LifeBuoy size={26} />, n: supportBadge }] : []),
   ];
   const badge = (n: number) => n > 0 && <span className="tab-badge">{countBadge(n)}</span>;
   return (

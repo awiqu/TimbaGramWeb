@@ -22,7 +22,6 @@ import {
   Users,
   UsersRound,
   X,
-  LifeBuoy,
   HardDrive,
   Medal,
   Type,
@@ -43,7 +42,6 @@ import AdminUploads from './AdminUploads';
 import { BoostModal } from './GroupModals';
 import AdminPremium from './AdminPremium';
 import { PremiumStar } from './Premium';
-import { AdminSupport } from './Support';
 import { AdminUserModal, BannedDevicesModal } from './AdminUser';
 import { Avatar, Confirm, Spinner, Toggle } from './ui';
 import { t } from '../strings';
@@ -136,16 +134,6 @@ const sections = (): Section[] => [
     icon: <UsersRound size={18} />,
     color: '#5856d6',
     items: [{ label: t.admin.searchGroups }, { label: t.admin.boostTitle }, { label: t.admin.deleteGroupText }],
-  },
-  {
-    id: 'support',
-    group: 'people',
-    label: t.admin.tabSupport,
-    hint: t.admin.hintSupport,
-    icon: <LifeBuoy size={18} />,
-    color: '#ff9500',
-    items: [],
-    flush: true,
   },
   {
     id: 'bots',
@@ -355,7 +343,6 @@ export default function AdminPanel() {
   const [q, setQ] = useState('');
   const [recent, setRecent] = useState(readRecent);
   const narrow = useNarrow();
-  const adminSupport = useSupport((x) => x.adminSupport);
   const adminTopups = useSupport((x) => x.adminTopups);
   const list = useMemo(sections, []);
   useEffect(() => setTab(target.tab), [target]);
@@ -385,8 +372,8 @@ export default function AdminPanel() {
 
   const hits = useMemo(() => searchSections(list, q), [list, q]);
   const groups = groupLabels();
-  // what waits for the admin: tickets in "Поддержка", payment checks in "ТимбаКоины"
-  const waiting: Partial<Record<AdminTab, number>> = { support: adminSupport, bank: adminTopups };
+  // what waits for the admin: payment checks in "ТимбаКоины" (the tickets are in the chats, in the folder «Поддержка»)
+  const waiting: Partial<Record<AdminTab, number>> = { bank: adminTopups };
   useEffect(() => refreshSupportBadge(), []);
   const row = (s: Section, key: string, sub?: string, anchor?: string) => (
     <button key={key} className={`admin-nav-row${!q && s.id === shown && !home ? ' on' : ''}`} onClick={() => open(s.id, anchor)}>
@@ -473,7 +460,6 @@ export default function AdminPanel() {
               {shown === 'bank' && <AdminBank />}
               {shown === 'premium' && <AdminPremium />}
               {shown === 'badges' && <AdminBadges />}
-              {shown === 'support' && <AdminSupport />}
               {shown === 'labels' && <AdminLabels />}
               {shown === 'uploads' && <AdminUploads />}
               {shown === 'bots' && <AdminBots />}

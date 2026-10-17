@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { isAdmin, rateLimit, requireAdmin, requireAuth } from '../auth.js';
 import { pendingTopups } from '../bank/bank.js';
 import {
+  adminMarkTicketRead,
   adminOpenTicket,
   adminTicketBadge,
   adminTickets,
@@ -62,6 +63,12 @@ export default async function supportRoutes(app: FastifyInstance) {
   });
 
   app.get<IdParams>('/api/admin/support/tickets/:id', { preHandler: requireAdmin }, async (req) => adminOpenTicket(intParam(req.params.id)));
+
+  /** The ticket is open on the operator's screen: what came into it meanwhile is read. */
+  app.post<IdParams>('/api/admin/support/tickets/:id/read', { preHandler: requireAdmin }, async (req) => {
+    adminMarkTicketRead(intParam(req.params.id));
+    return { ok: true };
+  });
 
   app.post<IdParams>('/api/admin/support/tickets/:id/messages', { preHandler: requireAdmin }, async (req) =>
     operatorReply(req.auth.user, intParam(req.params.id), parse(ticketMessageSchema, req.body).text),

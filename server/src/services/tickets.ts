@@ -105,7 +105,7 @@ function addMessage(ticketId: number, author: TicketMessageDTO['author'], author
       title: txt.tickets.pushAdmin(ticket.id),
       body: text.length > 180 ? `${text.slice(0, 177)}…` : text,
       chatId: 0,
-      url: '/',
+      url: `/support/${ticket.id}`,
       tag: `ticket-admin-${ticket.id}`,
     });
   }
@@ -165,7 +165,7 @@ export function createTicket(user: UserRow, type: TicketType, text: string): Tic
   // the admin hears about every new ticket in the support notifications (with a push)
   const a = admin();
   if (a && a.id !== user.id) {
-    notify('support', a.id, txt.tickets.adminNewTicket(id, txt.tickets.types[type], displayName(user), user.username, subject, !bot));
+    notify('support', a.id, txt.tickets.adminNewTicket(id, txt.tickets.types[type], displayName(user), user.username, subject, !bot), null, `/support/${id}`);
   }
   if (bot) scheduleAnswer(id);
   return detail(getTicket(id)!, false);
@@ -204,7 +204,7 @@ export function callOperator(user: UserRow, id: number): TicketDTO {
   // the admin hears about it in the support notifications, with a push
   const a = admin();
   if (a && a.id !== user.id) {
-    notify('support', a.id, txt.tickets.adminOperatorCall(r.id, txt.tickets.types[r.type], displayName(user), user.username, r.subject));
+    notify('support', a.id, txt.tickets.adminOperatorCall(r.id, txt.tickets.types[r.type], displayName(user), user.username, r.subject), null, `/support/${r.id}`);
   }
   return ticketDTO(getTicket(r.id)!, false);
 }
@@ -237,6 +237,15 @@ export function adminOpenTicket(id: number): TicketDetailDTO {
   if (!r) throw notFound(txt.tickets.notFound);
   if (r.admin_unread) db.prepare('UPDATE support_tickets SET admin_unread = 0 WHERE id = ?').run(r.id);
   return detail(getTicket(r.id)!, true);
+}
+
+export function adminMarkTicketRead(id: number) {
+  const r = getTicket(id);
+  if (!r) throw notFound(txt.tickets.notFound);
+  if (!r.admin_unread) return;
+  db.prepare('UPDATE support_tickets SET admin_unread = 0 WHERE id = ?').run(r.id);
+  const a = admin();
+  if (a) toUser(a.id, EV.supportTicket, { ticket: ticketDTO(getTicket(r.id)!, true), admin: true });
 }
 
 /** The admin answers as an operator: support stays quiet, and the ticket is "answered" until the user writes again. */

@@ -1906,6 +1906,13 @@ describe('support tickets', () => {
     await ticketsIdle();
     expect((await u.req('GET', `/api/support/tickets/${created.id}`)).body.status).toBe('operator');
     expect((await admin.req('GET', '/api/admin/support/tickets')).body.tickets.find((x: any) => x.id === created.id).status).toBe('operator');
+    // the operator who has the ticket open on a screen marks what came into it as read, without loading the thread again
+    const unreadOf = async () => (await admin.req('GET', '/api/admin/support/tickets')).body.tickets.find((x: any) => x.id === created.id).unread;
+    expect(await unreadOf()).toBeGreaterThan(0);
+    expect((await admin.req('POST', `/api/admin/support/tickets/${created.id}/read`)).status).toBe(200);
+    expect(await unreadOf()).toBe(0);
+    expect((await u.req('POST', `/api/admin/support/tickets/${created.id}/read`)).status).toBe(403);
+    expect((await admin.req('POST', '/api/admin/support/tickets/999999/read')).status).toBe(404);
     // the operator answers again
     await admin.req('POST', `/api/admin/support/tickets/${created.id}/messages`, { text: 'Передал разработчикам' });
     expect((await u.req('GET', `/api/support/tickets/${created.id}`)).body.status).toBe('answered');
