@@ -607,6 +607,32 @@ export default async function chatRoutes(app: FastifyInstance) {
     return dto;
   });
 
+  /**
+   * The chat list's «Изменить»: pinned chats in a new order, the first on top. `ids` may be only some of the pinned
+   * chats (a folder shows a part of them): they take each other's places, the rest keep theirs.
+   */
+  app.post('/api/chats/pins/order', async (req) => {
+    const user = req.auth.user;
+    const { ids } = parse(z.object({ ids: z.array(z.number().int().positive()).min(1).max(MAX_PINNED_CHATS) }), req.body);
+    if (new Set(ids).size !== ids.length) throw badRequest(txt.errors.notPinned);
+    const rows = db
+      .prepare(
+        `SELECT chat_id, pinned_at FROM chat_members WHERE user_id = ? AND pinned_at IS NOT NULL AND chat_id IN (${ids.map(() => '?').join(',')})`,
+      )
+      .all(user.id, ...ids) as { chat_id: number; pinned_at: number }[];
+    if (rows.length !== ids.length) throw badRequest(txt.errors.notPinned);
+    // the same moments, handed out again in the new order (the newest is on top); two equal ones are told apart
+    const slots = rows.map((r) => r.pinned_at).sort((a, b) => b - a);
+    for (let i = 1; i < slots.length; i++) if (slots[i]! >= slots[i - 1]!) slots[i] = slots[i - 1]! - 1;
+    const set = db.prepare('UPDATE chat_members SET pinned_at = ? WHERE chat_id = ? AND user_id = ?');
+    db.transaction(() => ids.forEach((id, i) => set.run(slots[i], id, user.id)))();
+    return ids.map((id) => {
+      const dto = chatDTO(requireChat(id), user);
+      toUser(user.id, EV.chatUpdate, dto);
+      return dto;
+    });
+  });
+
   app.post<IdParams>('/api/chats/:id/archive', async (req) => {
     const user = req.auth.user;
     const chat = requireChat(intParam(req.params.id));

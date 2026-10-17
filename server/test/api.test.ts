@@ -837,6 +837,37 @@ describe('pinned chats, archive, folders', () => {
     expect((await a.req('GET', `/api/chats/${chats[2].id}`)).body.archived).toBe(true);
   });
 
+  it('puts the pinned chats in a new order, a part of them at a time', async () => {
+    const a = await register('pinorder');
+    const peers = [];
+    for (let i = 0; i < 4; i++) peers.push(await register(`pinorderpeer${i}`));
+    const chats = [];
+    for (const p of peers) chats.push((await a.req('POST', '/api/chats/private', { userId: p.id })).body);
+    for (const c of chats) await a.req('POST', `/api/chats/${c.id}/pin`, { pinned: true });
+    const onTop = async () =>
+      ((await a.req('GET', '/api/chats')).body as { id: number; pinnedAt: number | null }[])
+        .filter((c) => c.pinnedAt)
+        .sort((x, y) => y.pinnedAt! - x.pinnedAt!)
+        .map((c) => c.id);
+    // pinned last is on top: 3, 2, 1, 0
+    expect(await onTop()).toEqual([chats[3].id, chats[2].id, chats[1].id, chats[0].id]);
+    const ids = [chats[0].id, chats[1].id, chats[2].id, chats[3].id];
+    const r = await a.req('POST', '/api/chats/pins/order', { ids });
+    expect(r.status).toBe(200);
+    expect(r.body.map((c: { id: number }) => c.id)).toEqual(ids);
+    expect(await onTop()).toEqual(ids);
+    // a part of them swap places, the others stay where they are
+    expect((await a.req('POST', '/api/chats/pins/order', { ids: [chats[3].id, chats[1].id] })).status).toBe(200);
+    expect(await onTop()).toEqual([chats[0].id, chats[3].id, chats[2].id, chats[1].id]);
+    // not pinned, twice in a list, somebody else's: no
+    await a.req('POST', `/api/chats/${chats[0].id}/pin`, { pinned: false });
+    expect((await a.req('POST', '/api/chats/pins/order', { ids: [chats[0].id, chats[1].id] })).status).toBe(400);
+    expect((await a.req('POST', '/api/chats/pins/order', { ids: [chats[1].id, chats[1].id] })).status).toBe(400);
+    const other = await register('pinorderother');
+    expect((await other.req('POST', '/api/chats/pins/order', { ids: [chats[1].id] })).status).toBe(400);
+    expect((await a.req('POST', '/api/chats/pins/order', { ids: [] })).status).toBe(400);
+  });
+
   it('manages folders', async () => {
     const a = await register('folda');
     const b = await register('foldb');

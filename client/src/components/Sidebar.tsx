@@ -1,5 +1,5 @@
 import type { ChatDTO, MessageDTO, MessageSearchResult, SearchResult } from '@timba/shared';
-import { stripFormatting } from '@timba/shared';
+import { MAX_PINNED_CHATS, stripFormatting } from '@timba/shared';
 import {
   Archive,
   ArchiveRestore,
@@ -45,6 +45,7 @@ import {
 import { ClearHistoryModal } from './ClearHistory';
 import { DeleteChatModal } from './DeleteChat';
 import { ChatFoldersModal } from './Folders';
+import { DragGrip, type DragHandleProps, Sortable } from './Sortable';
 import { MuteMenu } from './MuteMenu';
 import { NewCallLinkModal } from './GroupCallScreen';
 import NewChannel from './NewChannel';
@@ -104,6 +105,8 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
   const [found, setFound] = useState<MessageDTO[]>([]);
   const [fabMenu, setFabMenu] = useState<{ x: number; y: number } | null>(null);
   const [callLink, setCallLink] = useState(false);
+  // «Изменить»: the pinned chats can be dragged into another order, and any chat can be pinned or unpinned
+  const [editing, setEditing] = useState(false);
   const folders = useStore((s) => s.folders);
   const desktop = useDesktop();
   const tab = useStore((s) => s.folderTab);
@@ -226,16 +229,22 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         <LargeHead
           title={t.tabs.chats}
           action={
-            <div className="head-actions">
-              <NotificationBell />
-              <RoundPlus
-                label={t.sidebar.newChat}
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  setFabMenu({ x: r.right - 230, y: r.bottom + 6 });
-                }}
-              />
-            </div>
+            editing ? (
+              <button className="head-text-btn" onClick={() => setEditing(false)}>
+                {t.common.done}
+              </button>
+            ) : (
+              <div className="head-actions">
+                <NotificationBell />
+                <RoundPlus
+                  label={t.sidebar.newChat}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setFabMenu({ x: r.right - 230, y: r.bottom + 6 });
+                  }}
+                />
+              </div>
+            )
           }
         />
       )}
@@ -315,11 +324,15 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
             {t.sidebar.emptyHint}
           </div>
         )}
-        {local.map((c) => (
-          // on a phone the open chat has the whole screen, so the list marks nothing: the mark would only show while the
-          // list slides in under a swipe back (and fade out on it)
-          <ChatItem key={c.id} chat={c} active={desktop && c.id === activeChatId} meId={meId!} onOpen={openChat} />
-        ))}
+        {editing && !q ? (
+          <EditList chats={local} meId={meId!} />
+        ) : (
+          local.map((c) => (
+            // on a phone the open chat has the whole screen, so the list marks nothing: the mark would only show while the
+            // list slides in under a swipe back (and fade out on it)
+            <ChatItem key={c.id} chat={c} active={desktop && c.id === activeChatId} meId={meId!} onOpen={openChat} />
+          ))
+        )}
 
         {q && result && (
           <>
@@ -443,6 +456,7 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
             { label: t.sidebar.newChannel, icon: <Megaphone size={18} />, onClick: () => ui.setSidebar('newChannel') },
             { label: t.sidebar.newCall, icon: <Phone size={18} />, onClick: () => setCallLink(true) },
             { label: t.sidebar.readAll, icon: <CheckCheck size={18} />, onClick: () => void readAllChats() },
+            { label: t.sidebar.edit, icon: <Pencil size={18} />, onClick: () => setEditing(true) },
             {
               label: t.sidebar.newMessage,
               icon: <Search size={18} />,
@@ -455,6 +469,74 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
         />
       )}
     </>
+  );
+}
+
+/** «Изменить»: the pinned chats come first and are carried by their grip; a pin button pins or unpins any chat. */
+function EditList({ chats, meId }: { chats: ChatDTO[]; meId: number }) {
+  const pinned = chats.filter((c) => c.pinnedAt);
+  const rest = chats.filter((c) => !c.pinnedAt);
+  const byId = new Map(chats.map((c) => [c.id, c]));
+
+  async function reorder(ids: number[]) {
+    try {
+      const list = await post<ChatDTO[]>('/api/chats/pins/order', { ids });
+      list.forEach(upsertChat);
+    } catch (e) {
+      toastError(e);
+      throw e;
+    }
+  }
+
+  return (
+    <>
+      <div className="edit-hint">{t.sidebar.editHint(MAX_PINNED_CHATS)}</div>
+      {pinned.length > 0 && <div className="list-section">{t.sidebar.pinnedChats}</div>}
+      <Sortable
+        ids={pinned.map((c) => c.id)}
+        onReorder={reorder}
+        render={(id, { handle, dragging }) => <EditRow chat={byId.get(id)!} meId={meId} handle={handle} dragging={dragging} />}
+      />
+      {pinned.length > 0 && rest.length > 0 && <div className="list-section">{t.sidebar.otherChats}</div>}
+      {rest.map((c) => (
+        <EditRow key={c.id} chat={c} meId={meId} />
+      ))}
+    </>
+  );
+}
+
+function EditRow({ chat, meId, handle, dragging }: { chat: ChatDTO; meId: number; handle?: DragHandleProps; dragging?: boolean }) {
+  const peer = chat.peer;
+  const saved = chat.type === 'private' && peer?.id === meId;
+  const pinned = !!chat.pinnedAt;
+  return (
+    <div className={`chat-item edit-row${dragging ? ' lifted' : ''}`}>
+      <button
+        className={`edit-pin${pinned ? ' on' : ''}`}
+        onClick={() => void pinChat(chat.id, !pinned)}
+        aria-label={pinned ? t.folders.unpin : t.folders.pin}
+        title={pinned ? t.folders.unpin : t.folders.pin}
+      >
+        <Pin size={17} />
+      </button>
+      <Avatar
+        id={chat.type === 'private' && peer ? peer.id : chat.id}
+        name={chat.title}
+        fileId={chat.type === 'private' ? peer?.avatarFileId : chat.avatarFileId}
+        saved={saved}
+      />
+      <div className="chat-item-body">
+        <div className="chat-item-top">
+          <span className="chat-item-title">
+            <ChatTitle chat={chat} />
+          </span>
+        </div>
+        <div className="chat-item-bottom">
+          <span className="chat-item-preview">{messagePreview(chat.lastMessage)}</span>
+        </div>
+      </div>
+      {handle && <DragGrip handle={handle} />}
+    </div>
   );
 }
 

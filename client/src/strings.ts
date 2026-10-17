@@ -24,6 +24,7 @@ export const t = {
   locale: 'ru-RU',
 
   common: {
+    done: 'Готово',
     reorder: 'Перетащить, чтобы изменить порядок',
     cancel: 'Отмена',
     save: 'Сохранить',
@@ -103,6 +104,10 @@ export const t = {
     newCall: 'Звонок по ссылке',
     newChannel: 'Новый канал',
     newMessage: 'Новое сообщение',
+    edit: 'Изменить',
+    editHint: (max: number) => `Закреплённые чаты (до ${max}) можно перетаскивать за ручку справа. Остальные идут по времени последнего сообщения.`,
+    pinnedChats: 'Закреплённые',
+    otherChats: 'Остальные чаты',
     typing: 'печатает…',
     userTyping: (name: string) => `${name} печатает…`,
     typingAction: (action?: 'voice' | 'round') => (action === 'voice' ? 'записывает голосовое…' : action === 'round' ? 'записывает кружок…' : 'печатает…'),

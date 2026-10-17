@@ -4612,15 +4612,30 @@ a.info-row:hover,
 .chat-item.active .chat-item-preview .draft {
   color: inherit;
 }
+/* the box the composer and its format bar live in: the bar is placed against it, not against the page */
+.composer-shell {
+  position: relative;
+}
 .format-bar {
-  position: fixed;
-  z-index: 250;
+  position: absolute;
+  z-index: 6;
+  left: 4px;
+  bottom: calc(100% + 6px);
   display: flex;
   gap: 2px;
   padding: 2px;
   border-radius: 12px;
   background: var(--bg);
   box-shadow: var(--shadow);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* on a touch screen the system's own menu (cut, copy, paste) opens right above the selection: the bar goes above that */
+@media (pointer: coarse) {
+  .format-bar {
+    bottom: calc(100% + 58px);
+  }
 }
 .format-bar .icon-btn {
   width: 34px;
@@ -13329,4 +13344,35 @@ button.sticker-cell:active:not(:disabled) {
   padding: 0 8px;
   font-size: 13px;
   color: var(--text-2);
+}
+
+/* the chat list in «Изменить» */
+.edit-hint {
+  padding: 4px 12px 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.edit-row {
+  cursor: default;
+}
+.edit-row.lifted {
+  background: var(--bg);
+}
+.edit-pin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--text-2);
+  background: var(--fill);
+}
+.edit-pin.on {
+  color: #fff;
+  background: var(--accent);
+}
+.edit-row .drag-grip {
+  margin: 0 -4px 0 0;
 }

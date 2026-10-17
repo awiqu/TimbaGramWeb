@@ -28,8 +28,7 @@ import {
   Strikethrough,
   X,
 } from 'lucide-react';
-import { type Ref, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { type Ref, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { type Upload, fileUrl, get, patch, post, uploadFile } from '../lib/api';
 import { type MenuCommand, commandText, useChatCommands } from '../lib/bots';
 import { addVideoMeta, compressImage, videoInfo } from '../lib/media';
@@ -195,21 +194,28 @@ export default function Composer({
     const ta = taRef.current;
     setHasSelection(!!ta && document.activeElement === ta && ta.selectionStart !== ta.selectionEnd);
   };
-  // where the bar floats: just above the field
-  const [barPos, setBarPos] = useState<{ left: number; top: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!hasSelection) return;
-    const place = () => {
-      const r = taRef.current?.getBoundingClientRect();
-      if (r) setBarPos({ left: Math.max(8, r.left), top: Math.max(8, r.top - 46) });
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [hasSelection, text]);
+  // A phone does not always say that its selection changed: Safari may not send `selectionchange` for a text field, the
+  // handles are dragged without any event for a while, the long press selects after the finger is lifted. So the field is
+  // looked at after every event that can mean a change, and a few times a second while it has the focus.
   useEffect(() => {
-    document.addEventListener('selectionchange', syncSelection);
-    return () => document.removeEventListener('selectionchange', syncSelection);
+    const ta = taRef.current;
+    if (!ta) return;
+    const look = () => {
+      const on = document.activeElement === ta && ta.selectionStart !== ta.selectionEnd;
+      // tapping a button of the bar takes the focus for a moment: the bar must survive that
+      if (!on && Date.now() - barTouched.current < 600) return;
+      setHasSelection(on);
+    };
+    const soon = () => void setTimeout(look, 0);
+    const events = ['select', 'keyup', 'mouseup', 'touchend', 'pointerup', 'focus', 'blur', 'input'] as const;
+    for (const e of events) ta.addEventListener(e, soon);
+    document.addEventListener('selectionchange', look);
+    const timer = setInterval(look, 250);
+    return () => {
+      for (const e of events) ta.removeEventListener(e, soon);
+      document.removeEventListener('selectionchange', look);
+      clearInterval(timer);
+    };
   }, []);
   const [stickersOpen, setStickersOpen] = useState(false);
   const sendPress = useLongPress((x, y) => canSubmit && !editing && setSendMenu({ x: x - 200, y: y - 110 }));
@@ -825,6 +831,34 @@ export default function Composer({
   );
 
   return (
+    <div className="composer-shell">
+      {/* above the field, inside the composer's own box (not a layer of the page): nothing to measure, so it stays right where the
+          field is however the phone moves the page for its keyboard; being out of the flow it pushes nothing, so the selection is kept */}
+      {hasSelection && !recorder.state && (
+        <div className="format-bar" onMouseDown={(e) => e.preventDefault()} onPointerDown={() => (barTouched.current = Date.now())}>
+          <button className="icon-btn" title={t.format.bold} onClick={() => wrap('**')}>
+            <Bold size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.italic} onClick={() => wrap('__')}>
+            <Italic size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.strike} onClick={() => wrap('~~')}>
+            <Strikethrough size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.code} onClick={() => wrap('`')}>
+            <Code size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.spoiler} onClick={() => wrap('||')}>
+            <EyeOff size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.quote} onClick={quoteSelection}>
+            <Quote size={18} />
+          </button>
+          <button className="icon-btn" title={t.format.link} onClick={startLink}>
+            <Link2 size={18} />
+          </button>
+        </div>
+      )}
     <div className="composer-wrap">
       {mediaAtts.length > 0 && (
         <div className="att-bar">
@@ -943,34 +977,6 @@ export default function Composer({
       {botKeyboard && kbOpen && !editing && <ReplyKeyboard chat={chat} onPress={(txt) => void quickSend(txt)} />}
       {stickersOpen && !editing && <StickerPanel onPick={(s) => void pickSticker(s)} onClose={() => setStickersOpen(false)} />}
       {bar}
-      {/* floats over the chat (a portal, the composer clips its content): a bar that pushed the field down made a phone drop the selection it was shown for */}
-      {hasSelection && !recorder.state && barPos &&
-        createPortal(
-        <div className="format-bar" style={{ left: barPos.left, top: barPos.top }} onMouseDown={(e) => e.preventDefault()} onPointerDown={() => (barTouched.current = Date.now())}>
-          <button className="icon-btn" title={t.format.bold} onClick={() => wrap('**')}>
-            <Bold size={18} />
-          </button>
-          <button className="icon-btn" title={t.format.italic} onClick={() => wrap('__')}>
-            <Italic size={18} />
-          </button>
-          <button className="icon-btn" title={t.format.strike} onClick={() => wrap('~~')}>
-            <Strikethrough size={18} />
-          </button>
-          <button className="icon-btn" title={t.format.code} onClick={() => wrap('`')}>
-            <Code size={18} />
-          </button>
-          <button className="icon-btn" title={t.format.spoiler} onClick={() => wrap('||')}>
-            <EyeOff size={18} />
-          </button>
-          <button className="icon-btn" title={t.format.quote} onClick={quoteSelection}>
-            <Quote size={18} />
-          </button>
-          <button className="icon-btn" title={t.format.link} onClick={startLink}>
-            <Link2 size={18} />
-          </button>
-        </div>,
-        document.body,
-        )}
       {linkAt && <LinkEditModal label={text.slice(linkAt.a, linkAt.b)} onClose={() => setLinkAt(null)} onSubmit={addLink} />}
       <div className={`composer${!canMedia && !canPolls && !canCards ? ' text-only' : ''}${canMenu ? ' has-bot-menu' : ''}`}>
         {canMenu && !recorder.state && !sendingRec && <BotMenuButton commands={commands} open={menuOpen} onToggle={() => setMenuOpen((v) => !v)} />}
@@ -1016,16 +1022,6 @@ export default function Composer({
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}
           onKeyDown={onKeyDown}
-          onSelect={syncSelection}
-          onKeyUp={syncSelection}
-          onMouseUp={() => setTimeout(syncSelection, 0)}
-          onTouchEnd={() => setTimeout(syncSelection, 50)}
-          onBlur={() =>
-            // tapping a button of the bar takes the focus for a moment: the bar must survive that
-            setTimeout(() => {
-              if (Date.now() - barTouched.current > 600) syncSelection();
-            }, 150)
-          }
           onPaste={onPaste}
           // a longer text is sent in several messages; this only keeps a mistaken paste of a whole book away
           maxLength={MAX_MESSAGE_LENGTH * 10}
@@ -1166,6 +1162,7 @@ export default function Composer({
           }}
         />
       )}
+    </div>
     </div>
   );
 }

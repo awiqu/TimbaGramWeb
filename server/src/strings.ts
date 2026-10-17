@@ -571,6 +571,7 @@ export const txt = {
     callYouBusy: 'Сначала завершите текущий звонок',
     callOffline: 'Пользователь не в сети и не включил уведомления',
     tooManyPinned: (n: number) => `Закрепить можно не больше ${n} чатов`,
+    notPinned: 'Эти чаты не закреплены',
     tooManyFolders: (n: number) => `Можно создать не больше ${n} папок`,
     folderNotFound: 'Папка не найдена',
     readersUnavailable: 'Список прочитавших недоступен для этого сообщения',
