@@ -598,6 +598,39 @@ function UsersTab() {
     ['new', t.admin.filterNew],
   ];
 
+  const renderUser = (u: AdminUserDTO) => (
+    <div key={u.id} className={`admin-row clickable${u.isBanned ? ' banned' : ''}`} onClick={() => setManage(u.id)}>
+      <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={42} online={u.online} />
+      <div className="admin-row-body">
+        <b><UserName user={u} /></b>
+        <small>
+          @{u.username} · {u.isBanned ? t.admin.bannedLabel(u.banReason) : lastSeen(u)}
+        </small>
+      </div>
+      <div className="admin-actions" onClick={(e) => e.stopPropagation()}>
+        <button
+          className="icon-btn"
+          title={t.admin.write}
+          onClick={async () => {
+            try {
+              const c = await post<ChatDTO>('/api/chats/private', { userId: u.id });
+              upsertChat(c);
+              ui.setAdminOpen(false);
+              navigate(`/c/${c.id}`);
+            } catch (e) {
+              toastError(e);
+            }
+          }}
+        >
+          <MessageCircle size={18} />
+        </button>
+        <button className="icon-btn" title={t.admin.manage} onClick={() => setManage(u.id)}>
+          <ChevronRight size={20} />
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <>
       <div className="search-box inline">
@@ -617,38 +650,9 @@ function UsersTab() {
       {devicesOpen && <BannedDevicesModal onClose={() => setDevicesOpen(false)} />}
       {!list && <Spinner />}
       <div className="admin-list">
-        {list?.map((u) => (
-          <div key={u.id} className={`admin-row clickable${u.isBanned ? ' banned' : ''}`} onClick={() => setManage(u.id)}>
-            <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={42} online={u.online} />
-            <div className="admin-row-body">
-              <b><UserName user={u} /></b>
-              <small>
-                @{u.username} · {u.isBanned ? t.admin.bannedLabel(u.banReason) : lastSeen(u)}
-              </small>
-            </div>
-            <div className="admin-actions" onClick={(e) => e.stopPropagation()}>
-              <button
-                className="icon-btn"
-                title={t.admin.write}
-                onClick={async () => {
-                  try {
-                    const c = await post<ChatDTO>('/api/chats/private', { userId: u.id });
-                    upsertChat(c);
-                    ui.setAdminOpen(false);
-                    navigate(`/c/${c.id}`);
-                  } catch (e) {
-                    toastError(e);
-                  }
-                }}
-              >
-                <MessageCircle size={18} />
-              </button>
-              <button className="icon-btn" title={t.admin.manage} onClick={() => setManage(u.id)}>
-                <ChevronRight size={20} />
-              </button>
-            </div>
-          </div>
-        ))}
+        {list?.filter((u) => !u.isBot).map(renderUser)}
+        {list && list.some((u) => u.isBot) && <div className="list-section">{t.admin.botsSection}</div>}
+        {list?.filter((u) => u.isBot).map(renderUser)}
         {list && !list.length && <div className="list-hint">{t.common.nobodyFound}</div>}
       </div>
       {manage && <AdminUserModal userId={manage} onClose={() => setManage(null)} onChanged={() => void load()} />}

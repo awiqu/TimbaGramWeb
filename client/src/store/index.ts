@@ -40,7 +40,6 @@ export type SidebarView =
   | 'newChannel'
   | 'pupsobank'
   | 'bankTransfer'
-  | 'bankAi'
   | 'bankHistory'
   | 'premium'
   | 'games'

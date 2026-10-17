@@ -58,7 +58,6 @@ export const BOT_BUTTON_TEXT_MAX = 64;
 /** обновления ждут бота в очереди столько же, сколько в Telegram */
 export const BOT_UPDATES_TTL_MS = 24 * 3600_000;
 export const BOT_UPDATES_MAX = 5000;
-export const TESTBOT_USERNAME = 'testbot';
 /** встроенный бот «Погода»: прогноз для выбранного города каждое утро */
 export const WEATHERBOT_USERNAME = 'WeatherBot';
 /** встроенный магазин ТимбаГрам Премиума: продаёт Премиум за ТК */
@@ -97,9 +96,6 @@ export const SCHEDULE_MAX_MS = 365 * 86400_000;
 /** PupsoBank: ТимбаКоины (ТК); defaults, the admin can change them */
 export const BANK_START_BALANCE = 10;
 export const BANK_JOKE_PRICE = 5;
-/** УмныйТим: ТК for every started block of BANK_AI_BLOCK output tokens, paid in advance */
-export const BANK_AI_PRICE = 3;
-export const BANK_AI_BLOCK = 100_000;
 /** top-up: 1 ТК = 1 ₽ transferred to this phone number, confirmed by the admin */
 export const BANK_TOPUP_PHONE = '79214822402';
 export const BANK_TOPUP_MAX = 100_000;

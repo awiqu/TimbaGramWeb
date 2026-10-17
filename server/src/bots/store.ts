@@ -8,7 +8,7 @@ export interface BotRow {
   user_id: number;
   /** who made it; null for the built-in ones */
   owner_id: number | null;
-  /** 'testbot' / 'premiumbot': runs inside the server, has no token */
+  /** 'premiumbot' / 'weatherbot': runs inside the server, has no token */
   builtin: string | null;
   token: string | null;
   description: string;

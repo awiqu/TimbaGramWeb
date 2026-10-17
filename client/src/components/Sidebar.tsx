@@ -323,24 +323,33 @@ function ChatsView({ activeChatId }: { activeChatId: number | null }) {
 
         {q && result && (
           <>
-            {result.users.filter((u) => !peerIds.has(u.id)).length > 0 && <div className="list-section">{t.sidebar.users}</div>}
-            {result.users
-              .filter((u) => !peerIds.has(u.id))
-              .map((u) => (
-                <button key={`u${u.id}`} className="chat-item" onClick={() => openUser(u.id)}>
-                  <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} online={u.online} />
-                  <div className="chat-item-body">
-                    <div className="chat-item-top">
-                      <span className="chat-item-title">
-                        {u.id === meId ? t.common.savedMessages : <UserName user={u} />}
-                      </span>
-                    </div>
-                    <div className="chat-item-bottom">
-                      <span className="chat-item-preview accent">@{u.username}</span>
-                    </div>
-                  </div>
-                </button>
-              ))}
+            {[
+              { bots: false, title: t.sidebar.users },
+              { bots: true, title: t.sidebar.bots },
+            ].map(({ bots, title }) => {
+              const list = result.users.filter((u) => !peerIds.has(u.id) && !!u.isBot === bots);
+              if (!list.length) return null;
+              return (
+                <div key={title}>
+                  <div className="list-section">{title}</div>
+                  {list.map((u) => (
+                    <button key={`u${u.id}`} className="chat-item" onClick={() => openUser(u.id)}>
+                      <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} online={u.online} />
+                      <div className="chat-item-body">
+                        <div className="chat-item-top">
+                          <span className="chat-item-title">
+                            {u.id === meId ? t.common.savedMessages : <UserName user={u} />}
+                          </span>
+                        </div>
+                        <div className="chat-item-bottom">
+                          <span className="chat-item-preview accent">@{u.username}</span>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
             {(['group', 'channel'] as const).map((kind) => {
               const list = result.groups.filter((g) => !localIds.has(g.id) && g.type === kind);
               if (!list.length) return null;

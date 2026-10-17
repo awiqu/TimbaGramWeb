@@ -18,7 +18,6 @@ export const LIST_VIEWS: SidebarView[] = ['chats', 'contacts', 'calls', 'newGrou
 /** Sub-screens and the screen they come back to */
 export const PARENT_VIEW: Partial<Record<SidebarView, SidebarView>> = {
   bankTransfer: 'pupsobank',
-  bankAi: 'pupsobank',
   bankHistory: 'pupsobank',
   bankNotifications: 'pupsobank',
   supportNotifications: 'support',

@@ -11,13 +11,11 @@ import type {
   BankSettings,
   TopupKind,
 } from '@timba/shared';
-import { ADMIN_USERNAME, PREMIUM_DAYS, PREMIUM_WEEKLY_BONUS, isPremiumForever, BANK_AI_BLOCK, BANK_AI_PRICE, BANK_JOKE_PRICE, BANK_START_BALANCE, BOT_CREATE_PRICE } from '@timba/shared';
+import { ADMIN_USERNAME, PREMIUM_DAYS, PREMIUM_WEEKLY_BONUS, isPremiumForever, BANK_JOKE_PRICE, BANK_START_BALANCE, BOT_CREATE_PRICE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
 import { db, now } from '../db.js';
 import { HttpError, badRequest, forbidden, notFound } from '../errors.js';
-import type { ChatMessage } from '../gigachat.js';
-import { complete, polzaAvailable } from '../polza.js';
 import { type UserRow, getUserRow, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
 import { JOKES } from './jokes.js';
@@ -26,7 +24,7 @@ import { notify } from '../notifications.js';
 
 /**
  * ТимбаКоины. Every user has an account keyed by their user id. There is no common cash: bought
- * coins (top-ups) and promo codes create new coins, ЧатБот fees simply disappear. A balance of
+ * coins (top-ups) and promo codes create new coins, paid purchases (jokes, bots) simply disappear. A balance of
  * -1 (INFINITE) never runs out. Every change of a balance is one row in bank_ops.
  */
 
@@ -58,21 +56,16 @@ interface OpRow {
 const DEFAULT_SETTINGS: BankSettings = {
   startBalance: BANK_START_BALANCE,
   jokePrice: BANK_JOKE_PRICE,
-  aiPrice: BANK_AI_PRICE,
   botPrice: BOT_CREATE_PRICE,
 };
 
-/**
- * Stored as JSON under "bank". The price of УмныйТим is kept as aiBlockPrice (ТК per 100k output
- * tokens); an old "aiPrice" there was the price of one question and is ignored.
- */
+/** Stored as JSON under "bank" (an old price of the removed ЧатБот may still be there and is ignored). */
 export function bankSettings(): BankSettings {
   const r = db.prepare(`SELECT value FROM app_settings WHERE key = 'bank'`).get() as { value: string } | undefined;
   const stored = (r ? JSON.parse(r.value) : {}) as Partial<BankSettings> & { aiBlockPrice?: number };
   return {
     startBalance: stored.startBalance ?? DEFAULT_SETTINGS.startBalance,
     jokePrice: stored.jokePrice ?? DEFAULT_SETTINGS.jokePrice,
-    aiPrice: stored.aiBlockPrice ?? DEFAULT_SETTINGS.aiPrice,
     botPrice: stored.botPrice ?? DEFAULT_SETTINGS.botPrice,
   };
 }
@@ -82,10 +75,9 @@ export function updateBankSettings(patch: Partial<BankSettings>): BankSettings {
   const next: BankSettings = {
     startBalance: patch.startBalance ?? cur.startBalance,
     jokePrice: patch.jokePrice ?? cur.jokePrice,
-    aiPrice: patch.aiPrice ?? cur.aiPrice,
     botPrice: patch.botPrice ?? cur.botPrice,
   };
-  const stored = { startBalance: next.startBalance, jokePrice: next.jokePrice, aiBlockPrice: next.aiPrice, botPrice: next.botPrice };
+  const stored = { startBalance: next.startBalance, jokePrice: next.jokePrice, botPrice: next.botPrice };
   db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bank', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(
     JSON.stringify(stored),
   );
@@ -133,11 +125,8 @@ export function requireActive(u: UserRow): AccountRow {
 
 export const balanceOfUser = (u: UserRow) => getAccount(u.id)?.balance ?? 0;
 
-/** ТК held while УмныйТим writes an answer: they may be needed to pay for it. */
-const reserved = new Map<number, number>();
 /** What the user may spend right now. */
-export const spendable = (userId: number) =>
-  infinite(userId) ? Number.POSITIVE_INFINITY : (getAccount(userId)?.balance ?? 0) - (reserved.get(userId) ?? 0);
+export const spendable = (userId: number) => (infinite(userId) ? Number.POSITIVE_INFINITY : (getAccount(userId)?.balance ?? 0));
 
 export function bankInfo(u: UserRow): BankInfo {
   ensureAccount(u);
@@ -147,12 +136,6 @@ export function bankInfo(u: UserRow): BankInfo {
     balance: acc.balance,
     banned: !!acc.banned,
     jokePrice: s.jokePrice,
-    aiPrice: s.aiPrice,
-    aiBlock: BANK_AI_BLOCK,
-    aiTokensUsed: acc.ai_tokens_used,
-    aiTokensPaid: acc.ai_tokens_paid,
-    aiMaxAnswer: config.aiMaxTokens,
-    aiAvailable: polzaAvailable(),
   };
 }
 
@@ -173,7 +156,7 @@ export function transfer(from: UserRow, to: UserRow, amount: number, message: st
 }
 
 /** Pay `price` (the coins are gone); call inside a transaction after checking the balance. */
-function pay(u: UserRow, kind: 'joke' | 'ai' | 'bot', price: number, message = '') {
+function pay(u: UserRow, kind: 'joke' | 'bot', price: number, message = '') {
   move(u.id, -price);
   addOp(u.id, kind, -price, null, message);
 }
@@ -254,86 +237,6 @@ export function buyJoke(u: UserRow) {
   }
   const joke = JOKES[Math.floor(Math.random() * JOKES.length)]!;
   return { joke, balance: balanceOfUser(u) };
-}
-
-/**
- * Bring the paid tokens up to `target` (a whole number of blocks), as far as the money allows.
- * Returns false when the balance does not cover it.
- */
-function payBlocks(u: UserRow, target: number, price: number, allowPartial: boolean): boolean {
-  return db.transaction(() => {
-    const acc = getAccount(u.id)!;
-    let blocks = Math.ceil((target - acc.ai_tokens_paid) / BANK_AI_BLOCK);
-    if (blocks <= 0) return true;
-    if (price > 0) {
-      const affordable = acc.balance === INFINITE ? blocks : Math.floor(Math.max(0, acc.balance) / price);
-      if (affordable < blocks) {
-        if (!allowPartial) return false;
-        blocks = affordable;
-      }
-      if (blocks > 0) {
-        const upTo = acc.ai_tokens_paid + blocks * BANK_AI_BLOCK;
-        pay(u, 'ai', blocks * price, txt.bank.aiBlocks(blocks * BANK_AI_BLOCK, upTo));
-      }
-    }
-    if (blocks > 0) db.prepare('UPDATE bank_accounts SET ai_tokens_paid = ai_tokens_paid + ? WHERE user_id = ?').run(blocks * BANK_AI_BLOCK, u.id);
-    return blocks * BANK_AI_BLOCK >= target - acc.ai_tokens_paid;
-  })();
-}
-
-/** Paid tokens always cover what was written, rounded up to whole blocks (101k written = 200k paid). */
-const paidTargetFor = (used: number) => (Math.floor(used / BANK_AI_BLOCK) + 1) * BANK_AI_BLOCK;
-
-/**
- * УмныйТим: polza.ai, paid in advance per block of output tokens. Before asking, the current
- * block must be paid; the answer may be as long as the paid rest plus what the balance can
- * still buy (capped by AI_MAX_TOKENS). That money is held until the answer is settled.
- */
-export async function askSmartTim(u: UserRow, question: string, history: { role: 'user' | 'assistant'; content: string }[]) {
-  if (!polzaAvailable()) throw new HttpError(503, 'ai_unavailable', txt.bank.aiUnavailable);
-  requireActive(u);
-  if (reserved.has(u.id)) throw new HttpError(429, 'ai_busy', txt.bank.aiBusy);
-  const price = bankSettings().aiPrice;
-
-  // the block being written must be paid before the first token
-  let acc = getAccount(u.id)!;
-  if (acc.ai_tokens_paid <= acc.ai_tokens_used) {
-    if (!payBlocks(u, paidTargetFor(acc.ai_tokens_used), price, false)) {
-      throw new HttpError(400, 'insufficient_funds', txt.bank.aiNoMoney(price, BANK_AI_BLOCK));
-    }
-    acc = getAccount(u.id)!;
-  }
-  const prepaid = acc.ai_tokens_paid - acc.ai_tokens_used;
-  const extraBlocks = price > 0 && acc.balance !== INFINITE ? Math.floor(Math.max(0, acc.balance) / price) : Number.MAX_SAFE_INTEGER;
-  const maxTokens = Math.max(1, Math.min(config.aiMaxTokens, prepaid + extraBlocks * BANK_AI_BLOCK));
-  const hold = price * Math.ceil(Math.max(0, maxTokens - prepaid) / BANK_AI_BLOCK);
-  reserved.set(u.id, hold);
-
-  const messages: ChatMessage[] = [{ role: 'system', content: txt.bank.aiPrompt }, ...history.slice(-10), { role: 'user', content: question }];
-  let result;
-  try {
-    result = await complete(messages, maxTokens);
-  } catch {
-    reserved.delete(u.id);
-    throw new HttpError(503, 'ai_unavailable', txt.bank.aiUnavailable);
-  }
-  reserved.delete(u.id);
-
-  // count what was written and pay for every block it reached (in advance: 101k -> 200k)
-  const tokens = result.outputTokens;
-  db.prepare('UPDATE bank_accounts SET ai_tokens_used = ai_tokens_used + ? WHERE user_id = ?').run(tokens, u.id);
-  acc = getAccount(u.id)!;
-  // a debt left by an over-long answer blocks the next question until it is paid
-  payBlocks(u, paidTargetFor(acc.ai_tokens_used), price, true);
-  acc = getAccount(u.id)!;
-  return {
-    answer: result.truncated && maxTokens < config.aiMaxTokens ? `${result.text}\n\n${txt.bank.aiCut}` : result.text,
-    balance: acc.balance,
-    tokens,
-    aiTokensUsed: acc.ai_tokens_used,
-    aiTokensPaid: acc.ai_tokens_paid,
-    cut: result.truncated && maxTokens < config.aiMaxTokens,
-  };
 }
 
 export function activatePromo(u: UserRow, rawCode: string): { tcoins: number; balance: number } {

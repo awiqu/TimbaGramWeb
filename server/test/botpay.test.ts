@@ -411,7 +411,7 @@ describe('what the admin controls', () => {
     const listed = ((await adm.req('GET', '/api/admin/bots')).body as any[]).find((b) => b.user.id === s.botId);
     expect(listed).toMatchObject({ disabled: false, ownBalance: 0, paidInvoices: 0, earned: 0 });
     // the built-in bots are not frozen
-    const father = ((await adm.req('GET', '/api/admin/bots')).body as any[]).find((b) => b.builtin === 'testbot');
+    const father = ((await adm.req('GET', '/api/admin/bots')).body as any[]).find((b) => b.builtin === 'premiumbot');
     expect((await adm.req('PATCH', `/api/admin/bots/${father.user.id}`, { disabled: true })).status).toBe(404);
   });
 

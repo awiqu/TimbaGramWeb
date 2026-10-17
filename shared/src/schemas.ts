@@ -14,7 +14,6 @@ import {
   STICKER_PACK_TITLE_MAX,
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
-  AI_QUESTION_MAX,
   BANK_MESSAGE_MAX,
   BANK_TOPUP_MAX,
   CASINO_MAX_BET,
@@ -391,16 +390,6 @@ export const bankPromoSchema = z.object({
   code: z.string().trim().min(1, 'Введите промокод').max(64),
 });
 
-export const bankAiSchema = z.object({
-  question: z.string().trim().min(1, 'Введите вопрос').max(AI_QUESTION_MAX),
-  /** previous turns of the conversation, oldest first */
-  history: z
-    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) }))
-    .max(10)
-    .optional()
-    .default([]),
-});
-
 export const adminBankGiveSchema = z.object({
   userId: z.number().int().positive(),
   /** add (negative = take) or, with `set`, the new balance */
@@ -431,7 +420,6 @@ export const adminBankPromoPatchSchema = z.object({
 export const adminBankSettingsSchema = z.object({
   startBalance: z.number().int().min(0).max(1_000_000).optional(),
   jokePrice: z.number().int().min(0).max(1_000_000).optional(),
-  aiPrice: z.number().int().min(0).max(1_000_000).optional(),
   botPrice: z.number().int().min(0).max(1_000_000).optional(),
 });
 

@@ -9,7 +9,7 @@ import { txt } from '../strings.js';
 
 /**
  * Voice and round messages to text through an OpenAI compatible /audio/transcriptions API —
- * by default the polza.ai of УмныйТим (same key and address). The text is kept, so every file is transcribed once.
+ * by default polza.ai (POLZA_API_KEY and POLZA_BASE_URL). The text is kept, so every file is transcribed once.
  */
 export const transcriptionAvailable = () => !!config.transcribeKey;
 

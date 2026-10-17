@@ -53,7 +53,7 @@ import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastErro
 import { PARENT_VIEW, sectionOf } from '../lib/desktop';
 import { AccountsGroup } from './Accounts';
 import { FoldersSettings } from './Folders';
-import { BankAi, BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
+import { BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { PremiumScreen, PremiumStar } from './Premium';
 import { AwardsList, ProfileTags } from './Awards';
 import { ProfilePreviewModal } from './ProfilePreview';
@@ -103,7 +103,6 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
     about: t.settings.about,
     pupsobank: t.bank.title,
     bankTransfer: t.bank.transferTitle,
-    bankAi: t.bank.aiTitle,
     bankHistory: t.bank.history,
     bankNotifications: t.notify.title,
     supportNotifications: t.notify.supportTitle,
@@ -168,7 +167,7 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
         </div>
       )}
       {/* a new element per screen: the scroll position of the previous one must not carry over */}
-      <div key={view} className={`side-body${view === 'bankAi' || view === 'supportTicket' ? ' flush' : ' scroll'}${grouped ? ' grouped' : ''}`}>
+      <div key={view} className={`side-body${view === 'supportTicket' ? ' flush' : ' scroll'}${grouped ? ' grouped' : ''}`}>
         <Suspense fallback={<Spinner />}>
           {view === 'settings' && <SettingsHome />}
           {view === 'profile' && <ProfileEdit />}
@@ -180,7 +179,6 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
           {view === 'about' && <About />}
           {view === 'pupsobank' && <BankHome />}
           {view === 'bankTransfer' && <BankTransfer />}
-          {view === 'bankAi' && <BankAi />}
           {view === 'bankHistory' && <BankHistoryView />}
           {view === 'bankNotifications' && <NotificationList kind="bank" />}
           {view === 'premium' && <PremiumScreen />}

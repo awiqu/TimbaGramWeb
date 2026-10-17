@@ -201,18 +201,15 @@ function SettingsCard({ settings, onSaved }: { settings: BankSettings; onSaved: 
   const [v, setV] = useState({
     startBalance: String(settings.startBalance),
     jokePrice: String(settings.jokePrice),
-    aiPrice: String(settings.aiPrice),
     botPrice: String(settings.botPrice),
   });
   const changed =
     Number(v.startBalance) !== settings.startBalance ||
     Number(v.jokePrice) !== settings.jokePrice ||
-    Number(v.aiPrice) !== settings.aiPrice ||
     Number(v.botPrice) !== settings.botPrice;
   const fields: [keyof typeof v, string][] = [
     ['startBalance', t.admin.bankStart],
     ['jokePrice', t.admin.bankJokePrice],
-    ['aiPrice', t.admin.bankAiPrice],
     ['botPrice', t.bots.adminPrice],
   ];
   return (
@@ -234,7 +231,6 @@ function SettingsCard({ settings, onSaved }: { settings: BankSettings; onSaved: 
             await put('/api/admin/bank/settings', {
               startBalance: Number(v.startBalance),
               jokePrice: Number(v.jokePrice),
-              aiPrice: Number(v.aiPrice),
               botPrice: Number(v.botPrice),
             });
             toast(t.common.saved);

@@ -3,7 +3,6 @@ import {
   adminBankPromoPatchSchema,
   adminBankPromoSchema,
   adminBankSettingsSchema,
-  bankAiSchema,
   bankPromoSchema,
   bankTopupSchema,
   bankTransferSchema,
@@ -26,7 +25,6 @@ import {
   adminOverview,
   adminSetBanned,
   adminUpdatePromo,
-  askSmartTim,
   balanceOfUser,
   bankInfo,
   buyJoke,
@@ -120,12 +118,6 @@ export default async function bankRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/bank/joke', { preHandler: requireAuth }, async (req) => buyJoke(req.auth.user));
-
-  app.post('/api/bank/ai', { preHandler: requireAuth }, async (req) => {
-    rateLimit(`ai:${req.auth.user.id}`, 20, 60_000);
-    const { question, history: turns } = parse(bankAiSchema, req.body);
-    return askSmartTim(req.auth.user, question, turns);
-  });
 
   // ---------- admin ----------
   app.get('/api/admin/bank', { preHandler: requireAdmin }, async () => adminOverview());

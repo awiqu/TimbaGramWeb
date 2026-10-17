@@ -1,5 +1,4 @@
 import type {
-  BankAiAnswer,
   BankHistory,
   BankOperation,
   BankTransferResult,
@@ -22,13 +21,11 @@ import {
   Plus,
   Search,
   Send,
-  Sparkles,
   Ticket,
-  Trash2,
   X,
   Zap,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
@@ -41,7 +38,7 @@ import { UserName } from './UserName';
 
 // ---------- home ----------
 
-/** Settings → ТимбаКоины: the balance like Telegram Stars, top-up, transfers, ЧатБот, promo codes, history. */
+/** Settings → ТимбаКоины: the balance like Telegram Stars, top-up, transfers, promo codes, history. */
 export function BankHome() {
   const bank = useStore((s) => s.bank);
   const [dialog, setDialog] = useState<'promo' | 'topup' | null>(null);
@@ -66,9 +63,6 @@ export function BankHome() {
       <div className="menu-list coins-menu">
         <button disabled={off} onClick={() => openBankTransfer()}>
           <Send size={22} /> {t.bank.sendTo}
-        </button>
-        <button disabled={off} onClick={() => ui.setSidebar('bankAi')}>
-          <Bot size={22} /> {t.bank.smartTim}
         </button>
         <button disabled={off} onClick={() => setDialog('promo')}>
           <Ticket size={22} /> {t.bank.promoTitle}
@@ -459,104 +453,6 @@ export function BankTransfer() {
           onConfirm={() => void send()}
         />
       )}
-    </div>
-  );
-}
-
-// ---------- ЧатБот ----------
-
-interface AiTurn {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
-/** kept while the user walks around the settings */
-let savedTurns: AiTurn[] = [];
-
-export function BankAi() {
-  const bank = useStore((s) => s.bank);
-  const [turns, setTurns] = useState<AiTurn[]>(savedTurns);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
-  savedTurns = turns;
-
-  useEffect(() => {
-    if (!bank) void loadBank();
-  }, [bank]);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [turns, busy]);
-
-  async function ask() {
-    const question = text.trim();
-    if (!question || busy) return;
-    setText('');
-    setTurns((cur) => [...cur, { role: 'user', content: question }]);
-    setBusy(true);
-    try {
-      const r = await post<BankAiAnswer>('/api/bank/ai', { question, history: turns.slice(-8) });
-      useStore.setState((s) =>
-        s.bank ? { bank: { ...s.bank, balance: r.balance, aiTokensUsed: r.aiTokensUsed, aiTokensPaid: r.aiTokensPaid } } : {},
-      );
-      setTurns((cur) => [...cur, { role: 'assistant', content: r.answer }]);
-    } catch (e) {
-      toastError(e);
-      setTurns((cur) => cur.slice(0, -1));
-      setText(question);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const block = bank?.aiBlock ?? 100_000;
-  const left = bank ? Math.max(0, bank.aiTokensPaid - bank.aiTokensUsed) : 0;
-  return (
-    <div className="bank-ai">
-      <div className="bank-ai-feed">
-        {bank && !bank.aiAvailable && (
-          <div className="bank-ai-intro">
-            <Sparkles size={18} /> {t.bank.aiUnavailable}
-          </div>
-        )}
-        {turns.map((m, i) => (
-          <div key={i} className={`bank-ai-msg ${m.role}`}>
-            {m.content}
-          </div>
-        ))}
-        {busy && <div className="bank-ai-msg assistant muted-text">{t.bank.aiThinking}</div>}
-        <div ref={end} />
-      </div>
-      <div className="bank-ai-foot">
-        {bank && (
-          <div className="bank-ai-meter">
-            <small className="muted-text">{t.bank.aiLeft(left)}</small>
-            <i style={{ width: `${Math.min(100, (left / block) * 100)}%` }} />
-          </div>
-        )}
-        <div className="reader-compose">
-          {turns.length > 0 && (
-            <button className="icon-btn" title={t.bank.aiClear} onClick={() => setTurns([])}>
-              <Trash2 size={18} />
-            </button>
-          )}
-          <textarea
-            rows={1}
-            value={text}
-            maxLength={1000}
-            placeholder={t.bank.aiPlaceholder}
-            disabled={!!bank && !bank.aiAvailable}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void ask();
-              }
-            }}
-          />
-          <button className="icon-btn accent" disabled={!text.trim() || busy} onClick={() => void ask()}>
-            <Send size={20} />
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

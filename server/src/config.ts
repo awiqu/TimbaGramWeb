@@ -27,9 +27,9 @@ export const config = {
   pushContact: process.env.PUSH_CONTACT ?? 'mailto:timbagram@example.com',
   /** https address of the site; pages opened over plain http offer to switch to it */
   publicUrl: process.env.PUBLIC_URL?.trim().replace(/\/+$/, '') || null,
-  /** GigaChat authorization key (GC_API, as in the PupsoBank bot): support chat and УмныйТим */
+  /** GigaChat authorization key (GC_API, as in the PupsoBank bot): support chat */
   gigachatKey: (process.env.GC_API ?? process.env.GIGACHAT_KEY ?? '').trim(),
-  /** УмныйТим: polza.ai, an OpenAI compatible API */
+  /** polza.ai, an OpenAI compatible API (voice transcription) */
   polzaKey: (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim(),
   polzaBaseUrl: (process.env.POLZA_BASE_URL?.trim() || 'https://polza.ai/api/v1').replace(/\/+$/, ''),
   polzaModel: process.env.POLZA_MODEL?.trim() || 'deepseek/deepseek-v4-flash',
@@ -38,7 +38,7 @@ export const config = {
    * By default the polza.ai key and address, model openai/whisper-large-v3-turbo.
    */
   transcribeKey: (process.env.TRANSCRIBE_API_KEY ?? '').trim() || (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim() || (process.env.GROQ_API_KEY ?? '').trim(),
-  // the key and address of УмныйТим (polza.ai) serve the transcription too; Groq only when it is the sole key
+  // the polza.ai key and address serve the transcription; Groq only when it is the sole key
   transcribeBaseUrl: (
     process.env.TRANSCRIBE_BASE_URL?.trim() ||
     (!(process.env.TRANSCRIBE_API_KEY || process.env.POLZA_API_KEY || process.env.POLZA_KEY) && process.env.GROQ_API_KEY
@@ -50,8 +50,6 @@ export const config = {
     (!(process.env.TRANSCRIBE_API_KEY || process.env.POLZA_API_KEY || process.env.POLZA_KEY) && process.env.GROQ_API_KEY
       ? 'whisper-large-v3-turbo'
       : 'openai/whisper-large-v3-turbo'),
-  /** upper limit of max_tokens for one answer, whatever the balance allows */
-  aiMaxTokens: Number(process.env.AI_MAX_TOKENS) || 8192,
   /**
    * Calls: public STUN servers are enough when at least one side is not behind a strict NAT.
    * A TURN server (coturn, `docker compose --profile turn`) relays the rest. TURN_SECRET is

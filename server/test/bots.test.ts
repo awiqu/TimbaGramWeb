@@ -153,9 +153,9 @@ async function botUserId(u: Client, username: string): Promise<number> {
 }
 
 describe('built-in bots', () => {
-  it('has @testbot and @PremiumBot with a picture, a description and commands, and no @BotFather', async () => {
+  it('has @PremiumBot and @WeatherBot with a picture, a description and commands, and no @BotFather', async () => {
     const u = await register('bf_viewer');
-    for (const [name, minCommands] of [['testbot', 2], ['PremiumBot', 2]] as const) {
+    for (const [name, minCommands] of [['PremiumBot', 2], ['WeatherBot', 2]] as const) {
       const id = await botUserId(u, name);
       const profile = (await u.req('GET', `/api/users/${id}`)).body;
       expect(profile).toMatchObject({ isBot: true, username: name, online: false, lastSeenAt: null });
@@ -168,8 +168,8 @@ describe('built-in bots', () => {
     }
     expect((await u.req('GET', '/api/resolve/BotFather')).status).toBe(404);
     // bots are found by search, but are no contacts
-    expect((await u.req('GET', '/api/search?q=testbot')).body.users.map((x: any) => x.username)).toContain('testbot');
-    expect((await u.req('GET', '/api/contacts')).body.map((x: any) => x.username)).not.toContain('testbot');
+    expect((await u.req('GET', '/api/search?q=premiumbot')).body.users.map((x: any) => x.username)).toContain('PremiumBot');
+    expect((await u.req('GET', '/api/contacts')).body.map((x: any) => x.username)).not.toContain('PremiumBot');
   });
 
   it('keeps «…bot» usernames for bots and lets nobody sign in as one', async () => {
@@ -178,17 +178,17 @@ describe('built-in bots', () => {
     expect(JSON.parse(dup.body).error).toBe('username_reserved');
     const u = await register('rename_me');
     expect((await u.req('PATCH', '/api/me', { username: 'renamed_bot' })).status).toBe(409);
-    const login = await app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: '10.6.0.2', payload: { username: 'testbot', password: '!' } });
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: '10.6.0.2', payload: { username: 'PremiumBot', password: '!' } });
     expect(login.statusCode).toBe(401);
   });
 
   it('cannot be called, paid or deleted by the admin', async () => {
     const u = await register('bf_nocalls');
-    const id = await botUserId(u, 'testbot');
+    const id = await botUserId(u, 'PremiumBot');
     expect((await u.req('POST', '/api/bank/transfer', { userId: id, amount: 1 })).status).toBe(400);
     const a = await admin();
     const list = (await a.req('GET', '/api/admin/bots')).body;
-    const test = list.find((b: any) => b.builtin === 'testbot');
+    const test = list.find((b: any) => b.builtin === 'premiumbot');
     expect(test).toBeTruthy();
     expect((await a.req('DELETE', `/api/admin/bots/${test.user.id}`)).status).toBe(404);
     // nor changed in the manager
@@ -212,6 +212,23 @@ describe('built-in bots', () => {
   });
 });
 
+describe('the removed @testbot', () => {
+  it('goes away with its chats when the server starts', async () => {
+    const u = await register('old_testbot_fan');
+    const { db } = await import('../src/db.js');
+    const { seedBuiltinBots } = await import('../src/bots/manage.js');
+    const res = db.prepare(`INSERT INTO users (username, first_name, password_hash, created_at, is_bot) VALUES ('testbot', 'Тестовый бот', '!', 1, 1)`).run();
+    const id = Number(res.lastInsertRowid);
+    db.prepare(`INSERT INTO bots (user_id, builtin, created_at) VALUES (?, 'testbot', 1)`).run(id);
+    const chat = await chatWithBot(u, id);
+    expect(((await u.req('GET', '/api/chats')).body as any[]).some((c) => c.id === chat)).toBe(true);
+    await seedBuiltinBots();
+    expect((await u.req('GET', '/api/resolve/testbot')).status).toBe(404);
+    expect(((await u.req('GET', '/api/chats')).body as any[]).some((c) => c.id === chat)).toBe(false);
+    expect(db.prepare(`SELECT 1 FROM bots WHERE builtin = 'testbot'`).get()).toBeUndefined();
+  });
+});
+
 describe('the bot manager (Settings → Расширенные настройки → Боты)', () => {
   it('makes a bot for ТК: checks the name and username, then shows the token', async () => {
     const u = await register('mgr_user');
@@ -220,7 +237,7 @@ describe('the bot manager (Settings → Расширенные настройк�
     expect(await check('weather_bot')).toBe('ok');
     expect(await check('weather')).toBe('not_bot');
     expect(await check('x')).toBe('invalid');
-    expect(await check('testbot')).toBe('taken');
+    expect(await check('premiumbot')).toBe('taken');
 
     // 0 ТК are not enough for a 20 ТК bot
     await fund(u, 5);
@@ -232,7 +249,7 @@ describe('the bot manager (Settings → Расширенные настройк�
       [{ name: '', username: 'weather_bot' }, 'validation'],
       [{ name: 'Погода', username: 'weather' }, 'username_not_bot'],
       [{ name: 'Погода', username: 'x' }, 'username_invalid'],
-      [{ name: 'Погода', username: 'testbot' }, 'username_taken'],
+      [{ name: 'Погода', username: 'premiumbot' }, 'username_taken'],
     ] as const) {
       const r = await u.req('POST', '/api/mybots', body);
       expect(r.status, JSON.stringify(r.body)).toBeGreaterThanOrEqual(400);
@@ -288,7 +305,7 @@ describe('the bot manager (Settings → Расширенные настройк�
     expect((await ok(token, 'getMe')).username).toBe('renamed_bot');
     expect((await owner.req('GET', '/api/resolve/edit_bot')).status).toBe(404);
     expect((await patch({ username: 'renamed' })).status).toBe(400);
-    expect((await patch({ username: 'testbot' })).status).toBe(409);
+    expect((await patch({ username: 'premiumbot' })).status).toBe(409);
     expect((await patch({ username: 'renamed_bot' })).status).toBe(200);
 
     // the picture: a photo the owner uploaded
@@ -376,68 +393,6 @@ describe('the bot manager (Settings → Расширенные настройк�
   });
 });
 
-describe('@testbot', () => {
-  it('turns lines of text into a poll', async () => {
-    const u = await register('poll_maker');
-    const botId = await botUserId(u, 'testbot');
-    const chat = await chatWithBot(u, botId);
-
-    let after = await lastId(u, chat);
-    await say(u, chat, '/start');
-    expect((await reply(u, chat, botId, after))[0].text).toMatch(/первая строка — вопрос/);
-
-    after = await lastId(u, chat);
-    await say(u, chat, 'Любимый цвет?\nКрасный\n  Синий  \n\nЗелёный');
-    const poll = (await reply(u, chat, botId, after))[0];
-    expect(poll.kind).toBe('poll');
-    expect(poll.poll).toMatchObject({ question: 'Любимый цвет?', anonymous: true, multiple: false, quiz: false, closed: false });
-    expect(poll.poll.options.map((o: any) => o.text)).toEqual(['Красный', 'Синий', 'Зелёный']);
-    // it is a real poll: the person can vote
-    expect((await u.req('POST', `/api/messages/${poll.id}/vote`, { options: [1] })).status).toBe(200);
-
-    after = await lastId(u, chat);
-    await say(u, chat, 'Да или нет?\nДа\nНет');
-    expect((await reply(u, chat, botId, after))[0].poll.options).toHaveLength(2);
-  });
-
-  it('explains what is wrong with the text', async () => {
-    const u = await register('poll_wrong');
-    const botId = await botUserId(u, 'testbot');
-    const chat = await chatWithBot(u, botId);
-    const talk = async (text: string) => {
-      const after = await lastId(u, chat);
-      await say(u, chat, text);
-      return (await reply(u, chat, botId, after))[0];
-    };
-    expect((await talk('Просто вопрос')).text).toMatch(/минимум два варианта/);
-    expect((await talk('Вопрос\nодин')).text).toMatch(/минимум два варианта/);
-    expect((await talk(['Вопрос', ...Array.from({ length: 11 }, (_, i) => `вариант ${i}`)].join('\n'))).text).toMatch(/не больше 10/);
-    expect((await talk('Вопрос\nДа\nда')).text).toMatch(/не должны повторяться/);
-    expect((await talk(`${'в'.repeat(300)}\nA\nB`)).text).toMatch(/Вопрос слишком длинный/);
-    expect((await talk('Вопрос\nA\n' + 'б'.repeat(101))).text).toMatch(/Вариант слишком длинный/);
-  });
-
-  it('has settings for anonymous votes and several answers', async () => {
-    const u = await register('poll_settings');
-    const botId = await botUserId(u, 'testbot');
-    const chat = await chatWithBot(u, botId);
-    let after = await lastId(u, chat);
-    await say(u, chat, '/settings');
-    const settings = (await reply(u, chat, botId, after))[0];
-    expect(settings.replyMarkup.rows.flat().map((b: any) => b.text)).toEqual(['Анонимный: ✅', 'Несколько ответов: ❌']);
-    await u.req('POST', `/api/messages/${settings.id}/callback`, { data: 'anon' });
-    await u.req('POST', `/api/messages/${settings.id}/callback`, { data: 'multi' });
-    await waitFor(async () => {
-      const m = (await messagesOf(u, chat)).find((x) => x.id === settings.id);
-      return m.replyMarkup.rows.flat().map((b: any) => b.text).join() === 'Анонимный: ❌,Несколько ответов: ✅';
-    });
-    after = await lastId(u, chat);
-    await say(u, chat, 'Что едим?\nПиццу\nСуши');
-    const poll = (await reply(u, chat, botId, after))[0];
-    expect(poll.poll).toMatchObject({ anonymous: false, multiple: true });
-  });
-});
-
 describe('Bot API basics', () => {
   it('answers like Telegram: ok/result, errors with codes, unknown methods and tokens', async () => {
     const { token } = await makeBot('basic_bot');
@@ -491,7 +446,7 @@ describe('looking people up', () => {
       expect(await ok(token, 'getUserByUsername', { username: name })).toEqual({ id: target.id, is_bot: false, first_name: 'FindMeNow', username: 'FindMeNow' });
     }
     // a bot is a user, too
-    expect(await ok(token, 'getUserByUsername', { username: 'testbot' })).toMatchObject({ is_bot: true, username: 'testbot' });
+    expect(await ok(token, 'getUserByUsername', { username: 'PremiumBot' })).toMatchObject({ is_bot: true, username: 'PremiumBot' });
     // Премиум shows
     const { extendPremium } = await import('../src/premium.js');
     extendPremium(target.id, 5);
@@ -511,10 +466,10 @@ describe('looking people up', () => {
 
   it('answers GET with a query string and limits how fast a bot may look people up', async () => {
     const { token } = await makeBot('limit_find_bot');
-    const r = await app.inject({ method: 'GET', url: `/bot${token}/getUserByUsername?username=testbot` });
-    expect(JSON.parse(r.body)).toMatchObject({ ok: true, result: { username: 'testbot' } });
+    const r = await app.inject({ method: 'GET', url: `/bot${token}/getUserByUsername?username=PremiumBot` });
+    expect(JSON.parse(r.body)).toMatchObject({ ok: true, result: { username: 'PremiumBot' } });
     let last = { status: 200, body: {} as any };
-    for (let i = 0; i < 125 && last.status === 200; i++) last = await api(token, 'getUserByUsername', { username: 'testbot' });
+    for (let i = 0; i < 125 && last.status === 200; i++) last = await api(token, 'getUserByUsername', { username: 'PremiumBot' });
     expect(last.status).toBe(429);
     expect(last.body.parameters.retry_after).toBeGreaterThanOrEqual(1);
   });
@@ -1096,7 +1051,7 @@ describe('admin and rules', () => {
     const list = (await a.req('GET', '/api/admin/bots')).body;
     const mine = list.find((b: any) => b.user.id === id);
     expect(mine).toMatchObject({ builtin: null, owner: { id: owner.id }, commands: 0, webhook: false });
-    expect(list.filter((b: any) => b.builtin).map((b: any) => b.builtin).sort()).toEqual(['premiumbot', 'testbot', 'weatherbot']);
+    expect(list.filter((b: any) => b.builtin).map((b: any) => b.builtin).sort()).toEqual(['premiumbot', 'weatherbot']);
     expect((await owner.req('GET', '/api/admin/bots')).status).toBe(403);
     expect((await a.req('DELETE', `/api/admin/bots/${id}`)).status).toBe(200);
     expect((await api(token, 'getMe')).status).toBe(401);
