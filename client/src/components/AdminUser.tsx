@@ -472,7 +472,7 @@ const dayValue = (ts: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-/** ТимбаГрам Премиум of the user: add days, end on an exact date, cut by N days, endless, or take away. */
+/** TimbaGram Premium of the user: add days, end on an exact date, cut by N days, endless, or take away. */
 function PremiumAdmin({ user, onChanged }: { user: AdminUserDetail; onChanged: () => void }) {
   const active = !!user.premiumUntil && user.premiumUntil > Date.now();
   const forever = active && isPremiumForever(user.premiumUntil);

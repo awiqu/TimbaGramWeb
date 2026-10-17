@@ -14,7 +14,7 @@ interface StickersState {
   recent: StickerDTO[];
   /** a pack shown in a window (from a message, a link or the settings) */
   viewing: PackSource | null;
-  /** the own pack open in Настройки → Стикеры */
+  /** the own pack open in Профиль → Стикеры */
   editingId: number | null;
 }
 
@@ -29,7 +29,7 @@ export const useStickers = create<StickersState>(() => ({
   editingId: null,
 }));
 
-/** The built-in ТимбаГрам pack as stickers. */
+/** The built-in TimbaGram pack as stickers. */
 export const BUILTIN_PACK: StickerDTO[] = BUILTIN_STICKERS.map((s) => ({
   id: `${BUILTIN_STICKER_PREFIX}${s.key}`,
   fileId: null,

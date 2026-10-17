@@ -10,7 +10,6 @@ import {
   PhoneOutgoing,
   Plus,
   Search,
-  Settings as SettingsIcon,
   Trash2,
   UserPlus,
   UserRound,
@@ -39,13 +38,23 @@ import { NewCallLinkModal } from './GroupCallScreen';
 import { Avatar, Confirm, Modal, Spinner, useLongPress } from './ui';
 import { UserName } from './UserName';
 
+/** The last tab is the profile: the person's own photo (or the letters of the name) instead of an icon, as in Telegram. */
+function ProfileIcon({ me }: { me: { id: number; firstName: string; lastName: string; username: string; avatarFileId: string | null } | null }) {
+  if (!me) return <UserRound size={26} />;
+  return (
+    <span className="tab-avatar">
+      <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={26} />
+    </span>
+  );
+}
+
 /** The four sections at the bottom of the sidebar, like Telegram on iPhone. */
 export const ROOT_VIEWS: SidebarView[] = ['contacts', 'calls', 'chats', 'settings'];
 
 /** Unread ТимбаКоины notifications (transfers, top-ups, Премиум). */
 export const useBankUnread = () => useNotificationsUnread('bank');
 
-/** The badge on "Настройки": support answers, ТимбаКоины news and, for the admin, what waits for them. */
+/** The badge on "Профиль": support answers, ТимбаКоины news and, for the admin, what waits for them. */
 export function useSettingsBadge() {
   const bank = useBankUnread();
   const support = useSupport((s) => s.unread) + useNotificationsUnread('support');
@@ -56,7 +65,7 @@ export function useSettingsBadge() {
   return bank + support + (isAdmin ? admin : 0) + accounts + games;
 }
 
-/** Long press on "Настройки" switches the account, as in Telegram */
+/** Long press on "Профиль" switches the account, as in Telegram */
 function useAccountsPress() {
   const impersonating = useStore((s) => !!s.me?.impersonator);
   const [accountsMenu, setAccountsMenu] = useState<{ x: number; y: number } | null>(null);
@@ -72,11 +81,12 @@ export function TabBar() {
   const unread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length);
   const settingsBadge = useSettingsBadge();
   const { press, menu } = useAccountsPress();
+  const me = useStore((s) => s.me);
   const tabs: [SidebarView, string, React.ReactNode][] = [
     ['contacts', t.tabs.contacts, <UserRound size={26} key="c" />],
     ['calls', t.tabs.calls, <Phone size={25} key="p" />],
     ['chats', t.tabs.chats, <MessageCircle size={26} key="m" />],
-    ['settings', t.tabs.settings, <SettingsIcon size={26} key="s" />],
+    ['settings', t.tabs.profile, <ProfileIcon me={me} key="s" />],
   ];
   return (
     <nav className="tab-bar">
@@ -103,6 +113,7 @@ export function Rail() {
   const folderTab = useStore((s) => s.folderTab);
   const settingsBadge = useSettingsBadge();
   const { press, menu } = useAccountsPress();
+  const me = useStore((s) => s.me);
   const chats = useMemo(() => Object.values(chatsMap).filter((c) => c.me.isMember), [chatsMap]);
   const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
   // a folder that was deleted shows as "all"
@@ -147,10 +158,10 @@ export function Rail() {
       </div>
       <button className={!LIST_VIEWS.includes(view) ? 'on' : ''} onClick={() => ui.setSidebar('settings')} {...press}>
         <span className="tab-icon">
-          <SettingsIcon size={26} />
+          <ProfileIcon me={me} />
           {badge(settingsBadge)}
         </span>
-        <span className="rail-label">{t.tabs.settings}</span>
+        <span className="rail-label">{t.tabs.profile}</span>
       </button>
       {menu}
     </nav>

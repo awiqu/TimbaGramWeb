@@ -9,7 +9,7 @@ import { txt } from '../strings.js';
 import { requireOwnPhoto } from './files.js';
 
 /**
- * Стикеры. The built-in ТимбаГрам pack is drawn by the client and needs no rows. Users with
+ * Стикеры. The built-in TimbaGram pack is drawn by the client and needs no rows. Users with
  * Премиум make their own packs (up to MAX_STICKER_PACKS) from square pictures; anybody adds
  * a pack to their panel by its link /addstickers/<token>.
  */

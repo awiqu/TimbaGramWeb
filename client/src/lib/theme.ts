@@ -18,7 +18,7 @@ const SUNSET = ['linear-gradient(160deg, #ffd6a5 0%, #ffc1cc 50%, #d7c4ff 100%)'
 
 const theme = (id: string, accent: string, light: string, dark: string): ColorTheme => ({ id, name: t.themes[id] ?? id, accent, light, dark });
 
-/** Ready-made themes: an accent color with a matching chat background (Настройки → Оформление). The first one is the default. */
+/** Ready-made themes: an accent color with a matching chat background (Профиль → Оформление). The first one is the default. */
 export const COLOR_THEMES: ColorTheme[] = [
   theme('aurora', '#18c29c', 'linear-gradient(135deg, #b9f6e0 0%, #b5dcff 50%, #e1c9ff 100%)', 'linear-gradient(135deg, #062a26 0%, #0b1f3a 50%, #221338 100%)'),
   theme('classic', '#3390ec', PATTERN_LIGHT, PATTERN_DARK),

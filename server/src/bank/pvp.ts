@@ -215,7 +215,7 @@ export function getMatch(u: UserRow, id: number): PvpMatchDTO {
 }
 
 /**
- * Invite somebody to a game. Only ТимбаГрам Премиум can invite, like every other game; the invited
+ * Invite somebody to a game. Only TimbaGram Premium can invite, like every other game; the invited
  * player can accept without it. No coins move until the invite is accepted.
  */
 export function createMatch(u: UserRow, game: PvpGame, opponentId: number, stake: number): PvpMatchDTO {

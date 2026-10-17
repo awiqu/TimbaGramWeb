@@ -300,7 +300,7 @@ export async function refreshMe() {
   }
 }
 
-/** ТимбаГрам Премиум is active for the signed-in user. */
+/** TimbaGram Premium is active for the signed-in user. */
 export const useIsPremium = () => useStore((s) => !!s.me?.premiumUntil && s.me.premiumUntil > Date.now());
 
 export function updatePrefs(patch: Prefs) {

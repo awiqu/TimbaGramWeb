@@ -24,7 +24,7 @@ type IdParams = { Params: { id: string } };
 export default async function supportRoutes(app: FastifyInstance) {
   app.get('/api/support/tickets', { preHandler: requireAuth }, async (req) => listTickets(req.auth.user));
 
-  /** Counters for the badges on "Настройки": answers in own tickets, and for the admin what waits for them. */
+  /** Counters for the badges on "Профиль": answers in own tickets, and for the admin what waits for them. */
   app.get('/api/support/badge', { preHandler: requireAuth }, async (req) => {
     const unread = listTickets(req.auth.user).reduce((n, x) => n + x.unread, 0);
     if (!isAdmin(req.auth.user)) return { unread, admin: 0, adminSupport: 0, adminTopups: 0 };

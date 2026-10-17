@@ -19,7 +19,7 @@ export interface UserDTO {
   online: boolean;
   /** set when the user hides their last seen time */
   lastSeenApprox: LastSeenApprox | null;
-  /** ТимбаГрам Премиум is active: the badge next to the name */
+  /** TimbaGram Premium is active: the badge next to the name */
   premium: boolean;
   /** the admin's special badge: a small picture left of the name; null = none */
   badge: BadgeDTO | null;
@@ -85,7 +85,7 @@ export interface MeDTO extends UserDTO, ProfileExtras {
   prefs: Prefs;
   privacy: Privacy;
   phone: string | null;
-  /** when ТимбаГрам Премиум ends; null = never had it or it is over */
+  /** when TimbaGram Premium ends; null = never had it or it is over */
   premiumUntil: number | null;
   /** a premium payment waits for the admin's check */
   premiumPending: boolean;
@@ -435,7 +435,7 @@ export interface AdminBotDTO {
 }
 
 /**
- * A sticker: one of the built-in ТимбаГрам smileys (id "tg:<key>", drawn by the client)
+ * A sticker: one of the built-in TimbaGram smileys (id "tg:<key>", drawn by the client)
  * or a picture from a user's pack (id = its number as a string, fileId = the square image).
  */
 export interface StickerDTO {
@@ -657,7 +657,7 @@ export interface AppStatus {
   donateUrl: string;
   /** top-up payment page; empty = pay by the phone number */
   topupUrl: string;
-  /** ТимбаГрам Премиум: the payment page ("Оплатить"); empty = pay by the phone number */
+  /** TimbaGram Premium: the payment page ("Оплатить"); empty = pay by the phone number */
   premiumUrl: string;
   /** ₽ a month */
   premiumPrice: number;
@@ -1059,7 +1059,7 @@ export type BankOpKind =
   | 'pvp'
   /** creating a bot */
   | 'bot'
-  /** the weekly bonus of ТимбаГрам Премиум */
+  /** the weekly bonus of TimbaGram Premium */
   | 'premium_bonus'
   /** paid a bot's invoice */
   | 'invoice_pay'
@@ -1113,7 +1113,7 @@ export interface BankJoke {
 
 export type TopupStatus = 'pending' | 'approved' | 'rejected';
 
-/** coins = ТимбаКоины top-up, premium = a month of ТимбаГрам Премиум */
+/** coins = ТимбаКоины top-up, premium = a month of TimbaGram Premium */
 export type TopupKind = 'coins' | 'premium';
 
 export interface TopupDTO {

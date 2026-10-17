@@ -37,7 +37,7 @@ export const WAVEFORM_BARS = 48;
 export const CHECKLIST_MAX_ITEMS = 30;
 
 /**
- * Боты, как в Telegram: их создают в Настройках → Расширенные настройки → Боты. Создание стоит ТК (цену меняет админ), при удалении бота
+ * Боты, как в Telegram: их создают в Профиле → Расширенные настройки → Боты. Создание стоит ТК (цену меняет админ), при удалении бота
  * деньги не возвращаются. Бот — особый пользователь, чей username заканчивается на «bot».
  */
 export const BOT_CREATE_PRICE = 20;
@@ -60,7 +60,7 @@ export const BOT_UPDATES_TTL_MS = 24 * 3600_000;
 export const BOT_UPDATES_MAX = 5000;
 /** встроенный бот «Погода»: прогноз для выбранного города каждое утро */
 export const WEATHERBOT_USERNAME = 'WeatherBot';
-/** встроенный магазин ТимбаГрам Премиума: продаёт Премиум за ТК */
+/** встроенный магазин TimbaGram Premium: продаёт Премиум за ТК */
 export const PREMIUMBOT_USERNAME = 'PremiumBot';
 /** что продаёт @PremiumBot: на сколько дней и за сколько ТК */
 export const PREMIUM_SHOP: readonly { days: number; price: number }[] = [
@@ -102,7 +102,7 @@ export const BANK_TOPUP_MAX = 100_000;
 export const BANK_TOPUP_PRESETS = [50, 100, 200, 500];
 export const BANK_MESSAGE_MAX = 200;
 
-/** ТимбаГрам Премиум: a month for PREMIUM_PRICE ₽ (the admin can change the price), paid like a top-up */
+/** TimbaGram Premium: a month for PREMIUM_PRICE ₽ (the admin can change the price), paid like a top-up */
 export const PREMIUM_PRICE = 399;
 export const PREMIUM_DAYS = 30;
 /** ТК every premium user gets once a week, the first ones on the day the premium starts */
@@ -117,7 +117,7 @@ export const isPremiumForever = (until: number | null | undefined) => !!until &&
 /** promo codes for Премиум: letters, digits and dashes */
 export const PROMO_CODE_MAX = 32;
 
-/** Казино (ТимбаГрам Премиум): bets in ТК */
+/** Казино (TimbaGram Premium): bets in ТК */
 export const CASINO_MIN_BET = 1;
 export const CASINO_MAX_BET = 10_000;
 /** slot symbols from the most common to the rarest */
@@ -197,7 +197,7 @@ export const CONTACT_PHONES_MAX = 5;
 export const MAX_STICKER_PACKS = 10;
 export const MAX_STICKERS_PER_PACK = 120;
 export const STICKER_PACK_TITLE_MAX = 64;
-/** built-in ТимбаГрам smileys: the client draws them, messages store "tg:<key>" */
+/** built-in TimbaGram smileys: the client draws them, messages store "tg:<key>" */
 export const BUILTIN_STICKER_PREFIX = 'tg:';
 export const BUILTIN_STICKERS: readonly { key: string; emoji: string }[] = [
   { key: 'hi', emoji: '👋' },

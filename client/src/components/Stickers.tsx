@@ -265,7 +265,7 @@ function editPack(id: number) {
   openSidebar('stickerPack');
 }
 
-// ---------- Настройки → Стикеры ----------
+// ---------- Профиль → Стикеры ----------
 
 function PackRow({ pack, onClick }: { pack: StickerPackDTO; onClick: () => void }) {
   return (

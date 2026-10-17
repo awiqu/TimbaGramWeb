@@ -21,7 +21,7 @@ interface Settings {
   donateUrl: string;
   /** "Оплатить" in the top-up dialog opens this page; empty = pay by the phone number */
   topupUrl: string;
-  /** "Оплатить" on the ТимбаГрам Премиум screen opens this page; empty = pay by the phone number */
+  /** "Оплатить" on the TimbaGram Premium screen opens this page; empty = pay by the phone number */
   premiumUrl: string;
   /** ₽ a month */
   premiumPrice: number;

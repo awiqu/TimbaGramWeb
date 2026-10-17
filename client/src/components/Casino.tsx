@@ -12,7 +12,7 @@ const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23
 const color = (n: number) => (n === 0 ? 'green' : ROULETTE_RED.includes(n) ? 'red' : 'black');
 const CHIPS = [1, 5, 10, 50, 100, 500];
 
-/** Settings → Казино: slots and the roulette on ТимбаКоины, for ТимбаГрам Премиум. */
+/** Settings → Казино: slots and the roulette on ТимбаКоины, for TimbaGram Premium. */
 export function CasinoHome() {
   const premium = useIsPremium();
   const balance = useStore((s) => s.bank?.balance);

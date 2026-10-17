@@ -346,7 +346,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     listBannedDevices().map((r) => ({ id: r.device_id, reason: r.reason, bannedAt: r.banned_at, userId: r.user_id, username: r.username })),
   );
 
-  /** ТимбаГрам Премиум: give, extend, make it endless, set or cut its end, or take it away. */
+  /** TimbaGram Premium: give, extend, make it endless, set or cut its end, or take it away. */
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/premium', async (req) => {
     const u = requireUser(req.params.id);
     const { action, days, until: at, notify } = parse(adminPremiumSchema, req.body);

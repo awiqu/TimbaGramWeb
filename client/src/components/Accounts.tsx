@@ -10,7 +10,7 @@ import { Avatar, ContextMenu, type MenuItem } from './ui';
 
 const badge = (n: number) => (n > 99 ? '99+' : String(n));
 
-/** Unread messages of the accounts that are not open: they count on the "Настройки" tab, as in Telegram. */
+/** Unread messages of the accounts that are not open: they count on the "Профиль" tab, as in Telegram. */
 export const useOtherAccountsUnread = () =>
   useStore((s) => s.accounts.reduce((sum, a) => sum + (a.current ? 0 : a.unread), 0));
 
@@ -42,7 +42,7 @@ export function AccountsGroup() {
   );
 }
 
-/** Long press on the "Настройки" tab: the quick account switcher. */
+/** Long press on the "Профиль" tab: the quick account switcher. */
 export function AccountsMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const accounts = useStore((s) => s.accounts);
   useEffect(() => void loadAccounts(), []);

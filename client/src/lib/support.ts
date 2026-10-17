@@ -15,7 +15,7 @@ interface SupportState {
   /** the admin panel */
   adminTickets: TicketDTO[] | null;
   adminOpen: TicketDetailDTO | null;
-  /** new answers in the user's own tickets (badge on "Настройки" and "Поддержка") */
+  /** new answers in the user's own tickets (badge on "Профиль" and "Поддержка") */
   unread: number;
   /** the admin: tickets and top-ups waiting for them */
   adminBadge: number;

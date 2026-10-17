@@ -1,49 +1,45 @@
 import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR, PREMIUM_WEEKLY_BONUS, isPremiumForever } from '@timba/shared';
 import { CloudUpload, Coins, CreditCard, Gamepad2, Gift, Smile, Sparkles, Ticket } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { refreshMe, setBankBalance, toast, toastError, ui, useIsPremium, useStore } from '../store';
 import { t } from '../strings';
 
-/**
- * The ТимбаГрам Премиум sign: a four-pointed "Тимба-star" with a small spark, in a violet-pink-orange
- * gradient. Next to the names of premium users and, big, on the premium screen.
- */
+/** The four-pointed star of TimbaGram Premium, one flat colour like everything else of the premium screens. */
+const STAR_PATH =
+  'M11 2.2c.35-1 1.65-1 2 0l1.55 4.5a4 4 0 0 0 2.45 2.45l4.5 1.55c1 .35 1 1.65 0 2l-4.5 1.55a4 4 0 0 0-2.45 2.45L13 21.8c-.35 1-1.65 1-2 0l-1.55-4.5A4 4 0 0 0 7 14.85L2.5 13.3c-1-.35-1-1.65 0-2L7 9.75A4 4 0 0 0 9.45 7.3Z';
+export const PREMIUM_COLOR = '#6f5bd6';
+
 export function PremiumStar({ size = 18, className }: { size?: number | string; className?: string }) {
-  const id = useId().replace(/:/g, '');
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id={`pg${id}`} x1="3" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#7b5cff" />
-          <stop offset="0.55" stopColor="#e056fd" />
-          <stop offset="1" stopColor="#ff9a3c" />
-        </linearGradient>
-      </defs>
-      <path
-        fill={`url(#pg${id})`}
-        d="M11 2.2c.35-1 1.65-1 2 0l1.55 4.5a4 4 0 0 0 2.45 2.45l4.5 1.55c1 .35 1 1.65 0 2l-4.5 1.55a4 4 0 0 0-2.45 2.45L13 21.8c-.35 1-1.65 1-2 0l-1.55-4.5A4 4 0 0 0 7 14.85L2.5 13.3c-1-.35-1-1.65 0-2L7 9.75A4 4 0 0 0 9.45 7.3Z"
-      />
-      <circle cx="19.6" cy="4.4" r="1.7" fill={`url(#pg${id})`} />
+      <path fill={PREMIUM_COLOR} d={STAR_PATH} />
     </svg>
   );
 }
 
-/** The badge after a name; nothing for everybody else. */
 /** The badges next to names are a little bigger than the letters they stand by, like in Telegram. */
-const BADGE_SCALE = 1.2;
+const BADGE_SCALE = 1.1;
 const scaled = (size: number | string) => {
   if (typeof size === 'number') return size * BADGE_SCALE;
   const m = /^([\d.]+)(\D*)$/.exec(size);
   return m ? `${+(Number(m[1]) * BADGE_SCALE).toFixed(3)}${m[2]}` : size;
 };
 
+/**
+ * The badge after a name: the same white star on a rounded violet square as the Premium row in the settings,
+ * so it reads as one icon everywhere. Nothing for everybody else.
+ */
 export function PremiumBadge({ user, size = 16 }: { user: { premium?: boolean } | null | undefined; size?: number | string }) {
   if (!user?.premium) return null;
+  const px = scaled(size);
   return (
     <span className="premium-badge" title={t.premium.title}>
-      <PremiumStar size={scaled(size)} />
+      <svg viewBox="0 0 24 24" width={px} height={px} aria-hidden="true">
+        <rect width="24" height="24" rx="7" fill={PREMIUM_COLOR} />
+        <path fill="#fff" d={STAR_PATH} transform="translate(12 12) scale(0.64) translate(-12 -12)" />
+      </svg>
     </span>
   );
 }
@@ -55,7 +51,7 @@ const until = (ts: number) =>
 /** "до 28 октября 2026 г" or "бессрочно" */
 export const premiumUntilText = (ts: number) => (isPremiumForever(ts) ? t.premium.forever : t.common.until(until(ts)));
 
-/** Settings → ТимбаГрам Премиум: the star, what it gives, pay and ask the admin to check. */
+/** Settings → TimbaGram Premium: the star, what it gives, pay and ask the admin to check. */
 export function PremiumScreen() {
   const me = useStore((s) => s.me)!;
   const status = useStore((s) => s.status);

@@ -524,7 +524,7 @@ export function pendingTopups() {
   }));
 }
 
-// ---------- weekly bonus of ТимбаГрам Премиум ----------
+// ---------- weekly bonus of TimbaGram Premium ----------
 
 const DAY = 86400_000;
 const WEEK = 7 * DAY;

@@ -15,7 +15,7 @@ const dayEnd = (v: string) => {
   return new Date(y!, m! - 1, d!, 23, 59, 59).getTime();
 };
 
-/** Admin panel → Премиум: promo codes for ТимбаГрам Премиум on any term or forever. */
+/** Admin panel → Премиум: promo codes for TimbaGram Premium on any term or forever. */
 export default function AdminPremium() {
   const [promos, setPromos] = useState<PremiumPromoDTO[] | null>(null);
   const [code, setCode] = useState('');

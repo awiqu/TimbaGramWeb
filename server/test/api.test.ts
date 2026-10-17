@@ -1319,7 +1319,7 @@ describe('PupsoBank top-ups', () => {
   });
 });
 
-describe('ТимбаГрам Премиум', () => {
+describe('TimbaGram Premium', () => {
   it('is paid like a top-up: the admin confirms a month, the badge shows, balance stays', async () => {
     const r = await login('admin', 'adminpass');
     const admin = await client(String(r.headers['set-cookie']).split(';')[0]!, JSON.parse(r.body).id);
@@ -2663,8 +2663,8 @@ describe('значки, подписи и награды в профиле', () 
     const a = await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: ' Скам ', color: '#E5383B' });
     expect(a.status).toBe(200);
     expect(a.body.tags).toEqual([{ id: expect.any(Number), text: 'Скам', color: '#e5383b' }]);
-    await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'Создатель ТимбаГрама', color: '#2f9e55' });
-    expect((await o.req('GET', `/api/users/${u.id}`)).body.tags.map((t: { text: string }) => t.text)).toEqual(['Скам', 'Создатель ТимбаГрама']);
+    await admin.req('POST', `/api/admin/users/${u.id}/tags`, { text: 'Создатель TimbaGram', color: '#2f9e55' });
+    expect((await o.req('GET', `/api/users/${u.id}`)).body.tags.map((t: { text: string }) => t.text)).toEqual(['Скам', 'Создатель TimbaGram']);
     expect((await u.req('GET', '/api/auth/me')).body.tags).toHaveLength(2);
     expect((await admin.req('GET', `/api/admin/users/${u.id}`)).body.tags).toHaveLength(2);
 

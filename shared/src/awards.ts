@@ -22,7 +22,7 @@ export interface AwardDegree {
 
 /** От лучшей степени к простой: AWARD_DEGREES[0] — 1-я степень */
 export const AWARD_DEGREES: readonly AwardDegree[] = [
-  { degree: 1, name: 'Легенда ТимбаГрама', colors: ['#fff1a8', '#f0a000'], ribbon: ['#7b5cff', '#e056fd'], glyph: 'crown' },
+  { degree: 1, name: 'Легенда TimbaGram', colors: ['#fff1a8', '#f0a000'], ribbon: ['#7b5cff', '#e056fd'], glyph: 'crown' },
   { degree: 2, name: 'Золотая звезда', colors: ['#ffe27a', '#d99100'], ribbon: ['#ff6b6b', '#c0262d'], glyph: 'star' },
   { degree: 3, name: 'Платиновый орден', colors: ['#f4f9ff', '#8fa8c8'], ribbon: ['#4a7fb5', '#2c4f7c'], glyph: 'gem' },
   { degree: 4, name: 'Серебряный щит', colors: ['#f6f6f9', '#9a9ea8'], ribbon: ['#6b7280', '#3f4551'], glyph: 'shield' },
@@ -41,7 +41,7 @@ export const AWARD_CAPTION_MAX = 120;
 /** how many awards one profile can hold */
 export const AWARDS_MAX = 30;
 
-/** Подписи под ником в профиле («Скам» красным, «Создатель ТимбаГрама» зелёным) */
+/** Подписи под ником в профиле («Скам» красным, «Создатель TimbaGram» зелёным) */
 export const TAG_TEXT_MAX = 40;
 export const TAGS_MAX = 5;
 export const TAG_COLOR_RE = /^#[0-9a-fA-F]{6}$/;

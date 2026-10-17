@@ -1,11 +1,12 @@
 import type { ChatDTO, FolderDTO, FolderFilters } from '@timba/shared';
 import { MAX_FOLDERS } from '@timba/shared';
-import { ChevronDown, ChevronUp, Folder, MoreVertical, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Folder, MoreVertical, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { del, post, put } from '../lib/api';
 import { emptyFilters, inFolder, sortChats } from '../lib/folders';
 import { setFolders, toastError, useStore } from '../store';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Modal, Toggle } from './ui';
+import { DragGrip, Sortable } from './Sortable';
 import { t } from '../strings';
 import { ChatTitle } from './UserName';
 
@@ -45,22 +46,18 @@ export function FoldersSettings() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const suggested = TEMPLATES.filter((tpl) => !folders.some((f) => f.title === tpl.title));
 
-  async function move(i: number, d: number) {
-    const ids = folders.map((f) => f.id);
-    const j = i + d;
-    if (j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+  /** the folders are carried by their grip: the new order goes to the server once, on the drop */
+  async function reorder(ids: number[]) {
     try {
       setFolders(await put<FolderDTO[]>('/api/folders/order', { ids }));
     } catch (e) {
       toastError(e);
+      throw e;
     }
   }
 
-  const rowMenu = (f: FolderDTO, i: number): MenuItem[] => [
+  const rowMenu = (f: FolderDTO): MenuItem[] => [
     { label: t.folders.edit, icon: <Pencil size={18} />, onClick: () => setEdit(f) },
-    ...(i > 0 ? [{ label: t.folders.up, icon: <ChevronUp size={18} />, onClick: () => void move(i, -1) }] : []),
-    ...(i < folders.length - 1 ? [{ label: t.folders.down, icon: <ChevronDown size={18} />, onClick: () => void move(i, 1) }] : []),
     { label: t.common.delete, icon: <Trash2 size={18} />, danger: true, onClick: () => setRemove(f) },
   ];
 
@@ -79,25 +76,34 @@ export function FoldersSettings() {
         {folders.length > 0 && (
           <div className="folders-list">
             <div className="soft-caption">{t.folders.mine}</div>
-            {folders.map((f, i) => (
-              <div key={f.id} className="folder-row">
-                <Folder size={22} />
-                <div className="folder-row-body">
-                  <div>{f.title}</div>
-                  <small className="muted-text">{describe(f)}</small>
-                </div>
-                <button
-                  className="icon-btn"
-                  aria-label={t.folders.edit}
-                  onClick={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setMenu({ x: r.right - 230, y: r.bottom + 4, items: rowMenu(f, i) });
-                  }}
-                >
-                  <MoreVertical size={20} />
-                </button>
-              </div>
-            ))}
+            <div className="soft-hint">{t.folders.dragHint}</div>
+            <Sortable
+              ids={folders.map((f) => f.id)}
+              onReorder={reorder}
+              render={(id, { handle, dragging }) => {
+                const f = folders.find((x) => x.id === id)!;
+                return (
+                  <div className={`folder-row${dragging ? ' lifted' : ''}`}>
+                    <Folder size={22} />
+                    <div className="folder-row-body">
+                      <div>{f.title}</div>
+                      <small className="muted-text">{describe(f)}</small>
+                    </div>
+                    <button
+                      className="icon-btn"
+                      aria-label={t.folders.edit}
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        setMenu({ x: r.right - 230, y: r.bottom + 4, items: rowMenu(f) });
+                      }}
+                    >
+                      <MoreVertical size={20} />
+                    </button>
+                    <DragGrip handle={handle} />
+                  </div>
+                );
+              }}
+            />
           </div>
         )}
       </div>

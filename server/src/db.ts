@@ -449,12 +449,12 @@ const migrations: string[] = [
   );
   CREATE INDEX idx_call_log_user ON call_log(user_id, started_at);
   `,
-  // v15: ТимбаГрам Премиум, paid like a top-up and checked by the admin
+  // v15: TimbaGram Premium, paid like a top-up and checked by the admin
   `
   ALTER TABLE users ADD COLUMN premium_until INTEGER;
   ALTER TABLE bank_topups ADD COLUMN kind TEXT NOT NULL DEFAULT 'coins';
   `,
-  // v16: promo codes for ТимбаГрам Премиум (days NULL = forever)
+  // v16: promo codes for TimbaGram Premium (days NULL = forever)
   `
   CREATE TABLE premium_promos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -12,7 +12,7 @@ import type { BotRow } from './store.js';
 import { type InvoiceRow, cancelInvoice } from './wallet.js';
 
 /**
- * @PremiumBot: sells ТимбаГрам Премиум for ТК, 1 day, 7 days or 30 days. It does nothing else: no refunds,
+ * @PremiumBot: sells TimbaGram Premium for ТК, 1 day, 7 days or 30 days. It does nothing else: no refunds,
  * no settings. A tariff button makes an invoice; when it is paid the Премиум is added in the same transaction
  * (see `grantPremium`) and the bot says thanks.
  */

@@ -8,7 +8,7 @@ import { type UserRow, getUserRow, isPremium, userDTO } from './serialize.js';
 import { getSettings } from './settings.js';
 
 /**
- * ТимбаГрам Премиум: users.premium_until is the moment it ends. A month is bought like a top-up
+ * TimbaGram Premium: users.premium_until is the moment it ends. A month is bought like a top-up
  * (the user pays by the admin's link and asks for a check) or given by the admin.
  */
 

@@ -85,7 +85,7 @@ export default async function bankRoutes(app: FastifyInstance) {
     return { id: topup.id };
   });
 
-  /** ТимбаГрам Премиум: "Проверить оплату" sends the admin the same check as a top-up. */
+  /** TimbaGram Premium: "Проверить оплату" sends the admin the same check as a top-up. */
   app.post('/api/premium/check', { preHandler: requireAuth }, async (req) => {
     rateLimit(`premium:${req.auth.user.id}`, 10, 60 * 60_000);
     const u = req.auth.user;
@@ -95,7 +95,7 @@ export default async function bankRoutes(app: FastifyInstance) {
     return { id: topup.id };
   });
 
-  /** ТимбаГрам Премиум by a promo code from the admin. */
+  /** TimbaGram Premium by a promo code from the admin. */
   app.post('/api/premium/redeem', { preHandler: requireAuth }, async (req) => {
     rateLimit(`promo:${req.auth.user.id}`, 10, 10 * 60_000);
     const premiumUntil = redeemPromo(req.auth.user.id, parse(redeemPromoSchema, req.body).code);
@@ -106,7 +106,7 @@ export default async function bankRoutes(app: FastifyInstance) {
   /** The weekly bonus of Премиум, taken by a button. */
   app.post('/api/premium/bonus', { preHandler: requireAuth }, async (req) => claimPremiumBonus(req.auth.user));
 
-  // ---------- Казино (ТимбаГрам Премиум) ----------
+  // ---------- Казино (TimbaGram Premium) ----------
   app.post('/api/casino/slots', { preHandler: requireAuth }, async (req) => {
     rateLimit(`casino:${req.auth.user.id}`, 120, 60_000);
     return spinSlots(req.auth.user, parse(casinoSlotsSchema, req.body).amount);

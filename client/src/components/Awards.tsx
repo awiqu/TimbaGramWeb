@@ -167,7 +167,7 @@ export function TagChip({ tag, onRemove }: { tag: Pick<UserTagDTO, 'text' | 'col
   );
 }
 
-/** The captions right under the name in a profile («Скам» in red, «Создатель ТимбаГрама» in green…). */
+/** The captions right under the name in a profile («Скам» in red, «Создатель TimbaGram» in green…). */
 export function ProfileTags({ tags, align = 'center' }: { tags: UserTagDTO[] | undefined; align?: 'center' | 'start' }) {
   if (!tags?.length) return null;
   return (

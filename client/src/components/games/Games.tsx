@@ -45,7 +45,7 @@ const GAMES: { id: string; icon: string; color: string; C: ComponentType }[] = [
 
 const RATED = GAMES.filter((g) => scoreGame(g.id));
 
-/** Profile → Игры: the list of mini-games; they are part of ТимбаГрам Премиум. */
+/** Profile → Игры: the list of mini-games; they are part of TimbaGram Premium. */
 export function GamesHome() {
   const premium = useIsPremium();
   const [open, setOpen] = useState<string | null>(null);

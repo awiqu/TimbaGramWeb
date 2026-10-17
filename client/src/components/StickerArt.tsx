@@ -1,7 +1,7 @@
 import { type ReactNode, useId } from 'react';
 
 /**
- * The built-in ТимбаГрам sticker pack: Тимбик, the blue speech bubble from the logo, with 24 moods.
+ * The built-in TimbaGram sticker pack: Тимбик, the blue speech bubble from the logo, with 24 moods.
  * Drawn right here as SVG, so the pack costs no downloads and stays sharp at any size.
  * The keys match BUILTIN_STICKERS in shared/src/constants.ts.
  */

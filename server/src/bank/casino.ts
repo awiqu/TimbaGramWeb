@@ -7,7 +7,7 @@ import { txt } from '../strings.js';
 import { playRound } from './bank.js';
 
 /**
- * Казино ТимбаГрам Премиум: the server decides every spin and moves the coins in one step.
+ * Казино TimbaGram Premium: the server decides every spin and moves the coins in one step.
  * Slots return about 90% of the bets in the long run (checked by a test), the roulette is European (one zero).
  */
 

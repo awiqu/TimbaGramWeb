@@ -139,7 +139,7 @@ export default defineConfig({
       code: '404',
     },
     footer: {
-      message: 'Новости — в канале @tg_news, вопросы — Настройки → Поддержка.',
+      message: 'Новости — в канале @tg_news, вопросы — Профиль → Поддержка.',
       copyright: 'TimbaGram · timgram.ru',
     },
   },
