@@ -94,7 +94,35 @@ export function PvpHome() {
       {outgoing.length > 0 && <Section title={t.pvp.outgoing} items={outgoing} me={me} />}
       {done.length > 0 && <Section title={t.pvp.history} items={done} me={me} />}
       {!loaded && <Spinner />}
-      {loaded && !list.length && <p className="muted-text pvp-empty">{t.pvp.empty}</p>}
+      {loaded && !list.length && <p className="muted-text pvp-empty">{premium ? t.pvp.empty : t.pvp.emptyInvited}</p>}
+    </div>
+  );
+}
+
+/**
+ * The games screen of a player without Премиум: no list of games and no new invites, only the matches a Премиум player
+ * has called them to (to answer, to go on with, to see the result): the invite is accepted and played as usual.
+ */
+export function PvpInvited() {
+  const me = useStore((s) => s.me?.id ?? 0);
+  const matches = usePvp((s) => s.matches);
+  useEffect(() => {
+    loadPvp().catch(() => {});
+  }, []);
+
+  const list = Object.values(matches).sort((a, b) => b.updatedAt - a.updatedAt);
+  const incoming = list.filter((m) => m.status === 'pending' && m.opponent.id === me);
+  const active = list.filter((m) => m.status === 'active');
+  const outgoing = list.filter((m) => m.status === 'pending' && m.creator.id === me);
+  const done = list.filter(isOver).slice(0, 20);
+
+  return (
+    <div className="pvp">
+      <p className="muted-text pvp-invited-hint">{t.pvp.premiumToInviteText}</p>
+      {incoming.length > 0 && <Section title={t.pvp.incoming} items={incoming} me={me} />}
+      {active.length > 0 && <Section title={t.pvp.active} items={active} me={me} />}
+      {outgoing.length > 0 && <Section title={t.pvp.outgoing} items={outgoing} me={me} />}
+      {done.length > 0 && <Section title={t.pvp.history} items={done} me={me} />}
     </div>
   );
 }

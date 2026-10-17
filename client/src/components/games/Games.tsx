@@ -3,7 +3,7 @@ import { type ComponentType, Suspense, lazy, useEffect, useState } from 'react';
 import { ui, useIsPremium } from '../../store';
 import { t } from '../../strings';
 import { PremiumStar } from '../Premium';
-import { PvpBanner } from '../Pvp';
+import { PvpBanner, PvpInvited } from '../Pvp';
 import { Modal, Spinner } from '../ui';
 import { Flappy, Game2048, Snake } from './Arcade';
 import { Connect4, Fifteen, Memory, Minesweeper, TicTacToe } from './Board';
@@ -56,7 +56,8 @@ export function GamesHome() {
     void syncGames().finally(() => setSynced(true));
   }, []);
   const game = GAMES.find((g) => g.id === open);
-  // without Премиум the list of games is not shown at all: only the way to get it
+  // without Премиум the list of games is not shown at all: only the way to get it, and the multiplayer games a
+  // Премиум player has invited this one to (they can be played without it)
   if (!premium) {
     return (
       <div className="form-pad games-home">
@@ -68,6 +69,7 @@ export function GamesHome() {
           </span>
           <span className="btn small prem-pay-btn">{t.premium.getPremium}</span>
         </button>
+        <PvpInvited />
       </div>
     );
   }

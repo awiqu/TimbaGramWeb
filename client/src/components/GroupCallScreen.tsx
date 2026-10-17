@@ -19,7 +19,7 @@ import {
 } from '../lib/groupCall';
 import { toast, toastError, useStore } from '../store';
 import { t } from '../strings';
-import { CallControls, Timer, attach } from './CallScreen';
+import { CallControls, Timer, attach, useBarsToggle } from './CallScreen';
 import { Avatar, Modal, Spinner } from './ui';
 import { UserName } from './UserName';
 
@@ -49,8 +49,11 @@ function Tile({ peer, sinkId }: { peer: GroupPeer; sinkId: string }) {
 export default function GroupCallScreen() {
   const c = useGroupCall();
   const me = useStore((s) => s.me);
-  if (c.status === 'idle' || !me) return null;
   const peers = Object.values(c.peers);
+  const selfVideo = (c.camOn || c.screenOn) && !!c.local?.getVideoTracks().length;
+  // with video on, a tap anywhere hides the header and the buttons (the tiles take their room), another tap brings them back
+  const { hidden, onClick } = useBarsToggle(c.status === 'active' && !c.minimized && (selfVideo || peers.some((p) => p.cam && !!p.stream?.getVideoTracks().length)));
+  if (c.status === 'idle' || !me) return null;
 
   if (c.minimized) {
     return (
@@ -63,20 +66,23 @@ export default function GroupCallScreen() {
     );
   }
 
-  const selfVideo = (c.camOn || c.screenOn) && !!c.local?.getVideoTracks().length;
   return (
-    <div className="call-screen gcall-screen">
-      <div className="gcall-head">
-        <button className="icon-btn" onClick={() => setGroupCallMinimized(true)} aria-label={t.gcall.minimize} title={t.gcall.minimize}>
-          <Minimize2 size={20} />
-        </button>
-        <div className="gcall-head-text">
-          <b>{c.title || t.gcall.title}</b>
-          <small>
-            {c.status === 'joining' || !c.startedAt ? t.call.connecting : <Timer since={c.startedAt} />} · {t.gcall.participants(peers.length + 1)}
-          </small>
+    <div className={`call-screen gcall-screen${hidden ? ' bars-hidden' : ''}`} onClick={onClick}>
+      <div className="bar-fold">
+        <div className="bar-fold-in">
+          <div className="gcall-head">
+            <button className="icon-btn" onClick={() => setGroupCallMinimized(true)} aria-label={t.gcall.minimize} title={t.gcall.minimize}>
+              <Minimize2 size={20} />
+            </button>
+            <div className="gcall-head-text">
+              <b>{c.title || t.gcall.title}</b>
+              <small>
+                {c.status === 'joining' || !c.startedAt ? t.call.connecting : <Timer since={c.startedAt} />} · {t.gcall.participants(peers.length + 1)}
+              </small>
+            </div>
+            <span className="icon-btn" />
+          </div>
         </div>
-        <span className="icon-btn" />
       </div>
 
       <div className={`gcall-grid n${Math.min(peers.length + 1, 9)}`}>
@@ -96,21 +102,25 @@ export default function GroupCallScreen() {
         ))}
       </div>
 
-      <div className="call-buttons">
-        <CallControls
-          micOn={c.micOn}
-          camOn={c.camOn}
-          screenOn={c.screenOn}
-          canFlip={c.canFlip}
-          outputs={c.outputs}
-          sinkId={c.sinkId}
-          onMic={toggleGroupMic}
-          onCam={() => void toggleGroupCamera()}
-          onFlip={() => void flipGroupCamera()}
-          onScreen={() => void toggleGroupScreen()}
-          onOutput={switchGroupOutput}
-          onEnd={leaveGroupCall}
-        />
+      <div className="bar-fold">
+        <div className="bar-fold-in">
+          <div className="call-buttons">
+            <CallControls
+              micOn={c.micOn}
+              camOn={c.camOn}
+              screenOn={c.screenOn}
+              canFlip={c.canFlip}
+              outputs={c.outputs}
+              sinkId={c.sinkId}
+              onMic={toggleGroupMic}
+              onCam={() => void toggleGroupCamera()}
+              onFlip={() => void flipGroupCamera()}
+              onScreen={() => void toggleGroupScreen()}
+              onOutput={switchGroupOutput}
+              onEnd={leaveGroupCall}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

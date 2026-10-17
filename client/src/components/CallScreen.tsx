@@ -38,12 +38,31 @@ export function Timer({ since }: { since: number }) {
   return <>{`${h ? `${h}:` : ''}${mm}:${String(s % 60).padStart(2, '0')}`}</>;
 }
 
+/**
+ * A tap anywhere on a call with video hides the header and the buttons, the next tap brings them back, so the picture
+ * has the whole screen. The buttons, the small window of the own camera (it is carried, not tapped) and the other
+ * controls keep their own taps. A call without a picture to look at, and a ringing one (Accept, Decline), always show everything.
+ */
+export function useBarsToggle(canHide: boolean) {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    if (!canHide) setShown(true);
+  }, [canHide]);
+  const onClick = (e: React.MouseEvent) => {
+    if (!canHide || (e.target as HTMLElement).closest('button, a, input, .call-btn-wrap, .call-local')) return;
+    setShown((v) => !v);
+  };
+  return { hidden: canHide && !shown, onClick };
+}
+
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 
 /** how far the small window keeps from the edges of the screen while it is carried, px */
 const EDGE = 8;
 /** how far ahead a flick is looked at when the window is let go: it lands in the corner it was thrown towards */
 const FLICK_MS = 160;
+/** the glide into a corner, and the slide of the bottom corners when the buttons hide or come back */
+const GLIDE = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.25s cubic-bezier(0.22, 1, 0.36, 1)';
 
 interface Carry {
   /** where the finger touched */
@@ -86,7 +105,7 @@ function LocalPreview({ stream, mirror }: { stream: MediaStream; mirror: boolean
     const end = node.getBoundingClientRect();
     node.style.transform = `translate3d(${start.left - end.left}px, ${start.top - end.top}px, 0)`;
     void node.offsetWidth;
-    node.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+    node.style.transition = GLIDE;
     node.style.transform = '';
   }, [corner]);
 
@@ -158,7 +177,7 @@ function LocalPreview({ stream, mirror }: { stream: MediaStream; mirror: boolean
     const next: Corner = `${cy < midY ? 't' : 'b'}${cx < s.left + s.width / 2 ? 'l' : 'r'}`;
     if (next === corner) {
       // the same corner: glide back
-      node.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+      node.style.transition = GLIDE;
       node.style.transform = '';
     } else {
       from.current = r;
@@ -186,14 +205,21 @@ export default function CallScreen() {
   const screen = useRef<HTMLDivElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
   const active = c.status !== 'idle' && !!c.peer;
+  const showRemote = c.status === 'active' && c.peerCamOn && !!c.remote?.getVideoTracks().length;
+  const videoOn = c.camOn || c.screenOn;
+  // the other person's picture fills the screen: then the header and the buttons can go (without it the header is the avatar)
+  const { hidden, onClick } = useBarsToggle(c.status === 'active' && showRemote);
 
-  // the corners of the own camera stay above the buttons, which wrap into two rows on a narrow phone
+  // the corners of the own camera stay above the buttons, which wrap into two rows on a narrow phone;
+  // with the buttons hidden the bottom corners are at the edge of the screen
   useLayoutEffect(() => {
     const s = screen.current;
     const b = buttons.current;
     if (!s || !b) return;
     const measure = () => {
-      const reserved = s.getBoundingClientRect().bottom - b.getBoundingClientRect().top + 12;
+      const reserved = hidden
+        ? parseFloat(getComputedStyle(s).paddingBottom) - 16
+        : s.getBoundingClientRect().bottom - b.getBoundingClientRect().top + 12;
       s.style.setProperty('--call-bottom', `${Math.max(0, Math.round(reserved))}px`);
     };
     measure();
@@ -201,12 +227,10 @@ export default function CallScreen() {
     ro.observe(b);
     ro.observe(s);
     return () => ro.disconnect();
-  }, [active, c.status, c.outputs.length, c.camOn, c.canFlip]);
+  }, [active, c.status, c.outputs.length, c.camOn, c.canFlip, hidden]);
 
   if (c.status === 'idle' || !c.peer) return null;
   const name = fullName(c.peer);
-  const showRemote = c.status === 'active' && c.peerCamOn && !!c.remote?.getVideoTracks().length;
-  const videoOn = c.camOn || c.screenOn;
   const status =
     c.status === 'incoming'
       ? c.video
@@ -219,7 +243,7 @@ export default function CallScreen() {
           : null;
 
   return (
-    <div ref={screen} className={`call-screen${showRemote ? ' has-video' : ''}`}>
+    <div ref={screen} className={`call-screen${showRemote ? ' has-video' : ''}${hidden ? ' bars-hidden' : ''}`} onClick={onClick}>
       {/* sound always plays through its own element; the video element stays muted */}
       <audio ref={attach(c.remote, c.sinkId)} autoPlay />
       <video ref={attach(c.remote)} className={`call-remote${c.peerScreenOn ? ' screen' : ''}`} autoPlay playsInline muted hidden={!showRemote} />

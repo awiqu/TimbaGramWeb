@@ -4975,6 +4975,58 @@ a.info-row:hover,
 .call-screen.has-video {
   background: #000;
 }
+/* a tap anywhere hides and shows the bars: quick taps must not select text */
+.call-screen {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* the header and the buttons of a one-to-one call fade away (the picture is behind them, nothing moves); `visibility`
+   switches after the fade when they hide and at once when they come back */
+.call-screen:not(.gcall-screen) .call-top,
+.call-screen:not(.gcall-screen) .call-buttons {
+  transition: opacity 0.25s var(--ease), transform 0.25s var(--ease), visibility 0s linear 0s;
+}
+.call-screen.bars-hidden:not(.gcall-screen) .call-top,
+.call-screen.bars-hidden:not(.gcall-screen) .call-buttons {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s var(--ease), transform 0.25s var(--ease), visibility 0s linear 0.25s;
+}
+.call-screen.bars-hidden:not(.gcall-screen) .call-top {
+  transform: translateY(-14px);
+}
+.call-screen.bars-hidden:not(.gcall-screen) .call-buttons {
+  transform: translateY(18px);
+}
+/* a group call: the header and the buttons fold up, and the tiles take their room */
+.bar-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  width: 100%;
+  transition: grid-template-rows 0.25s var(--ease), opacity 0.2s linear;
+}
+.bar-fold-in {
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+}
+.call-screen.bars-hidden .bar-fold {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.call-screen.bars-hidden .bar-fold-in {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-screen .call-top,
+  .call-screen .call-buttons,
+  .bar-fold {
+    transition-duration: 0.01ms !important;
+  }
+}
 .call-remote {
   position: absolute;
   inset: 0;
@@ -5050,6 +5102,7 @@ a.info-row:hover,
 .call-local.bl,
 .call-local.br {
   bottom: var(--call-bottom, 150px);
+  transition: bottom 0.25s var(--ease);
 }
 .call-local.tl,
 .call-local.bl {
@@ -8153,6 +8206,10 @@ button.contact-row:hover {
   .labels-tools {
     top: -12px;
   }
+  /* the bar sticks to the bottom edge of the scrolling section, under the padding that keeps clear of the home indicator */
+  .labels-bar {
+    bottom: calc(-24px - var(--safe-bottom));
+  }
 }
 
 /* ================= bank and support notifications ================= */
@@ -8266,6 +8323,11 @@ button.contact-row:hover {
 }
 .pvp-empty {
   text-align: center;
+}
+.pvp-invited-hint {
+  margin: 0 4px 4px;
+  font-size: 14px;
+  line-height: 1.35;
 }
 .pvp-list {
   display: flex;
@@ -13594,4 +13656,13 @@ button.sticker-cell:active:not(:disabled) {
   font-size: 13px;
   font-style: normal;
   line-height: 1;
+}
+
+/* the violet "get Премиум" button: the plain `.btn` fill of the soft layer must not turn it grey under its white text */
+.btn.prem-pay-btn {
+  background: #6f5bd6;
+  color: #fff !important;
+}
+.btn.prem-pay-btn:hover:not(:disabled) {
+  background: #6350c8;
 }

@@ -256,7 +256,6 @@ const sections = (): Section[] => [
     icon: <Type size={18} />,
     color: '#a2845e',
     items: [{ label: t.admin.labelsSearch }, { label: t.admin.labelsResetAll }],
-    flush: true,
   },
 ];
 
