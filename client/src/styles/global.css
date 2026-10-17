@@ -5019,10 +5019,16 @@ a.info-row:hover,
   border-radius: 14px;
   overflow: hidden;
   background: #222;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
   touch-action: none;
   cursor: grab;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  /* its own layer: moving the window never repaints the picture of the other person behind it */
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 .call-local.dragging {
   cursor: grabbing;
@@ -13375,4 +13381,97 @@ button.sticker-cell:active:not(:disabled) {
 }
 .edit-row .drag-grip {
   margin: 0 -4px 0 0;
+}
+
+/* ================= «Импорт контактов»: the instruction with the phone's screens ================= */
+.import-guide-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+.import-guide-btn {
+  gap: 6px;
+  color: var(--accent);
+  background: var(--fill);
+}
+.guide {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.guide-intro,
+.guide-other {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.guide-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.guide-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.guide-step-head p {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.guide-step-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+/* a screenshot of the phone with the buttons ringed in red */
+.guide-shot {
+  position: relative;
+  width: min(100%, 300px);
+  margin: 0 auto;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--border);
+}
+.guide-shot.flat {
+  width: min(100%, 380px);
+}
+.guide-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.guide-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid #ff453a;
+  border-radius: 12px;
+  pointer-events: none;
+}
+.guide-ring b {
+  position: absolute;
+  top: -11px;
+  left: -11px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ff453a;
+  color: #fff;
+  font-size: 13px;
+  font-style: normal;
+  line-height: 1;
 }

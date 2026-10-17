@@ -1,5 +1,5 @@
 import type { ImportContactsResult, SearchResult, UserDTO } from '@timba/shared';
-import { BookUser, Check, Search, Send, UserPlus, X } from 'lucide-react';
+import { BookUser, Check, FileUp, Search, Send, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { get } from '../lib/api';
 import { addContact, canPickContacts, importPhones, inviteFriends, pickPhoneBook } from '../lib/contacts';
@@ -7,6 +7,7 @@ import { fullName } from '../lib/format';
 import { toast, toastError, useStore } from '../store';
 import { t } from '../strings';
 import { Avatar, Modal, Spinner } from './ui';
+import { ImportGuideModal } from './ImportGuide';
 import { UserName } from './UserName';
 
 /**
@@ -19,6 +20,8 @@ export function AddContactModal({ have, initialQuery = '', onClose }: { have: Se
   const [added, setAdded] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportContactsResult | null>(null);
+  // the instruction for taking the contacts out of an iPhone into a file, and choosing that file
+  const [guide, setGuide] = useState(false);
   const pickable = canPickContacts();
   const meId = useStore((s) => s.me?.id);
 
@@ -182,7 +185,21 @@ export function AddContactModal({ have, initialQuery = '', onClose }: { have: Se
             </button>
           </div>
           {pickable && <div className="list-hint tight">{t.contacts.importPrivacy}</div>}
+          <div className="import-guide-row">
+            <button className="btn small import-guide-btn" onClick={() => setGuide(true)}>
+              <FileUp size={15} /> {t.contacts.importGuideButton}
+            </button>
+          </div>
         </>
+      )}
+      {guide && (
+        <ImportGuideModal
+          onClose={() => setGuide(false)}
+          onPeople={(people) => {
+            setGuide(false);
+            void send(people);
+          }}
+        />
       )}
     </Modal>
   );

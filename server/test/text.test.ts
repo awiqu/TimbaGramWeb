@@ -98,3 +98,40 @@ describe('quiet hours', () => {
     expect(timeToMinutes('abc')).toBeNull();
   });
 });
+
+describe('vCard import', () => {
+  it('takes the numbers of every card and nothing else, in any spelling', async () => {
+    const { parseVcard } = await import('@timba/shared');
+    const file = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'N:Иванов;Пётр;;;',
+      'FN:Пётр Иванов',
+      'TEL;type=CELL;type=VOICE;type=pref:+7 921 123-45-67',
+      'item1.TEL;type=pref:8 (911) 765-43-21',
+      'EMAIL:petr@example.com',
+      'TEL;TYPE=WORK:+7 921 123-45-67',
+      'END:VCARD',
+      'BEGIN:VCARD',
+      'VERSION:4.0',
+      'FN:Без номера',
+      'EMAIL:nobody@example.com',
+      'END:VCARD',
+      'BEGIN:VCARD',
+      'FN:Длинная строка',
+      'TEL;TYPE=CELL:tel:+7931',
+      ' 5550011',
+      'END:VCARD',
+      'BEGIN:VCARD',
+      'TEL:12',
+      'END:VCARD',
+    ].join('\r\n');
+    expect(parseVcard(file)).toEqual([['+7 921 123-45-67', '8 (911) 765-43-21'], ['+79315550011']]);
+    // rubbish and an empty file give nothing
+    expect(parseVcard('')).toEqual([]);
+    expect(parseVcard('TEL:+79211234567')).toEqual([]);
+    // no more than a person can have on the server
+    const many = `BEGIN:VCARD\n${Array.from({ length: 9 }, (_, i) => `TEL:+7900000000${i}`).join('\n')}\nEND:VCARD`;
+    expect(parseVcard(many)[0]).toHaveLength(5);
+  });
+});

@@ -40,15 +40,38 @@ export function Timer({ since }: { since: number }) {
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 
+/** how far the small window keeps from the edges of the screen while it is carried, px */
+const EDGE = 8;
+/** how far ahead a flick is looked at when the window is let go: it lands in the corner it was thrown towards */
+const FLICK_MS = 160;
+
+interface Carry {
+  /** where the finger touched */
+  x: number;
+  y: number;
+  /** how far the window has been carried (kept inside the screen) */
+  dx: number;
+  dy: number;
+  /** the room it has to move in */
+  min: { dx: number; dy: number };
+  max: { dx: number; dy: number };
+  /** the last moves, for the speed of a flick */
+  samples: { t: number; x: number; y: number }[];
+  raf: number;
+}
+
 /**
- * Own camera in a small window: drag it with a finger (or the mouse) and it snaps to the nearest corner.
- * The bottom corners sit above the buttons however many rows they wrap into (--call-bottom).
+ * Own camera in a small window: carry it with a finger (or the mouse) and it settles in the nearest corner, or in the one
+ * it was thrown towards. The bottom corners sit above the buttons however many rows they wrap into (--call-bottom).
+ *
+ * While it is carried the window only moves by `transform`, once per frame, on its own layer (will-change): no layout,
+ * no React render per move. On release it is put into its new corner and glides there from where it was let go.
  */
 function LocalPreview({ stream, mirror }: { stream: MediaStream; mirror: boolean }) {
   const [corner, setCorner] = useState<Corner>('br');
   const [dragging, setDragging] = useState(false);
   const el = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const carry = useRef<Carry | null>(null);
   // where the window was when let go: it glides from there to the new corner
   const from = useRef<DOMRect | null>(null);
 
@@ -57,48 +80,90 @@ function LocalPreview({ stream, mirror }: { stream: MediaStream; mirror: boolean
     const start = from.current;
     from.current = null;
     if (!node || !start) return;
-    const end = node.getBoundingClientRect();
+    // the new corner is measured without the offset of the carrying, or the glide would start from the wrong place
     node.style.transition = 'none';
-    node.style.transform = `translate(${start.left - end.left}px, ${start.top - end.top}px)`;
+    node.style.transform = '';
+    const end = node.getBoundingClientRect();
+    node.style.transform = `translate3d(${start.left - end.left}px, ${start.top - end.top}px, 0)`;
     void node.offsetWidth;
-    node.style.transition = 'transform 0.2s ease-out';
+    node.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
     node.style.transform = '';
   }, [corner]);
 
+  useEffect(() => () => cancelAnimationFrame(carry.current?.raf ?? 0), []);
+
+  const paint = () => {
+    const c = carry.current;
+    if (!c) return;
+    c.raf = 0;
+    if (el.current) el.current.style.transform = `translate3d(${c.dx}px, ${c.dy}px, 0)`;
+  };
+
   const onDown = (e: React.PointerEvent) => {
+    const node = el.current;
+    const screen = node?.closest<HTMLElement>('.call-screen');
+    if (!node || !screen || carry.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const node = el.current!;
+    // a glide may still be running when the window is taken again: it is taken from where it is now
+    const now = new DOMMatrix(getComputedStyle(node).transform);
     node.style.transition = 'none';
-    drag.current = { x: e.clientX, y: e.clientY, moved: false };
+    node.style.transform = `translate3d(${now.m41}px, ${now.m42}px, 0)`;
+    const r = node.getBoundingClientRect();
+    const s = screen.getBoundingClientRect();
+    carry.current = {
+      x: e.clientX - now.m41,
+      y: e.clientY - now.m42,
+      dx: now.m41,
+      dy: now.m42,
+      // the room is counted from the corner the window belongs to (without the offset it has now)
+      min: { dx: s.left - (r.left - now.m41) + EDGE, dy: s.top - (r.top - now.m42) + EDGE },
+      max: { dx: s.right - (r.right - now.m41) - EDGE, dy: s.bottom - (r.bottom - now.m42) - EDGE },
+      samples: [{ t: performance.now(), x: e.clientX, y: e.clientY }],
+      raf: 0,
+    };
     setDragging(true);
   };
+
   const onMove = (e: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d || !el.current) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
-    el.current.style.transform = `translate(${dx}px, ${dy}px)`;
+    const c = carry.current;
+    if (!c) return;
+    c.dx = Math.min(Math.max(e.clientX - c.x, c.min.dx), c.max.dx);
+    c.dy = Math.min(Math.max(e.clientY - c.y, c.min.dy), c.max.dy);
+    const t = performance.now();
+    c.samples.push({ t, x: e.clientX, y: e.clientY });
+    while (c.samples.length > 2 && t - c.samples[0]!.t > 100) c.samples.shift();
+    if (!c.raf) c.raf = requestAnimationFrame(paint);
   };
+
   const onUp = () => {
     const node = el.current;
     const screen = node?.closest<HTMLElement>('.call-screen');
-    drag.current = null;
+    const c = carry.current;
+    carry.current = null;
     setDragging(false);
-    if (!node || !screen) return;
+    if (!c || !node || !screen) return;
+    cancelAnimationFrame(c.raf);
+    node.style.transform = `translate3d(${c.dx}px, ${c.dy}px, 0)`;
     const r = node.getBoundingClientRect();
     const s = screen.getBoundingClientRect();
+    // the speed of the last moments: a quick flick carries the window on towards a corner
+    const a = c.samples[0]!;
+    const z = c.samples[c.samples.length - 1]!;
+    const dt = Math.max(1, z.t - a.t);
+    const cx = r.left + r.width / 2 + ((z.x - a.x) / dt) * FLICK_MS;
+    const cy = r.top + r.height / 2 + ((z.y - a.y) / dt) * FLICK_MS;
     const reserved = parseFloat(screen.style.getPropertyValue('--call-bottom')) || 0;
     // the free area is above the buttons: its middle decides top or bottom
     const midY = s.top + (s.height - reserved) / 2;
-    const next: Corner = `${r.top + r.height / 2 < midY ? 't' : 'b'}${r.left + r.width / 2 < s.left + s.width / 2 ? 'l' : 'r'}`;
-    from.current = r;
+    const next: Corner = `${cy < midY ? 't' : 'b'}${cx < s.left + s.width / 2 ? 'l' : 'r'}`;
     if (next === corner) {
-      // same corner: glide back
-      node.style.transition = 'transform 0.2s ease-out';
+      // the same corner: glide back
+      node.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
       node.style.transform = '';
-      from.current = null;
-    } else setCorner(next);
+    } else {
+      from.current = r;
+      setCorner(next);
+    }
   };
 
   return (
