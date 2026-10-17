@@ -747,6 +747,12 @@ const migrations: string[] = [
   DROP TRIGGER IF EXISTS messages_fts_au;
   DROP TABLE IF EXISTS messages_fts;
   `,
+  // a ticket the operator has already answered no longer "waits for an operator"
+  `
+  UPDATE support_tickets SET status = 'answered'
+    WHERE status = 'operator'
+      AND (SELECT m.author FROM support_ticket_messages m WHERE m.ticket_id = support_tickets.id AND m.author != 'system' ORDER BY m.id DESC LIMIT 1) = 'operator';
+  `,
 ];
 
 export function initDb(file: string): DB {

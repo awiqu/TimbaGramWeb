@@ -991,8 +991,11 @@ export interface CallLinkDTO {
 }
 
 export type TicketType = 'problem' | 'question' | 'payment' | 'suggestion' | 'complaint' | 'other';
-/** open: support answers; operator: waiting for a person (support stays quiet); closed */
-export type TicketStatus = 'open' | 'operator' | 'closed';
+/**
+ * open: support answers; operator: waiting for a person (support stays quiet); answered: the person has replied and
+ * the ticket waits for the user (support stays quiet; the user writing again puts it back to "operator"); closed
+ */
+export type TicketStatus = 'open' | 'operator' | 'answered' | 'closed';
 
 export interface TicketMessageDTO {
   id: number;

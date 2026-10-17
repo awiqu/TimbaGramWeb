@@ -187,7 +187,9 @@ export function userReply(user: UserRow, id: number, text: string): TicketMessag
     setStatus(r.id, 'open');
     addMessage(r.id, 'system', null, txt.tickets.reopened);
   }
-  if (getTicket(r.id)!.status === 'open' && !getSettings().supportBot) setStatus(r.id, 'operator');
+  // the user writes after the operator's answer, or support is off: a person has to look at it again
+  const current = getTicket(r.id)!.status;
+  if (current === 'answered' || (current === 'open' && !getSettings().supportBot)) setStatus(r.id, 'operator');
   const row = addMessage(r.id, 'user', user.id, text);
   if (getTicket(r.id)!.status === 'open') scheduleAnswer(r.id);
   return messageDTO(row);
@@ -196,6 +198,7 @@ export function userReply(user: UserRow, id: number, text: string): TicketMessag
 export function callOperator(user: UserRow, id: number): TicketDTO {
   const r = own(user, id);
   if (r.status === 'operator') return ticketDTO(r, false);
+  // (an answered ticket goes back to the operator the same way)
   db.prepare("UPDATE support_tickets SET status = 'operator', operator_requested_at = ? WHERE id = ?").run(now(), r.id);
   addMessage(r.id, 'system', null, txt.tickets.operatorCalled);
   // the admin hears about it in the support notifications, with a push
@@ -223,7 +226,7 @@ export function adminTickets(status: 'active' | 'closed' | 'all'): TicketDTO[] {
   const rows = db
     .prepare(
       // tickets waiting for a person first
-      `SELECT * FROM support_tickets ${where} ORDER BY CASE status WHEN 'operator' THEN 0 WHEN 'open' THEN 1 ELSE 2 END, updated_at DESC LIMIT 200`,
+      `SELECT * FROM support_tickets ${where} ORDER BY CASE status WHEN 'operator' THEN 0 WHEN 'open' THEN 1 WHEN 'answered' THEN 2 ELSE 3 END, updated_at DESC LIMIT 200`,
     )
     .all() as TicketRow[];
   return rows.map((r) => ticketDTO(r, true));
@@ -236,11 +239,11 @@ export function adminOpenTicket(id: number): TicketDetailDTO {
   return detail(getTicket(r.id)!, true);
 }
 
-/** The admin answers as an operator; from then on the ticket waits for people, not for support. */
+/** The admin answers as an operator: support stays quiet, and the ticket is "answered" until the user writes again. */
 export function operatorReply(adminUser: UserRow, id: number, text: string): TicketMessageDTO {
   const r = getTicket(id);
   if (!r) throw notFound(txt.tickets.notFound);
-  if (r.status !== 'operator') setStatus(r.id, 'operator');
+  if (r.status !== 'answered') setStatus(r.id, 'answered');
   const row = addMessage(r.id, 'operator', adminUser.id, text);
   db.prepare('UPDATE support_tickets SET admin_unread = 0 WHERE id = ?').run(r.id);
   return messageDTO(row);

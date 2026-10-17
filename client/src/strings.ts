@@ -2067,6 +2067,7 @@ export const t = {
     status: {
       open: 'Открыто',
       operator: 'Ждёт оператора',
+      answered: 'Оператор ответил',
       closed: 'Закрыто',
     },
     describe: 'Описание',

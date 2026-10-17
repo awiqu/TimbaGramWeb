@@ -1866,6 +1866,19 @@ describe('support tickets', () => {
     expect(t.messages.map((m: any) => m.author)).toEqual(['user', 'support', 'user', 'system', 'user', 'operator']);
     expect((await u.req('GET', '/api/support/tickets')).body[0].unread).toBe(0);
 
+    // the operator has answered: the ticket no longer "waits for an operator" (for the user and for the admin)
+    expect((await u.req('GET', '/api/support/tickets')).body[0].status).toBe('answered');
+    const answered = (await admin.req('GET', '/api/admin/support/tickets')).body.tickets.find((x: any) => x.id === created.id);
+    expect(answered.status).toBe('answered');
+    // …until the user writes again: then it waits for the operator once more, and the admin is told
+    await u.req('POST', `/api/support/tickets/${created.id}/messages`, { text: 'Не помогло' });
+    await ticketsIdle();
+    expect((await u.req('GET', `/api/support/tickets/${created.id}`)).body.status).toBe('operator');
+    expect((await admin.req('GET', '/api/admin/support/tickets')).body.tickets.find((x: any) => x.id === created.id).status).toBe('operator');
+    // the operator answers again
+    await admin.req('POST', `/api/admin/support/tickets/${created.id}/messages`, { text: 'Передал разработчикам' });
+    expect((await u.req('GET', `/api/support/tickets/${created.id}`)).body.status).toBe('answered');
+
     expect((await admin.req('POST', `/api/admin/support/tickets/${created.id}/close`)).body.status).toBe('closed');
     // writing into a closed ticket opens it again
     await u.req('POST', `/api/support/tickets/${created.id}/messages`, { text: 'Снова не работает' });

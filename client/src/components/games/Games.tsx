@@ -1,5 +1,4 @@
 import { scoreGame } from '@timba/shared';
-import { Lock } from 'lucide-react';
 import { type ComponentType, Suspense, lazy, useEffect, useState } from 'react';
 import { ui, useIsPremium } from '../../store';
 import { t } from '../../strings';
@@ -57,9 +56,10 @@ export function GamesHome() {
     void syncGames().finally(() => setSynced(true));
   }, []);
   const game = GAMES.find((g) => g.id === open);
-  return (
-    <div className="form-pad games-home">
-      {!premium && (
+  // without Премиум the list of games is not shown at all: only the way to get it
+  if (!premium) {
+    return (
+      <div className="form-pad games-home">
         <button className="games-locked" onClick={() => ui.setSidebar('premium')}>
           <PremiumStar size={40} />
           <span>
@@ -68,7 +68,11 @@ export function GamesHome() {
           </span>
           <span className="btn small prem-pay-btn">{t.premium.getPremium}</span>
         </button>
-      )}
+      </div>
+    );
+  }
+  return (
+    <div className="form-pad games-home">
       <button className="games-rating-btn" onClick={() => setRating(true)}>
         <span>🏆</span>
         {t.games.rating.button}
@@ -78,19 +82,18 @@ export function GamesHome() {
         {GAMES.map((g) => {
           const [name, desc] = t.games.list[g.id]!;
           return (
-            <button key={g.id} className="game-tile" onClick={() => (premium ? setOpen(g.id) : ui.setSidebar('premium'))}>
+            <button key={g.id} className="game-tile" onClick={() => setOpen(g.id)}>
               <span className="game-tile-icon" style={{ background: g.color }}>
                 {g.icon}
               </span>
               <b>{name}</b>
               <small>{desc}</small>
-              {!premium && <Lock size={14} className="game-tile-lock" />}
             </button>
           );
         })}
       </div>
       {rating && <Leaderboard games={RATED} onClose={() => setRating(false)} />}
-      {game && premium && synced && (
+      {game && synced && (
         <Modal title={t.games.list[game.id]![0]} onClose={() => setOpen(null)} className="game-modal">
           <Suspense fallback={<Spinner />}>
             <game.C />
