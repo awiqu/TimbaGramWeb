@@ -2257,6 +2257,59 @@ describe('стикеры', () => {
     expect(after.sticker).toMatchObject({ fileId: f2, packId: null });
   });
 
+  it('serves stickers in small copies with their transparency, and keeps a moving picture as it is', async () => {
+    const admin = await sharedAdmin();
+    const a = await register('stick_small');
+    await admin.req('POST', `/api/admin/users/${a.id}/premium`, { action: 'give', days: 30 });
+    const sharp = (await import('sharp')).default;
+    const upload = async (png: Buffer, mime = 'image/png') => {
+      const boundary = '----t';
+      const payload = Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="s.png"\r\nContent-Type: ${mime}\r\n\r\n`),
+        png,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]);
+      const r = await app.inject({ method: 'POST', url: '/api/files', payload, headers: { cookie: a.cookie, 'content-type': `multipart/form-data; boundary=${boundary}` } });
+      return JSON.parse(r.body).id as string;
+    };
+    // a big picture with a see-through corner
+    const big = await sharp({ create: { width: 1400, height: 1400, channels: 4, background: { r: 230, g: 60, b: 60, alpha: 0 } } })
+      .composite([{ input: await sharp({ create: { width: 700, height: 700, channels: 4, background: { r: 20, g: 120, b: 220, alpha: 1 } } }).png().toBuffer(), left: 350, top: 350 }])
+      .png()
+      .toBuffer();
+    const id = await upload(big);
+    const pack = (await a.req('POST', '/api/stickers/packs', { title: 'Мелкие' })).body;
+    await a.req('POST', `/api/stickers/packs/${pack.id}/stickers`, { fileId: id, emoji: '😀' });
+    const get = (q: string) => app.inject({ method: 'GET', url: `/api/files/${id}${q}`, headers: { cookie: a.cookie } });
+    const original = await get('');
+    const large = await get('?sticker=1');
+    const small = await get('?sticker=s');
+    expect(large.headers['content-type']).toBe('image/webp');
+    expect(large.headers['cache-control']).toContain('immutable');
+    const lm = await sharp(large.rawPayload).metadata();
+    const sm = await sharp(small.rawPayload).metadata();
+    expect(Math.max(lm.width!, lm.height!)).toBe(512);
+    expect(Math.max(sm.width!, sm.height!)).toBe(224);
+    expect(lm.hasAlpha).toBe(true);
+    // the corner is still see-through, the middle is not
+    const { data, info } = await sharp(small.rawPayload).raw().ensureAlpha().toBuffer({ resolveWithObject: true });
+    expect(data[3]).toBe(0);
+    expect(data[((info.height >> 1) * info.width + (info.width >> 1)) * 4 + 3]).toBe(255);
+    expect(small.rawPayload.length).toBeLessThan(original.rawPayload.length / 4);
+
+    // a moving WebP is not flattened into one frame
+    const frames = await sharp(
+      Buffer.concat([0, 1].map((i) => Buffer.alloc(64 * 64 * 4, i ? 255 : 40))),
+      { raw: { width: 64, height: 64 * 2, channels: 4, pageHeight: 64 } },
+    )
+      .webp({ loop: 0, delay: [100, 100] })
+      .toBuffer();
+    const moving = await upload(frames, 'image/webp');
+    const orig2 = await app.inject({ method: 'GET', url: `/api/files/${moving}`, headers: { cookie: a.cookie } });
+    const asSticker = await app.inject({ method: 'GET', url: `/api/files/${moving}?sticker=1`, headers: { cookie: a.cookie } });
+    expect(asSticker.rawPayload.equals(orig2.rawPayload)).toBe(true);
+  });
+
   it('allows at most 10 own packs', async () => {
     const admin = await sharedAdmin();
     const u = await register('stick_c');

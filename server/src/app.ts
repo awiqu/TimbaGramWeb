@@ -13,6 +13,7 @@ import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
 import { identifyDevice, sendDeviceCookie } from './devices.js';
 import { initGameSaves } from './gameSaves.js';
+import { warmAllStickers } from './services/stickers.js';
 import { initSecretPages, resetSecretKey } from './secret.js';
 import { initLeaderboard, startLeaderboardTimer, stopLeaderboardTimer } from './leaderboard.js';
 import { initNotifications } from './notifications.js';
@@ -67,6 +68,8 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   resetSecretKey();
   importLegacyBank();
   initPremiumBonus();
+  // the small copies of the sticker pictures are made in the background, the app does not wait for them
+  void warmAllStickers().catch(() => {});
 
   const app = Fastify({
     logger: opts.logger ? { level: 'info' } : false,

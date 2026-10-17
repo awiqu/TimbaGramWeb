@@ -58,6 +58,7 @@ import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPrevi
 import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
 import { t } from '../strings';
 import { StickerPanel, sendSticker } from './Stickers';
+import { loadStickers } from '../lib/stickers';
 import { lazyNamed } from '../lib/lazy';
 import { UserName } from './UserName';
 
@@ -149,6 +150,10 @@ export default function Composer({
   // subscribers write comments with media, but no polls
   const canMedia = threadId ? true : chat.me.canSendMedia;
   const canPolls = !threadId && chat.me.canSendPolls;
+  // the sticker packs are fetched when the chat opens, so that the panel is full the moment it is opened
+  useEffect(() => {
+    if (canMedia) void loadStickers().catch(() => {});
+  }, [canMedia]);
   // ТК, fundraisers and checklists: not in comments, channels or chats with the built-in accounts
   const savedChat = chat.type === 'private' && chat.peer?.id === me.id;
   const canCards = !threadId && chat.type !== 'channel' && chat.me.canSend;

@@ -224,10 +224,14 @@ export async function addVideoMeta(user: UserRow, fileId: string, meta: z.infer<
  */
 const derivedJobs = new Map<string, Promise<string | null>>();
 
-function derived(f: FileRow, suffix: string, source: string, resize: (img: sharp.Sharp) => sharp.Sharp): Promise<string | null> {
+function derivedRel(f: FileRow, suffix: string) {
   const parsed = path.parse(f.path);
   const rel = path.posix.join(parsed.dir, `${parsed.name}_${suffix}.webp`);
-  const abs = path.join(uploadsDir(), rel);
+  return { rel, abs: path.join(uploadsDir(), rel) };
+}
+
+function derived(f: FileRow, suffix: string, source: string, resize: (img: sharp.Sharp) => sharp.Sharp): Promise<string | null> {
+  const { rel, abs } = derivedRel(f, suffix);
   if (fs.existsSync(abs)) return Promise.resolve(rel);
   const key = `${f.id}:${suffix}`;
   let job = derivedJobs.get(key);
@@ -267,6 +271,38 @@ export function avatarPath(f: FileRow): Promise<string | null> {
   // a GIF may move, and it has no thumbnail to start from
   if (f.kind !== 'photo' || f.mime === 'image/gif') return Promise.resolve(null);
   return derived(f, 'a', f.thumb_path ?? f.path, (img) => img.resize(AVATAR_SIDE, AVATAR_SIDE, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }));
+}
+
+/**
+ * Stickers: the panel shows them at about 72 px and a message at 160 px, but the file is whatever the author uploaded
+ * (often a 1000+ px PNG of a few hundred KB). Two small copies with the transparency kept: 512 px for messages,
+ * 224 px for the panel, the tabs and the editor.
+ */
+export const STICKER_SIDE = 512;
+export const STICKER_SMALL_SIDE = 224;
+
+/** Path of the sticker-sized copy of a picture (`small`: the one for the panel); null: the original goes as it is (a GIF). */
+export async function stickerPath(f: FileRow, small = false): Promise<string | null> {
+  if (f.kind !== 'photo' || f.mime === 'image/gif') return null;
+  const suffix = small ? 'ss' : 'sk';
+  if (fs.existsSync(derivedRel(f, suffix).abs)) return derivedRel(f, suffix).rel;
+  // a moving picture (animated WebP or PNG) would lose its motion in a copy: it goes as it is
+  try {
+    const meta = await sharp(path.join(uploadsDir(), f.path)).metadata();
+    if ((meta.pages ?? 1) > 1) return null;
+  } catch {
+    return null;
+  }
+  const side = small ? STICKER_SMALL_SIDE : STICKER_SIDE;
+  return derived(f, suffix, f.path, (img) => img.resize(side, side, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 85, alphaQuality: 100 }));
+}
+
+/** Both copies are made when a picture becomes a sticker, so that the first person to open the pack does not wait for them. */
+export function warmSticker(fileId: string) {
+  const f = getFile(fileId);
+  if (!f) return;
+  void stickerPath(f);
+  void stickerPath(f, true);
 }
 
 export function getFile(id: string): FileRow | undefined {

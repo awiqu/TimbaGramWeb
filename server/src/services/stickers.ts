@@ -6,7 +6,7 @@ import { badRequest, forbidden, notFound } from '../errors.js';
 import { toUser } from '../realtime.js';
 import { type UserRow, isPremium, userDTO, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
-import { requireOwnPhoto } from './files.js';
+import { getFile, requireOwnPhoto, stickerPath, warmSticker } from './files.js';
 
 /**
  * Стикеры. The built-in TimbaGram pack is drawn by the client and needs no rows. Users with
@@ -176,6 +176,7 @@ export function addSticker(packId: number, user: UserRow, input: { fileId: strin
   const count = (db.prepare('SELECT COUNT(*) c FROM stickers WHERE pack_id = ?').get(p.id) as { c: number }).c;
   if (count >= MAX_STICKERS_PER_PACK) throw badRequest(txt.stickers.packFull(MAX_STICKERS_PER_PACK));
   const file = stickerImage(input.fileId, user);
+  warmSticker(file);
   const pos = (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 p FROM stickers WHERE pack_id = ?').get(p.id) as { p: number }).p;
   db.prepare('INSERT INTO stickers (pack_id, file_id, emoji, position, created_at) VALUES (?, ?, ?, ?, ?)').run(
     p.id,
@@ -215,8 +216,23 @@ export function editSticker(
       order.forEach((id, i) => upd.run(i, id));
     }
   })();
+  if (input.fileId) warmSticker(input.fileId);
   packChanged(p.id);
   return packDTO(p, user);
+}
+
+/**
+ * At the start the small copies of every sticker picture are made one after another in the background (those made
+ * before the copies existed would otherwise be made while somebody waits for the panel to fill).
+ */
+export async function warmAllStickers() {
+  const ids = (db.prepare('SELECT DISTINCT file_id FROM stickers').all() as { file_id: string }[]).map((r) => r.file_id);
+  for (const id of ids) {
+    const f = getFile(id);
+    if (!f) continue;
+    await stickerPath(f).catch(() => null);
+    await stickerPath(f, true).catch(() => null);
+  }
 }
 
 export function deleteSticker(stickerId: number, user: UserRow): StickerPackDTO {

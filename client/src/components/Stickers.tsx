@@ -31,7 +31,32 @@ function openSidebar(view: SidebarView) {
 
 export function StickerImage({ sticker, size = 72 }: { sticker: StickerDTO; size?: number }) {
   if (!sticker.fileId) return <StickerArt name={sticker.id.replace(/^tg:/, '')} size={size} />;
-  return <img className="sticker-img" src={fileUrl(sticker.fileId)} alt={sticker.emoji} width={size} height={size} loading="lazy" draggable={false} />;
+  return <StickerPicture fileId={sticker.fileId} emoji={sticker.emoji} size={size} />;
+}
+
+/**
+ * A picture sticker: the small copy for the panel, the larger one for a message (a few KB to a few tens of KB instead
+ * of the original). It loads at once, not "when it gets near the screen" (lazy images in a scrolling panel are
+ * sometimes never fetched on a phone), and a request that failed is made again a moment later instead of staying blank.
+ */
+function StickerPicture({ fileId, emoji, size }: { fileId: string; emoji: string; size: number }) {
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => setAttempt(0), [fileId]);
+  const url = fileUrl(fileId, { sticker: size <= 100 ? 'small' : 'large' });
+  return (
+    <img
+      className="sticker-img"
+      src={attempt ? `${url}${url.includes('?') ? '&' : '?'}r=${attempt}` : url}
+      alt={emoji}
+      width={size}
+      height={size}
+      decoding="async"
+      draggable={false}
+      onError={() => {
+        if (attempt < 3) setTimeout(() => setAttempt((a) => a + 1), 700 * (attempt + 1));
+      }}
+    />
+  );
 }
 
 /** Send a sticker right away; the panel stays where it was. */
@@ -57,8 +82,17 @@ export function StickerPanel({ onPick, onClose }: { onPick: (s: StickerDTO) => v
   const [tab, setTab] = useState<Tab>(() => (useStickers.getState().recent.length ? 'recent' : 'builtin'));
   const ref = useRef<HTMLDivElement>(null);
 
+  // the packs are usually loaded already (the composer asks for them when the chat opens); if the request failed it is made again
   useEffect(() => {
-    void loadStickers().catch(toastError);
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = () =>
+      loadStickers().catch((e) => {
+        if (++tries < 3) timer = setTimeout(run, 1200 * tries);
+        else toastError(e);
+      });
+    void run();
+    return () => clearTimeout(timer);
   }, []);
 
   // a tap outside closes the panel (the button that opened it toggles it itself)
