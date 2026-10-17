@@ -150,7 +150,6 @@ describe('message encryption', () => {
     const [a, b] = [mk('leg_a'), mk('leg_b')];
     const row = (id: number) => first.prepare('SELECT * FROM users WHERE id = ?').get(id) as never;
     const chat = getOrCreatePrivate(row(a), row(b));
-    const version = first.pragma('user_version', { simple: true }) as number;
     first.close();
 
     // the database as it was before: a plain message and the full-text index with its words
@@ -161,7 +160,6 @@ describe('message encryption', () => {
       INSERT INTO messages_fts(rowid, text) SELECT id, text FROM messages;
       CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages BEGIN INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text); END;
     `);
-    old.pragma(`user_version = ${version - 1}`);
     old.close();
 
     const next = initDb(file);

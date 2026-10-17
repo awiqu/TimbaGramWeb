@@ -775,6 +775,13 @@ export function initDb(file: string): DB {
   // message texts are kept encrypted: what is still plain (older messages) is encrypted once, and the old index
   // pages and the log, which held the plain texts, are scrubbed out of the file
   installDecryption(db);
+  // the full-text index held the texts in the clear: it must not be left behind, whatever version the file came from
+  db.exec(`
+    DROP TRIGGER IF EXISTS messages_fts_ai;
+    DROP TRIGGER IF EXISTS messages_fts_ad;
+    DROP TRIGGER IF EXISTS messages_fts_au;
+    DROP TABLE IF EXISTS messages_fts;
+  `);
   if (encryptExisting(db)) {
     db.exec('VACUUM');
     db.pragma('wal_checkpoint(TRUNCATE)');
