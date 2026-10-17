@@ -6373,10 +6373,10 @@ button.contact-row:hover {
 /* the admin's badge: a picture the size of a letter, left of the name */
 .user-badge {
   display: inline-block;
-  width: 1.65em;
-  height: 1.65em;
-  margin-right: 0.35em;
-  vertical-align: -0.45em;
+  width: 1.3em;
+  height: 1.3em;
+  margin-right: 0.3em;
+  vertical-align: -0.28em;
   object-fit: contain;
   /* mild rounding: a square picture does not look like a hard corner, and it is still no circle */
   border-radius: 0.2em;
@@ -6384,8 +6384,8 @@ button.contact-row:hover {
   -webkit-user-drag: none;
 }
 .user-name .premium-badge {
-  margin-left: 0.3em;
-  vertical-align: -0.35em;
+  margin-left: 0.25em;
+  vertical-align: -0.22em;
 }
 .on-white path,
 .on-white circle {

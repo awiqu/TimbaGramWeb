@@ -10,6 +10,7 @@ import {
   Bell,
   Crown,
   Download,
+  Eraser,
   Info,
   Link2,
   LogOut,
@@ -49,6 +50,7 @@ import {
   GroupEditModal,
 } from './GroupModals';
 import MediaViewer from './MediaViewer';
+import { ClearHistoryModal } from './ClearHistory';
 import { DeleteChatModal } from './DeleteChat';
 import { MuteMenu } from './MuteMenu';
 import { InviteLinksModal, RequestsModal } from './Invites';
@@ -139,6 +141,21 @@ function ExportRow({ chat }: { chat: ChatDTO }) {
         <small>{t.sidebar.exportChatHint}</small>
       </div>
     </a>
+  );
+}
+
+/** «Очистить историю» (for everybody when the person may, see ClearHistoryModal). */
+function ClearRow({ chat }: { chat: ChatDTO }) {
+  const [open, setOpen] = useState(false);
+  if (!chat.me.isMember) return null;
+  return (
+    <>
+      <button className="info-row" onClick={() => setOpen(true)}>
+        <Eraser size={22} />
+        <div>{t.sidebar.clearHistory}</div>
+      </button>
+      {open && <ClearHistoryModal chat={chat} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -377,6 +394,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
           {isPeerOfChat && !saved && <NotificationsRow chat={chat} />}
           {isPeerOfChat && <AutoDeleteRow chat={chat} />}
           {isPeerOfChat && <ExportRow chat={chat} />}
+          {isPeerOfChat && <ClearRow chat={chat} />}
           {isABot && !impersonating && (
             <button className="info-row accent-text" onClick={() => setAddToGroup(true)}>
               <UserPlus size={22} />
@@ -775,6 +793,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
           <NotificationsRow chat={chat} />
           <AutoDeleteRow chat={chat} />
           <ExportRow chat={chat} />
+          <ClearRow chat={chat} />
           {me.isAdmin && chat.me.role !== 'owner' && (
             <button className="info-row accent-row" onClick={() => setModal({ kind: 'takeOwner' })}>
               <Crown size={22} />

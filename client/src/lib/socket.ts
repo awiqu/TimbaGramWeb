@@ -8,6 +8,7 @@ import {
   bootstrap,
   refreshMe,
   bumpMembers,
+  clearChatLocal,
   clearTyping,
   loadChats,
   loadMessages,
@@ -106,6 +107,7 @@ export function connectSocket() {
   });
   s.on(EV.messageEdit, (m: MessageDTO) => replaceMessage(m));
   s.on(EV.messageDelete, (d: { chatId: number; ids: number[] }) => removeMessages(d.chatId, d.ids));
+  s.on(EV.chatCleared, (d: { chatId: number }) => clearChatLocal(d.chatId));
   s.on(EV.messageRead, (d: { chatId: number; userId: number; lastReadId: number }) =>
     markReadLocal(d.chatId, d.userId, d.lastReadId),
   );

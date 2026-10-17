@@ -42,6 +42,7 @@ import {
   useStore,
   draftKey,
 } from '../store';
+import { ClearHistoryModal } from './ClearHistory';
 import { DeleteChatModal } from './DeleteChat';
 import { ChatFoldersModal } from './Folders';
 import { MuteMenu } from './MuteMenu';
@@ -625,23 +626,7 @@ const ChatItem = memo(function ChatItem({
       {menu && <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
       {muteAt && <MuteMenu chatId={chat.id} x={muteAt.x} y={muteAt.y} onClose={() => setMuteAt(null)} />}
       {foldersOpen && <ChatFoldersModal chat={chat} onClose={() => setFoldersOpen(false)} />}
-      {confirm === 'clear' && (
-        <Confirm
-          title={t.sidebar.clearHistory}
-          text={t.sidebar.clearHistoryText}
-          confirmLabel={t.sidebar.clear}
-          danger
-          onClose={() => setConfirm(null)}
-          onConfirm={async () => {
-            try {
-              upsertChat(await post<ChatDTO>(`/api/chats/${chat.id}/clear`));
-              useStore.setState((s) => ({ messages: { ...s.messages, [chat.id]: { items: [], hasMore: false, hasNewer: false, loading: false, loaded: true } } }));
-            } catch (e) {
-              toastError(e);
-            }
-          }}
-        />
-      )}
+      {confirm === 'clear' && <ClearHistoryModal chat={chat} onClose={() => setConfirm(null)} />}
       {confirm === 'delete' && <DeleteChatModal chat={chat} onClose={() => setConfirm(null)} />}
       {confirm === 'leave' && (
         <Confirm

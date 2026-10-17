@@ -478,6 +478,31 @@ export function deleteMessages(ids: number[], user: UserRow, forAll: boolean) {
   }
 }
 
+/** Who may wipe the history of a chat for everybody: either side of a private chat, owners and admins with the right elsewhere. */
+export function canClearForAll(chat: ChatRow, user: UserRow): boolean {
+  if (chat.type === 'private') return !!getMember(chat.id, user.id);
+  return rightsOf(user, chat, getMember(chat.id, user.id)).deleteMessages;
+}
+
+/**
+ * «Очистить историю». For everybody (the default when the person may) the messages are deleted for good and the
+ * clients are told to empty the chat; otherwise the chat is only hidden for the one who cleared it.
+ */
+export function clearHistory(chatId: number, user: UserRow, forAll?: boolean) {
+  const chat = requireView(chatId, user);
+  if (forAll === undefined) forAll = canClearForAll(chat, user);
+  if (!forAll) {
+    db.prepare(`INSERT OR IGNORE INTO message_hidden (message_id, user_id) SELECT id, ? FROM messages WHERE chat_id = ?`).run(user.id, chat.id);
+    return;
+  }
+  if (!canClearForAll(chat, user)) throw forbidden(txt.errors.cannotDeleteForAll);
+  db.transaction(() => {
+    db.prepare('DELETE FROM pinned_messages WHERE chat_id = ?').run(chat.id);
+    db.prepare('DELETE FROM messages WHERE chat_id = ?').run(chat.id);
+  })();
+  toChat(chat.id, EV.chatCleared, { chatId: chat.id });
+}
+
 export function forwardMessages(ids: number[], fromChatId: number, toChatId: number, user: UserRow, hideSender = false) {
   const source = requireView(fromChatId, user);
   const target = requireView(toChatId, user);

@@ -144,9 +144,15 @@ export const editMessageSchema = z.object({
   text: z.string().max(MAX_MESSAGE_LENGTH),
 });
 
+// a message goes for everybody unless the sender asks to keep it for the other side
 export const deleteMessagesSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1).max(100),
-  forAll: z.boolean().optional().default(false),
+  forAll: z.boolean().optional().default(true),
+});
+
+/** «Очистить историю»: for everybody when allowed (the default), otherwise only for the one who clears */
+export const clearHistorySchema = z.object({
+  forAll: z.boolean().optional(),
 });
 
 export const forwardSchema = z.object({

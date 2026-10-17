@@ -3,6 +3,7 @@ import {
   MAX_PINNED_CHATS,
   MUTE_FOREVER,
   autoDeleteSchema,
+  clearHistorySchema,
   createGroupSchema,
   createInviteSchema,
   decideRequestSchema,
@@ -53,7 +54,7 @@ import {
   shownMemberCount,
 } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
-import { markRead, setPinned, sharedMedia } from '../services/messages.js';
+import { clearHistory, markRead, setPinned, sharedMedia } from '../services/messages.js';
 import {
   MAX_INVITE_LINKS,
   cancelRequest,
@@ -681,9 +682,8 @@ export default async function chatRoutes(app: FastifyInstance) {
 
   app.post<IdParams>('/api/chats/:id/clear', async (req) => {
     const chat = requireView(intParam(req.params.id), req.auth.user);
-    db.prepare(
-      `INSERT OR IGNORE INTO message_hidden (message_id, user_id) SELECT id, ? FROM messages WHERE chat_id = ?`,
-    ).run(req.auth.user.id, chat.id);
+    const { forAll } = parse(clearHistorySchema, req.body ?? {});
+    clearHistory(chat.id, req.auth.user, forAll);
     return chatDTO(chat, req.auth.user);
   });
 

@@ -42,6 +42,46 @@ async function user(name: string) {
   };
 }
 
+describe('clearing a chat for everybody', () => {
+  it('wipes a private chat for both sides, and a message goes for both when nothing else is said', async () => {
+    const ann = await user('clr_ann');
+    const bob = await user('clr_bob');
+    const chat = (await ann.req('POST', '/api/chats/private', { userId: bob.id })).body;
+    const m1 = (await ann.req('POST', `/api/chats/${chat.id}/messages`, { text: 'раз' })).body;
+    await bob.req('POST', `/api/chats/${chat.id}/messages`, { text: 'два' });
+    // no "forAll" in the request: the message is deleted for the other side as well
+    expect((await ann.req('POST', '/api/messages/delete', { ids: [m1.id] })).status).toBe(200);
+    expect((await bob.req('GET', `/api/chats/${chat.id}/messages`)).body.map((m: { text: string }) => m.text)).toEqual(['два']);
+
+    await ann.req('POST', `/api/chats/${chat.id}/messages`, { text: 'три' });
+    const cleared = await bob.req('POST', `/api/chats/${chat.id}/clear`);
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.lastMessage).toBeNull();
+    expect((await ann.req('GET', `/api/chats/${chat.id}/messages`)).body).toEqual([]);
+    expect(db.prepare('SELECT COUNT(*) c FROM messages WHERE chat_id = ?').get(chat.id)).toEqual({ c: 0 });
+  });
+
+  it('a channel is wiped by its owner for all subscribers; a subscriber can only clear their own view', async () => {
+    const owner = await user('clr_owner');
+    const fan = await user('clr_fan');
+    const ch = (await owner.req('POST', '/api/chats/channel', { title: 'Новости', memberIds: [fan.id] })).body;
+    await owner.req('POST', `/api/chats/${ch.id}/messages`, { text: 'пост 1' });
+    await owner.req('POST', `/api/chats/${ch.id}/messages`, { text: 'пост 2' });
+
+    // a subscriber may not wipe it for others, but their own copy goes
+    expect((await fan.req('POST', `/api/chats/${ch.id}/clear`, { forAll: true })).status).toBe(403);
+    expect((await fan.req('POST', `/api/chats/${ch.id}/clear`, { forAll: false })).status).toBe(200);
+    expect((await fan.req('GET', `/api/chats/${ch.id}/messages`)).body).toEqual([]);
+    expect((await owner.req('GET', `/api/chats/${ch.id}/messages`)).body.filter((m: { kind: string }) => m.kind !== 'service')).toHaveLength(2);
+
+    expect((await owner.req('POST', `/api/chats/${ch.id}/clear`)).status).toBe(200);
+    expect((await owner.req('GET', `/api/chats/${ch.id}/messages`)).body).toEqual([]);
+    expect(db.prepare('SELECT COUNT(*) c FROM messages WHERE chat_id = ?').get(ch.id)).toEqual({ c: 0 });
+    // the chat itself stays and works
+    expect((await owner.req('POST', `/api/chats/${ch.id}/messages`, { text: 'снова' })).status).toBe(200);
+  });
+});
+
 describe('message encryption', () => {
   it('encrypts a text with a fresh nonce, reads it back, and leaves everything else alone', () => {
     const a = encryptText('Привет, мир');
@@ -101,6 +141,7 @@ describe('message encryption', () => {
     expect(odd.text).toBe('enc1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   });
 
+  // last: it replaces the database the app runs on
   it('encrypts what was stored in the clear and drops the old search index', () => {
     const file = path.join(tmp, 'legacy.db');
     const first = initDb(file);

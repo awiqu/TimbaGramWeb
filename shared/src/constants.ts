@@ -152,6 +152,7 @@ export const EV = {
   messageNew: 'message:new',
   messageEdit: 'message:edit',
   messageDelete: 'message:delete',
+  chatCleared: 'chat:cleared',
   messageRead: 'message:read',
   chatUpdate: 'chat:update',
   chatRemoved: 'chat:removed',

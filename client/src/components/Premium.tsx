@@ -31,8 +31,8 @@ export function PremiumStar({ size = 18, className }: { size?: number | string; 
 }
 
 /** The badge after a name; nothing for everybody else. */
-/** The badges next to names are one and a half times bigger than the text they stand by. */
-const BADGE_SCALE = 1.5;
+/** The badges next to names are a little bigger than the letters they stand by, like in Telegram. */
+const BADGE_SCALE = 1.2;
 const scaled = (size: number | string) => {
   if (typeof size === 'number') return size * BADGE_SCALE;
   const m = /^([\d.]+)(\D*)$/.exec(size);

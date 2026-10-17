@@ -868,6 +868,20 @@ export function removeMessages(chatId: number, ids: number[]) {
   if (hadLast || st().chats[chatId]?.unreadCount) void fetchChat(chatId);
 }
 
+/** The whole history of a chat is gone (cleared for everybody): the feed, the comments, the pins, the counters. */
+export function clearChatLocal(chatId: number) {
+  set((s) => {
+    const messages: typeof s.messages = {};
+    for (const [k, cm] of Object.entries(s.messages)) {
+      const key = k as unknown as number;
+      messages[key] = Number(k) === chatId ? { items: [], hasMore: false, hasNewer: false, loading: false, loaded: true } : { ...cm, items: cm.items.filter((x) => x.chatId !== chatId) };
+    }
+    const chat = s.chats[chatId];
+    const chats = chat ? { ...s.chats, [chatId]: { ...chat, lastMessage: null, pinned: [], unreadCount: 0, unreadMentions: [], markedUnread: false } } : s.chats;
+    return { messages, chats };
+  });
+}
+
 export function markReadLocal(chatId: number, userId: number, lastReadId: number) {
   set((s) => {
     const chat = s.chats[chatId];
