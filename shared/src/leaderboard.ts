@@ -5,6 +5,29 @@
  */
 
 export const LEADERBOARD_SIZE = 5;
+/** ТК for the first place of a month, by the game (the harder and the better liked, the more); the second place gets a third of it, the third a fifth */
+export const RATING_PRIZE: Record<string, number> = {
+  clicker: 40,
+  subway: 40,
+  helix: 35,
+  paper: 35,
+  tetris: 35,
+  breakout: 30,
+  flappy: 30,
+  g2048: 30,
+  minesweeper: 30,
+  snake: 25,
+  stack: 25,
+  reaction: 25,
+  memory: 20,
+  fifteen: 20,
+  guess: 20,
+};
+/** ТК for a place of the top three (0 for the others) */
+export function ratingPrize(gameId: string, place: number): number {
+  const first = RATING_PRIZE[gameId] ?? 20;
+  return place === 1 ? first : place === 2 ? Math.round(first / 3) : place === 3 ? Math.round(first / 5) : 0;
+}
 /** the degree of the award for the leader of a month: low, but not the simplest one */
 export const LEADER_AWARD_DEGREE = 7;
 

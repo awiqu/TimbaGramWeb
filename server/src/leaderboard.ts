@@ -5,11 +5,14 @@ import {
   type ScoreGame,
   leaderAwardCaption,
   ratingPeriod,
+  ratingPrize,
   ratingPeriodEnd,
   scoreGame,
 } from '@timba/shared';
+import { addOp, ensureAccount, move } from './bank/bank.js';
 import { db, now } from './db.js';
 import { badRequest } from './errors.js';
+import { notify } from './notifications.js';
 import { notifyUser } from './push.js';
 import { type UserRow, getUserRow, userDTOFor } from './serialize.js';
 import { txt } from './strings.js';
@@ -119,7 +122,7 @@ export function leaderboard(gameId: string, viewer: UserRow): LeaderboardDTO {
 
 /**
  * Every finished month of every game gets its award, once: the leader receives an award of a low
- * degree with a caption like «Лидер по тетрису Мая 2026». Safe to call at any moment.
+ * degree with a caption like «Лидер по тетрису Мая 2026», and the top three get ТК (RATING_PRIZE). Safe to call at any moment.
  */
 export function settleMonths() {
   const current = ratingPeriod(now());
@@ -132,16 +135,19 @@ export function settleMonths() {
     .all(current) as { game: string; period: string }[];
   for (const { game, period } of open) {
     const g = scoreGame(game);
-    const winner = g
+    // the top three of the month (banned players are out; the earlier result wins a tie)
+    const top = g
       ? (db
           .prepare(
             `SELECT s.user_id FROM game_scores s JOIN users u ON u.id = s.user_id
              WHERE s.game = ? AND s.period = ? AND u.is_banned = 0
-             ORDER BY s.score ${order(g)}, s.updated_at, s.user_id LIMIT 1`,
+             ORDER BY s.score ${order(g)}, s.updated_at, s.user_id LIMIT 3`,
           )
-          .get(game, period) as { user_id: number } | undefined)
-      : undefined;
+          .all(game, period) as { user_id: number }[])
+      : [];
+    const winner = top[0];
     const caption = g && winner ? leaderAwardCaption(g, period) : '';
+    const prizes: { userId: number; place: number; amount: number }[] = [];
     db.transaction(() => {
       db.prepare('INSERT INTO game_leader_awards (game, period, user_id) VALUES (?, ?, ?)').run(game, period, winner?.user_id ?? null);
       // not through addAward: the limit of awards in a profile must not take this one away
@@ -153,7 +159,18 @@ export function settleMonths() {
           now(),
           now(),
         );
+      // ТК for the places of the top three
+      top.forEach((r, i) => {
+        const u = getUserRow(r.user_id);
+        const amount = ratingPrize(game, i + 1);
+        if (!u || !amount || !g) return;
+        ensureAccount(u);
+        move(u.id, amount);
+        addOp(u.id, 'rating_prize', amount, null, txt.leaderboard.prizeOp(i + 1, g.caption));
+        prizes.push({ userId: u.id, place: i + 1, amount });
+      });
     })();
+    for (const p of prizes) notify('bank', p.userId, txt.leaderboard.prizeBody(p.place, g!.caption, p.amount));
     if (winner) notifyUser(winner.user_id, { title: txt.leaderboard.awardTitle, body: txt.leaderboard.awardBody(caption), chatId: 0, url: '/', tag: `leader-${game}-${period}` });
   }
 }

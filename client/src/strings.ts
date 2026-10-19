@@ -1329,6 +1329,7 @@ export const t = {
       casino: () => 'Казино',
       pvp: (peer: string | null) => `Игра с @${peer ?? '—'}`,
       premium_bonus: () => 'Еженедельный бонус Премиума',
+      rating_prize: () => 'Награда за рейтинг',
       bot: () => 'Создание бота',
       invoice_pay: (peer: string | null) => `Оплата счёта @${peer ?? '—'}`,
       invoice_in: (peer: string | null) => `Оплата от @${peer ?? '—'}`,

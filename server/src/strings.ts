@@ -149,6 +149,9 @@ export const txt = {
     premiumOnly: 'Результаты в рейтинг отправляют игроки с TimbaGram Premium',
     awardTitle: '🏆 Награда за рейтинг',
     awardBody: (caption: string) => `Вы получили награду: «${caption}»`,
+    prizeOp: (place: number, caption: string) => `Рейтинг: ${place} место по ${caption}`,
+    prizeTitle: '🏆 Награда за рейтинг',
+    prizeBody: (place: number, caption: string, amount: number) => `${place} место в рейтинге по ${caption}: +${amount} ТК`,
   },
 
   pvp: {

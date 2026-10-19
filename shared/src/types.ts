@@ -1061,6 +1061,8 @@ export type BankOpKind =
   | 'bot'
   /** the weekly bonus of TimbaGram Premium */
   | 'premium_bonus'
+  /** a prize for a place in the monthly rating of the games */
+  | 'rating_prize'
   /** paid a bot's invoice */
   | 'invoice_pay'
   /** a bot's till (or its owner) received the payment of an invoice */

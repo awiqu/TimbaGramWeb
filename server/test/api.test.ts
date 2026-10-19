@@ -2933,6 +2933,9 @@ describe('monthly rating of the games', () => {
       await a.req('POST', '/api/games/score', { game: 'helix', score: 12 });
       expect((await a.req('GET', '/api/games/snake/leaderboard')).body.period).toBe('2026-05');
 
+      const coins = async (u: typeof a) => (await u.req('GET', '/api/bank')).body.balance as number;
+      const [a0, b0] = [await coins(a), await coins(b)];
+
       // June: the top starts empty, May's leaders get their awards
       vi.setSystemTime(Date.UTC(2026, 5, 2, 12));
       const june = (await a.req('GET', '/api/games/snake/leaderboard')).body;
@@ -2944,6 +2947,12 @@ describe('monthly rating of the games', () => {
       const awardsOf = async (u: typeof a) => ((await u.req('GET', '/api/auth/me')).body.awards as { degree: number; caption: string }[]).filter((w) => w.caption.startsWith('Лидер'));
       expect(await awardsOf(b)).toEqual([expect.objectContaining({ degree: 7, caption: 'Лидер по змейке Мая 2026' })]);
       expect((await awardsOf(a)).map((w) => w.caption)).toEqual(['Лидер по Helix Jump Мая 2026']);
+      // ТК for the places: the snake (25 for the first), b first and a second (a third of it); the helix (35), a alone first
+      expect(await coins(b)).toBe(b0 + 25);
+      expect(await coins(a)).toBe(a0 + 8 + 35);
+      // once only
+      await a.req('GET', '/api/games/snake/leaderboard');
+      expect(await coins(b)).toBe(b0 + 25);
     } finally {
       vi.useRealTimers();
     }
