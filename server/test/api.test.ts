@@ -2959,6 +2959,31 @@ describe('monthly rating of the games', () => {
   });
 });
 
+describe('clicker backups', () => {
+  it('keeps the save before a reset and takes it back, for its owner only', async () => {
+    const u = await register('cb_a');
+    const other = await register('cb_b');
+    const sync = async (c: typeof u, saves: Record<string, unknown>) => (await c.req('POST', '/api/games/saves/sync', { saves })).body.saves;
+    const rich = { points: 5, total: 900, run: 10, levels: { cursor: 3 }, cores: 12, coresTotal: 40, coreLevels: {}, resets: 7, clicks: 100, savedAt: 1000 };
+    await sync(u, { clicker: rich });
+    // a reset starts a new epoch and beats the progress, but the old save is kept
+    await sync(u, { clicker: { ...rich, points: 0, total: 0, run: 0, cores: 0, coresTotal: 0, resets: 0, levels: {}, epoch: 5000, savedAt: 5000 } });
+    expect((await sync(u, {})).clicker).toMatchObject({ resets: 0, epoch: 5000 });
+    const list = (await u.req('GET', '/api/games/clicker/backups')).body as { id: number; resets: number; cores: number; pinned: boolean }[];
+    expect(list).toEqual([expect.objectContaining({ resets: 7, cores: 40, pinned: true })]);
+    expect((await other.req('GET', '/api/games/clicker/backups')).body).toEqual([]);
+    expect((await other.req('POST', `/api/games/clicker/backups/${list[0]!.id}/restore`)).status).toBe(404);
+
+    // taking it back: the old progress is current again (and wins on every device), the reset state is kept in turn
+    const back = (await u.req('POST', `/api/games/clicker/backups/${list[0]!.id}/restore`)).body.saves;
+    expect(back.clicker).toMatchObject({ resets: 7, cores: 12, coresTotal: 40 });
+    const epoch = back.clicker.epoch as number;
+    expect(epoch).toBeGreaterThan(5000);
+    expect((await sync(u, { clicker: { ...rich, resets: 3, epoch: 5000, savedAt: 9000 } })).clicker).toMatchObject({ resets: 7, epoch });
+    expect(((await u.req('GET', '/api/games/clicker/backups')).body as { resets: number }[]).map((b) => b.resets)).toEqual([0, 7]);
+  });
+});
+
 describe('game saves', () => {
   it('keeps the better of two saves, never goes backwards, a reset of the clicker wins', async () => {
     const u = await register('gs_a');

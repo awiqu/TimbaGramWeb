@@ -1,6 +1,6 @@
 import { GAME_SAVES_MAX, GAME_SAVE_KEY_RE, GAME_SAVE_MAX_BYTES, betterSave } from '@timba/shared';
 import { db, now } from './db.js';
-import { badRequest } from './errors.js';
+import { badRequest, notFound } from './errors.js';
 import { txt } from './strings.js';
 
 /**
@@ -17,7 +17,85 @@ export function initGameSaves() {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, key)
     );
+    -- the clicker's earlier saves: a reset or a bad save can be taken back
+    CREATE TABLE IF NOT EXISTS game_save_backups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      key TEXT NOT NULL,
+      value TEXT NOT NULL,
+      saved_at INTEGER NOT NULL,
+      pinned INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_game_save_backups ON game_save_backups(user_id, key, id);
   `);
+}
+
+/** Only the clicker keeps a history: its progress is the one that takes weeks. */
+const BACKED_UP = 'clicker';
+/** a copy of the replaced save is kept when the last one is older than this */
+const BACKUP_EVERY_MS = 15 * 60_000;
+const BACKUPS_KEPT = 20;
+const PINNED_KEPT = 5;
+
+/** Keep the save that is about to be replaced; `pinned` ones (before a reset) outlive the rolling copies. */
+function backUp(userId: number, key: string, oldValue: string, pinned: boolean) {
+  const last = db.prepare('SELECT saved_at FROM game_save_backups WHERE user_id = ? AND key = ? ORDER BY id DESC LIMIT 1').get(userId, key) as
+    | { saved_at: number }
+    | undefined;
+  if (!pinned && last && now() - last.saved_at < BACKUP_EVERY_MS) return;
+  db.prepare('INSERT INTO game_save_backups (user_id, key, value, saved_at, pinned) VALUES (?, ?, ?, ?, ?)').run(userId, key, oldValue, now(), pinned ? 1 : 0);
+  db.prepare(
+    `DELETE FROM game_save_backups WHERE user_id = ? AND key = ? AND pinned = 0
+     AND id NOT IN (SELECT id FROM game_save_backups WHERE user_id = ? AND key = ? AND pinned = 0 ORDER BY id DESC LIMIT ?)`,
+  ).run(userId, key, userId, key, BACKUPS_KEPT);
+  db.prepare(
+    `DELETE FROM game_save_backups WHERE user_id = ? AND key = ? AND pinned = 1
+     AND id NOT IN (SELECT id FROM game_save_backups WHERE user_id = ? AND key = ? AND pinned = 1 ORDER BY id DESC LIMIT ?)`,
+  ).run(userId, key, userId, key, PINNED_KEPT);
+}
+
+const epochOf = (v: unknown) => Number((v && typeof v === 'object' ? (v as Record<string, unknown>).epoch : 0) ?? 0) || 0;
+
+export interface ClickerBackup {
+  id: number;
+  savedAt: number;
+  resets: number;
+  cores: number;
+  total: unknown;
+  pinned: boolean;
+}
+
+/** The earlier saves of the clicker, the newest first. */
+export function clickerBackups(userId: number): ClickerBackup[] {
+  const rows = db
+    .prepare('SELECT id, value, saved_at, pinned FROM game_save_backups WHERE user_id = ? AND key = ? ORDER BY id DESC')
+    .all(userId, BACKED_UP) as { id: number; value: string; saved_at: number; pinned: number }[];
+  return rows.map((r) => {
+    const v = (parse(r.value) ?? {}) as Record<string, unknown>;
+    return { id: r.id, savedAt: r.saved_at, resets: Number(v.resets) || 0, cores: Number(v.coresTotal) || 0, total: v.total ?? 0, pinned: !!r.pinned };
+  });
+}
+
+/** Take an earlier save back: it becomes the current one (a new epoch, so no device brings the lost state back), the current one is kept. */
+export function restoreClickerBackup(userId: number, id: number): Record<string, unknown> {
+  const row = db.prepare('SELECT value FROM game_save_backups WHERE id = ? AND user_id = ? AND key = ?').get(id, userId, BACKED_UP) as
+    | { value: string }
+    | undefined;
+  if (!row) throw notFound(txt.gameSaves.noBackup);
+  const value = parse(row.value);
+  if (!value || typeof value !== 'object') throw notFound(txt.gameSaves.noBackup);
+  const cur = db.prepare('SELECT value FROM game_saves WHERE user_id = ? AND key = ?').get(userId, BACKED_UP) as { value: string } | undefined;
+  const at = now();
+  db.transaction(() => {
+    if (cur) backUp(userId, BACKED_UP, cur.value, true);
+    db.prepare(
+      `INSERT INTO game_saves (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    ).run(userId, BACKED_UP, JSON.stringify({ ...(value as object), epoch: at, savedAt: at }), at);
+  })();
+  const out: Record<string, unknown> = {};
+  for (const r of db.prepare('SELECT key, value FROM game_saves WHERE user_id = ?').all(userId) as SaveRow[]) out[r.key] = parse(r.value);
+  return out;
 }
 
 interface SaveRow {
@@ -53,7 +131,14 @@ export function syncSaves(userId: number, incoming: Record<string, unknown>): Re
       if (!row) {
         if (have + ++fresh > GAME_SAVES_MAX) throw badRequest(txt.gameSaves.tooMany);
         put.run(userId, key, JSON.stringify(value), now());
-      } else if (betterSave(key, parse(row.value), value)) put.run(userId, key, JSON.stringify(value), now());
+      } else if (betterSave(key, parse(row.value), value)) {
+        if (key === BACKED_UP) {
+          // a new epoch (a reset) or a save that holds less than the old one: the old one is kept for good
+          const old = parse(row.value);
+          backUp(userId, key, row.value, epochOf(value) > epochOf(old));
+        }
+        put.run(userId, key, JSON.stringify(value), now());
+      }
     }
   })();
   const out: Record<string, unknown> = {};

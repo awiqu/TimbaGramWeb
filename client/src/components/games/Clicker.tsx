@@ -34,7 +34,9 @@ import {
 } from '@timba/shared';
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../strings';
-import { Confirm } from '../ui';
+import { get, post } from '../../lib/api';
+import { toastError } from '../../store';
+import { Confirm, Modal, Spinner } from '../ui';
 import { buzz, flushSaves, load, postScore, save } from './common';
 
 /**
@@ -135,6 +137,7 @@ export function Clicker() {
   const [combo, setCombo] = useState(0);
   const [shake, setShake] = useState(false);
   const [confirm, setConfirm] = useState<'prestige' | 'reset' | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [toastText, setToastText] = useState<string | null>(null);
 
   // what counts for the numbers: the levels, the cores and how many achievements there are
@@ -575,6 +578,22 @@ export function Clicker() {
       <button className="btn text small danger game-center" onClick={() => setConfirm('reset')}>
         {t.clicker.reset}
       </button>
+      <button className="btn text small game-center" onClick={() => setRestoring(true)}>
+        {t.clicker.restore}
+      </button>
+      {restoring && (
+        <RestoreModal
+          onClose={() => setRestoring(false)}
+          onRestored={(raw) => {
+            const next = normalizeClicker(raw);
+            setSt(next);
+            save('clicker', serializeClicker(next));
+            flushSaves();
+            setRestoring(false);
+            showToast(t.clicker.restored);
+          }}
+        />
+      )}
 
       {confirm === 'prestige' && (
         <Confirm title={t.clicker.coreConfirmTitle} text={t.clicker.coreConfirmText(num(gain))} confirmLabel={t.clicker.coreConfirm} danger onConfirm={doPrestige} onClose={() => setConfirm(null)} />
@@ -590,5 +609,54 @@ export function Clicker() {
         />
       )}
     </div>
+  );
+}
+
+interface Backup {
+  id: number;
+  savedAt: number;
+  resets: number;
+  cores: number;
+  total: unknown;
+  pinned: boolean;
+}
+
+/** Earlier saves of the clicker kept by the server (the last hours, and one before every reset): one can be taken back. */
+function RestoreModal({ onClose, onRestored }: { onClose: () => void; onRestored: (raw: unknown) => void }) {
+  const [list, setList] = useState<Backup[] | null>(null);
+  const [pick, setPick] = useState<Backup | null>(null);
+  useEffect(() => {
+    get<Backup[]>('/api/games/clicker/backups').then(setList).catch((e) => (toastError(e), onClose()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const restore = async (b: Backup) => {
+    try {
+      const r = await post<{ saves: Record<string, unknown> }>(`/api/games/clicker/backups/${b.id}/restore`);
+      onRestored(r.saves.clicker);
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  return (
+    <Modal title={t.clicker.restore} onClose={onClose}>
+      <p className="muted-text">{t.clicker.restoreHint}</p>
+      {!list && <Spinner />}
+      {list && !list.length && <p className="muted-text">{t.clicker.restoreNone}</p>}
+      {list?.map((b) => (
+        <button key={b.id} className="btn block" style={{ marginBottom: 8, height: 'auto', padding: '10px 14px', flexDirection: 'column', alignItems: 'flex-start' }} onClick={() => setPick(b)}>
+          <b>{new Date(b.savedAt).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' })}{b.pinned ? ` · ${t.clicker.restoreBeforeReset}` : ''}</b>
+          <small className="muted-text">{t.clicker.restoreLine(b.resets, num(b.cores as number), num(Big.decode(b.total)))}</small>
+        </button>
+      ))}
+      {pick && (
+        <Confirm
+          title={t.clicker.restoreTitle}
+          text={t.clicker.restoreText}
+          confirmLabel={t.clicker.restore}
+          onClose={() => setPick(null)}
+          onConfirm={() => void restore(pick)}
+        />
+      )}
+    </Modal>
   );
 }

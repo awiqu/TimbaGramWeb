@@ -2,7 +2,7 @@ import { gameSavesSchema, gameScoreSchema } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { rateLimit, requireAuth } from '../auth.js';
 import { forbidden } from '../errors.js';
-import { syncSaves } from '../gameSaves.js';
+import { clickerBackups, restoreClickerBackup, syncSaves } from '../gameSaves.js';
 import { leaderboard, submitScore } from '../leaderboard.js';
 import { isPremium } from '../serialize.js';
 import { txt } from '../strings.js';
@@ -26,5 +26,12 @@ export default async function leaderboardRoutes(app: FastifyInstance) {
   app.post('/api/games/saves/sync', { preHandler: requireAuth }, async (req) => {
     rateLimit(`game-saves:${req.auth.user.id}`, 60, 60_000);
     return { saves: syncSaves(req.auth.user.id, parse(gameSavesSchema, req.body).saves) };
+  });
+
+  // earlier saves of the clicker: take back a progress that a reset or a bad save has lost
+  app.get('/api/games/clicker/backups', { preHandler: requireAuth }, async (req) => clickerBackups(req.auth.user.id));
+  app.post<{ Params: { id: string } }>('/api/games/clicker/backups/:id/restore', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`game-restore:${req.auth.user.id}`, 10, 60_000);
+    return { saves: restoreClickerBackup(req.auth.user.id, Number(req.params.id) || 0) };
   });
 }
