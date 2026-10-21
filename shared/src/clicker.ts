@@ -79,6 +79,34 @@ export function formatBig(value: BigLike): string {
   return trim(v, v < 10 ? 2 : v < 100 ? 1 : 0) + suffix;
 }
 
+/** Порядок по названию («K» → 1, «QK» → 6), собирается при первом чтении */
+let orderBySuffix: Map<string, number> | undefined;
+const orderOf = (suffix: string): number | undefined => {
+  if (!orderBySuffix) {
+    orderBySuffix = new Map();
+    for (let i = 1; i <= MAX_NAMED_ORDER; i++) orderBySuffix.set(bigSuffix(i)!, i);
+  }
+  return orderBySuffix.get(suffix);
+};
+
+/**
+ * Обратное к formatBig: «1500», «12 345», «12,5K», «4,5QK», «1e60», «1,5e250000». null — это не число
+ * (или оно отрицательное). Буквы можно писать строчными.
+ */
+export function parseBig(text: string): Big | null {
+  const s = text.trim().replace(/\s+/g, '').replace(',', '.');
+  const sci = /^(\d+(?:\.\d+)?|\.\d+)e\+?(\d{1,9})$/i.exec(s);
+  if (sci) return Big.from(Number(sci[1]), Number(sci[2]));
+  const named = /^(\d+(?:\.\d+)?|\.\d+)([a-z]*)$/i.exec(s);
+  if (!named) return null;
+  const m = Number(named[1]);
+  if (!Number.isFinite(m)) return null;
+  const suffix = named[2]!.toUpperCase();
+  if (!suffix) return Big.from(m);
+  const order = orderOf(suffix);
+  return order === undefined ? null : Big.from(m, order * 3);
+}
+
 // ---------- улучшения ----------
 
 export type ClickerPage = 'click' | 'auto' | 'boost' | 'lab' | 'offline';

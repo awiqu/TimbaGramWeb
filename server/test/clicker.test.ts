@@ -1,6 +1,8 @@
 import type { ClickerState } from '@timba/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  ADMIN_GAMES,
+  ADMIN_GAME_KEYS,
   Big,
   CLICKER_ITEMS,
   CORE_ITEMS,
@@ -34,8 +36,15 @@ import {
   prestigeGain,
   prestigeNeed,
   priceOf,
+  SCORE_GAMES,
+  adminGame,
+  fieldValues,
+  gameKeys,
+  parseBig,
   rollGolden,
+  saveProgress,
   serializeClicker,
+  validFieldValue,
 } from '@timba/shared';
 
 const b = (v: number) => Big.of(v);
@@ -136,6 +145,80 @@ describe('big numbers: names', () => {
     expect(formatBig(E(9.9996, 62))).toBe('1SK');
     // above the last name: the exponent
     expect(formatBig(E(1.5, 250_000))).toBe('1,5e250000');
+  });
+});
+
+describe('big numbers: typed by hand', () => {
+  it('reads what formatBig writes, plain numbers and exponents', () => {
+    expect(parseBig('1500')?.toNumber()).toBe(1500);
+    expect(parseBig(' 12 345 ')?.toNumber()).toBe(12_345);
+    expect(parseBig('0,5')?.toNumber()).toBe(0.5);
+    expect(parseBig('12,5K')?.toNumber()).toBe(12_500);
+    expect(parseBig('4.5b')?.toNumber()).toBe(4.5e9);
+    expect(parseBig('7QK')?.toNumber()).toBe(7e18);
+    expect(formatBig(parseBig('2,5SK')!)).toBe('2,5SK');
+    expect(parseBig('1e60')?.e).toBe(60);
+    expect(parseBig('1,5e250000')).toMatchObject({ e: 250_000, m: expect.closeTo(1.5, 9) });
+    expect(parseBig('0')?.isZero).toBe(true);
+    // every name it writes it reads back
+    for (const v of [1e3, 3.3e7, 9e15, E(1, 60), E(6.4, 123), E(1, 3840), E(2.2, 61443)]) expect(formatBig(parseBig(formatBig(v))!)).toBe(formatBig(v));
+  });
+
+  it('refuses what is not a number', () => {
+    for (const text of ['', 'abc', '-5', '1e', '12KZ', '1,2,3', '5 K K', 'e5', 'NaN', 'Infinity', '1e1000000000000']) expect(parseBig(text), text).toBeNull();
+  });
+});
+
+describe('admin: the catalog of game saves', () => {
+  it('has a place for every rated game, unique fields and keys that fit a save name', () => {
+    for (const g of SCORE_GAMES) expect(adminGame(g.id), g.id).toBeDefined();
+    const ids = ADMIN_GAMES.map((g) => g.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const fields = ADMIN_GAMES.flatMap((g) => g.fields.map((f) => f.id));
+    expect(new Set(fields).size).toBe(fields.length);
+    // a key belongs to one game only
+    const keys = ADMIN_GAMES.flatMap(gameKeys);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(ADMIN_GAME_KEYS.length).toBe(keys.length);
+    for (const g of ADMIN_GAMES) expect(g.fields.some((f) => f.id === g.main), g.id).toBe(true);
+    // a record is not smaller than the rating takes, so a hand-made one never gets to be out of its range
+    for (const g of SCORE_GAMES) {
+      const f = adminGame(g.id)!.fields.find((x) => x.id === adminGame(g.id)!.main)!;
+      if (g.id !== 'clicker') expect([f.least ?? f.min, f.max], g.id).toEqual([g.min, g.max]);
+    }
+  });
+
+  it('reads the progress of a game from its saves: none is not zero, the clicker counts rebirths', () => {
+    const tetris = adminGame('tetris')!;
+    expect(saveProgress(tetris, fieldValues(tetris, new Map([['best:tetris', 1200]])))).toEqual({ progress: 1200, tie: 0 });
+    expect(saveProgress(tetris, fieldValues(tetris, new Map([['best:tetris', 0]]))).progress).toBeNull();
+    expect(fieldValues(tetris, new Map([['best:tetris', 'junk']]))).toEqual({});
+    const clicker = adminGame('clicker')!;
+    const saved = serializeClicker({ ...freshClicker(), total: E(5, 400), resets: 4, clicks: 9 });
+    const values = fieldValues(clicker, new Map([['clicker', saved]]));
+    expect(values).toMatchObject({ 'clicker.resets': 4, 'clicker.total': [5, 400] });
+    expect(saveProgress(clicker, values).progress).toBe(4);
+    // more earned breaks a tie of rebirths
+    expect(saveProgress(clicker, values).tie).toBeGreaterThan(saveProgress(clicker, fieldValues(clicker, new Map([['clicker', { ...saved, total: 1e9 }]]))).tie);
+    // a fresh save is "nothing yet"; rebirths of zero with something earned are a progress of zero
+    expect(saveProgress(clicker, fieldValues(clicker, new Map([['clicker', serializeClicker(freshClicker())]]))).progress).toBeNull();
+    expect(saveProgress(clicker, fieldValues(clicker, new Map([['clicker', serializeClicker({ ...freshClicker(), total: Big.of(50) })]]))).progress).toBe(0);
+  });
+
+  it('checks a value against its field', () => {
+    const f = (game: string, id: string) => adminGame(game)!.fields.find((x) => x.id === id)!;
+    const record = f('minesweeper', 'best:minesweeper');
+    expect([0, 2, 90, 86_400].map((v) => validFieldValue(record, v))).toEqual([true, true, true, true]);
+    expect([1, -3, 86_401, 4.5, '5', NaN, null].map((v) => validFieldValue(record, v))).toEqual([false, false, false, false, false, false, false]);
+    expect(validFieldValue(f('paper', 'best:paper'), 12.5)).toBe(true);
+    expect(validFieldValue(f('paper', 'best:paper'), 12.55)).toBe(false);
+    expect(validFieldValue(f('paper', 'best:paper'), 0.05)).toBe(false);
+    expect(validFieldValue(f('subway', 'subway:own:cat'), 1)).toBe(true);
+    expect(validFieldValue(f('subway', 'subway:own:cat'), 2)).toBe(false);
+    expect(validFieldValue(f('helix', 'helix:level'), 0)).toBe(false);
+    const big = f('clicker', 'clicker.total');
+    expect([0, 1e9, [1.5, 400], [0, 0]].map((v) => validFieldValue(big, v))).toEqual([true, true, true, true]);
+    expect([-1, [1.5, 4.5], [-1, 3], [1, 2, 3], 'x', Infinity].map((v) => validFieldValue(big, v))).toEqual([false, false, false, false, false, false]);
   });
 });
 

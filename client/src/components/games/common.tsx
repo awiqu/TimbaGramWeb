@@ -26,16 +26,42 @@ export function load<T>(key: string, fallback: T): T {
 const pending = new Map<number, Record<string, unknown>>();
 let pushTimer: ReturnType<typeof setTimeout> | undefined;
 
-async function sendSaves(saves: Record<string, unknown>, keepalive = false): Promise<Record<string, unknown> | null> {
+/**
+ * When this device last took the server's saves (the moment the server gave with that answer), per account. The server
+ * compares it with the time an admin set a save by hand: progress this device has not seen yet must not bring that back.
+ * It moves only when the answer was put into this browser's storage (`syncGames`), never on a plain send: a send does
+ * not change what the games read.
+ */
+const SYNC_PREFIX = 'tg-game-sync:';
+const syncedAt = new Map<number, number>();
+function sinceOf(uid: number): number {
+  const known = syncedAt.get(uid);
+  if (known !== undefined) return known;
+  try {
+    return Number(localStorage.getItem(`${SYNC_PREFIX}${uid}`)) || 0;
+  } catch {
+    return 0;
+  }
+}
+function markSynced(uid: number, at: number) {
+  syncedAt.set(uid, at);
+  try {
+    localStorage.setItem(`${SYNC_PREFIX}${uid}`, String(at));
+  } catch {
+    /* no storage: the moment is kept until the page closes */
+  }
+}
+
+async function sendSaves(saves: Record<string, unknown>, keepalive = false): Promise<{ saves: Record<string, unknown>; at: number } | null> {
   try {
     const res = await fetch(`${API_BASE}/api/games/saves/sync`, {
       method: 'POST',
       credentials: 'include',
       keepalive,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ saves }),
+      body: JSON.stringify({ saves, since: sinceOf(owner()) }),
     });
-    return res.ok ? ((await res.json()) as { saves: Record<string, unknown> }).saves : null;
+    return res.ok ? ((await res.json()) as { saves: Record<string, unknown>; at: number }) : null;
   } catch {
     return null;
   }
@@ -48,9 +74,9 @@ export function flushSaves(keepalive = false) {
   const saves = pending.get(uid);
   if (!uid || !saves || !Object.keys(saves).length) return;
   pending.delete(uid);
-  void sendSaves(saves, keepalive).then((ok) => {
+  void sendSaves(saves, keepalive).then((sent) => {
     // not delivered: keep it for the next try, unless something newer was saved meanwhile
-    if (!ok) pending.set(uid, { ...saves, ...pending.get(uid) });
+    if (!sent) pending.set(uid, { ...saves, ...pending.get(uid) });
   });
 }
 
@@ -109,18 +135,19 @@ export async function syncGames() {
   // what waits in memory also counts (it is the only copy when storage is unavailable)
   const queued = pending.get(uid);
   pending.delete(uid);
-  const merged = await sendSaves({ ...local, ...queued });
-  if (!merged) {
+  const answer = await sendSaves({ ...local, ...queued });
+  if (!answer) {
     if (queued) pending.set(uid, { ...queued, ...pending.get(uid) });
     return;
   }
   // the account may have been switched while waiting
   if (owner() !== uid) return;
   try {
-    for (const [k, v] of Object.entries(merged)) localStorage.setItem(localKey(k, uid), JSON.stringify(v));
+    for (const [k, v] of Object.entries(answer.saves)) localStorage.setItem(localKey(k, uid), JSON.stringify(v));
   } catch {
     /* no storage */
   }
+  markSynced(uid, answer.at);
 }
 
 /** Send a finished game's result to the monthly rating (a game without a rating is skipped; a failure is not worth a message). */

@@ -1,6 +1,6 @@
 import { deleteBot } from '../bots/manage.js';
 import { ownBots } from '../bots/store.js';
-import type { AdminUploadSort, AdminBadgeDTO, AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
+import type { AdminGameSort, AdminUploadSort, AdminBadgeDTO, AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
 import {
   ADMIN_USERNAME,
   EV,
@@ -14,6 +14,8 @@ import {
   PREMIUM_DAYS,
   adminSendSchema,
   adminSettingsSchema,
+  adminGameResetSchema,
+  adminGameSaveSchema,
   adminLabelsSchema,
   adminAwardSchema,
   adminBadgeSchema,
@@ -26,6 +28,7 @@ import {
   deleteMessagesSchema,
 } from '@timba/shared';
 import { deleteUploads, listUploads, uploadIds, uploadsSummary } from '../services/uploads.js';
+import { gameSaveDetail, gamesSummary, listGameSaves, resetGameSave, restoreGameBackup, setGameSave } from '../gameAdmin.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   ADMIN_RETURN_COOKIE,
@@ -501,6 +504,44 @@ export default async function adminRoutes(app: FastifyInstance) {
     const body = parse(adminUploadsDeleteSchema, req.body);
     return deleteUploads(body.all ? uploadIds(body.filter ?? {}) : (body.ids ?? []));
   });
+
+  // ---------- mini-games: every player's progress ----------
+  const gameSorts = new Set(['updated', 'progress', 'name']);
+  app.get('/api/admin/games', async () => gamesSummary());
+
+  app.get<{ Querystring: Record<string, string | undefined> }>('/api/admin/games/saves', async (req) => {
+    const q = req.query;
+    return listGameSaves({
+      game: q.game || undefined,
+      userId: q.userId ? intParam(q.userId) : undefined,
+      q: q.q?.slice(0, 100),
+      has: q.has === 'yes' || q.has === 'no' ? q.has : undefined,
+      min: optInt(q.min),
+      max: optInt(q.max),
+      sort: (gameSorts.has(q.sort ?? '') ? q.sort : 'updated') as AdminGameSort,
+      desc: q.order !== 'asc',
+      offset: Math.max(Number(q.offset) || 0, 0),
+      limit: Math.min(Math.max(Number(q.limit) || 50, 1), 100),
+    });
+  });
+
+  app.get<{ Params: { userId: string; game: string } }>('/api/admin/games/saves/:userId/:game', async (req) =>
+    gameSaveDetail(intParam(req.params.userId), req.params.game),
+  );
+
+  app.put('/api/admin/games/saves', async (req) => {
+    const { userId, game, values } = parse(adminGameSaveSchema, req.body);
+    return setGameSave(userId, game, values);
+  });
+
+  app.post('/api/admin/games/saves/reset', async (req) => {
+    const { userId, game } = parse(adminGameResetSchema, req.body);
+    return resetGameSave(userId, game);
+  });
+
+  app.post<{ Params: { userId: string; id: string } }>('/api/admin/games/clicker/:userId/backups/:id/restore', async (req) =>
+    restoreGameBackup(intParam(req.params.userId), intParam(req.params.id)),
+  );
 
   // ---------- groups & channels ----------
   app.get<{ Querystring: { q?: string } }>('/api/admin/groups', async (req) => {

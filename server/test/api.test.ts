@@ -2959,6 +2959,169 @@ describe('monthly rating of the games', () => {
   });
 });
 
+describe('admin: game saves', () => {
+  const sync = async (c: Client, saves: Record<string, unknown>, since?: number) =>
+    (await c.req('POST', '/api/games/saves/sync', { saves, since })).body as { saves: Record<string, any>; at: number };
+  const rich = { points: 5, total: 5000, run: 10, levels: { cursor: 3 }, cores: 12, coresTotal: 40, coreLevels: {}, resets: 3, clicks: 100, goldens: 2, savedAt: 1000 };
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  let admin: Client;
+  let ann: Client;
+  let bob: Client;
+  let cid: Client;
+
+  beforeAll(async () => {
+    admin = await sharedAdmin();
+    ann = await register('gadm_ann');
+    bob = await register('gadm_bob');
+    cid = await register('gadm_cid');
+    await sync(ann, { 'best:tetris': 900, 'best:minesweeper': 45, 'helix:best': 12, 'helix:level': 12, 'best:subway': 1234, 'subway:earned': 500 });
+    await sync(bob, { 'best:tetris': 300, 'best:minesweeper': 90 });
+    await sync(cid, { 'best:tetris': 5000, clicker: rich });
+  });
+
+  const list = async (params: Record<string, string> = {}) =>
+    (await admin.req('GET', `/api/admin/games/saves?${new URLSearchParams({ q: 'gadm_', ...params })}`)).body as { items: any[]; total: number };
+  const who = (r: { items: any[] }) => r.items.map((e) => `${e.user.username.replace('gadm_', '')}:${e.game}`);
+  const put = (userId: number, game: string, values: Record<string, unknown>) => admin.req('PUT', '/api/admin/games/saves', { userId, game, values });
+  const reset = (userId: number, game: string) => admin.req('POST', '/api/admin/games/saves/reset', { userId, game });
+
+  it('is for the admin only and counts the players of every game', async () => {
+    expect((await ann.req('GET', '/api/admin/games')).status).toBe(403);
+    expect((await ann.req('GET', '/api/admin/games/saves')).status).toBe(403);
+    expect((await put(ann.id, 'tetris', { 'best:tetris': 1 }).then((r) => r)).status).toBe(200);
+    const sum = (await admin.req('GET', '/api/admin/games')).body as { players: number; games: { game: string; players: number }[] };
+    const players = (g: string) => sum.games.find((x) => x.game === g)!.players;
+    expect(players('tetris')).toBeGreaterThanOrEqual(3);
+    expect(players('minesweeper')).toBeGreaterThanOrEqual(2);
+    expect(players('clicker')).toBeGreaterThanOrEqual(1);
+    expect(sum.games.map((g) => g.game)).not.toContain('hangman');
+    expect(sum.players).toBeGreaterThanOrEqual(3);
+    // ann's tetris was only touched by the check above: put her record back for the next tests
+    await put(ann.id, 'tetris', { 'best:tetris': 900 });
+  });
+
+  it('finds saves by game, name and progress, and sorts them', async () => {
+    // best first; for time the smallest is the best
+    expect(who(await list({ game: 'tetris', sort: 'progress' }))).toEqual(['cid:tetris', 'ann:tetris', 'bob:tetris']);
+    expect(who(await list({ game: 'tetris', sort: 'progress', order: 'asc' }))).toEqual(['bob:tetris', 'ann:tetris', 'cid:tetris']);
+    expect(who(await list({ game: 'minesweeper', sort: 'progress' }))).toEqual(['ann:minesweeper', 'bob:minesweeper']);
+    // the clicker is judged by its rebirths and shows what else it holds
+    const clicker = await list({ game: 'clicker' });
+    expect(clicker.items[0]).toMatchObject({ game: 'clicker', progress: 3, user: { username: 'gadm_cid' } });
+    expect(clicker.items[0].values).toMatchObject({ 'clicker.total': 5000, 'clicker.cores': 12, 'clicker.clicks': 100 });
+    // by name (a part of the username or name counts, @ is ignored) and by a range of progress inside one game
+    expect(who(await list({ q: '@gadm_an' })).sort()).toEqual(['ann:helix', 'ann:minesweeper', 'ann:subway', 'ann:tetris']);
+    expect(who(await list({ game: 'tetris', q: 'bob' }))).toEqual(['bob:tetris']);
+    expect(who(await list({ game: 'tetris', min: '500', max: '1000' }))).toEqual(['ann:tetris']);
+    expect(who(await list({ game: 'tetris', min: '1000' }))).toEqual(['cid:tetris']);
+    // a range is meaningless across games (their units differ), so it is not applied without one
+    expect((await list({ min: '1000' })).total).toBe((await list()).total);
+    expect(who(await list({ game: 'tetris', sort: 'name', order: 'asc' }))).toEqual(['ann:tetris', 'bob:tetris', 'cid:tetris']);
+    // pages
+    const page = await list({ game: 'tetris', sort: 'progress', limit: '2', offset: '2' });
+    expect(page.total).toBe(3);
+    expect(who(page)).toEqual(['bob:tetris']);
+    expect((await admin.req('GET', '/api/admin/games/saves?game=hangman')).status).toBe(400);
+    expect((await admin.req('GET', `/api/admin/games/saves?userId=${bob.id}`)).body.items.every((e: any) => e.user.id === bob.id)).toBe(true);
+  });
+
+  it('sets a value by hand, and a device with the old progress does not bring it back', async () => {
+    const device = await sync(ann, {});
+    const r = await put(ann.id, 'tetris', { 'best:tetris': 100 });
+    expect(r.body).toMatchObject({ game: 'tetris', progress: 100, values: { 'best:tetris': 100 }, backups: [] });
+    expect(r.body.editedAt).toBeGreaterThan(0);
+    await tick();
+    // the device still holds 900 and has not synced since: the admin's value stands, and the answer carries it
+    const stale = await sync(ann, { 'best:tetris': 900 }, device.at);
+    expect(stale.saves['best:tetris']).toBe(100);
+    await tick();
+    // having taken it, the device plays on: better results count again, worse ones still do not
+    expect((await sync(ann, { 'best:tetris': 150 }, stale.at)).saves['best:tetris']).toBe(150);
+    expect((await sync(ann, { 'best:tetris': 120 }, stale.at)).saves['best:tetris']).toBe(150);
+    // an old client sends no `since` and plays by the plain rules
+    expect((await sync(ann, { 'best:tetris': 900 })).saves['best:tetris']).toBe(900);
+  });
+
+  it('refuses what a field cannot hold and writes nothing unless every value is fine', async () => {
+    const bad = async (game: string, values: Record<string, unknown>, status = 400) => expect((await put(bob.id, game, values)).status).toBe(status);
+    await bad('tetris', { 'best:tetris': 5_000_001 });
+    await bad('tetris', { 'best:tetris': 12.5 });
+    await bad('tetris', { 'best:tetris': -1 });
+    await bad('tetris', { nope: 1 });
+    await bad('minesweeper', { 'best:minesweeper': 1 });
+    await bad('paper', { 'best:paper': 12.34 });
+    await bad('subway', { 'subway:own:cat': 2 });
+    await bad('subway', { 'subway:up:shield': 4 });
+    await bad('clicker', { 'clicker.total': [1.5, 4.5] });
+    await bad('clicker', { 'clicker.resets': 1.5 });
+    await bad('hangman', { x: 1 });
+    await bad('tetris', {});
+    // one bad value spoils the request
+    await bad('subway', { 'subway:earned': 10, 'subway:up:shield': 9 });
+    expect((await sync(bob, {})).saves['subway:earned']).toBeUndefined();
+    expect((await put(999_999, 'tetris', { 'best:tetris': 1 })).status).toBe(404);
+    // 0 clears a record; a decimal is fine where one is kept
+    expect((await put(bob.id, 'minesweeper', { 'best:minesweeper': 0 })).body).toMatchObject({ progress: null });
+    expect((await put(bob.id, 'paper', { 'best:paper': 12.5 })).body).toMatchObject({ progress: 12.5 });
+    await put(bob.id, 'minesweeper', { 'best:minesweeper': 90 });
+  });
+
+  it('sets the clicker by hand: a new epoch, the old save kept, no device brings its own back', async () => {
+    const device = await sync(cid, {});
+    const r = await put(cid.id, 'clicker', { 'clicker.cores': 99, 'clicker.points': 1e9, 'clicker.total': [2, 400] });
+    // what is on the account was earned, the cores in hand were received: the other numbers follow
+    expect(r.body.values).toMatchObject({ 'clicker.cores': 99, 'clicker.coresTotal': 99, 'clicker.points': 1e9, 'clicker.total': [2, 400], 'clicker.resets': 3 });
+    expect(r.body.backups).toEqual([expect.objectContaining({ resets: 3, cores: 40, pinned: true })]);
+    await tick();
+    // a device with a copy of its own that earned more (and has not synced since) loses
+    const got = await sync(cid, { clicker: { ...rich, total: 7e12, savedAt: Date.now() + 99_999 } }, device.at);
+    expect(got.saves.clicker).toMatchObject({ cores: 99, resets: 3 });
+    expect(got.saves.clicker.epoch).toBeGreaterThan(0);
+    expect(got.saves.clicker.points).toBe(1e9);
+    // a number the admin typed may be beyond a double
+    expect((await list({ game: 'clicker', q: 'cid' })).items[0].values['clicker.total']).toEqual([2, 400]);
+  });
+
+  it('resets one game: every field is written and an old copy cannot bring it back', async () => {
+    await sync(ann, { 'subway:own:cat': 1, 'subway:up:jet': 2, 'subway:coins': 40, 'subway:skin': 'cat', 'subway:spent': 100 });
+    const since = (await sync(ann, {})).at;
+    await tick();
+    const r = await reset(ann.id, 'subway');
+    expect(r.body).toMatchObject({ game: 'subway', progress: null });
+    expect(r.body.editedAt).toBeGreaterThan(0);
+    // the device brings the old progress with the old `since`: it does not win
+    const saves = (await sync(ann, { 'best:subway': 1234, 'subway:earned': 500, 'subway:up:jet': 2 }, since)).saves;
+    expect(saves).toMatchObject({ 'best:subway': 0, 'subway:earned': 0, 'subway:spent': 0, 'subway:coins': 0, 'subway:skin': 'timba', 'subway:own:cat': 0, 'subway:up:jet': 0 });
+    // the other games of the player are not touched
+    expect(saves['helix:best']).toBe(12);
+    expect(who(await list({ game: 'subway', has: 'no' }))).toContain('ann:subway');
+    expect(who(await list({ game: 'subway', has: 'yes' }))).not.toContain('ann:subway');
+    // the helix has no zero level: the start is level 1
+    await reset(ann.id, 'helix');
+    expect((await sync(ann, {})).saves).toMatchObject({ 'helix:best': 1, 'helix:level': 1, 'helix:bestScore': 0 });
+  });
+
+  it('resets the clicker keeping its old save, and takes a copy back', async () => {
+    const r = (await reset(cid.id, 'clicker')).body;
+    expect(r).toMatchObject({ progress: null, values: { 'clicker.total': 0, 'clicker.resets': 0 } });
+    // the copy before the reset is the newest one; restoring it makes it current again
+    expect(r.backups[0]).toMatchObject({ resets: 3, pinned: true });
+    const back = (await admin.req('POST', `/api/admin/games/clicker/${cid.id}/backups/${r.backups[0].id}/restore`)).body;
+    expect(back).toMatchObject({ progress: 3, values: { 'clicker.cores': 99 } });
+    expect((await admin.req('POST', `/api/admin/games/clicker/${cid.id}/backups/999999/restore`)).status).toBe(404);
+    // a copy belongs to its player
+    expect((await admin.req('POST', `/api/admin/games/clicker/${bob.id}/backups/${r.backups[0].id}/restore`)).status).toBe(404);
+    expect((await admin.req('GET', `/api/admin/games/saves/${cid.id}/clicker`)).body.backups.length).toBeGreaterThan(1);
+  });
+
+  it('shows the detail of a player who never played the game, empty', async () => {
+    const d = (await admin.req('GET', `/api/admin/games/saves/${bob.id}/helix`)).body;
+    expect(d).toMatchObject({ game: 'helix', progress: null, values: {}, updatedAt: 0, editedAt: 0, backups: [], user: { id: bob.id, username: 'gadm_bob' } });
+    expect((await admin.req('GET', `/api/admin/games/saves/${bob.id}/nope`)).status).toBe(400);
+    expect((await admin.req('GET', '/api/admin/games/saves/999999/helix')).status).toBe(404);
+  });
+});
+
 describe('clicker backups', () => {
   it('keeps the save before a reset and takes it back, for its owner only', async () => {
     const u = await register('cb_a');

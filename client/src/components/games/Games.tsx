@@ -12,6 +12,7 @@ import { Clicker } from './Clicker';
 import { Battleship, Breakout, Stack, Sudoku } from './Extra';
 import { syncGames } from './common';
 import { Leaderboard } from './Leaderboard';
+import { GAME_META, type GameId } from './meta';
 import { Tetris } from './Tetris';
 
 // three.js is big: the 3D games load it only when opened
@@ -19,29 +20,31 @@ const HelixJump = lazy(() => import('./Helix'));
 const PaperIo = lazy(() => import('./Paper'));
 const SubwaySurf = lazy(() => import('./Subway'));
 
-const GAMES: { id: string; icon: string; color: string; C: ComponentType }[] = [
-  { id: 'subway', icon: '🚇', color: '#ff9500', C: SubwaySurf },
-  { id: 'helix', icon: '🌀', color: '#ff5f9e', C: HelixJump },
-  { id: 'tetris', icon: '🧱', color: '#3478f6', C: Tetris },
-  { id: 'paper', icon: '🟦', color: '#00c7be', C: PaperIo },
-  { id: 'tictactoe', icon: '❌', color: '#5b8def', C: TicTacToe },
-  { id: 'hangman', icon: '🔤', color: '#8e6cf1', C: Hangman },
-  { id: 'clicker', icon: '⭐', color: '#f5a524', C: Clicker },
-  { id: 'connect4', icon: '🔴', color: '#ef5a5a', C: Connect4 },
-  { id: 'flappy', icon: '🐦', color: '#34b3e4', C: Flappy },
-  { id: 'snake', icon: '🐍', color: '#3dbb62', C: Snake },
-  { id: 'g2048', icon: '🔢', color: '#e8a33d', C: Game2048 },
-  { id: 'minesweeper', icon: '💣', color: '#6b7a8f', C: Minesweeper },
-  { id: 'memory', icon: '🧠', color: '#e056a0', C: Memory },
-  { id: 'rps', icon: '✌️', color: '#20b2aa', C: Rps },
-  { id: 'fifteen', icon: '🧩', color: '#7d64d8', C: Fifteen },
-  { id: 'guess', icon: '🎯', color: '#ff7a45', C: Guess },
-  { id: 'reaction', icon: '⚡', color: '#2fbf71', C: Reaction },
-  { id: 'breakout', icon: '🏓', color: '#ef7d3c', C: Breakout },
-  { id: 'sudoku', icon: '9️⃣', color: '#5856d6', C: Sudoku },
-  { id: 'battleship', icon: '🚢', color: '#1e88e5', C: Battleship },
-  { id: 'stack', icon: '🏗️', color: '#f5a524', C: Stack },
-];
+const COMPONENTS: Record<GameId, ComponentType> = {
+  subway: SubwaySurf,
+  helix: HelixJump,
+  tetris: Tetris,
+  paper: PaperIo,
+  tictactoe: TicTacToe,
+  hangman: Hangman,
+  clicker: Clicker,
+  connect4: Connect4,
+  flappy: Flappy,
+  snake: Snake,
+  g2048: Game2048,
+  minesweeper: Minesweeper,
+  memory: Memory,
+  rps: Rps,
+  fifteen: Fifteen,
+  guess: Guess,
+  reaction: Reaction,
+  breakout: Breakout,
+  sudoku: Sudoku,
+  battleship: Battleship,
+  stack: Stack,
+};
+
+const GAMES: { id: GameId; icon: string; color: string; C: ComponentType }[] = GAME_META.map((g) => ({ ...g, C: COMPONENTS[g.id] }));
 
 const RATED = GAMES.filter((g) => scoreGame(g.id));
 

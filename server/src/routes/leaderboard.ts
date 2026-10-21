@@ -1,6 +1,7 @@
 import { gameSavesSchema, gameScoreSchema } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { rateLimit, requireAuth } from '../auth.js';
+import { now } from '../db.js';
 import { forbidden } from '../errors.js';
 import { clickerBackups, restoreClickerBackup, syncSaves } from '../gameSaves.js';
 import { leaderboard, submitScore } from '../leaderboard.js';
@@ -22,10 +23,14 @@ export default async function leaderboardRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // a device sends what it has and gets back the best of everything; also the way to just fetch (send {})
+  // a device sends what it has and gets back the best of everything; also the way to just fetch (send {}).
+  // `at` is when this answer was made: the device keeps it and sends it back as `since`, so that something an admin
+  // set later is told from progress the device has already seen (the moment is taken before the saves are read)
   app.post('/api/games/saves/sync', { preHandler: requireAuth }, async (req) => {
     rateLimit(`game-saves:${req.auth.user.id}`, 60, 60_000);
-    return { saves: syncSaves(req.auth.user.id, parse(gameSavesSchema, req.body).saves) };
+    const at = now();
+    const body = parse(gameSavesSchema, req.body);
+    return { saves: syncSaves(req.auth.user.id, body.saves, body.since), at };
   });
 
   // earlier saves of the clicker: take back a progress that a reset or a bad save has lost

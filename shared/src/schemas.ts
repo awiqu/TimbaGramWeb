@@ -577,7 +577,8 @@ export const gameScoreSchema = z.object({
   score: z.number().finite(),
 });
 
-export const gameSavesSchema = z.object({ saves: z.record(z.unknown()) });
+/** `since`: when this device last took the server's saves (the `at` of that answer, 0 when never); old clients send none */
+export const gameSavesSchema = z.object({ saves: z.record(z.unknown()), since: z.number().finite().min(0).optional() });
 
 export const pvpMoveSchema = z.object({
   action: z.enum(['shoot', 'aim', 'knock', 'roll', 'mark', 'drop', 'pick', 'add']),
@@ -655,6 +656,21 @@ export const adminUploadsDeleteSchema = z
     filter: adminUploadsFilterSchema.optional(),
   })
   .refine((v) => (v.ids && v.ids.length > 0) || v.all, 'Nothing to delete');
+
+/** Admin panel → «Игры»: set fields of one player's save of one game (field id → a number, or [mantissa, exponent] for the clicker's big ones). */
+export const adminGameSaveSchema = z.object({
+  userId: z.number().int().positive(),
+  game: z.string().min(1).max(32),
+  values: z
+    .record(z.union([z.number().finite(), z.tuple([z.number().finite(), z.number().finite()])]))
+    .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 40, 'Nothing to change'),
+});
+
+/** Take all of one player's progress in one game back to the start. */
+export const adminGameResetSchema = z.object({
+  userId: z.number().int().positive(),
+  game: z.string().min(1).max(32),
+});
 
 /** A press of a button under a bot's message: the data of the button (callback_data) */
 export const botCallbackSchema = z.object({

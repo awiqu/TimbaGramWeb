@@ -23,6 +23,7 @@ import {
   UsersRound,
   X,
   HardDrive,
+  Gamepad2,
   Medal,
   Type,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ import { refreshSupportBadge, useSupport } from '../lib/support';
 import AdminBadges from './AdminBadges';
 import AdminBank from './AdminBank';
 import AdminBots from './AdminBots';
+import AdminGames from './AdminGames';
 import AdminLabels from './AdminLabels';
 import AdminUploads from './AdminUploads';
 import { BoostModal } from './GroupModals';
@@ -143,6 +145,21 @@ const sections = (): Section[] => [
     icon: <Bot size={18} />,
     color: '#0a84ff',
     items: [{ label: t.bots.adminTitle }, { label: t.bots.adminDelete }, { label: t.bots.adminRevoke }],
+  },
+  {
+    id: 'games',
+    group: 'people',
+    label: t.admin.tabGames,
+    hint: t.admin.hintGames,
+    icon: <Gamepad2 size={18} />,
+    color: '#30d158',
+    items: [
+      { label: t.adminGames.title },
+      { label: t.adminGames.search },
+      { label: t.adminGames.has.yes },
+      { label: t.adminGames.reset },
+      { label: t.adminGames.backups },
+    ],
   },
   {
     id: 'bank',
@@ -462,6 +479,12 @@ export default function AdminPanel() {
               {shown === 'labels' && <AdminLabels />}
               {shown === 'uploads' && <AdminUploads />}
               {shown === 'bots' && <AdminBots />}
+              {shown === 'games' && (
+                <AdminGames
+                  key={target.userId ?? 0}
+                  userFilter={target.tab === 'games' && target.userId ? { id: target.userId, name: target.username ?? '' } : null}
+                />
+              )}
               {(shown === 'payments' || shown === 'brand' || shown === 'access' || shown === 'features' || shown === 'messages') && (
                 <SystemTab key={shown} part={shown} />
               )}

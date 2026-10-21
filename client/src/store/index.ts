@@ -71,8 +71,9 @@ export type AdminTab =
   | 'messages'
   | 'labels'
   | 'uploads'
-  | 'bots';
-/** where the admin panel opens: a section (none = the section list), optionally the chats of one user */
+  | 'bots'
+  | 'games';
+/** where the admin panel opens: a section (none = the section list), optionally the chats or the game saves of one user */
 export interface AdminTarget {
   tab?: AdminTab;
   userId?: number;

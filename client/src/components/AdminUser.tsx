@@ -1,6 +1,6 @@
 import type { AdminDeviceDTO, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, ChatDTO } from '@timba/shared';
 import { isPremiumForever } from '@timba/shared';
-import { Ban, Banknote, KeyRound, LogIn, LogOut, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Smartphone, Trash2, UserCheck } from 'lucide-react';
+import { Ban, Banknote, Gamepad2, KeyRound, LogIn, LogOut, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Smartphone, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
@@ -157,6 +157,15 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
             >
               <MessagesSquare size={20} />
               <span>{t.admin.openChats}</span>
+            </button>
+            <button
+              onClick={() => {
+                onClose();
+                ui.openAdmin({ tab: 'games', userId: u.id, username: u.username });
+              }}
+            >
+              <Gamepad2 size={20} />
+              <span>{t.admin.tabGames}</span>
             </button>
             <button onClick={() => setDialog('bank')}>
               <Banknote size={20} />

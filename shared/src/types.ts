@@ -1311,3 +1311,47 @@ export interface AdminUploadsSummary {
 
 export type AdminUploadSort = 'date' | 'size' | 'kind' | 'name' | 'chat' | 'uploader';
 export type AdminUploadUsage = 'attached' | 'avatar' | 'sticker' | 'unused';
+
+/** Admin panel → «Игры»: one player's save of one game, a row of the list. */
+export interface AdminGameSaveDTO {
+  user: { id: number; username: string; name: string; avatarFileId: string | null; isBanned: boolean };
+  game: string;
+  /** the number the game is judged by; null: nothing yet (no record, a fresh save) */
+  progress: number | null;
+  /** the saved value of every field of the game, by field id (the clicker's big numbers as the game saved them) */
+  values: Record<string, unknown>;
+  updatedAt: number;
+  /** when an admin last changed it; 0: never */
+  editedAt: number;
+}
+
+export interface AdminGameSavesPage {
+  items: AdminGameSaveDTO[];
+  /** all that fit the filter, not only this page */
+  total: number;
+}
+
+export interface AdminGamesSummary {
+  /** players with a save of any game */
+  players: number;
+  games: { game: string; players: number }[];
+}
+
+/** an earlier save of the clicker kept by the server */
+export interface ClickerBackupDTO {
+  id: number;
+  savedAt: number;
+  resets: number;
+  cores: number;
+  total: unknown;
+  pinned: boolean;
+}
+
+export interface AdminGameSaveDetail extends AdminGameSaveDTO {
+  /** the clicker's earlier saves, the newest first (other games keep none) */
+  backups: ClickerBackupDTO[];
+}
+
+export type AdminGameSort = 'updated' | 'progress' | 'name';
+/** «with progress» / «without any»; no value: both */
+export type AdminGameHas = 'yes' | 'no';
