@@ -82,7 +82,11 @@ export interface ComposerHandle {
 }
 
 const isTouch = () => window.matchMedia('(pointer: coarse)').matches;
-const isMediaFile = (f: File) => /^image\/(jpeg|png|webp|gif)$/.test(f.type) || /^video\/(mp4|webm|quicktime|ogg)$/.test(f.type);
+// iOS gives HEIC/HEIF photos an empty MIME type, so check the name too — otherwise they never show up as media
+const isMediaFile = (f: File) =>
+  /^image\//.test(f.type) ||
+  /^video\//.test(f.type) ||
+  /\.(jpe?g|png|webp|gif|heic|heif|avif|bmp|tiff?|mp4|webm|mov|m4v|3gp|avi|mkv|hevc)$/i.test(f.name);
 
 let pendingSeq = 0;
 
@@ -382,35 +386,41 @@ export default function Composer({
       toast(t.composer.mediaForbidden, 'error');
       return;
     }
-    const room = MAX_ATTACHMENTS - atts.length;
-    if (room <= 0) {
-      toast(t.composer.tooManyAttachments(MAX_ATTACHMENTS), 'error');
-      return;
-    }
+    if (!files.length) return;
     const me = useStore.getState().me;
     const premium = !!me?.premiumUntil && me.premiumUntil > Date.now();
     const maxMb = (useStore.getState().status?.maxUploadMb ?? 100) * (premium ? PREMIUM_UPLOAD_FACTOR : 1);
     const maxBytes = maxMb * 1024 * 1024;
-    const list: Attachment[] = [];
-    for (const file of files.slice(0, room)) {
-      if (file.size > maxBytes) {
-        toast(t.composer.fileTooLarge(file.name, maxMb), 'error');
-        continue;
+    const made: Attachment[] = [];
+    // room is computed inside the state updater so that quick successive picks can't race on a stale atts.length
+    setAtts((cur) => {
+      const room = MAX_ATTACHMENTS - cur.length;
+      if (room <= 0) {
+        toast(t.composer.tooManyAttachments(MAX_ATTACHMENTS), 'error');
+        return cur;
       }
-      const media = isMediaFile(file);
-      list.push({
-        key: `${Date.now()}-${Math.random()}`,
-        file,
-        asFile: asFile || !media,
-        preview: media ? URL.createObjectURL(file) : null,
-        progress: 0,
-        result: null,
-        error: null,
-        upload: null,
-      });
-    }
-    setAtts((cur) => [...cur, ...list]);
-    list.forEach((a) => void startUpload(a));
+      const list: Attachment[] = [];
+      for (const file of files.slice(0, room)) {
+        if (file.size > maxBytes) {
+          toast(t.composer.fileTooLarge(file.name, maxMb), 'error');
+          continue;
+        }
+        const media = isMediaFile(file);
+        list.push({
+          key: `${Date.now()}-${Math.random()}`,
+          file,
+          asFile: asFile || !media,
+          preview: media ? URL.createObjectURL(file) : null,
+          progress: 0,
+          result: null,
+          error: null,
+          upload: null,
+        });
+      }
+      made.push(...list);
+      return [...cur, ...list];
+    });
+    made.forEach((a) => void startUpload(a));
   }
 
   useImperativeHandle(ref, () => ({ addFiles, focus: () => taRef.current?.focus() }));
@@ -1092,12 +1102,16 @@ export default function Composer({
       <input
         ref={mediaInput}
         type="file"
-        accept="image/*,video/*"
+        accept="image/*,video/*,.heic,.heif,image/heic,image/heif"
         multiple
         hidden
         onChange={(e) => {
-          addFiles([...(e.target.files ?? [])]);
-          e.target.value = '';
+          const picked = [...(e.target.files ?? [])];
+          // Safari/iOS can hand over a stale FileList if the input is reset synchronously
+          setTimeout(() => {
+            e.target.value = '';
+          }, 0);
+          addFiles(picked);
         }}
       />
       <input
@@ -1106,8 +1120,11 @@ export default function Composer({
         multiple
         hidden
         onChange={(e) => {
-          addFiles([...(e.target.files ?? [])], true);
-          e.target.value = '';
+          const picked = [...(e.target.files ?? [])];
+          setTimeout(() => {
+            e.target.value = '';
+          }, 0);
+          addFiles(picked, true);
         }}
       />
       {editingPhoto && (
