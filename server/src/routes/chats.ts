@@ -621,11 +621,20 @@ export default async function chatRoutes(app: FastifyInstance) {
       )
       .all(user.id, ...ids) as { chat_id: number; pinned_at: number }[];
     if (rows.length !== ids.length) throw badRequest(txt.errors.notPinned);
-    // the same moments, handed out again in the new order (the newest is on top); two equal ones are told apart
-    const slots = rows.map((r) => r.pinned_at).sort((a, b) => b - a);
-    for (let i = 1; i < slots.length; i++) if (slots[i]! >= slots[i - 1]!) slots[i] = slots[i - 1]! - 1;
+    // The selected chats take each other's places: they get the very moments the selection held before,
+    // just dealt out in the new order (the first id goes on top). The rest of the pins keep their moments,
+    // so a partial reorder is stable. Equal moments are told apart by the chat id, not by array order.
+    const ordered = [...rows].sort((a, b) => b.pinned_at - a.pinned_at || a.chat_id - b.chat_id);
+    // strictly decreasing slot times: two equal moments get distinct ones, the smaller chat id stays on top
+    const slots: number[] = [];
+    for (let i = 0; i < ordered.length; i++) {
+      const prev = i > 0 ? slots[i - 1]! - 1 : Infinity;
+      slots.push(Math.min(ordered[i]!.pinned_at, prev));
+    }
+    const slotByChat = new Map(ordered.map((r, i) => [r.chat_id, slots[i]!]));
+    const chosenSlots = [...slotByChat.values()].sort((a, b) => b - a); // the held slots, from top to bottom
     const set = db.prepare('UPDATE chat_members SET pinned_at = ? WHERE chat_id = ? AND user_id = ?');
-    db.transaction(() => ids.forEach((id, i) => set.run(slots[i], id, user.id)))();
+    db.transaction(() => ids.forEach((id, i) => set.run(chosenSlots[i], id, user.id)))();
     return ids.map((id) => {
       const dto = chatDTO(requireChat(id), user);
       toUser(user.id, EV.chatUpdate, dto);
