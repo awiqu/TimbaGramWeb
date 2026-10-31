@@ -1,12 +1,8 @@
-# Публичные DNS для контейнеров: на части VPS Docker передаёт в контейнер системный
-# 127.0.0.53, который изнутри контейнера недоступен, — тогда не работают ни получение
-# HTTPS-сертификата, ни отправка пуш-уведомлений.
 x-dns: &dns
   - 1.1.1.1
   - 8.8.8.8
   - 77.88.8.8
 
-# Логи контейнеров по умолчанию растут без предела (особенно у TURN-сервера): так забивается диск маленького VPS.
 x-logging: &logging
   driver: json-file
   options:
@@ -15,75 +11,62 @@ x-logging: &logging
 
 services:
   timbagram:
-    # готовый образ собирает GitHub Actions (см. .github/workflows/docker.yml);
-    # `build` остаётся на случай локальной сборки: docker compose up -d --build
     image: ghcr.io/awiqu/timbagramweb:latest
-    build: .
+    build:
+      context: .
     container_name: timbagram
     restart: unless-stopped
     ports:
-      # внешний порт берётся из HTTP_PORT в .env (по умолчанию 8080)
-      - "${HTTP_PORT:-8080}:3000"
+      - "127.0.0.1:8080:3000"
     env_file:
-      - .env
+      - /opt/TimbaGram/.env
     environment:
-      # внутри контейнера сервер всегда слушает 3000 — не меняйте
       PORT: "3000"
+      HOST: "0.0.0.0"
       TZ: Europe/Moscow
     volumes:
-      - ./data:/app/data
+      - /opt/TimbaGram/data:/app/data
     dns: *dns
     logging: *logging
     networks:
       default:
-        # постоянный адрес: Caddy и туннель обращаются к нему напрямую, без поиска по имени
-        ipv4_address: 10.87.0.10
+        ipv4_address: 10.250.87.10
 
-  # HTTPS для своего домена (например, xxx.duckdns.org): сертификат Let's Encrypt
-  # получается и продлевается автоматически. Включается строками в .env:
-  #   DOMAIN=xxx.duckdns.org
-  #   COMPOSE_PROFILES=https
-  # Нужны открытые порты 80 и 443.
   caddy:
     image: caddy:2
-    profiles: ["https"]
     restart: unless-stopped
-    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to 10.87.0.10:3000
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    env_file:
+      - /opt/TimbaGram/.env
     volumes:
-      # здесь хранится сертификат — не удаляйте, иначе он будет запрашиваться заново
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     dns: *dns
     logging: *logging
     depends_on:
       - timbagram
+    networks:
+      default:
+        ipv4_address: 10.250.87.2
 
-  # Необязательно: бесплатный HTTPS-адрес без белого IP (нужен для пуш-уведомлений).
-  # Запуск: docker compose --profile tunnel up -d
-  # Адрес:  docker compose logs tunnel | grep trycloudflare.com
   tunnel:
     image: cloudflare/cloudflared:latest
     profiles: ["tunnel"]
     restart: unless-stopped
-    command: tunnel --no-autoupdate --url http://10.87.0.10:3000
+    command: tunnel --no-autoupdate --url http://10.250.87.10:3000
     dns: *dns
     logging: *logging
     depends_on:
       - timbagram
+    networks:
+      - default
 
-  # Необязательно: TURN-сервер для звонков. Нужен, только когда собеседники не могут соединиться
-  # напрямую (строгий NAT, мобильный интернет) — тогда звук и видео идут через ваш сервер.
-  # Занимает ~10–20 МБ памяти. Включается в .env:
-  #   TURN_SECRET=длинная-случайная-строка
-  #   COMPOSE_PROFILES=https,turn
-  # Нужны открытые порты 3478/tcp+udp и 49160-49200/udp.
   turn:
     image: coturn/coturn:4.18
-    profiles: ["turn"]
     restart: unless-stopped
     network_mode: host
     logging: *logging
@@ -99,10 +82,13 @@ services:
 
 networks:
   default:
-    ipam:
-      config:
-        - subnet: 10.87.0.0/24
+    external: true
+    name: timbagram_default
 
 volumes:
   caddy_data:
+    external: true
+    name: timbagram_caddy_data
   caddy_config:
+    external: true
+    name: timbagram_caddy_config

@@ -1,0 +1,13 @@
+	{
+    email elon_barabarabara@gmail.com
+    acme_ca https://dv.acme-v02.api.pki.goog/directory
+
+    acme_eab {
+        key_id {$GOOGLE_EAB_KEY_ID}
+        mac_key {$GOOGLE_EAB_MAC_KEY}
+    }
+}
+
+timgram.ru {
+    reverse_proxy 10.250.87.10:3000
+}
