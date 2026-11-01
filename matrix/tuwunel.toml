@@ -1,0 +1,56 @@
+# Конфигурация Matrix-сервера Tuwunel (контейнер matrix, matrix.timgram.ru).
+#
+# Здесь лежат только несекретные настройки. Секреты (токен регистрации)
+# задаются переменными окружения из /opt/TimbaGram/matrix.env — они
+# перекрывают значения этого файла. Шаблон: matrix/.env.example.
+# Полный список опций: https://tuwunel.chat/configuration.html
+
+[global]
+
+# Имя сервера: суффикс всех аккаунтов (@имя:matrix.timgram.ru) и комнат.
+# НЕЛЬЗЯ изменить после первого запуска — только стереть базу и начать заново.
+server_name = "matrix.timgram.ru"
+
+# База RocksDB и медиа внутри контейнера. Снаружи это /opt/TimbaGram/matrix-data.
+database_path = "/var/lib/tuwunel"
+
+# В Docker слушаем все интерфейсы контейнера. Снаружи порт 8008 доступен
+# только Caddy (внутренняя docker-сеть) и локально как 127.0.0.1:8083.
+address = ["0.0.0.0"]
+port = 8008
+
+# Единственный вход снаружи — Caddy, поэтому настоящий IP клиента берём из
+# его X-Forwarded-For (иначе все запросы выглядели бы пришедшими от Caddy).
+ip_source = "rightmost_x_forwarded_for"
+
+# Регистрация по умолчанию выключена. Она включается только вместе с токеном
+# из matrix.env (TUWUNEL_ALLOW_REGISTRATION / TUWUNEL_REGISTRATION_TOKEN).
+# Первый зарегистрированный пользователь автоматически становится админом.
+allow_registration = false
+
+# Сервер полностью закрытый: без федерации с остальной сетью Matrix.
+# Пользователи matrix.org и других серверов сюда не достучатся, порт 8448
+# не нужен. Включить федерацию можно позже этой же опцией.
+allow_federation = false
+
+# Лимит одного запроса, включая загрузку медиа (по умолчанию 24 MiB — мало
+# для видео с телефона).
+max_request_size = "100 MiB"
+
+# Без суффикса-эмодзи (💕), который Tuwunel по умолчанию добавляет к имени
+# каждого нового пользователя.
+new_user_displayname_suffix = ""
+
+# Звонки 1-на-1: переиспользуем coturn основного TimbaGram — у него уже
+# открыты порты и тот же механизм временных паролей (HMAC по общему секрету).
+# Сам секрет не копируем: файл data/turn.secret проброшен в контейнер
+# только для чтения (см. docker-compose.yml).
+turn_uris = ["turn:timgram.ru:3478?transport=udp", "turn:timgram.ru:3478?transport=tcp"]
+turn_secret_file = "/run/secrets/turn.secret"
+
+[global.well_known]
+
+# Чтобы приложения находили сервер по одному имени matrix.timgram.ru:
+# Tuwunel сам отдаёт /.well-known/matrix/client с этим адресом.
+# Запись matrix/server не нужна — федерации нет.
+client = "https://matrix.timgram.ru"
