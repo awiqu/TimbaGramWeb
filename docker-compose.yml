@@ -11,7 +11,8 @@ x-logging: &logging
 
 services:
   timbagram:
-    image: ghcr.io/awiqu/timbagramweb:latest
+    # Образ собирается локально на домашнем мини-ПК во время автодеплоя.
+    image: timbagram:latest
     build:
       context: .
     container_name: timbagram
@@ -24,6 +25,11 @@ services:
       PORT: "3000"
       HOST: "0.0.0.0"
       TZ: Europe/Moscow
+      # Created on the first start and shared with coturn. This makes calls through mobile/strict
+      # NAT work without putting a relay password in Git or configuring one by hand.
+      TURN_SECRET_FILE: /app/data/turn.secret
+      # UID of `nobody` in the official coturn image; the secret remains mode 0600.
+      TURN_SECRET_UID: "65534"
     volumes:
       - /opt/TimbaGram/data:/app/data
     dns: *dns
@@ -69,16 +75,34 @@ services:
     image: coturn/coturn:4.18
     restart: unless-stopped
     network_mode: host
+    env_file:
+      - /opt/TimbaGram/.env
+    environment:
+      TURN_SECRET_FILE: /data/turn.secret
+    volumes:
+      - /opt/TimbaGram/data:/data
+    depends_on:
+      - timbagram
     logging: *logging
-    command: >-
-      -n --log-file=stdout --no-tls
-      --listening-port=3478 --min-port=49160 --max-port=49200
-      --fingerprint --use-auth-secret --static-auth-secret=${TURN_SECRET:-}
-      --realm=${DOMAIN:-timbagram} --external-ip=$$(detect-external-ip)
-      --total-quota=10 --user-quota=4 --no-multicast-peers
-      --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255
-      --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255
-      --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255
+    # TURN_SECRET may still be set explicitly. Otherwise wait for the application to create a
+    # random secret in the shared data volume; both containers then use the same credentials.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ -n "$${TURN_SECRET:-}" ]; then
+          secret="$${TURN_SECRET}"
+        else
+          until [ -s "$${TURN_SECRET_FILE}" ]; do sleep 1; done
+          secret="$$(tr -d '\r\n' < "$${TURN_SECRET_FILE}")"
+        fi
+        exec turnserver -n --log-file=stdout --no-tls \
+          --listening-port=3478 --min-port=49160 --max-port=49200 \
+          --fingerprint --use-auth-secret --static-auth-secret="$${secret}" \
+          --realm="$${DOMAIN:-timbagram}" --external-ip="$$(detect-external-ip)" \
+          --total-quota=100 --user-quota=20 --no-multicast-peers \
+          --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 \
+          --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 \
+          --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255
 
 networks:
   default:

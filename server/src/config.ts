@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -14,10 +16,78 @@ try {
   // not there
 }
 
+const dataDir = path.resolve(root, process.env.DATA_DIR ?? 'data');
+
+/**
+ * Docker shares this file with coturn. Keeping the random secret in the data volume means TURN
+ * works after the first start without committing a relay password to the repository or requiring
+ * an extra deployment step. An explicit TURN_SECRET always wins (external TURN setups do not need
+ * the file at all).
+ */
+function turnSecretFromEnvOrFile(): string {
+  const configured = process.env.TURN_SECRET?.trim();
+  if (configured) return configured;
+  const configuredFile = process.env.TURN_SECRET_FILE?.trim();
+  if (!configuredFile) return '';
+  const file = path.resolve(root, configuredFile);
+  const prepareForTurn = () => {
+    // The official coturn image runs as `nobody` (65534), while the application container runs as
+    // root. Give only that account the generated file; outside Docker TURN_SECRET_UID is unset.
+    const uid = Number(process.env.TURN_SECRET_UID);
+    if (Number.isSafeInteger(uid) && uid >= 0) {
+      try {
+        fs.chownSync(file, uid, uid);
+      } catch (e) {
+        // Root-squashed volumes cannot chown. The relay still has to be able to start; the data
+        // directory itself remains private to the server, so use a readable file as a fallback.
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === 'EPERM' || code === 'EACCES') return fs.chmodSync(file, 0o644);
+        throw e;
+      }
+    }
+    fs.chmodSync(file, 0o600);
+  };
+  try {
+    const saved = fs.readFileSync(file, 'utf8').trim();
+    if (saved) {
+      prepareForTurn();
+      return saved;
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+
+  const generated = crypto.randomBytes(32).toString('base64url');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.writeFileSync(file, `${generated}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    prepareForTurn();
+    return generated;
+  } catch (e) {
+    // A second process may have created it between readFile and writeFile. Use its value rather
+    // than replacing it: the application and coturn must always keep exactly the same secret.
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    const saved = fs.readFileSync(file, 'utf8').trim();
+    if (saved) {
+      prepareForTurn();
+      return saved;
+    }
+    fs.writeFileSync(file, `${generated}\n`, { encoding: 'utf8', mode: 0o600 });
+    prepareForTurn();
+    return generated;
+  }
+}
+
+const sharedTurnSecret = turnSecretFromEnvOrFile();
+// TURN_URLS usually points to somebody else's service. Do not send HMAC credentials made with
+// our automatic local secret to it; fixed TURN_USERNAME/TURN_PASSWORD must be used in that case.
+const turnSecret = process.env.TURN_URLS?.trim() && !process.env.TURN_SECRET?.trim() ? '' : sharedTurnSecret;
+const turnDomain = process.env.DOMAIN?.trim();
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   host: process.env.HOST ?? '0.0.0.0',
-  dataDir: path.resolve(root, process.env.DATA_DIR ?? 'data'),
+  dataDir,
   publicDir: path.resolve(root, process.env.PUBLIC_DIR ?? 'client/dist'),
   adminPassword: process.env.ADMIN_PASSWORD ?? 'admin12345',
   /** the PIN of /secret/blooms (a tower defence game) */
@@ -52,24 +122,21 @@ export const config = {
       : 'openai/whisper-large-v3-turbo'),
   /**
    * Calls: public STUN servers are enough when at least one side is not behind a strict NAT.
-   * A TURN server (coturn, `docker compose --profile turn`) relays the rest. TURN_SECRET is
-   * coturn's static-auth-secret (short-lived passwords); or a fixed TURN_USERNAME/TURN_PASSWORD.
+   * Docker also starts coturn and shares TURN_SECRET_FILE with it, so phones behind carrier NAT
+   * can use a relay. A manually supplied TURN_SECRET or TURN_USERNAME/TURN_PASSWORD still works.
    */
   stunUrls: (process.env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  // coturn from docker-compose (`--profile turn`) on the same domain: TURN_SECRET alone is enough
   turnUrls: (
     process.env.TURN_URLS?.trim() ||
-    (process.env.TURN_SECRET?.trim() && process.env.DOMAIN?.trim()
-      ? `turn:${process.env.DOMAIN.trim()}:3478?transport=udp,turn:${process.env.DOMAIN.trim()}:3478?transport=tcp`
-      : '')
+    (turnSecret && turnDomain ? `turn:${turnDomain}:3478?transport=udp,turn:${turnDomain}:3478?transport=tcp` : '')
   )
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  turnSecret: (process.env.TURN_SECRET ?? '').trim(),
+  turnSecret,
   turnUsername: (process.env.TURN_USERNAME ?? '').trim(),
   turnPassword: (process.env.TURN_PASSWORD ?? '').trim(),
   /** bots: webhooks and files "by link" may point to internal addresses (a bot on the same machine); off by default */
