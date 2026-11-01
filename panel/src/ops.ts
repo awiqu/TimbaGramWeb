@@ -277,8 +277,20 @@ let mainCache: MainCache = { commit: null, fetchedAt: 0, error: '' };
 
 export const cachedMain = (): MainCache => mainCache;
 
+/**
+ * Git с недавних версий отказывается работать с репозиторием, принадлежащим другому
+ * пользователю (dubious ownership): контейнер панели работает от root, а каталог исходников
+ * на хосте обычно принадлежит kir. Доверяем ровно этот каталог через environment-конфиг Git —
+ * без chown и без изменения глобальных настроек на хосте.
+ */
+const gitEnv = {
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'safe.directory',
+  GIT_CONFIG_VALUE_0: config.sourceDir,
+};
+
 async function git(args: string[], timeoutMs = 60_000) {
-  return runCommand('git', ['-C', config.sourceDir, ...args], { timeoutMs });
+  return runCommand('git', ['-C', config.sourceDir, ...args], { timeoutMs, env: gitEnv });
 }
 
 export async function repoInfo(): Promise<{ ok: boolean; branch: string; head: string; dirty: boolean; error: string }> {
@@ -364,9 +376,7 @@ async function exportCommit(sha: string, dir: string, log: (line: string) => voi
   fs.mkdirSync(dir, { recursive: true });
   const tar = path.join(config.buildsDir, `src-${process.pid}-${Date.now()}.tar`);
   log(`Распаковываю исходники ${sha.slice(0, 7)}…`);
-  const archive = await runCommand('git', ['-C', config.sourceDir, 'archive', '--format=tar', `--output=${tar}`, sha], {
-    timeoutMs: 180_000,
-  });
+  const archive = await git(['archive', '--format=tar', `--output=${tar}`, sha], 180_000);
   if (archive.code !== 0) throw commandError(archive, 'git archive');
   try {
     const extract = await runCommand('tar', ['-xf', tar, '-C', dir], { timeoutMs: 180_000 });
