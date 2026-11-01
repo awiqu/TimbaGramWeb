@@ -108,9 +108,13 @@ jobs:
           fi
           echo "Собираю TimbaGram из ${current_sha:0:12}"
 
-          # Dockerfile выполняет typecheck, тесты и production-сборку. Обновляем только приложение:
-          # Caddy, TURN и остальные сервисы не пересоздаются и не перезапускаются.
-          docker compose up -d --build --no-deps timbagram
+          # Сначала полностью собираем новый образ: при ошибке работающий контейнер не трогаем.
+          docker compose build timbagram
+          # Старый контейнер мог быть создан compose-проектом из прежнего каталога. Из-за явного
+          # container_name новый проект не может забрать его себе, поэтому заменяем его только
+          # после успешной сборки. Caddy, TURN и остальные сервисы не затрагиваются.
+          docker rm -f timbagram >/dev/null 2>&1 || true
+          docker compose up -d --no-deps timbagram
 
           # Ждём готовности приложения до трёх минут.
           deadline=$((SECONDS + 180))
