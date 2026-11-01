@@ -13,14 +13,16 @@ COPY docs/package.json docs/
 RUN npm ci
 
 COPY . .
-RUN npm run build && npm prune --omit=dev
+# Автодеплой собирает образ на домашнем мини-ПК: не заменяем работающий контейнер,
+# если в новых исходниках не прошли типы, серверные тесты или production-сборка.
+RUN npm run typecheck && npm test && npm run build && npm prune --omit=dev
 
 # ---------- runtime ----------
 FROM node:24-bookworm-slim
 WORKDIR /app
 
 # ffmpeg: videos are probed, get a preview frame and are made quick to start (FFMPEG=off turns it off).
-# Two static binaries (~170 MB) instead of the apt package with its 260 dependencies (~500 MB): the disk of a small VPS is tight.
+# Two static binaries (~170 MB) keep the runtime image smaller than the apt package with its ~260 dependencies.
 COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /ffprobe /usr/local/bin/
 # the build stops here if the binaries are not what the server needs, instead of shipping a messenger that silently skips videos
 RUN ffprobe -version >/dev/null && ffmpeg -hide_banner -encoders | grep -q ' libx264 ' && ffmpeg -hide_banner -encoders | grep -q ' aac '

@@ -95,7 +95,11 @@ function sendMediaState() {
 }
 
 function newConn(peerId: string): Conn {
-  const pc = new RTCPeerConnection({ iceServers: iceServers as RTCIceServer[] });
+  const pc = new RTCPeerConnection({
+    iceServers: iceServers as RTCIceServer[],
+    iceCandidatePoolSize: 4,
+    bundlePolicy: 'max-bundle',
+  });
   const conn: Conn = { pc, audio: null, video: null, pendingIce: [], stream: new MediaStream() };
   conns.set(peerId, conn);
   pc.ontrack = (e) => {

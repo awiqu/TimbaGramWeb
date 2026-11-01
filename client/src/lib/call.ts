@@ -87,6 +87,13 @@ let tracksAdded = false;
 let videoSender: RTCRtpSender | null = null;
 let pendingIce: RTCIceCandidateInit[] = [];
 let failTimer: ReturnType<typeof setTimeout> | null = null;
+let iceRestarts = 0;
+let signalQueue: Promise<void> = Promise.resolve();
+
+/** Direct ICE can take a while on mobile networks; retry twice before giving up. */
+const FIRST_CONNECT_MS = 18_000;
+const ICE_RETRY_MS = 12_000;
+const MAX_ICE_RESTARTS = 2;
 
 function emit(event: string, data: unknown) {
   getSocket()?.emit(event, data);
@@ -134,7 +141,13 @@ async function detectCameras() {
 }
 
 function createPeer() {
-  const conn = new RTCPeerConnection({ iceServers: iceServers as RTCIceServer[] });
+  const conn = new RTCPeerConnection({
+    iceServers: iceServers as RTCIceServer[],
+    // Start gathering a few candidates before the offer is made. This noticeably shortens
+    // connection setup on phones, while TURN remains only a fallback when direct ICE fails.
+    iceCandidatePoolSize: 4,
+    bundlePolicy: 'max-bundle',
+  });
   pc = conn;
   const remote = new MediaStream();
   set({ remote });
@@ -164,62 +177,119 @@ function createPeer() {
       makingOffer = false;
     }
   };
-  conn.onconnectionstatechange = () => {
+  const connectionChanged = () => {
     const state = conn.connectionState;
-    if (state === 'connected') {
+    const ice = conn.iceConnectionState;
+    if (state === 'connected' || ice === 'connected' || ice === 'completed') {
       if (failTimer) clearTimeout(failTimer);
       failTimer = null;
+      iceRestarts = 0;
       if (get().status !== 'active') set({ status: 'active', startedAt: Date.now() });
       sendMediaState();
-    } else if (state === 'disconnected') {
-      // a network hiccup: give ICE a few seconds to recover
-      if (!failTimer) failTimer = setTimeout(() => void hangup('failed'), 12_000);
-    } else if (state === 'failed') {
-      void hangup('failed');
+    } else if (state === 'failed' || ice === 'failed') {
+      scheduleIceRecovery(conn, 0);
+    } else if (state === 'disconnected' || ice === 'disconnected') {
+      // A Wi-Fi/mobile handover often looks disconnected for a moment. Let ICE recover by itself,
+      // then gather fresh candidates instead of ending a perfectly recoverable call.
+      scheduleIceRecovery(conn, 4_000);
     }
   };
+  conn.onconnectionstatechange = connectionChanged;
+  conn.oniceconnectionstatechange = connectionChanged;
+  scheduleIceRecovery(conn, FIRST_CONNECT_MS);
   return conn;
 }
 
+function scheduleIceRecovery(conn: RTCPeerConnection, delay: number) {
+  if (pc !== conn || get().status === 'idle') return;
+  if (failTimer) clearTimeout(failTimer);
+  failTimer = setTimeout(() => {
+    failTimer = null;
+    if (pc !== conn || get().status === 'idle' || conn.connectionState === 'connected') return;
+    if (iceRestarts >= MAX_ICE_RESTARTS) return hangup('failed');
+    iceRestarts += 1;
+    try {
+      // restartIce fires negotiationneeded. The existing perfect-negotiation handler sends the
+      // new offer and also resolves the case where both phones change network at the same time.
+      conn.restartIce();
+      scheduleIceRecovery(conn, ICE_RETRY_MS);
+    } catch {
+      hangup('failed');
+    }
+  }, delay);
+}
+
+window.addEventListener('online', () => {
+  if (pc && get().status !== 'idle') scheduleIceRecovery(pc, 0);
+});
+
+/**
+ * Attach tracks to transceivers from the remote offer when possible. A video transceiver is
+ * created even if the caller's camera is unavailable, so the callee can still send video and a
+ * camera can be enabled later without relying on a fragile second negotiation on mobile Safari.
+ */
 function addLocalTracks() {
   const { local } = get();
   if (!pc || !local || tracksAdded) return;
   tracksAdded = true;
-  for (const track of local.getTracks()) {
-    const sender = pc.addTrack(track, local);
-    if (track.kind === 'video') videoSender = sender;
+  for (const kind of ['audio', 'video'] as const) {
+    const track = local.getTracks().find((t) => t.kind === kind) ?? null;
+    const existing = pc.getTransceivers().find((tr) => tr.receiver.track.kind === kind && !tr.sender.track);
+    if (existing) {
+      existing.direction = 'sendrecv';
+      void existing.sender.replaceTrack(track).catch(() => {});
+      if (track) existing.sender.setStreams?.(local);
+      if (kind === 'video') videoSender = existing.sender;
+    } else if (track) {
+      const sender = pc.addTrack(track, local);
+      if (kind === 'video') videoSender = sender;
+    } else if (kind === 'video') {
+      // `sendrecv` with a null sender is valid SDP and reserves the video m-line for either side.
+      videoSender = pc.addTransceiver('video', { direction: 'sendrecv' }).sender;
+    }
   }
 }
 
-async function onSignal(s: CallSignal) {
-  if (!pc) return;
+async function onSignal(conn: RTCPeerConnection, s: CallSignal) {
+  if (pc !== conn) return;
   if (s.type === 'media') {
     set({ peerMicOn: s.audio, peerCamOn: s.video, peerScreenOn: !!s.screen });
     return;
   }
   if (s.type === 'ice') {
-    if (!pc.remoteDescription) {
+    if (!conn.remoteDescription) {
       pendingIce.push(s.candidate);
       return;
     }
     try {
-      await pc.addIceCandidate(s.candidate);
+      await conn.addIceCandidate(s.candidate);
     } catch {
       /* a candidate of an ignored offer */
     }
     return;
   }
-  const collision = s.type === 'offer' && (makingOffer || pc.signalingState !== 'stable');
+  const collision = s.type === 'offer' && (makingOffer || conn.signalingState !== 'stable');
   ignoreOffer = !polite && collision;
   if (ignoreOffer) return;
-  await pc.setRemoteDescription({ type: s.type, sdp: s.sdp });
+  await conn.setRemoteDescription({ type: s.type, sdp: s.sdp });
   if (s.type === 'offer') {
-    // the callee attaches its tracks to the transceivers the first offer created: no second offer
+    // The callee attaches its tracks to the transceivers the first offer created. This also
+    // answers ICE-restart offers after either side changes between Wi-Fi and mobile data.
     addLocalTracks();
-    await pc.setLocalDescription();
-    if (pc.localDescription) signal({ type: 'answer', sdp: pc.localDescription.sdp });
+    await conn.setLocalDescription();
+    if (conn.localDescription) signal({ type: 'answer', sdp: conn.localDescription.sdp });
   }
-  for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+  for (const c of pendingIce.splice(0)) await conn.addIceCandidate(c).catch(() => {});
+}
+
+function queueSignal(s: CallSignal) {
+  const conn = pc;
+  if (!conn) return;
+  // Socket.IO preserves event order, but setRemoteDescription is asynchronous. Serialize SDP and
+  // ICE too, otherwise fast phones can try addIceCandidate while an offer is still being applied.
+  signalQueue = signalQueue
+    .catch(() => {})
+    .then(() => (pc === conn ? onSignal(conn, s) : undefined));
 }
 
 // ---------- ring tones (generated, no audio files) ----------
@@ -454,6 +524,8 @@ function reset() {
   tracksAdded = false;
   videoSender = null;
   pendingIce = [];
+  iceRestarts = 0;
+  signalQueue = Promise.resolve();
   set(idle);
 }
 
@@ -484,7 +556,7 @@ export function bindCallEvents(s: Socket) {
   });
 
   s.on(EV.callSignal, (d: { callId: string; signal: CallSignal }) => {
-    if (get().callId === d.callId) void onSignal(d.signal).catch(() => {});
+    if (get().callId === d.callId) queueSignal(d.signal);
   });
 
   s.on(EV.callEnd, (d: CallEndEvent) => {
