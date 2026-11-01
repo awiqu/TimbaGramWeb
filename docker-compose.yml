@@ -38,6 +38,101 @@ services:
       default:
         ipv4_address: 10.250.87.10
 
+  # Тестовый сервер: отдельная база в /opt/TimbaGram/data-dev и отдельный порт.
+  # Его собирает и запускает панель (panel) из нужного коммита GitHub, поэтому здесь
+  # только описание контейнера. restart: "no" — после перезагрузки мини-ПК тест
+  # остаётся выключенным, пока его не включат в панели.
+  timbagram-dev:
+    image: timbagram-dev:latest
+    container_name: timbagram-dev
+    restart: "no"
+    # Не поднимается вместе со всем compose: панель запускает его явно по имени,
+    # а обычный `docker compose up -d` тест не включает.
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:8081:3000"
+    env_file:
+      - /opt/TimbaGram/.env
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      TZ: Europe/Moscow
+      DATA_DIR: /app/data
+      # первый запуск с пустой базой создаёт тестовых пользователей и чаты
+      TEST_DATA: "1"
+      # у теста свой адрес, чтобы приложение не предлагало перейти на прод
+      PUBLIC_URL: https://dev.timgram.ru
+      # своя копия (а точнее — свой ключ в data-dev/message.key), не ключ прода
+      MESSAGE_KEY: ""
+      # TURN нужен только проду: у теста нет доступа к общему секрету coturn
+      TURN_SECRET_FILE: ""
+      TURN_SECRET: ""
+    volumes:
+      - /opt/TimbaGram/data-dev:/app/data
+    dns: *dns
+    logging: *logging
+    networks:
+      default:
+        ipv4_address: 10.250.87.11
+
+  # Панель деплоя: отдельный сайт на panel.timgram.ru (и 127.0.0.1:8082).
+  # Она живёт отдельно от прода, поэтому может поднять прод, даже когда тот остановлен.
+  # docker.sock и каталоги хоста проброшены с теми же путями, что и снаружи, — команды
+  # docker compose и git работают так же, как при ручном деплое.
+  panel:
+    image: timbagram-panel:latest
+    build:
+      context: .
+      dockerfile: panel/Dockerfile
+    container_name: timbagram-panel
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8082:4000"
+    # Отдельный файл: GitHub token и секрет уведомлений не попадают в прод и тест.
+    # required: false — пока файла нет, остальной compose (и деплой прода) продолжает работать;
+    # панель при этом поднимется с кодом по умолчанию и без токенов (см. README).
+    env_file:
+      - path: /opt/TimbaGram/panel.env
+        required: false
+    environment:
+      PANEL_PORT: "4000"
+      PANEL_HOST: "0.0.0.0"
+      PANEL_DATA_DIR: /panel-data
+      PANEL_SOURCE_DIR: /opt/TimbaGram-source
+      PANEL_DATA_ROOT: /opt/TimbaGram
+      PANEL_COMPOSE_FILE: /opt/TimbaGram-source/docker-compose.yml
+      PANEL_GIT_URL: https://github.com/awiqu/TimbaGramWeb.git
+      PANEL_PROD_URL: https://timgram.ru
+      PANEL_DEV_URL: https://dev.timgram.ru
+      PANEL_PROD_INTERNAL: http://10.250.87.10:3000
+      PANEL_DEV_INTERNAL: http://10.250.87.11:3000
+      PANEL_DEV_DATA: /opt/TimbaGram/data-dev
+      # профили хоста к запуску прода/теста из панели не относятся
+      COMPOSE_PROFILES: ""
+      TZ: Europe/Moscow
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /opt/TimbaGram-source:/opt/TimbaGram-source
+      - /opt/TimbaGram:/opt/TimbaGram
+      - /opt/TimbaGram/panel-data:/panel-data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    dns: *dns
+    logging: *logging
+    networks:
+      default:
+        ipv4_address: 10.250.87.12
+
   caddy:
     image: caddy:2
     restart: unless-stopped

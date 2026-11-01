@@ -10,6 +10,7 @@ COPY shared/package.json shared/
 COPY server/package.json server/
 COPY client/package.json client/
 COPY docs/package.json docs/
+COPY panel/package.json panel/
 RUN npm ci
 
 COPY . .

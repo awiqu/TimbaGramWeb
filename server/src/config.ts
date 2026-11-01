@@ -92,6 +92,8 @@ export const config = {
   adminPassword: process.env.ADMIN_PASSWORD ?? 'admin12345',
   /** the PIN of /secret/blooms (a tower defence game) */
   bloomsPassword: process.env.BLOOMS_PASSWORD?.trim() || '5638',
+  /** тестовый сервер (docker-compose: TEST_DATA=1): пустая база наполняется тестовыми данными */
+  testData: process.env.TEST_DATA === '1',
   sessionDays: 180,
   /** contact for push services (VAPID "subject"): mailto: or https: URL */
   pushContact: process.env.PUSH_CONTACT ?? 'mailto:timbagram@example.com',

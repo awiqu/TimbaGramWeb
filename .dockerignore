@@ -5,3 +5,5 @@ client/dist
 .env
 .claude
 *.log
+panel.env
+panel/.env

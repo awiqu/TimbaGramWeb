@@ -1,23 +1,117 @@
-# Автодеплой на домашний мини-ПК. GitHub Actions только подключается по SSH;
-# исходники обновляются и Docker-образ собирается непосредственно на домашнем сервере.
+# Обновление TimbaGram на домашнем мини-ПК.
+#
+# push в main больше ничего не деплоит: сборка присылает уведомление в панель
+# (panel.timgram.ru), а решение «сначала тест или сразу в прод» принимает человек.
+# Кнопка «В прод» в панели запускает этот же workflow с action=deploy и точным
+# коммитом; сборка и замена контейнера по-прежнему идут по SSH на домашнем сервере.
 name: deploy
+
+run-name: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.action == 'deploy' && format('deploy {0}', github.event.inputs.sha || github.sha) || format('notify {0}', github.sha)) || format('main {0}', github.sha) }}
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      action:
+        description: 'Что сделать: только уведомить панель или задеплоить'
+        type: choice
+        options: [notify, deploy]
+        default: notify
+      sha:
+        description: 'Коммит для деплоя (пусто = последний main)'
+        required: false
+        type: string
 
 permissions:
   contents: read
 
-# Не запускать две сборки на мини-ПК одновременно. Уже начавшийся деплой не прерывается,
-# следующий push дождётся его и затем подтянет самый свежий main.
+# Две сборки на мини-ПК одновременно не запускаются. Начавшийся деплой не прерывается:
+# следующий запуск дождётся его и возьмёт самый свежий main (или указанный коммит).
 concurrency:
   group: timbagram-home-deploy
   cancel-in-progress: false
 
 jobs:
+  # ---------- уведомление панели о новом коммите ----------
+  notify:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'notify')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PANEL_URL: ${{ secrets.PANEL_URL }}
+      PANEL_TOKEN: ${{ secrets.PANEL_TOKEN }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      COMMIT_MESSAGE: ${{ github.event.head_commit.message || format('Проверка main {0}', github.sha) }}
+      COMMIT_AUTHOR: ${{ github.event.head_commit.author.name || github.actor }}
+      COMMIT_URL: ${{ github.event.head_commit.url || format('https://github.com/{0}/commit/{1}', github.repository, github.sha) }}
+      COMPARE_URL: ${{ github.event.compare || '' }}
+      ADDED_JSON: ${{ toJSON(github.event.head_commit.added) }}
+      MODIFIED_JSON: ${{ toJSON(github.event.head_commit.modified) }}
+      REMOVED_JSON: ${{ toJSON(github.event.head_commit.removed) }}
+
+    steps:
+      - name: Отправить уведомление в панель
+        run: |
+          set -euo pipefail
+
+          if [ -z "${PANEL_URL:-}" ] || [ -z "${PANEL_TOKEN:-}" ]; then
+            echo "::warning::Не заданы секреты PANEL_URL и PANEL_TOKEN — уведомление не отправлено"
+            exit 0
+          fi
+
+          payload=$(jq -n \
+            --arg sha "$GITHUB_SHA" \
+            --arg branch "main" \
+            --arg message "$COMMIT_MESSAGE" \
+            --arg author "$COMMIT_AUTHOR" \
+            --arg commitUrl "$COMMIT_URL" \
+            --arg compareUrl "$COMPARE_URL" \
+            --argjson added "${ADDED_JSON:-null}" \
+            --argjson modified "${MODIFIED_JSON:-null}" \
+            --argjson removed "${REMOVED_JSON:-null}" \
+            '{
+              sha: $sha,
+              branch: $branch,
+              message: $message,
+              author: $author,
+              commitUrl: $commitUrl,
+              compareUrl: $compareUrl,
+              files: ((($added // []) + ($modified // []) + ($removed // [])) | unique | .[0:100]),
+              stats: {
+                added: (($added // []) | length),
+                modified: (($modified // []) | length),
+                removed: (($removed // []) | length)
+              }
+            }')
+
+          sent=""
+          for attempt in 1 2 3; do
+            if curl -fsS -m 15 -X POST "${PANEL_URL%/}/api/ci/push" \
+              -H "Authorization: Bearer $PANEL_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data "$payload"; then
+              sent=1
+              break
+            fi
+            sleep $((attempt * 3))
+          done
+
+          if [ -z "$sent" ]; then
+            echo "::warning::Панель не приняла уведомление. Проверьте PANEL_URL, PANEL_TOKEN и контейнер panel."
+            if [ -n "${NTFY_TOPIC:-}" ]; then
+              curl -fsS -m 10 -H "Title: TimbaGram: панель недоступна" \
+                -d "Новый коммит ${GITHUB_SHA:0:7}, но панель не приняла уведомление. Откройте GitHub Actions." \
+                "https://ntfy.sh/$NTFY_TOPIC" || true
+            fi
+            exit 0
+          fi
+
+          echo "Уведомление о ${GITHUB_SHA:0:7} отправлено в панель"
+
+  # ---------- деплой по кнопке из панели (или вручную) ----------
   deploy:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -28,7 +122,8 @@ jobs:
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-      COMMIT_MSG: ${{ github.event.head_commit.message || 'Ручной запуск' }}
+      TARGET_SHA: ${{ github.event.inputs.sha }}
+      COMMIT_MSG: ${{ github.event.inputs.sha && format('деплой {0}', github.event.inputs.sha) || github.event.head_commit.message || 'Ручной запуск' }}
 
     steps:
       - name: Проверка настроек SSH
@@ -52,7 +147,8 @@ jobs:
 
           deploy_dir="${DEPLOY_PATH:-/opt/TimbaGram-source}"
           printf -v quoted_dir '%q' "$deploy_dir"
-          printf -v quoted_sha '%q' "$GITHUB_SHA"
+          printf -v quoted_trigger '%q' "$GITHUB_SHA"
+          printf -v quoted_target '%q' "${TARGET_SHA:-}"
 
           ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT:-22}" \
             -o BatchMode=yes \
@@ -61,10 +157,11 @@ jobs:
             -o ServerAliveInterval=15 \
             -o ServerAliveCountMax=120 \
             "${DEPLOY_USER:-root}@$DEPLOY_HOST" \
-            "bash -s -- $quoted_dir $quoted_sha" <<'REMOTE'
+            "bash -s -- $quoted_dir $quoted_trigger $quoted_target" <<'REMOTE'
           set -Eeuo pipefail
           DIR=$1
-          TRIGGER_SHA=$2
+          TRIGGER_SHA=${2:-}
+          TARGET_SHA=${3:-}
 
           echo "Подключено к $(hostname) пользователем $(id -un)"
           if ! cd "$DIR"; then
@@ -97,19 +194,57 @@ jobs:
 
           echo "Обновляю исходники в $DIR"
           git fetch --prune origin main
-          git pull --ff-only origin main
+          git checkout -f main
+          git reset --hard origin/main
+
+          if [ -n "$TARGET_SHA" ]; then
+            if ! printf '%s' "$TARGET_SHA" | grep -Eq '^[0-9a-fA-F]{7,40}$'; then
+              echo "Некорректный TARGET_SHA: $TARGET_SHA"
+              exit 1
+            fi
+            if ! git cat-file -e "$TARGET_SHA^{commit}" 2>/dev/null; then
+              echo "Коммита $TARGET_SHA нет в репозитории; проверенный коммит мог исчезнуть после force push"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$TARGET_SHA" origin/main; then
+              echo "Коммит $TARGET_SHA не входит в origin/main — деплой остановлен"
+              exit 1
+            fi
+            git reset --hard "$TARGET_SHA"
+            echo "Разворачиваю проверенный коммит ${TARGET_SHA:0:12}, а не самый свежий main"
+          else
+            echo "Разворачиваю последний main"
+          fi
+
           current_sha=$(git rev-parse HEAD)
-          if git cat-file -e "$TRIGGER_SHA^{commit}" 2>/dev/null && ! git merge-base --is-ancestor "$TRIGGER_SHA" "$current_sha"; then
+          # Панель может прислать короткий хеш: сверяем по префиксу, а теги образа всегда полные.
+          if [ -n "$TARGET_SHA" ]; then
+            case "$current_sha" in
+              "$TARGET_SHA"*) ;;
+              *)
+                echo "Внутренняя ошибка: ожидали $TARGET_SHA, получили $current_sha"
+                exit 1
+                ;;
+            esac
+          fi
+          if [ -z "$TARGET_SHA" ] && [ -n "$TRIGGER_SHA" ] \
+            && git cat-file -e "$TRIGGER_SHA^{commit}" 2>/dev/null \
+            && ! git merge-base --is-ancestor "$TRIGGER_SHA" "$current_sha"; then
             echo "Текущий main не содержит commit, запустивший workflow: $TRIGGER_SHA"
             exit 1
           fi
-          if [ "$current_sha" != "$TRIGGER_SHA" ]; then
-            echo "main уже продвинулся дальше запуска workflow; будет развёрнута свежая версия ${current_sha:0:12}"
-          fi
-          echo "Собираю TimbaGram из ${current_sha:0:12}"
 
+          # Прошлый образ остаётся на диске: панель сможет откатиться на него без пересборки.
+          old_id=$(docker inspect --format '{{.Image}}' timbagram 2>/dev/null || true)
+          if [ -n "$old_id" ]; then
+            docker tag "$old_id" timbagram:prev >/dev/null 2>&1 || true
+          fi
+
+          echo "Собираю TimbaGram из ${current_sha:0:12}"
           # Сначала полностью собираем новый образ: при ошибке работающий контейнер не трогаем.
           docker compose build timbagram
+          # Помечаем образ коммитом: панель показывает версию и умеет откатываться.
+          docker tag timbagram:latest "timbagram:sha-$current_sha"
           # Старый контейнер мог быть создан compose-проектом из прежнего каталога. Из-за явного
           # container_name новый проект не может забрать его себе, поэтому заменяем его только
           # после успешной сборки. Caddy, TURN и остальные сервисы не затрагиваются.
@@ -147,5 +282,5 @@ jobs:
         if: failure() && env.NTFY_TOPIC != ''
         run: |
           curl -fsS -m 10 -H "Content-Type: application/json" \
-            -d "{\"topic\":\"$NTFY_TOPIC\",\"title\":\"❌ Деплой TimbaGram не удался\",\"message\":\"Проверьте журнал workflow deploy в GitHub Actions\",\"priority\":5}" \
+            -d "{\"topic\":\"$NTFY_TOPIC\",\"title\":\"❌ Деплой TimbaGram не удался\",\"message\":\"Откройте панель: там журнал и кнопка отката\",\"priority\":5}" \
             https://ntfy.sh || true

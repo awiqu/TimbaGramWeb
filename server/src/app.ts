@@ -8,6 +8,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { seedAdmin } from './auth.js';
 import { initBots } from './bots/index.js';
+import { seedTestData } from './testData.js';
 import { importLegacyBank, initPremiumBonus } from './bank/bank.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
@@ -61,6 +62,16 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await seedAdmin();
   initNotifications();
   await initBots();
+  // Тестовый сервер (TEST_DATA=1) наполняется один раз: кнопка сброса базы в панели
+  // стирает data-dev, и при следующем старте данные создаются заново.
+  if (config.testData) {
+    try {
+      if (await seedTestData()) console.log('TimbaGram: тестовые данные созданы');
+    } catch (error) {
+      // тест должен подняться даже с недосозданными данными: их можно пересоздать кнопкой в панели
+      console.warn('TimbaGram: тестовые данные не созданы —', (error as Error).message);
+    }
+  }
   initPvp();
   initLeaderboard();
   initGameSaves();

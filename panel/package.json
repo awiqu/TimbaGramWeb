@@ -1,0 +1,16 @@
+{
+  "name": "@timba/panel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Панель деплоя TimbaGram: прод, тестовый сервер, уведомления из GitHub Actions",
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}
