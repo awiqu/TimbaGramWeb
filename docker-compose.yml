@@ -133,6 +133,46 @@ services:
       default:
         ipv4_address: 10.250.87.12
 
+  # Matrix-сервер Tuwunel: отдельный закрытый мессенджер на matrix.timgram.ru
+  # (и 127.0.0.1:8083). Без федерации, аккаунты вида @имя:matrix.timgram.ru.
+  # Живёт полностью отдельно от TimbaGram: своя база RocksDB в
+  # /opt/TimbaGram/matrix-data и свой файл секретов /opt/TimbaGram/matrix.env.
+  # Автодеплой и панель его не трогают — первый запуск и обновления вручную,
+  # см. раздел «Matrix-сервер» в README.
+  matrix:
+    # latest у Tuwunel — последний стабильный релиз (рекомендация upstream).
+    # Сам по себе образ не обновится: только после ручного `docker compose pull matrix`.
+    image: ghcr.io/matrix-construct/tuwunel:latest
+    container_name: timbagram-matrix
+    restart: unless-stopped
+    # Первый старт после обновления может долго мигрировать базу RocksDB.
+    # Стандартные 10 секунд grace убьют сервер SIGKILL посреди миграции,
+    # поэтому даём ему закончить (требование официальной документации).
+    stop_grace_period: 30m
+    ports:
+      - "127.0.0.1:8083:8008"
+    # Токен регистрации. required: false — пока файла нет, сервер просто
+    # стартует с выключенной регистрацией, а остальной compose не ломается.
+    env_file:
+      - path: /opt/TimbaGram/matrix.env
+        required: false
+    environment:
+      # Путь к конфигу нужен и серверу, и встроенному HEALTHCHECK образа.
+      TUWUNEL_CONFIG: /etc/tuwunel.toml
+      TZ: Europe/Moscow
+    volumes:
+      - /opt/TimbaGram/matrix-data:/var/lib/tuwunel
+      - ./matrix/tuwunel.toml:/etc/tuwunel.toml:ro
+      # Общий секрет coturn: Matrix выдаёт клиентам временные TURN-пароли
+      # для того же ретранслятора, что и TimbaGram. Файл создаёт основное
+      # приложение при первом старте; пробрасываем только его, не всю data.
+      - /opt/TimbaGram/data/turn.secret:/run/secrets/turn.secret:ro
+    dns: *dns
+    logging: *logging
+    networks:
+      default:
+        ipv4_address: 10.250.87.13
+
   caddy:
     image: caddy:2
     restart: unless-stopped

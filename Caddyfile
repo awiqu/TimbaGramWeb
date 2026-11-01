@@ -21,3 +21,9 @@ dev.timgram.ru {
 panel.timgram.ru {
     reverse_proxy 10.250.87.12:4000
 }
+
+# Matrix-сервер (Tuwunel). Закрытый, без федерации — порт 8448 не нужен, хватает 443.
+# Сертификат выпустит тот же Google Trust Services из глобального блока выше.
+matrix.timgram.ru {
+    reverse_proxy 10.250.87.13:8008
+}

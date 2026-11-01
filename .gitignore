@@ -13,3 +13,6 @@ docs/.vitepress/cache/
 panel-data/
 panel.env
 panel/.env
+
+matrix.env
+matrix/.env
