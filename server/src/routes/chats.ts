@@ -588,16 +588,18 @@ export default async function chatRoutes(app: FastifyInstance) {
     const chat = requireChat(intParam(req.params.id));
     if (!getMember(chat.id, user.id)) throw badRequest(txt.errors.notMember);
     const { pinned } = parse(z.object({ pinned: z.boolean() }), req.body);
+    let pinnedAt: number | null = null;
     if (pinned) {
-      const count = (
-        db.prepare('SELECT COUNT(*) c FROM chat_members WHERE user_id = ? AND pinned_at IS NOT NULL AND chat_id != ?').get(user.id, chat.id) as {
-          c: number;
-        }
-      ).c;
-      if (count >= MAX_PINNED_CHATS) throw badRequest(txt.errors.tooManyPinned(MAX_PINNED_CHATS), 'too_many_pinned');
+      const pins = db
+        .prepare('SELECT COUNT(*) c, MAX(pinned_at) latest FROM chat_members WHERE user_id = ? AND pinned_at IS NOT NULL AND chat_id != ?')
+        .get(user.id, chat.id) as { c: number; latest: number | null };
+      if (pins.c >= MAX_PINNED_CHATS) throw badRequest(txt.errors.tooManyPinned(MAX_PINNED_CHATS), 'too_many_pinned');
+      // Several pin requests can finish within one millisecond. Keep moments strictly increasing,
+      // otherwise chats with equal pinned_at randomly swap after a refresh or on a fast server.
+      pinnedAt = Math.max(now(), (pins.latest ?? 0) + 1);
     }
     db.prepare('UPDATE chat_members SET pinned_at = ?, archived = CASE WHEN ? THEN 0 ELSE archived END WHERE chat_id = ? AND user_id = ?').run(
-      pinned ? now() : null,
+      pinnedAt,
       pinned ? 1 : 0,
       chat.id,
       user.id,
