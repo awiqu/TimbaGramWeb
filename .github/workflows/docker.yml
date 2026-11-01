@@ -21,13 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # Новые имена секретов предпочтительны; старые VPS_* оставлены как совместимый запасной вариант.
-      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || secrets.VPS_HOST }}
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER || secrets.VPS_USER }}
-      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || secrets.VPS_PORT }}
-      # Старый VPS_PATH намеренно не используем: новый каталог по умолчанию фиксирован ниже.
+      # Используем только новые DEPLOY_*: старые VPS_* могут указывать на уже ненужный сервер.
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY || secrets.VPS_SSH_KEY }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       COMMIT_MSG: ${{ github.event.head_commit.message || 'Ручной запуск' }}
 
@@ -35,11 +34,11 @@ jobs:
       - name: Проверка настроек SSH
         run: |
           if [ -z "$DEPLOY_HOST" ]; then
-            echo "::error::Добавьте секрет DEPLOY_HOST (или старый VPS_HOST)"
+            echo "::error::Добавьте секрет DEPLOY_HOST с адресом домашнего мини-ПК"
             exit 1
           fi
           if [ -z "$DEPLOY_SSH_KEY" ]; then
-            echo "::error::Добавьте секрет DEPLOY_SSH_KEY (или старый VPS_SSH_KEY)"
+            echo "::error::Добавьте секрет DEPLOY_SSH_KEY с ключом от домашнего мини-ПК"
             exit 1
           fi
 
@@ -67,11 +66,17 @@ jobs:
           DIR=$1
           TRIGGER_SHA=$2
 
-          if [ ! -d "$DIR/.git" ]; then
-            echo "Не найден Git-репозиторий: $DIR"
+          echo "Подключено к $(hostname) пользователем $(id -un)"
+          if ! cd "$DIR"; then
+            echo "Нет каталога или нет прав на вход: $DIR"
+            ls -ld /opt "$DIR" 2>/dev/null || true
             exit 1
           fi
-          cd "$DIR"
+          if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            echo "$DIR доступен, но Git не считает его рабочим репозиторием для пользователя $(id -un)"
+            ls -ld . .git 2>/dev/null || true
+            exit 1
+          fi
 
           # Не допускаем одновременный ручной и автоматический деплой на сервере.
           if command -v flock >/dev/null 2>&1; then
