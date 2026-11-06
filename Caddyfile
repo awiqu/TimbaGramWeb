@@ -27,3 +27,12 @@ panel.timgram.ru {
 matrix.timgram.ru {
     reverse_proxy 10.250.87.13:8008
 }
+
+# n8n (автоматизация). Живёт в собственном Docker-стеке (get.n8n.io), в сеть
+# timbagram_default подключён только сам контейнер n8n с адресом 10.250.87.14.
+# flush_interval -1 отключает буферизацию для SSE и потоковых ответов редактора.
+n8n.timgram.ru {
+    reverse_proxy 10.250.87.14:5678 {
+        flush_interval -1
+    }
+}

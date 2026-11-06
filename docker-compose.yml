@@ -173,6 +173,12 @@ services:
       default:
         ipv4_address: 10.250.87.13
 
+  # n8n (n8n.timgram.ru) намеренно не вынесен сюда сервисом: однолинейный инсталлятор
+  # get.n8n.io разворачивает собственный стек (n8n, runners, sandbox-*, searxng и том
+  # n8n-data) со своим обновлением `--upgrade`. Скрипт scripts/setup-n8n.sh подключает
+  # только веб-контейнер n8n в общую сеть timbagram_default с адресом 10.250.87.14
+  # (локально 127.0.0.1:5678) — этот IP зарезервирован под него, см. раздел «n8n» в README.
+
   caddy:
     image: caddy:2
     restart: unless-stopped
