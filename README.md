@@ -189,6 +189,47 @@ docker compose start matrix
 
 В `matrix-data` лежит всё: база RocksDB, медиа и ключи подписи сервера. Потеря папки = потеря сервера со всеми аккаунтами.
 
+## n8n (n8n.timgram.ru)
+
+Автоматизация и воркфлоу [n8n](https://n8n.io) на отдельном поддомене `n8n.timgram.ru`. Однолинейный установщик n8n (`get.n8n.io`) разворачивает собственный Docker Compose стек (`n8n`, `runners`, `sandbox-*`, `searxng` и том `n8n-data`) в отдельном каталоге со своим циклом обновлений, поэтому в `docker-compose.yml` TimbaGram он не дублируется: в общую сеть `timbagram_default` подключается только сам веб-контейнер `n8n` с фиксированным адресом `10.250.87.14` (а прямой порт на хосте закрывается до `127.0.0.1:5678`).
+
+- Сертификат `n8n.timgram.ru` выпускает и продлевает тот же Caddy через Google Trust Services (`Caddyfile`), для потоковых ответов и SSE включён `flush_interval -1`.
+- Панель и автодеплой TimbaGram контейнеры `n8n` и `caddy` не трогают: изменения `Caddyfile` подхватываются вручную на сервере (см. ниже).
+
+### Подключение к Caddy
+
+1. Добавьте DNS A-запись `n8n.timgram.ru` на IP домашнего сервера (как у `timgram.ru`) и дождитесь, пока она начнёт разрешаться.
+2. Обновите исходники TimbaGram на сервере (в панели нажимать «В прод» не нужно — деплой из панели пересобирает только контейнер `timbagram` и не перезапускает `caddy`):
+   ```bash
+   cd /opt/TimbaGram-source
+   git pull --ff-only origin main
+   ```
+3. Привяжите установленный стек n8n к домену `n8n.timgram.ru` и сети `timbagram_default`:
+   ```bash
+   bash /opt/TimbaGram-source/scripts/setup-n8n.sh
+   ```
+   Скрипт сам найдёт каталог, куда однолинейный инсталлятор скачал `n8n` (или укажите путь явно: `bash scripts/setup-n8n.sh ~/n8n`; если окажется, что n8n ещё не установлен — `bash scripts/setup-n8n.sh --install /opt/n8n`), пропишет в его `.env` `N8N_HOST=n8n.timgram.ru`, `N8N_PROTOCOL=https`, `N8N_EDITOR_BASE_URL=https://n8n.timgram.ru`, `N8N_WEBHOOK_URL=https://n8n.timgram.ru/` и `N8N_PROXY_HOPS=1`, а в `compose.yml` добавит `restart: unless-stopped`, закроет порт до `127.0.0.1:5678:5678` и подключит сервис `n8n` к сети `timbagram_default` (`10.250.87.14`).
+4. Пересоздайте только контейнер `caddy`, чтобы он гарантированно подхватил обновлённый `Caddyfile` и выпустил сертификат (остальные сайты не затрагиваются):
+   ```bash
+   cd /opt/TimbaGram-source
+   docker compose up -d --force-recreate --no-deps caddy
+   ```
+5. Проверьте, что HTTPS работает:
+   ```bash
+   curl -fsS https://n8n.timgram.ru/healthz
+   ```
+
+### Обновление и резервные копии n8n
+
+Обновляется n8n штатной командой самого установщика из каталога, где лежит его `compose.yml` (настройки домена и сети `timbagram_default` при этом сохраняются):
+
+```bash
+cd ~/n8n   # или /opt/n8n — каталог, который показал setup-n8n.sh
+curl -fsSL https://get.n8n.io | sh -s -- --upgrade
+```
+
+Все воркфлоу, учётные записи и **ключ шифрования учётных данных** лежат в Docker-томе `n8n-data` (внутри контейнера `/home/node/.n8n`), а секреты песочницы — в `.env` каталога n8n; без ключа шифрования сохранённые в n8n пароли и токены не расшифровать, поэтому храните копию тома и `.env` в надёжном месте.
+
 ## Разработка
 
 ```bash
