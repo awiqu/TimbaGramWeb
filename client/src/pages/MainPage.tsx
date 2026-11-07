@@ -14,6 +14,7 @@ import { LinkConfirmHost } from '../components/LinkConfirm';
 import { StickerPackHost, openStickerPack } from '../components/Stickers';
 import { IncomingPopup } from '../components/IncomingPopup';
 import { NotificationCenter, NotificationPopup } from '../components/NotificationCenter';
+import { BindEmailGate } from '../components/BindEmailGate';
 import { openNotifications } from '../lib/notifications';
 import { lazyNamed, prefetchWhenIdle } from '../lib/lazy';
 import { openMatch, usePvp } from '../lib/pvp';
@@ -286,6 +287,7 @@ export default function MainPage() {
       <IncomingPopup activeChatId={chatId} />
       <NotificationPopup />
       <NotificationCenter />
+      <BindEmailGate />
     </div>
   );
 }

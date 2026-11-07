@@ -19,14 +19,32 @@ import {
   adminLabelsSchema,
   adminAwardSchema,
   adminBadgeSchema,
+  adminCampaignSchema,
+  adminCampaignTemplateSchema,
+  adminSetEmailSchema,
   adminTagSchema,
+  adminTestEmailSchema,
   adminUploadsDeleteSchema,
   adminUploadsFilterSchema,
   adminUserBadgeSchema,
   banDeviceSchema,
   banUserSchema,
+  campaignAudienceSchema,
   deleteMessagesSchema,
 } from '@timba/shared';
+import {
+  cancelScheduledCampaign,
+  createCampaignTemplate,
+  createOrUpdateCampaign,
+  deleteCampaign,
+  deleteCampaignTemplate,
+  estimateAudience,
+  executeCampaign,
+  getNotificationCenterOverview,
+  sendAdminTestEmail,
+  sendAdminTestPush,
+} from '../services/campaigns.js';
+import { emailTaken, requestOrigin } from './auth.js';
 import { deleteUploads, listUploads, uploadIds, uploadsSummary } from '../services/uploads.js';
 import { gameSaveDetail, gamesSummary, listGameSaves, resetGameSave, restoreGameBackup, setGameSave } from '../gameAdmin.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -41,7 +59,7 @@ import {
 } from '../auth.js';
 import { db, now } from '../db.js';
 import { banDevice, devicesOf, listBannedDevices, unbanDevice } from '../devices.js';
-import { badRequest, forbidden, notFound } from '../errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { type ChatRow, isGroupLike, requireChat } from '../permissions.js';
 import {
   disconnectAllExcept,
@@ -102,6 +120,7 @@ function adminUserDTO(r: UserRow): AdminUserDTO {
     banReason: r.ban_reason,
     createdAt: r.created_at,
     premiumUntil: isPremium(r) ? r.premium_until : null,
+    email: r.email ?? null,
   };
 }
 
@@ -273,7 +292,11 @@ export default async function adminRoutes(app: FastifyInstance) {
       req.query.filter === 'banned' ? 'AND is_banned = 1' : req.query.filter === 'new' ? `AND created_at >= ${now() - 7 * DAY}` : '';
     const rows = db
       .prepare(
-        `SELECT * FROM users WHERE (username LIKE @q ESCAPE '\\' OR (first_name || ' ' || last_name) LIKE @q ESCAPE '\\') ${filter}
+        `SELECT * FROM users WHERE (
+           username LIKE @q ESCAPE '\\' OR
+           (first_name || ' ' || last_name) LIKE @q ESCAPE '\\' OR
+           COALESCE(email, '') LIKE @q ESCAPE '\\'
+         ) ${filter}
          ORDER BY id DESC LIMIT 50 OFFSET @offset`,
       )
       .all({ q: `%${q}%`, offset }) as UserRow[];
@@ -401,6 +424,16 @@ export default async function adminRoutes(app: FastifyInstance) {
     const { password } = parse(adminPasswordSchema, req.body);
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(password), u.id);
     return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/email', async (req) => {
+    const u = requireUser(req.params.id);
+    const { email } = parse(adminSetEmailSchema, req.body);
+    if (email && emailTaken(email, u.id)) {
+      throw conflict('Эта почта уже привязана к другому аккаунту', 'email_taken');
+    }
+    db.prepare('UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?').run(email, email ? now() : null, u.id);
+    return { ok: true, email };
   });
 
   /** Sign in as the user; the admin's own session waits in a separate cookie. */
@@ -724,5 +757,55 @@ export default async function adminRoutes(app: FastifyInstance) {
     const status = appStatus();
     toAll(EV.appStatus, status);
     return status;
+  });
+
+  // ---------- Notification Center (push + email broadcasts) ----------
+  app.get('/api/admin/notification-center', async () => getNotificationCenterOverview());
+
+  app.post('/api/admin/notification-center/estimate', async (req) =>
+    estimateAudience(parse(campaignAudienceSchema, req.body)),
+  );
+
+  app.post('/api/admin/notification-center/test-push', async (req) => sendAdminTestPush(req.auth.user));
+
+  app.post('/api/admin/notification-center/test-email', async (req) => {
+    const { to } = parse(adminTestEmailSchema, req.body);
+    await sendAdminTestEmail(to, requestOrigin(req));
+    return { ok: true };
+  });
+
+  app.post('/api/admin/notification-center/campaigns', async (req) =>
+    createOrUpdateCampaign(parse(adminCampaignSchema, req.body), req.auth.user.id, {
+      siteOrigin: requestOrigin(req),
+    }),
+  );
+
+  app.put<{ Params: { id: string } }>('/api/admin/notification-center/campaigns/:id', async (req) =>
+    createOrUpdateCampaign(parse(adminCampaignSchema, req.body), req.auth.user.id, {
+      id: intParam(req.params.id),
+      siteOrigin: requestOrigin(req),
+    }),
+  );
+
+  app.post<{ Params: { id: string } }>('/api/admin/notification-center/campaigns/:id/send', async (req) =>
+    executeCampaign(intParam(req.params.id), requestOrigin(req)),
+  );
+
+  app.post<{ Params: { id: string } }>('/api/admin/notification-center/campaigns/:id/cancel', async (req) =>
+    cancelScheduledCampaign(intParam(req.params.id)),
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/admin/notification-center/campaigns/:id', async (req) => {
+    deleteCampaign(intParam(req.params.id));
+    return { ok: true };
+  });
+
+  app.post('/api/admin/notification-center/templates', async (req) =>
+    createCampaignTemplate(parse(adminCampaignTemplateSchema, req.body)),
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/admin/notification-center/templates/:id', async (req) => {
+    deleteCampaignTemplate(intParam(req.params.id));
+    return { ok: true };
   });
 }

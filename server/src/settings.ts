@@ -1,5 +1,5 @@
 import { APP_NAME, APP_VERSION, PREMIUM_PRICE, type AppStatus } from '@timba/shared';
-import { config } from './config.js';
+import { config, isSmtpConfigured } from './config.js';
 import { db } from './db.js';
 import { txt } from './strings.js';
 
@@ -81,7 +81,12 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 
 export function appStatus(): AppStatus {
   const { labels: _labels, ...s } = getSettings();
-  return { ...s, publicUrl: config.publicUrl, transcription: !!config.transcribeKey };
+  return {
+    ...s,
+    publicUrl: config.publicUrl,
+    transcription: !!config.transcribeKey,
+    emailEnabled: isSmtpConfigured(),
+  };
 }
 
 export function resetSettingsCache() {

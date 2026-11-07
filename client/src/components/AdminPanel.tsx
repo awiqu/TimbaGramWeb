@@ -1,6 +1,7 @@
 import type { AdminChatDTO, AdminGroupDTO, AdminStats, AdminUserDTO, AppStatus, ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
 import {
   ArrowLeft,
+  BellRing,
   Bot,
   Coins,
   BarChart3,
@@ -40,6 +41,7 @@ import AdminBank from './AdminBank';
 import AdminBots from './AdminBots';
 import AdminGames from './AdminGames';
 import AdminLabels from './AdminLabels';
+import AdminNotificationCenter from './AdminNotificationCenter';
 import AdminUploads from './AdminUploads';
 import { BoostModal } from './GroupModals';
 import AdminPremium from './AdminPremium';
@@ -91,6 +93,22 @@ const sections = (): Section[] => [
     icon: <BarChart3 size={18} />,
     color: '#007aff',
     items: [{ label: t.admin.chartTitle }, { label: t.admin.topSenders }, { label: t.admin.statStorage }],
+  },
+  {
+    id: 'notifications',
+    group: 'main',
+    label: 'Центр уведомлений',
+    hint: 'Рассылки Push и Email, расписание, шаблоны и SMTP',
+    icon: <BellRing size={18} />,
+    color: '#18c29c',
+    items: [
+      { label: 'Новая рассылка' },
+      { label: 'Push-уведомления' },
+      { label: 'Email-рассылка' },
+      { label: 'Запланированные рассылки' },
+      { label: 'Шаблоны рассылок' },
+      { label: 'Проверка SMTP' },
+    ],
   },
   {
     id: 'users',
@@ -465,6 +483,7 @@ export default function AdminPanel() {
           {!home && (
             <div className={`admin-body${current.flush ? ' flush' : ' scroll'}`}>
               {shown === 'stats' && <StatsTab />}
+              {shown === 'notifications' && <AdminNotificationCenter />}
               {shown === 'users' && <UsersTab />}
               {shown === 'chats' && (
                 <ChatsTab

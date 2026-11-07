@@ -1,6 +1,6 @@
 import type { AdminDeviceDTO, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, ChatDTO } from '@timba/shared';
 import { isPremiumForever } from '@timba/shared';
-import { Ban, Banknote, Gamepad2, KeyRound, LogIn, LogOut, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Smartphone, Trash2, UserCheck } from 'lucide-react';
+import { Ban, Banknote, Gamepad2, KeyRound, LogIn, LogOut, Mail, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Smartphone, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
@@ -16,7 +16,7 @@ import { t } from '../strings';
 
 const dateTime = (ts: number) => new Date(ts).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' });
 
-type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | 'bank' | null;
+type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | 'email' | 'bank' | null;
 
 /** Everything the global admin can do with one account: from the admin panel or right from the user's profile. */
 export function AdminUserModal({ userId, onClose, onChanged }: { userId: number; onClose: () => void; onChanged?: () => void }) {
@@ -139,6 +139,9 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
               {t.admin.lastSeenReal}:{' '}
               <b>{u.online ? t.format.online : u.realLastSeenAt ? dateTime(u.realLastSeenAt) : t.admin.never}</b>
             </span>
+            <span>
+              Почта: <b>{u.email ?? 'не привязана'}</b>
+            </span>
           </div>
 
           <PremiumAdmin user={u} onChanged={changed} />
@@ -170,6 +173,10 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
             <button onClick={() => setDialog('bank')}>
               <Banknote size={20} />
               <span>{t.bank.title}</span>
+            </button>
+            <button onClick={() => setDialog('email')}>
+              <Mail size={20} />
+              <span>Почта</span>
             </button>
             {!u.isAdmin && (
               <>
@@ -262,6 +269,7 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
       {u && dialog === 'bank' && <BankAccountModal userId={u.id} onClose={() => setDialog(null)} />}
       {u && dialog === 'ban' && <BanModal user={u} onClose={() => setDialog(null)} onDone={changed} />}
       {u && dialog === 'password' && <PasswordModal user={u} onClose={() => setDialog(null)} />}
+      {u && dialog === 'email' && <EmailModal user={u} onClose={() => setDialog(null)} onDone={changed} />}
       {u && dialog === 'impersonate' && (
         <Confirm
           title={t.admin.impersonateTitle}
@@ -468,6 +476,53 @@ function PasswordModal({ user, onClose }: { user: AdminUserDTO; onClose: () => v
       <label className="field">
         <span>{t.admin.newPassword}</span>
         <input autoFocus type="text" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={128} />
+      </label>
+    </Modal>
+  );
+}
+
+function EmailModal({ user, onClose, onDone }: { user: AdminUserDTO; onClose: () => void; onDone: () => void }) {
+  const [email, setEmail] = useState(user.email ?? '');
+  return (
+    <Modal
+      title="Электронная почта пользователя"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn text" onClick={onClose}>
+            {t.common.cancel}
+          </button>
+          <button
+            className="btn text"
+            onClick={async () => {
+              try {
+                await post(`/api/admin/users/${user.id}/email`, { email: email.trim().toLowerCase() });
+                toast(email.trim() ? 'Почта сохранена' : 'Почта отвязана');
+                onDone();
+                onClose();
+              } catch (e) {
+                toastError(e);
+              }
+            }}
+          >
+            {t.common.save}
+          </button>
+        </>
+      }
+    >
+      <p className="muted-text">
+        Администратор может задать, изменить или отвязать почту аккаунта напрямую без подтверждения кодом. Оставьте поле пустым, чтобы отвязать почту (при следующем входе приложение попросит пользователя привязать новую).
+      </p>
+      <label className="field">
+        <span>Адрес электронной почты</span>
+        <input
+          autoFocus
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value.replace(/\s/g, ''))}
+          placeholder="user@example.ru"
+          maxLength={254}
+        />
       </label>
     </Modal>
   );

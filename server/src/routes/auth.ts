@@ -1,16 +1,24 @@
 import {
   ADMIN_USERNAME,
-  isBotUsername,
-  type AccountDTO,
+  bindEmailConfirmSchema,
+  bindEmailSendCodeSchema,
+  changePasswordSchema,
+  changePasswordSendCodeSchema,
   EV,
+  isBotUsername,
+  loginSchema,
+  maskEmail,
   MAX_ACCOUNTS,
   MAX_ACCOUNTS_PREMIUM,
-  type MeDTO,
-  changePasswordSchema,
-  loginSchema,
+  passwordResetConfirmSchema,
+  passwordResetSendCodeSchema,
+  passwordResetVerifySchema,
   prefsSchema,
   privacySchema,
   registerSchema,
+  registerSendCodeSchema,
+  type AccountDTO,
+  type MeDTO,
   updateProfileSchema,
 } from '@timba/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -34,12 +42,14 @@ import {
   verifyPassword,
   writeAccounts,
 } from '../auth.js';
+import { config, isSmtpConfigured } from '../config.js';
 import { db, now } from '../db.js';
 import { assertDevice, touchDevice } from '../devices.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
+import { sendVerificationCode, verifyEmailCode } from '../mailer.js';
 import { notMutedSql } from '../permissions.js';
 import { disconnectSessions, toAll } from '../realtime.js';
-import { type UserRow, getUserByUsername, getUserRow, isPremium, parsePrivacy, userDTO } from '../serialize.js';
+import { type UserRow, getUserByIdentifier, getUserRow, isPremium, parsePrivacy, userDTO } from '../serialize.js';
 import { premiumPending } from '../premium.js';
 import { profileExtras } from '../profile.js';
 import { isUsernameTaken } from '../services/chats.js';
@@ -55,6 +65,24 @@ function phoneTaken(phone: string, exceptId = 0) {
   return !!db.prepare('SELECT 1 FROM users WHERE phone = ? AND id != ?').get(phone, exceptId);
 }
 
+export function emailTaken(email: string, exceptId = 0) {
+  const norm = email.trim().toLowerCase();
+  if (!norm) return false;
+  return !!db.prepare('SELECT 1 FROM users WHERE email = ? AND id != ?').get(norm, exceptId);
+}
+
+export function requestOrigin(req: FastifyRequest): string | null {
+  if (config.publicUrl) return config.publicUrl;
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && /^https?:\/\//i.test(origin)) return origin.replace(/\/+$/, '');
+  const host = req.headers['x-forwarded-host'] ?? req.headers.host;
+  if (typeof host === 'string' && host.trim()) {
+    const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+    return `${proto}://${host.split(',')[0]!.trim()}`;
+  }
+  return null;
+}
+
 export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>): MeDTO {
   const impersonator = session?.impersonator_id ? getUserRow(session.impersonator_id) : undefined;
   return {
@@ -65,6 +93,7 @@ export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>)
     prefs: JSON.parse(u.prefs || '{}'),
     privacy: parsePrivacy(u),
     phone: u.phone,
+    email: u.email ?? null,
     premiumUntil: isPremium(u) ? u.premium_until : null,
     premiumPending: premiumPending(u.id),
     premiumBonusAt: premiumBonusAt(u),
@@ -136,6 +165,29 @@ export default async function authRoutes(app: FastifyInstance) {
   /** replaced interface texts; the login screen needs them too, so no session is required */
   app.get('/api/app/labels', async () => labelsDTO());
 
+  app.post('/api/auth/register/send-code', async (req) => {
+    rateLimit(`reg-code:${req.ip}`, 15, 10 * 60_000);
+    assertDevice(req.deviceId);
+    const s = getSettings();
+    if (!s.registrationOpen) throw forbidden(txt.errors.registrationClosed, 'registration_closed');
+    if (s.maintenance) throw new HttpError(503, 'maintenance', s.maintenanceMessage);
+    const body = parse(registerSendCodeSchema, req.body);
+    if (body.username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(body.username)) {
+      throw conflict(txt.errors.usernameTaken, 'username_taken');
+    }
+    if (isBotUsername(body.username)) throw conflict(txt.bots.usernameReserved, 'username_reserved');
+    if (body.phone && phoneTaken(body.phone)) throw conflict(txt.errors.phoneTaken, 'phone_taken');
+    if (emailTaken(body.email)) throw conflict('Эта почта уже привязана к другому аккаунту', 'email_taken');
+
+    const sent = await sendVerificationCode({
+      email: body.email,
+      purpose: 'register',
+      recipientName: body.firstName || body.username,
+      siteOrigin: requestOrigin(req),
+    });
+    return { ok: true, email: body.email, ...sent };
+  });
+
   app.post('/api/auth/register', async (req, reply) => {
     rateLimit(`reg:${req.ip}`, 10, 10 * 60_000);
     // a banned device cannot open new accounts
@@ -150,9 +202,38 @@ export default async function authRoutes(app: FastifyInstance) {
     // «…bot» is for bots only, so nobody passes for one
     if (isBotUsername(body.username)) throw conflict(txt.bots.usernameReserved, 'username_reserved');
     if (body.phone && phoneTaken(body.phone)) throw conflict(txt.errors.phoneTaken, 'phone_taken');
+
+    let verifiedEmail: string | null = null;
+    let emailVerifiedAt: number | null = null;
+    if (isSmtpConfigured()) {
+      if (!body.email || !body.code) {
+        throw badRequest('Подтвердите адрес электронной почты кодом из письма', 'email_verification_required');
+      }
+      if (emailTaken(body.email)) throw conflict('Эта почта уже привязана к другому аккаунту', 'email_taken');
+      verifyEmailCode({ email: body.email, purpose: 'register', code: body.code, consume: true });
+      verifiedEmail = body.email;
+      emailVerifiedAt = now();
+    } else if (body.email) {
+      if (emailTaken(body.email)) throw conflict('Эта почта уже привязана к другому аккаунту', 'email_taken');
+      verifiedEmail = body.email;
+      emailVerifiedAt = now();
+    }
+
     const res = db
-      .prepare('INSERT INTO users (username, first_name, last_name, password_hash, created_at, phone) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(body.username, body.firstName, body.lastName, await hashPassword(body.password), now(), body.phone || null);
+      .prepare(
+        `INSERT INTO users (username, first_name, last_name, password_hash, created_at, phone, email, email_verified_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        body.username,
+        body.firstName,
+        body.lastName,
+        await hashPassword(body.password),
+        now(),
+        body.phone || null,
+        verifiedEmail,
+        emailVerifiedAt,
+      );
     const user = getUserRow(Number(res.lastInsertRowid))!;
     touchDevice(req.deviceId, user.id, req.headers['user-agent'] ?? '', req.ip, true);
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
@@ -165,8 +246,8 @@ export default async function authRoutes(app: FastifyInstance) {
     rateLimit(`login:${req.ip}`, 20, 5 * 60_000);
     const body = parse(loginSchema, req.body);
     // guessing one account's password from many addresses is slowed down too
-    rateLimit(`login-user:${body.username.toLowerCase()}`, 30, 10 * 60_000);
-    const user = getUserByUsername(body.username);
+    rateLimit(`login-user:${body.username.replace(/^@/, '').toLowerCase()}`, 30, 10 * 60_000);
+    const user = getUserByIdentifier(body.username);
     // bots have no password: they work through their token
     if (!user || user.is_bot || !(await verifyPassword(user.password_hash, body.password))) {
       throw new HttpError(401, 'invalid_credentials', txt.errors.invalidCredentials);
@@ -178,6 +259,60 @@ export default async function authRoutes(app: FastifyInstance) {
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
     settleAccounts(req, reply, user.id);
     return meDTO(user);
+  });
+
+  app.post('/api/auth/password-reset/send-code', async (req) => {
+    rateLimit(`pwreset:${req.ip}`, 12, 10 * 60_000);
+    const body = parse(passwordResetSendCodeSchema, req.body);
+    rateLimit(`pwreset-id:${body.identifier.replace(/^@/, '').toLowerCase()}`, 10, 10 * 60_000);
+    const user = getUserByIdentifier(body.identifier);
+    if (!user || user.is_bot) {
+      throw notFound('Аккаунт с таким именем или почтой не найден');
+    }
+    assertAccess(user);
+    assertDevice(req.deviceId, user);
+    if (!user.email) {
+      throw badRequest('К этому аккаунту ещё не привязана почта — обратитесь к администратору', 'no_email_bound');
+    }
+    const sent = await sendVerificationCode({
+      email: user.email,
+      purpose: 'reset_password',
+      userId: user.id,
+      recipientName: user.first_name || user.username,
+      siteOrigin: requestOrigin(req),
+    });
+    return { ok: true, maskedEmail: maskEmail(user.email), ...sent };
+  });
+
+  app.post('/api/auth/password-reset/verify', async (req) => {
+    rateLimit(`pwreset-verify:${req.ip}`, 20, 10 * 60_000);
+    const body = parse(passwordResetVerifySchema, req.body);
+    const user = getUserByIdentifier(body.identifier);
+    if (!user || user.is_bot || !user.email) {
+      throw notFound('Аккаунт с таким именем или почтой не найден');
+    }
+    verifyEmailCode({ email: user.email, purpose: 'reset_password', code: body.code, consume: false });
+    return { ok: true };
+  });
+
+  app.post('/api/auth/password-reset/confirm', async (req, reply) => {
+    rateLimit(`pwreset-confirm:${req.ip}`, 15, 10 * 60_000);
+    const body = parse(passwordResetConfirmSchema, req.body);
+    const user = getUserByIdentifier(body.identifier);
+    if (!user || user.is_bot || !user.email) {
+      throw notFound('Аккаунт с таким именем или почтой не найден');
+    }
+    assertAccess(user);
+    assertDevice(req.deviceId, user);
+    verifyEmailCode({ email: user.email, purpose: 'reset_password', code: body.code, consume: true });
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(body.newPassword), user.id);
+    // Revoke all previous sessions of this user before opening the fresh session
+    await revokeOthers(user.id, '');
+    const updated = getUserRow(user.id)!;
+    touchDevice(req.deviceId, updated.id, req.headers['user-agent'] ?? '', req.ip, true);
+    setSessionCookie(reply, createSession(updated.id, req.headers['user-agent'] ?? '', req.ip));
+    settleAccounts(req, reply, updated.id);
+    return meDTO(updated);
   });
 
   /** Signs out of the open account; the next account of this browser, if any, opens instead. */
@@ -313,10 +448,70 @@ export default async function authRoutes(app: FastifyInstance) {
     return meDTO(updated, req.auth.session);
   });
 
+  app.post('/api/me/email/send-code', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`bind-email:${req.auth.user.id}`, 10, 10 * 60_000);
+    const body = parse(bindEmailSendCodeSchema, req.body);
+    if (req.auth.user.email && req.auth.user.email.toLowerCase() === body.email.toLowerCase()) {
+      throw badRequest('Эта почта уже привязана к вашему аккаунту');
+    }
+    if (emailTaken(body.email, req.auth.user.id)) {
+      throw conflict('Эта почта уже привязана к другому аккаунту', 'email_taken');
+    }
+    const sent = await sendVerificationCode({
+      email: body.email,
+      purpose: 'bind_email',
+      userId: req.auth.user.id,
+      recipientName: req.auth.user.first_name || req.auth.user.username,
+      siteOrigin: requestOrigin(req),
+    });
+    return { ok: true, email: body.email, ...sent };
+  });
+
+  app.post('/api/me/email/confirm', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`bind-email-confirm:${req.auth.user.id}`, 20, 10 * 60_000);
+    const body = parse(bindEmailConfirmSchema, req.body);
+    if (emailTaken(body.email, req.auth.user.id)) {
+      throw conflict('Эта почта уже привязана к другому аккаунту', 'email_taken');
+    }
+    verifyEmailCode({ email: body.email, purpose: 'bind_email', code: body.code, consume: true });
+    db.prepare('UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?').run(body.email, now(), req.auth.user.id);
+    const updated = getUserRow(req.auth.user.id)!;
+    toAll(EV.userUpdate, userDTO(updated));
+    return meDTO(updated, req.auth.session);
+  });
+
+  app.post('/api/me/password/send-code', { preHandler: requireAuth }, async (req) => {
+    rateLimit(`pw-code:${req.auth.user.id}`, 10, 10 * 60_000);
+    const body = parse(changePasswordSendCodeSchema, req.body);
+    if (!(await verifyPassword(req.auth.user.password_hash, body.oldPassword))) {
+      throw badRequest(txt.errors.wrongPassword);
+    }
+    if (!req.auth.user.email) {
+      throw badRequest('Сначала привяжите электронную почту в профиле', 'email_required');
+    }
+    const sent = await sendVerificationCode({
+      email: req.auth.user.email,
+      purpose: 'change_password',
+      userId: req.auth.user.id,
+      recipientName: req.auth.user.first_name || req.auth.user.username,
+      siteOrigin: requestOrigin(req),
+    });
+    return { ok: true, maskedEmail: maskEmail(req.auth.user.email), ...sent };
+  });
+
   app.post('/api/me/password', { preHandler: requireAuth }, async (req) => {
     const body = parse(changePasswordSchema, req.body);
     if (!(await verifyPassword(req.auth.user.password_hash, body.oldPassword))) {
       throw badRequest(txt.errors.wrongPassword);
+    }
+    if (isSmtpConfigured()) {
+      if (!req.auth.user.email) {
+        throw badRequest('Сначала привяжите электронную почту в профиле', 'email_required');
+      }
+      if (!body.code) {
+        throw badRequest('Подтвердите смену пароля кодом из письма', 'email_verification_required');
+      }
+      verifyEmailCode({ email: req.auth.user.email, purpose: 'change_password', code: body.code, consume: true });
     }
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(body.newPassword), req.auth.user.id);
     await revokeOthers(req.auth.user.id, req.auth.session.id);

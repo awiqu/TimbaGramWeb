@@ -65,10 +65,13 @@ export interface UserProfileDTO extends UserDTO, ProfileExtras {
   isContact: boolean;
   /** "+79211234567"; null when there is none or the owner hides it */
   phone: string | null;
+  /** email address; null when there is none or the owner hides it */
+  email: string | null;
 }
 
 export type LastSeenApprox = 'recently' | 'week' | 'month' | 'long';
 export type PrivacyValue = 'everybody' | 'nobody';
+export type EmailPrivacyValue = 'everybody' | 'contacts' | 'nobody';
 
 export interface Privacy {
   lastSeen: PrivacyValue;
@@ -76,6 +79,8 @@ export interface Privacy {
   groupInvites: PrivacyValue;
   /** who sees the phone number in the profile */
   phone: PrivacyValue;
+  /** who sees the email address in the profile */
+  email: EmailPrivacyValue;
 }
 
 export interface MeDTO extends UserDTO, ProfileExtras {
@@ -85,6 +90,7 @@ export interface MeDTO extends UserDTO, ProfileExtras {
   prefs: Prefs;
   privacy: Privacy;
   phone: string | null;
+  email: string | null;
   /** when TimbaGram Premium ends; null = never had it or it is over */
   premiumUntil: number | null;
   /** a premium payment waits for the admin's check */
@@ -669,6 +675,8 @@ export interface AppStatus {
   publicUrl: string | null;
   /** voice messages can be turned into text */
   transcription: boolean;
+  /** SMTP mail server is configured in .env */
+  emailEnabled: boolean;
 }
 
 export interface AdminStats {
@@ -695,6 +703,7 @@ export interface AdminUserDTO extends UserDTO {
   banReason: string;
   createdAt: number;
   premiumUntil: number | null;
+  email: string | null;
 }
 
 /** a Премиум promo code in the admin panel */
@@ -899,6 +908,8 @@ export interface PushNotificationPayload {
   tag: string;
   /** sent without sound */
   silent?: boolean;
+  /** show even when the user currently has the target page focused (broadcasts / test pushes) */
+  alwaysShow?: boolean;
 }
 
 /** Audio/video calls: the media goes browser to browser (WebRTC), the server only relays signals. */
@@ -1355,3 +1366,89 @@ export interface AdminGameSaveDetail extends AdminGameSaveDTO {
 export type AdminGameSort = 'updated' | 'progress' | 'name';
 /** «with progress» / «without any»; no value: both */
 export type AdminGameHas = 'yes' | 'no';
+
+// ---------- Admin Notification Center (push + email broadcasts) ----------
+
+export type CampaignChannel = 'push' | 'email';
+export type CampaignAudienceMode = 'all' | 'premium' | 'non_premium' | 'active_7d' | 'inactive_7d' | 'selected';
+export type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'canceled' | 'failed';
+
+export interface CampaignAudience {
+  mode: CampaignAudienceMode;
+  userIds?: number[];
+}
+
+export interface CampaignStats {
+  targetUsers?: number;
+  pushUsers?: number;
+  pushSubscriptions?: number;
+  pushSent?: number;
+  pushFailed?: number;
+  emailUsers?: number;
+  emailSent?: number;
+  emailFailed?: number;
+  error?: string;
+}
+
+export interface AdminCampaignDTO {
+  id: number;
+  title: string;
+  channels: CampaignChannel[];
+  audience: CampaignAudience;
+  pushTitle: string;
+  pushBody: string;
+  pushUrl: string;
+  pushSilent: boolean;
+  emailSubject: string;
+  emailHeading: string;
+  emailBody: string;
+  emailCtaLabel: string;
+  emailCtaUrl: string;
+  status: CampaignStatus;
+  scheduledAt: number | null;
+  sentAt: number | null;
+  stats: CampaignStats;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdminCampaignTemplateDTO {
+  id: number;
+  name: string;
+  channels: CampaignChannel[];
+  pushTitle: string;
+  pushBody: string;
+  pushUrl: string;
+  pushSilent: boolean;
+  emailSubject: string;
+  emailHeading: string;
+  emailBody: string;
+  emailCtaLabel: string;
+  emailCtaUrl: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AudienceEstimateDTO {
+  totalUsers: number;
+  pushUsers: number;
+  pushSubscriptions: number;
+  emailUsers: number;
+}
+
+export interface AdminNotificationCenterOverview {
+  smtpConfigured: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpFrom: string;
+  publicUrl: string | null;
+  totalUsers: number;
+  usersWithEmail: number;
+  usersWithoutEmail: number;
+  pushUsers: number;
+  pushSubscriptions: number;
+  campaigns: AdminCampaignDTO[];
+  templates: AdminCampaignTemplateDTO[];
+}
+

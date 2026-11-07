@@ -21,9 +21,9 @@ import { insertMessage } from './services/messages.js';
 export const TEST_PASSWORD = 'test12345';
 
 export const TEST_ACCOUNTS = [
-  { username: 'alice', firstName: 'Алиса', lastName: 'Иванова', bio: 'Тестовый аккаунт · проверяю чаты' },
-  { username: 'bob', firstName: 'Борис', lastName: 'Петров', bio: 'Тестовый аккаунт · второй собеседник' },
-  { username: 'carol', firstName: 'Карина', lastName: 'Смирнова', bio: 'Тестовый аккаунт · проверяю непрочитанные' },
+  { username: 'alice', firstName: 'Алиса', lastName: 'Иванова', email: 'alice@example.test', bio: 'Тестовый аккаунт · проверяю чаты' },
+  { username: 'bob', firstName: 'Борис', lastName: 'Петров', email: 'bob@example.test', bio: 'Тестовый аккаунт · второй собеседник' },
+  { username: 'carol', firstName: 'Карина', lastName: 'Смирнова', email: 'carol@example.test', bio: 'Тестовый аккаунт · проверяю непрочитанные' },
 ] as const;
 
 const MINUTE = 60_000;
@@ -38,10 +38,10 @@ async function createUser(
   if (existing) return existing;
   const result = db
     .prepare(
-      `INSERT INTO users (username, first_name, last_name, bio, password_hash, created_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (username, first_name, last_name, email, email_verified_at, bio, password_hash, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(account.username, account.firstName, account.lastName, account.bio, passwordHash, createdAt, createdAt + 2 * HOUR);
+    .run(account.username, account.firstName, account.lastName, account.email, createdAt, account.bio, passwordHash, createdAt, createdAt + 2 * HOUR);
   return getUserRow(Number(result.lastInsertRowid))!;
 }
 

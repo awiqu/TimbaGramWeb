@@ -15,7 +15,7 @@ self.addEventListener('push', (event) => {
       // the server skips users with a visible tab, but a tab may have become visible meanwhile
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const visible = windows.find((w) => w.visibilityState === 'visible' && w.focused);
-      if (visible) {
+      if (visible && !data.alwaysShow) {
         const url = new URL(visible.url);
         if (url.pathname === data.url) return;
       }

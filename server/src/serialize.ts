@@ -35,6 +35,8 @@ export interface UserRow {
   created_at: number;
   last_seen_at: number | null;
   phone: string | null;
+  email: string | null;
+  email_verified_at: number | null;
   premium_until: number | null;
   badge_id: number | null;
   /** a bot made by a person (see bots/) */
@@ -98,13 +100,33 @@ export interface PollRow {
   created_at: number;
 }
 
-export const DEFAULT_PRIVACY: Privacy = { lastSeen: 'everybody', avatar: 'everybody', groupInvites: 'everybody', phone: 'nobody' };
+export const DEFAULT_PRIVACY: Privacy = {
+  lastSeen: 'everybody',
+  avatar: 'everybody',
+  groupInvites: 'everybody',
+  phone: 'nobody',
+  email: 'nobody',
+};
 
 /** The number as `viewerId` may see it: the owner and the global admin always, others by privacy. */
 export function visiblePhone(r: UserRow, viewer: UserRow): string | null {
   if (!r.phone) return null;
   if (r.id === viewer.id || viewer.username.toLowerCase() === ADMIN_USERNAME) return r.phone;
   return parsePrivacy(r).phone === 'everybody' && !isBlockedBy(r.id, viewer.id) ? r.phone : null;
+}
+
+/** The email address as `viewer` may see it: owner and global admin always, others by privacy ('everybody' | 'contacts' | 'nobody'). */
+export function visibleEmail(r: UserRow, viewer: UserRow): string | null {
+  if (!r.email) return null;
+  if (r.id === viewer.id || viewer.username.toLowerCase() === ADMIN_USERNAME) return r.email;
+  if (isBlockedBy(r.id, viewer.id)) return null;
+  const p = parsePrivacy(r).email;
+  if (p === 'everybody') return r.email;
+  if (p === 'contacts') {
+    const inContacts = !!db.prepare('SELECT 1 FROM user_contacts WHERE user_id = ? AND contact_id = ?').get(r.id, viewer.id);
+    return inContacts ? r.email : null;
+  }
+  return null;
 }
 
 export function parsePrivacy(r: Pick<UserRow, 'privacy'>): Privacy {
@@ -187,6 +209,24 @@ export function getUserRow(id: number): UserRow | undefined {
 
 export function getUserByUsername(username: string): UserRow | undefined {
   return db.prepare('SELECT * FROM users WHERE username = ?').get(username) as UserRow | undefined;
+}
+
+export function getUserByEmail(email: string): UserRow | undefined {
+  const norm = email.trim().toLowerCase();
+  if (!norm) return undefined;
+  return db.prepare('SELECT * FROM users WHERE email = ?').get(norm) as UserRow | undefined;
+}
+
+/** Resolve a login / recovery identifier (@username or email) to a UserRow. */
+export function getUserByIdentifier(identifier: string): UserRow | undefined {
+  const raw = identifier.trim();
+  if (!raw) return undefined;
+  if (raw.includes('@') && !raw.startsWith('@')) {
+    return getUserByEmail(raw);
+  }
+  const uname = raw.replace(/^@/, '');
+  if (!uname) return undefined;
+  return getUserByUsername(uname);
 }
 
 export function usersByIds(ids: Iterable<number>): Map<number, UserRow> {

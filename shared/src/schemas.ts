@@ -68,17 +68,78 @@ export const phoneSchema = z
   .transform(normalizePhone)
   .refine((v) => !v || (v.length >= 11 && v.length <= 16), 'Проверьте номер телефона: не хватает или слишком много цифр');
 
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(5, 'Введите корректный адрес электронной почты')
+  .max(254, 'Слишком длинный адрес электронной почты')
+  .email('Введите корректный адрес электронной почты');
+
+export const otpCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, 'Введите 6-значный код из письма');
+
+export function maskEmail(email: string): string {
+  const [local = '', domain = ''] = email.trim().split('@');
+  if (!domain) return email;
+  if (local.length <= 2) return `${local[0] ?? '*'}***@${domain}`;
+  return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+}
+
+export const registerSendCodeSchema = z.object({
+  username: usernameSchema,
+  password: passwordSchema,
+  firstName: nameSchema.optional().default(''),
+  lastName: nameSchema.optional().default(''),
+  phone: phoneSchema.optional().default(''),
+  email: emailSchema,
+});
+
 export const registerSchema = z.object({
   username: usernameSchema,
   password: passwordSchema,
   firstName: nameSchema.optional().default(''),
   lastName: nameSchema.optional().default(''),
   phone: phoneSchema.optional().default(''),
+  email: emailSchema.optional(),
+  code: otpCodeSchema.optional(),
 });
 
+export const loginIdentifierSchema = z
+  .string()
+  .trim()
+  .min(1, 'Введите имя пользователя или почту')
+  .max(254);
+
 export const loginSchema = z.object({
-  username: usernameSchema,
+  username: loginIdentifierSchema,
   password: z.string().min(1).max(128),
+});
+
+export const bindEmailSendCodeSchema = z.object({
+  email: emailSchema,
+});
+
+export const bindEmailConfirmSchema = z.object({
+  email: emailSchema,
+  code: otpCodeSchema,
+});
+
+export const passwordResetSendCodeSchema = z.object({
+  identifier: loginIdentifierSchema,
+});
+
+export const passwordResetVerifySchema = z.object({
+  identifier: loginIdentifierSchema,
+  code: otpCodeSchema,
+});
+
+export const passwordResetConfirmSchema = z.object({
+  identifier: loginIdentifierSchema,
+  code: otpCodeSchema,
+  newPassword: passwordSchema,
 });
 
 export const updateProfileSchema = z.object({
@@ -90,9 +151,15 @@ export const updateProfileSchema = z.object({
   phone: phoneSchema.optional(),
 });
 
+export const changePasswordSendCodeSchema = z.object({
+  oldPassword: z.string().min(1),
+  newPassword: passwordSchema,
+});
+
 export const changePasswordSchema = z.object({
   oldPassword: z.string().min(1),
   newPassword: passwordSchema,
+  code: otpCodeSchema.optional(),
 });
 
 export const prefsSchema = z.object({
@@ -194,11 +261,13 @@ export const reactionSchema = z.object({
 });
 
 const privacyValue = z.enum(['everybody', 'nobody']);
+const emailPrivacyValue = z.enum(['everybody', 'contacts', 'nobody']);
 export const privacySchema = z.object({
   lastSeen: privacyValue.optional(),
   avatar: privacyValue.optional(),
   groupInvites: privacyValue.optional(),
   phone: privacyValue.optional(),
+  email: emailPrivacyValue.optional(),
 });
 
 export const folderSchema = z.object({
@@ -676,3 +745,76 @@ export const adminGameResetSchema = z.object({
 export const botCallbackSchema = z.object({
   data: z.string().min(1).max(BOT_CALLBACK_DATA_MAX * 4),
 });
+
+// ---------- Admin email management & Notification Center ----------
+
+export const adminSetEmailSchema = z.object({
+  email: z.union([emailSchema, z.literal(''), z.null()]).transform((v) => (v ? v : null)),
+});
+
+export const campaignAudienceSchema = z.object({
+  mode: z.enum(['all', 'premium', 'non_premium', 'active_7d', 'inactive_7d', 'selected']),
+  userIds: z.array(z.number().int().positive()).max(5000).optional(),
+});
+
+export const adminCampaignSchema = z
+  .object({
+    title: z.string().trim().min(1, 'Введите внутреннее название рассылки').max(120),
+    channels: z.array(z.enum(['push', 'email'])).min(1, 'Выберите хотя бы один канал (Push или Email)').max(2),
+    audience: campaignAudienceSchema,
+    pushTitle: z.string().trim().max(120).optional().default(''),
+    pushBody: z.string().trim().max(500).optional().default(''),
+    pushUrl: z.string().trim().max(300).optional().default('/'),
+    pushSilent: z.boolean().optional().default(false),
+    emailSubject: z.string().trim().max(200).optional().default(''),
+    emailHeading: z.string().trim().max(200).optional().default(''),
+    emailBody: z.string().trim().max(10_000).optional().default(''),
+    emailCtaLabel: z.string().trim().max(80).optional().default(''),
+    emailCtaUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine((v) => !v || /^https?:\/\/[^\s]+$/.test(v) || v.startsWith('/'), 'Укажите полную ссылку https://... или путь /...')
+      .optional()
+      .default(''),
+    action: z.enum(['draft', 'schedule', 'send_now']).default('draft'),
+    scheduledAt: z.number().int().positive().nullable().optional().default(null),
+  })
+  .superRefine((val, ctx) => {
+    if (val.channels.includes('push') && !val.pushBody.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Введите текст Push-уведомления' });
+    }
+    if (val.channels.includes('email')) {
+      if (!val.emailSubject.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Введите тему письма' });
+      }
+      if (!val.emailBody.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Введите текст письма' });
+      }
+    }
+    if (val.audience.mode === 'selected' && (!val.audience.userIds || val.audience.userIds.length === 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Выберите хотя бы одного получателя' });
+    }
+    if (val.action === 'schedule' && !val.scheduledAt) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Укажите дату и время отправки' });
+    }
+  });
+
+export const adminCampaignTemplateSchema = z.object({
+  name: z.string().trim().min(1, 'Введите название шаблона').max(80),
+  channels: z.array(z.enum(['push', 'email'])).min(1, 'Выберите хотя бы один канал').max(2),
+  pushTitle: z.string().trim().max(120).optional().default(''),
+  pushBody: z.string().trim().max(500).optional().default(''),
+  pushUrl: z.string().trim().max(300).optional().default('/'),
+  pushSilent: z.boolean().optional().default(false),
+  emailSubject: z.string().trim().max(200).optional().default(''),
+  emailHeading: z.string().trim().max(200).optional().default(''),
+  emailBody: z.string().trim().max(10_000).optional().default(''),
+  emailCtaLabel: z.string().trim().max(80).optional().default(''),
+  emailCtaUrl: z.string().trim().max(500).optional().default(''),
+});
+
+export const adminTestEmailSchema = z.object({
+  to: emailSchema,
+});
+

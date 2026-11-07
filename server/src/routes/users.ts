@@ -17,6 +17,7 @@ import {
   userDTO,
   userDTOFor,
   usersByIds,
+  visibleEmail,
   visiblePhone,
 } from '../serialize.js';
 import { profileExtras } from '../profile.js';
@@ -65,18 +66,21 @@ export default async function userRoutes(app: FastifyInstance) {
       blockedByMe: isBlockedBy(req.auth.user.id, u.id),
       isContact: !!db.prepare('SELECT 1 FROM user_contacts WHERE user_id = ? AND contact_id = ?').get(req.auth.user.id, u.id),
       phone: visiblePhone(u, req.auth.user),
+      email: visibleEmail(u, req.auth.user),
     };
   });
 
-  /** My own profile the way somebody else sees it: privacy applies (last seen, photo, phone), no blocks. */
+  /** My own profile the way somebody else sees it: privacy applies (last seen, photo, phone, email), no blocks. */
   app.get('/api/me/profile-preview', async (req): Promise<UserProfileDTO> => {
     const me = req.auth.user;
+    const priv = parsePrivacy(me);
     return {
       ...userDTO(me),
       ...profileExtras(me.id),
       blockedByMe: false,
       isContact: false,
-      phone: parsePrivacy(me).phone === 'everybody' ? me.phone : null,
+      phone: priv.phone === 'everybody' ? me.phone : null,
+      email: priv.email === 'everybody' ? me.email : null,
     };
   });
 

@@ -753,6 +753,62 @@ const migrations: string[] = [
     WHERE status = 'operator'
       AND (SELECT m.author FROM support_ticket_messages m WHERE m.ticket_id = support_tickets.id AND m.author != 'system' ORDER BY m.id DESC LIMIT 1) = 'operator';
   `,
+  // email verification, password recovery codes, and admin notification campaigns (push + email)
+  `
+  CREATE TABLE IF NOT EXISTS email_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL COLLATE NOCASE,
+    purpose TEXT NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_email_codes_lookup ON email_codes(email, purpose, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS admin_campaigns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    channels TEXT NOT NULL,
+    audience TEXT NOT NULL,
+    push_title TEXT NOT NULL DEFAULT '',
+    push_body TEXT NOT NULL DEFAULT '',
+    push_url TEXT NOT NULL DEFAULT '/',
+    push_silent INTEGER NOT NULL DEFAULT 0,
+    email_subject TEXT NOT NULL DEFAULT '',
+    email_heading TEXT NOT NULL DEFAULT '',
+    email_body TEXT NOT NULL DEFAULT '',
+    email_cta_label TEXT NOT NULL DEFAULT '',
+    email_cta_url TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft',
+    scheduled_at INTEGER,
+    sent_at INTEGER,
+    stats TEXT NOT NULL DEFAULT '{}',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_admin_campaigns_schedule ON admin_campaigns(status, scheduled_at);
+
+  CREATE TABLE IF NOT EXISTS admin_campaign_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    channels TEXT NOT NULL,
+    push_title TEXT NOT NULL DEFAULT '',
+    push_body TEXT NOT NULL DEFAULT '',
+    push_url TEXT NOT NULL DEFAULT '/',
+    push_silent INTEGER NOT NULL DEFAULT 0,
+    email_subject TEXT NOT NULL DEFAULT '',
+    email_heading TEXT NOT NULL DEFAULT '',
+    email_body TEXT NOT NULL DEFAULT '',
+    email_cta_label TEXT NOT NULL DEFAULT '',
+    email_cta_url TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function initDb(file: string): DB {
@@ -772,6 +828,14 @@ export function initDb(file: string): DB {
       db.pragma(`user_version = ${v + 1}`);
     })();
   }
+  const userCols = new Set((db.pragma('table_info(users)') as { name: string }[]).map((c) => c.name));
+  if (!userCols.has('email')) {
+    db.exec('ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE;');
+  }
+  if (!userCols.has('email_verified_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER;');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL;');
   // message texts are kept encrypted: what is still plain (older messages) is encrypted once, and the old index
   // pages and the log, which held the plain texts, are scrubbed out of the file
   installDecryption(db);

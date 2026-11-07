@@ -27,6 +27,11 @@ interface SubscriptionRow {
 }
 
 let keys: VapidKeys | null = null;
+let testPushSender: ((endpoint: string, payload: PushNotificationPayload) => Promise<void>) | null = null;
+
+export function setPushSenderForTest(fn: ((endpoint: string, payload: PushNotificationPayload) => Promise<void>) | null) {
+  testPushSender = fn;
+}
 
 export function vapidKeys(): VapidKeys {
   if (keys) return keys;
@@ -149,19 +154,44 @@ export function notifyUser(userId: number, payload: PushNotificationPayload) {
   if (subs.length) void sendToSubscriptions(subs, payload);
 }
 
-async function sendToSubscriptions(subs: SubscriptionRow[], payload: PushNotificationPayload) {
+/** Deliver a push to one user's devices and return delivery counts (used by Admin Notification Center). */
+export async function sendPushToUserWithStats(
+  userId: number,
+  payload: PushNotificationPayload,
+): Promise<{ subscriptions: number; sent: number; failed: number }> {
+  const subs = db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(userId) as SubscriptionRow[];
+  if (!subs.length) return { subscriptions: 0, sent: 0, failed: 0 };
+  const isQuiet = !payload.silent && quietUsers([userId]).has(userId);
+  const finalPayload: PushNotificationPayload = {
+    ...payload,
+    alwaysShow: true,
+    ...(isQuiet ? { silent: true } : {}),
+  };
+  const { sent, failed } = await sendToSubscriptions(subs, finalPayload);
+  return { subscriptions: subs.length, sent, failed };
+}
+
+async function sendToSubscriptions(subs: SubscriptionRow[], payload: PushNotificationPayload): Promise<{ sent: number; failed: number }> {
   const k = vapidKeys();
   const data = JSON.stringify(payload);
+  let sent = 0;
+  let failed = 0;
   await Promise.all(
     subs.map(async (s) => {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, data, {
-          TTL: 24 * 3600,
-          urgency: 'high',
-          topic: payload.tag.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32),
-          vapidDetails: { subject: config.pushContact, publicKey: k.publicKey, privateKey: k.privateKey },
-        });
+        if (testPushSender) {
+          await testPushSender(s.endpoint, payload);
+        } else {
+          await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, data, {
+            TTL: 24 * 3600,
+            urgency: 'high',
+            topic: payload.tag.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32),
+            vapidDetails: { subject: config.pushContact, publicKey: k.publicKey, privateKey: k.privateKey },
+          });
+        }
+        sent++;
       } catch (e) {
+        failed++;
         const status = (e as { statusCode?: number }).statusCode;
         // subscription expired or was revoked by the user
         if (status === 404 || status === 410) {
@@ -170,4 +200,5 @@ async function sendToSubscriptions(subs: SubscriptionRow[], payload: PushNotific
       }
     }),
   );
+  return { sent, failed };
 }
