@@ -109,6 +109,7 @@ export function applyPrefs(p: Prefs) {
   const root = document.documentElement;
   const mode = resolvedTheme(p);
   root.dataset.theme = mode;
+  root.dataset.colorfulIcons = p.colorfulIcons ? 'true' : 'false';
   const th = currentTheme(p);
   root.style.setProperty('--accent', th.accent);
   root.style.setProperty('--font-size', `${p.fontSize ?? 15}px`);

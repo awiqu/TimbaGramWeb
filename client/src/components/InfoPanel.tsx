@@ -63,6 +63,7 @@ import { useBotInfo } from '../lib/bots';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './ui';
 import { t } from '../strings';
+import { useSwipeBack } from '../lib/swipeBack';
 import { AwardsList, ProfileTags } from './Awards';
 import { UserName } from './UserName';
 
@@ -72,9 +73,14 @@ const AdminUserModal = lazyNamed(() => import('./AdminUser'), 'AdminUserModal');
 export default function InfoPanel({ chatId }: { chatId: number }) {
   const info = useStore((s) => s.info);
   const chat = useStore((s) => s.chats[chatId]);
+  const swipeRoot = useRef<HTMLElement>(null);
+  useSwipeBack(swipeRoot, () => {
+    if (info?.kind === 'user' && chat?.type !== 'private') ui.openInfo({ kind: 'chat' });
+    else ui.closeInfo();
+  }, !!info && !!chat, false, info?.kind === 'user' ? info.userId : 'chat');
   if (!info || !chat) return null;
   return (
-    <aside className="info-panel">
+    <aside ref={swipeRoot} className="info-panel">
       {info.kind === 'user' ? (
         <UserInfo userId={info.userId} chat={chat} back={chat.type !== 'private' ? () => ui.openInfo({ kind: 'chat' }) : undefined} />
       ) : chat.type === 'private' ? (

@@ -245,7 +245,7 @@ function Row({
   const open = useStore((s) => !!to && sectionOf(s.sidebar) === to);
   return (
     <button className={`ios-row${danger ? ' danger' : ''}${open ? ' open' : ''}`} onClick={to ? () => ui.setSidebar(to) : onClick}>
-      <span className="ios-icon" style={{ background: color }}>
+      <span className="ios-icon" style={{ background: color, ['--icon-color' as string]: color }}>
         {icon}
       </span>
       <span className="ios-label">{label}</span>
@@ -585,12 +585,24 @@ const FONT_MAX = 21;
 
 function Appearance() {
   const prefs = useStore((s) => s.prefs);
-  const theme = prefs.theme ?? 'system';
+  const theme = prefs.theme ?? 'dark';
   const dark = resolvedTheme(prefs) === 'dark';
   const current = currentTheme(prefs).id;
   const size = prefs.fontSize ?? 15;
   return (
     <div className="appearance">
+      <div className="ios-caption">Цвет иконок</div>
+      <div className="ios-group colorful-icons-setting">
+        <div className="settings-row">
+          <div><span id="colorful-icons-label">Разноцветные иконки</span><small id="colorful-icons-hint">Цветные значки разделов, как в прежнем оформлении</small></div>
+          <Toggle checked={!!prefs.colorfulIcons} onChange={(value) => updatePrefs({ colorfulIcons: value })} label="Разноцветные иконки" />
+        </div>
+        <div className="colorful-icons-preview" aria-hidden="true">
+          <span className="ios-icon" style={{ '--icon-color': '#518ff5' } as React.CSSProperties}><FolderOpen size={20} /></span>
+          <span className="ios-icon" style={{ '--icon-color': '#fa9f42' } as React.CSSProperties}><Bell size={20} /></span>
+          <span className="ios-icon" style={{ '--icon-color': '#9b73eb' } as React.CSSProperties}><Heart size={20} /></span>
+        </div>
+      </div>
       <div className="ios-caption">{t.settings.textSize}</div>
       <div className="ios-group font-size-card">
         <span className="font-a small">A</span>

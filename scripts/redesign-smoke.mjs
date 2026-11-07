@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 // Requires Playwright and an installed Chromium. All API responses below are fixtures.
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined,headless:true,args:['--no-sandbox']});
 const page = await browser.newPage();
+await page.addInitScript(() => sessionStorage.setItem('tg_install_hint_hidden', '1'));
 const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
 const user={id:2,username:'anna',firstName:'Анна',lastName:'Соколова',bio:'Дизайнер интерфейсов · Санкт-Петербург',avatarFileId:null,lastSeenAt:Date.now(),online:true,premium:false,badge:null,tags:[],awards:[]};
 const me={...user,id:1,username:'kirill',firstName:'Кирилл',lastName:'Орлов',email:'test@example.test',prefs:{theme:'dark',colorTheme:'slate'},privacy:{},phone:'+7 999 245-18-90',isAdmin:false,isSuperAdmin:false,adminPermissions:null};
@@ -14,6 +15,7 @@ await page.route('**/api/**',async r=>{
  if(path==='/api/app/labels')body={version:0,labels:{}};
  else if(path==='/api/app/status')body={appName:'TimbaGram',registrationOpen:true,groupCreation:true,channelCreation:true};
  else if(path==='/api/auth/me')body=me;
+ else if(path==='/api/me/prefs' && r.request().method()==='PUT'){me.prefs={...me.prefs,...r.request().postDataJSON()};body={};}
  else if(path==='/api/chats')body=[chat,...['Design Team','Максим Ветров','Проект «Атлас»','Мама','Саша Лебедева','Telegram Tips'].map((title,i)=>({...chat,id:i+2,title,peer:{...user,id:i+3,firstName:title,lastName:'',online:i%2===0}}))];
  else if(path==='/api/chats/1')body=chat;
  else if(path.includes('/messages'))body=messages;
@@ -59,6 +61,116 @@ await page.evaluate(async()=>{const {ui}=await import('/src/store/index.ts');ui.
 await page.waitForSelector('.info-panel .profile-hero');
 await page.evaluate(async()=>{const {updatePrefs}=await import('/src/store/index.ts');updatePrefs({theme:'light'});});
 assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+await page.evaluate(async()=>{(await import('/src/store/index.ts')).updatePrefs({theme:'dark'});});
+// Regression coverage for mobile controls and shared back gestures.
+await page.setViewportSize({width:390,height:844});
+await page.goto(process.env.SMOKE_URL || 'http://localhost:5173');
+await page.waitForSelector('.tab-bar');
+const inset = await page.locator('.tab-bar button.on').evaluate(el => {
+ const button=el.getBoundingClientRect(), icon=el.querySelector('.tab-icon').getBoundingClientRect();
+ return icon.top-button.top;
+});
+assert.ok(inset>=9, 'tab icon has comfortable top padding');
+const setView = async view => {
+ await page.evaluate(async view => {const {ui}=await import('/src/store/index.ts');ui.setSidebar(view)}, view);
+ await page.waitForTimeout(100);
+};
+const viewIs = async expected => {
+ await page.waitForFunction(async expected => (await import('/src/store/index.ts')).useStore.getState().sidebar===expected, expected);
+};
+// Dispatch touch events through Chromium, not mouse drags.
+const cdp=await page.context().newCDPSession(page);
+async function swipe(x,y,dx,dy=0) {
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+ for(let i=1;i<=6;i++) {
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*i/6,y:y+dy*i/6}]});
+ }
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await page.waitForTimeout(500);
+}
+await setView('appearance');
+const colors=page.getByRole('switch',{name:'Разноцветные иконки'});
+await colors.click();
+await page.waitForFunction(()=>document.documentElement.dataset.colorfulIcons==='true');
+assert.equal(await colors.getAttribute('aria-checked'),'true');
+assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('tg_prefs')).colorfulIcons),true);
+await page.reload();
+await page.waitForSelector('.chat-row');
+assert.equal(await page.locator('html').getAttribute('data-colorful-icons'),'true');
+await setView('appearance');
+await colors.click();
+assert.equal(await page.locator('html').getAttribute('data-colorful-icons'),'false');
+await swipe(60,130,160);
+await viewIs('settings');
+await swipe(60,130,160);
+await viewIs('chats');
+for(const view of ['contacts','calls','profile','notifications','privacy','about','newGroup','newChannel']) {
+ await setView(view);
+ await swipe(60,65,160);
+ await viewIs(['contacts','calls','newGroup','newChannel'].includes(view)?'chats':'settings');
+}
+await setView('appearance');
+await swipe(60,130,30);
+await viewIs('appearance'); // short drags cancel
+await swipe(60,350,10,-150);
+await viewIs('appearance'); // vertical scrolling is not navigation
+await setView('profile');
+const field = page.locator('.profile-form input').first();
+const box = await field.boundingBox();
+await swipe(box.x+20,box.y+20,140);
+await viewIs('profile'); // text editing is not navigation
+// A screen change during the exit animation must cancel the old back callback.
+await setView('appearance');
+await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:60,y:130}]});
+await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:230,y:130}]});
+await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+await setView('privacy');
+await page.waitForTimeout(400);
+await viewIs('privacy');
+// Both the real info panel and a shared modal must dismiss on phones.
+await page.goto(new URL('/c/1', process.env.SMOKE_URL || 'http://localhost:5173').href);
+await page.waitForSelector('.composer');
+await page.evaluate(async()=>{(await import('/src/store/index.ts')).ui.openInfo({kind:'chat'})});
+await page.waitForSelector('.info-panel');
+await swipe(60,300,170);
+await page.waitForSelector('.info-panel',{state:'detached'});
+await page.locator('.chat-head button').filter({has:page.locator('svg.lucide-search')}).click();
+await page.waitForSelector('.search-head');
+await swipe(60,300,170);
+await page.waitForSelector('.search-head',{state:'detached'});
+assert.ok(page.url().includes('/c/1'), 'search swipe closes search, not the chat');
+await page.evaluate(async()=>{
+ const {useStore,ui}=await import('/src/store/index.ts');
+ useStore.setState({me:{...useStore.getState().me,isAdmin:true,isSuperAdmin:true}});
+ ui.setAdminOpen(true);
+});
+await page.waitForSelector('.admin.home');
+await swipe(60,65,170);
+await page.waitForSelector('.admin-overlay',{state:'detached'});
+await page.evaluate(async()=>{
+ const {default:React}=await import('/node_modules/.vite/deps/react.js');
+ const {default:{createRoot}}=await import('/node_modules/.vite/deps/react-dom_client.js');
+ const {Modal}=await import('/src/components/ui.tsx');
+ const host=document.createElement('div');document.body.append(host);
+ const root=createRoot(host);
+ root.render(React.createElement(Modal,{title:'Проверка жеста',onClose:()=>{root.unmount();host.remove()}},React.createElement('p',null,'Свайп вправо закрывает окно')));
+});
+await page.waitForSelector('.modal');
+await page.waitForTimeout(550);
+const modal = await page.locator('.modal-body').boundingBox();
+await swipe(modal.x+30,modal.y+15,160);
+await page.waitForSelector('.modal',{state:'detached'});
+// Login compound fields must not draw a second outline around the inner input.
+await page.route('**/api/auth/me',r=>r.fulfill({status:401,json:{error:'unauthorized'}}));
+await page.goto(process.env.SMOKE_URL || 'http://localhost:5173');
+await page.waitForSelector('.auth-card');
+const login=page.locator('.auth-card .input-prefix input').first();
+await login.focus();
+const focus = await login.evaluate(el=>({outline:getComputedStyle(el).outlineStyle,parentShadow:getComputedStyle(el.parentElement).boxShadow,shadow:getComputedStyle(el).boxShadow}));
+assert.equal(focus.outline,'none');
+assert.equal(focus.shadow,'none');
+assert.notEqual(focus.parentShadow,'none');
+console.log('PASS mobile padding, single input ring, persisted icon colors, swipes and cancellation');
 console.log('Runtime errors:',errors);
 assert.deepEqual(errors,[]);
 await browser.close();

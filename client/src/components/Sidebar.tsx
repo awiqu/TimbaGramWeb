@@ -25,7 +25,7 @@ import {
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
-import { LIST_VIEWS, useDesktop } from '../lib/desktop';
+import { LIST_VIEWS, PARENT_VIEW, useDesktop } from '../lib/desktop';
 import { chatListTime, fullName, messagePreview } from '../lib/format';
 import { inFolder, sortChats } from '../lib/folders';
 import {
@@ -55,6 +55,7 @@ import Settings from './Settings';
 import { DesktopNavigation } from './DesktopNavigation';
 import { NotificationBell } from './NotificationCenter';
 import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, RoundPlus, TabBar } from './Tabs';
+import { useSwipeBack } from '../lib/swipeBack';
 import { useSwipeRow } from '../lib/swipeRow';
 import { useSupportFolder, useSupportFolderBadge } from '../lib/support';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
@@ -65,6 +66,10 @@ import { marked } from './MessageBubble';
 export default function Sidebar({ activeChatId, activeTicketId = null }: { activeChatId: number | null; activeTicketId?: number | null }) {
   const view = useStore((s) => s.sidebar);
   const desktop = useDesktop();
+  const swipeRoot = useRef<HTMLElement>(null);
+  useSwipeBack(swipeRoot, () => {
+    ui.setSidebar(PARENT_VIEW[view] ?? (['settings', 'contacts', 'calls', 'newGroup', 'newChannel'].includes(view) ? 'chats' : 'settings'));
+  }, !desktop && view !== 'chats', false, view);
   // on a computer the settings, the games and the casino take the whole window next to the rail
   if (desktop && !LIST_VIEWS.includes(view)) {
     return (
@@ -82,7 +87,7 @@ export default function Sidebar({ activeChatId, activeTicketId = null }: { activ
   }
   return (
     <>
-      <aside className={`sidebar${desktop ? ' desktop-sidebar' : ''}`}>
+      <aside ref={swipeRoot} className={`sidebar${desktop ? ' desktop-sidebar' : ''}`}>
         {desktop && <DesktopNavigation />}
         {view === 'chats' && <ChatsView activeChatId={activeChatId} activeTicketId={activeTicketId} />}
         {view === 'contacts' && <ContactsView />}

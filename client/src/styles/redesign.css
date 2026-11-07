@@ -237,3 +237,40 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (min-width: 768px) {
   .desktop-sidebar:has(> .tab-search):not(:has(> .large-head)) > .tab-search { padding-left: 62px; min-height: 64px; }
 }
+
+/* Navigation needs breathing room around both icon and label, not a tight badge. */
+.tab-bar { gap: 6px; padding: 8px 10px calc(8px + var(--safe-bottom)); align-items: stretch; }
+.tab-bar button { min-width: 0; min-height: 62px; padding: 10px 6px 8px; gap: 7px; line-height: 1.2; }
+.tab-bar button.on { border-radius: 18px; }
+.tab-bar .tab-icon { min-height: 28px; align-items: center; justify-content: center; }
+
+/* A compound input owns ONE focus ring around the complete field, including its prefix. */
+.field input:focus-visible, .field textarea:focus-visible { outline: none; }
+.field input:focus, .field textarea:focus,
+.input-prefix:focus-within, .input-suffix:focus-within {
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.field .input-prefix input, .field .input-suffix input,
+.form-pad .input-prefix input, .form-pad .input-suffix input {
+  background: transparent; border-radius: 0; outline: none; min-width: 0;
+}
+.input-prefix, .input-suffix { overflow: visible; }
+.input-prefix input:focus-visible, .input-suffix input:focus-visible { outline: none; }
+/* Other keyboard targets retain the shared visible focus outline. */
+:root[data-colorful-icons='true'] .ios-icon {
+  background: var(--icon-color, var(--accent)) !important;
+  color: white;
+  box-shadow: inset 0 1px 0 #ffffff24;
+}
+:root[data-colorful-icons='true'] .ios-row.open .ios-icon { color: white; }
+.colorful-icons-setting { padding: 4px 16px 16px; }
+.colorful-icons-setting .settings-row { display: flex; gap: 16px; }
+.colorful-icons-setting .settings-row > div { flex: 1; min-width: 0; }
+.colorful-icons-setting small { display: block; font-weight: 400; line-height: 1.45; margin-top: 5px; }
+.colorful-icons-setting .toggle { flex: none; }
+.colorful-icons-preview { display: flex; gap: 12px; padding-top: 4px; }
+.colorful-icons-preview .ios-icon { width: 36px; height: 36px; border-radius: 11px; }
+.colorful-icons-setting small { color: var(--text-2); }
+.admin-nav-icon { background: transparent !important; color: var(--text-2); }
+:root[data-colorful-icons='true'] .admin-nav-icon { background: var(--icon-color, var(--accent)) !important; color: white; }

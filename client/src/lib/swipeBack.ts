@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
 /** Where a swipe must not start: sliders, the text field, players, anything that handles horizontal drags itself. */
-const IGNORE = 'input, textarea, select, video, audio, canvas, [contenteditable="true"], .voice-wave, .vp-controls, .vp-surface, .recording-bar, .no-swipe';
+const IGNORE = 'input, textarea, select, video, audio, canvas, [contenteditable="true"], .voice-wave, .vp-controls, .vp-surface, .recording-bar, .modal-grab, .modal-head, .toggle, [role="slider"], [draggable="true"], .no-swipe';
 /** The phone layout: a chat takes the whole screen (the same breakpoint as in global.css) */
 const PHONE = '(max-width: 767px)';
 
@@ -18,10 +18,11 @@ function scrollsSideways(target: EventTarget | null, root: HTMLElement): boolean
 }
 
 /**
- * Swipe to the right closes the chat on a phone, like the back arrow: the screen follows the finger and either
- * leaves or comes back. A swipe to the left (reply to a message) and vertical scrolling are left alone.
+ * Swipe to the right goes back on a phone, like the back arrow: the screen follows the finger and either
+ * leaves or comes back. peekList is only for chat routes; screenKey resets nested menu gestures.
+ * A swipe to the left (reply to a message) and vertical scrolling are left alone.
  */
-export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => void, enabled: boolean, peekList = true) {
+export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => void, enabled: boolean, peekList = true, screenKey?: string | number) {
   const back = useRef(onBack);
   back.current = onBack;
 
@@ -29,13 +30,20 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
     const el = ref.current;
     if (!el || !enabled) return;
     // the whole screen slides (with its wallpaper), and the chat list comes out from under it
-    const page = el.closest<HTMLElement>('.main') ?? el;
+    const page = peekList ? el.closest<HTMLElement>('.main') ?? el : el;
     const layout = peekList ? page.closest<HTMLElement>('.layout') : null;
     const sidebar = layout?.querySelector<HTMLElement>('.sidebar') ?? null;
     let s: { x: number; y: number; mode: 'wait' | 'swipe' | 'none'; dx: number } | null = null;
     let cleanTimer: ReturnType<typeof setTimeout> | undefined;
     let shade: HTMLElement | null = null;
     let peeking = false;
+    let disposed = false;
+    let completing = false;
+    let suppressClickUntil = 0;
+    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+    let routeFrame = 0;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const leaveMs = reducedMotion ? 0 : LEAVE_MS;
 
     /** Everything the swipe put on the page and on the list under it goes away. */
     const clean = () => {
@@ -93,18 +101,22 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
       const t0 = performance.now();
       let frames = 0;
       const tick = () => {
+        if (disposed) return;
         const gone = !page.isConnected || (layout ? !layout.classList.contains('has-chat') : false);
         const moved = location.pathname + location.search !== was && ++frames > 2;
         if (gone || moved || performance.now() - t0 > 700) done();
-        else requestAnimationFrame(tick);
+        else routeFrame = requestAnimationFrame(tick);
       };
-      requestAnimationFrame(tick);
+      routeFrame = requestAnimationFrame(tick);
     };
 
     const onStart = (e: TouchEvent) => {
+      if (s?.mode === 'swipe') reset(true);
       s = null;
-      if (e.touches.length !== 1 || !window.matchMedia(PHONE).matches) return;
+      if (completing || e.touches.length !== 1 || !window.matchMedia(PHONE).matches) return;
       const target = e.target as HTMLElement | null;
+      // Do not dismiss an underlying page when the top sheet/viewer owns the gesture.
+      if (target?.closest('.modal') && target.closest('.modal') !== el) return;
       if (target?.closest(IGNORE) || scrollsSideways(target, el)) return;
       const t = e.touches[0]!;
       s = { x: t.clientX, y: t.clientY, mode: 'wait', dx: 0 };
@@ -112,6 +124,7 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
 
     const onMove = (e: TouchEvent) => {
       if (!s || s.mode === 'none') return;
+      if (e.touches.length !== 1) { reset(true); s = null; return; }
       const t = e.touches[0]!;
       const dx = t.clientX - s.x;
       const dy = t.clientY - s.y;
@@ -120,6 +133,7 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
         s.mode = dx > 0 && dx > Math.abs(dy) * 1.5 ? 'swipe' : 'none';
         if (s.mode === 'none') return;
       }
+      suppressClickUntil = performance.now() + 600;
       s.dx = Math.max(0, dx);
       if (e.cancelable) e.preventDefault();
       follow(s.dx);
@@ -134,13 +148,16 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
         document.documentElement.dataset.backSwipe = '1';
         setTimeout(() => delete document.documentElement.dataset.backSwipe, 1200);
         // the screen leaves and the list settles into its place with it, in one motion
-        page.style.transition = eased(LEAVE_MS, 'transform');
+        completing = true;
+        page.style.transition = eased(leaveMs, 'transform');
         page.style.transform = `translate3d(${window.innerWidth}px,0,0)`;
-        underneath(1, LEAVE_MS);
-        setTimeout(() => {
+        underneath(1, leaveMs);
+        leaveTimer = setTimeout(() => {
+          if (disposed) return;
           back.current();
-          afterRoute(() => reset(false));
-        }, LEAVE_MS + 10);
+          if (peekList) afterRoute(() => { completing = false; reset(false); });
+          else { completing = false; reset(false); }
+        }, leaveMs + 10);
       } else reset(true);
     };
 
@@ -149,16 +166,24 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
       s = null;
     };
 
+    const onClick = (e: MouseEvent) => {
+      if (performance.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
+    };
+    el.addEventListener('click', onClick, true);
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, { passive: false });
     el.addEventListener('touchend', onEnd);
     el.addEventListener('touchcancel', onCancel);
     return () => {
+      disposed = true;
+      clearTimeout(leaveTimer);
+      cancelAnimationFrame(routeFrame);
+      el.removeEventListener('click', onClick, true);
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
       el.removeEventListener('touchcancel', onCancel);
       reset(false);
     };
-  }, [ref, enabled, peekList]);
+  }, [ref, enabled, peekList, screenKey]);
 }

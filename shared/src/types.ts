@@ -186,6 +186,8 @@ export interface Prefs {
   theme?: 'light' | 'dark' | 'system';
   /** id of a ready-made theme (accent color + chat background) */
   colorTheme?: string;
+  /** Restore the individual colors of settings/category icons. */
+  colorfulIcons?: boolean;
   /** legacy: accent color and chat background picked separately, mapped to the closest theme */
   accent?: string;
   wallpaper?: string;

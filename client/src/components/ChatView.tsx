@@ -522,7 +522,10 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   // a swipe to the right leaves the chat on a phone (a thread goes back to its channel)
   const viewRef = useRef<HTMLDivElement>(null);
-  useSwipeBack(viewRef, () => navigate(inThread ? `/c/${chat.id}` : '/'), !selectionMode && !searchOpen, !inThread);
+  useSwipeBack(viewRef, () => {
+    if (searchOpen) setSearchOpen(false);
+    else navigate(inThread ? `/c/${chat.id}` : '/');
+  }, !selectionMode, !inThread && !searchOpen, searchOpen ? 'search' : 'chat');
 
   // drag & drop
   const dropHandlers = (inThread ? canWrite : chat.me.canSendMedia)
