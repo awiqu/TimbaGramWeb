@@ -68,11 +68,20 @@ for (const [addr, bits] of [
   blocked.addSubnet(addr, bits, 'ipv6');
 }
 
+const LOCAL_HOST_RE = /(?:^|\.)(?:localhost|localdomain|local|internal)$/i;
+
 /** Internal, reserved or not an address at all. */
 export function isBlockedAddress(address: string): boolean {
   const family = net.isIP(address);
   if (!family || address.includes('%')) return true;
   return blocked.check(address, family === 6 ? 'ipv6' : 'ipv4');
+}
+
+/** Special-use local names (RFC 6761 / 6762 / ICANN .internal) that must never be queried externally or fetched. */
+export function isBlockedHostname(hostname: string): boolean {
+  const host = hostname.trim().replace(/^\[|\]$/g, '');
+  if (!host || host.endsWith('.')) return true;
+  return LOCAL_HOST_RE.test(host);
 }
 
 /** What can be checked before any connection: scheme, login in the address, port, an address written as numbers. */
@@ -84,18 +93,33 @@ export function assertFetchable(url: URL): void {
   // an address written as numbers is not looked up, so it must be judged here
   if (net.isIP(host) && isBlockedAddress(host)) throw new Error('internal address');
   if (!host || host.endsWith('.')) throw new Error('host');
+  if (isBlockedHostname(host)) throw new Error('internal address');
+}
+
+type RawLookupAll = (
+  hostname: string,
+  options: dns.LookupAllOptions,
+  callback: (err: NodeJS.ErrnoException | null, addresses: dns.LookupAddress[]) => void,
+) => void;
+
+export function makeSafeLookup(rawLookup: RawLookupAll = dns.lookup): net.LookupFunction {
+  return (hostname, options, callback) => {
+    if (isBlockedHostname(hostname)) {
+      queueMicrotask(() => callback(new Error('internal address'), '', 0));
+      return;
+    }
+    rawLookup(hostname, { ...options, all: true }, (err, addresses) => {
+      if (err) return callback(err, '', 0);
+      const ok = (addresses ?? []).filter((a) => !isBlockedAddress(a.address));
+      if (!ok.length) return callback(new Error('internal address'), '', 0);
+      if (options.all) return callback(null, ok);
+      callback(null, ok[0]!.address, ok[0]!.family);
+    });
+  };
 }
 
 /** DNS for the connection: only public answers get through, so a name pointing inside leads nowhere. */
-export const safeLookup: net.LookupFunction = (hostname, options, callback) => {
-  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return callback(err, '', 0);
-    const ok = addresses.filter((a) => !isBlockedAddress(a.address));
-    if (!ok.length) return callback(new Error('internal address'), '', 0);
-    if (options.all) return callback(null, ok);
-    callback(null, ok[0]!.address, ok[0]!.family);
-  });
-};
+export const safeLookup: net.LookupFunction = makeSafeLookup();
 
 // ---------- fetching ----------
 export interface FetchOptions {

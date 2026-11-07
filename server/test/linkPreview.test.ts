@@ -8,6 +8,7 @@ import {
   getLinkPreview,
   getPreviewImage,
   isBlockedAddress,
+  makeSafeLookup,
   parsePage,
   resetLinkPreviews,
   safeLookup,
@@ -73,13 +74,39 @@ describe('link previews: where the server may not go', () => {
   });
 
   it('a name that points inside leads nowhere (checked when the connection is made)', async () => {
-    for (const host of ['localhost', 'localhost.localdomain']) {
+    for (const host of ['localhost', 'localhost.localdomain', 'router.local', 'db.internal']) {
       const r = await new Promise<{ err: Error | null; list: unknown }>((resolve) =>
         safeLookup(host, { all: true }, (err, list) => resolve({ err, list })),
       );
-      // either the name does not exist here or it points inside: in no case an address to connect to
       expect(r.err, host).not.toBeNull();
     }
+
+    const fakeLookup = makeSafeLookup((host, _opts, cb) => {
+      if (host === 'rebind.example.test') {
+        cb(null, [
+          { address: '127.0.0.1', family: 4 },
+          { address: '192.168.1.10', family: 4 },
+        ]);
+      } else if (host === 'mixed.example.test') {
+        cb(null, [
+          { address: '10.0.0.5', family: 4 },
+          { address: '93.184.216.34', family: 4 },
+        ]);
+      } else {
+        cb(new Error('ENOTFOUND'), []);
+      }
+    });
+
+    const blockedRes = await new Promise<{ err: Error | null; list: unknown }>((resolve) =>
+      fakeLookup('rebind.example.test', { all: true }, (err, list) => resolve({ err, list })),
+    );
+    expect(blockedRes.err).not.toBeNull();
+
+    const mixedRes = await new Promise<{ err: Error | null; list: unknown }>((resolve) =>
+      fakeLookup('mixed.example.test', { all: true }, (err, list) => resolve({ err, list })),
+    );
+    expect(mixedRes.err).toBeNull();
+    expect(mixedRes.list).toEqual([{ address: '93.184.216.34', family: 4 }]);
   });
 });
 

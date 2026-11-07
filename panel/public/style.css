@@ -481,6 +481,9 @@ pre,
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.content.animate-in {
   animation: fade 0.25s var(--ease) both;
 }
 
@@ -1212,9 +1215,10 @@ pre,
 
 .jobbar {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   bottom: calc(16px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
   width: min(760px, calc(100% - 24px));
   z-index: 40;
   background: color-mix(in srgb, var(--card) 94%, transparent);
@@ -1379,9 +1383,10 @@ pre,
 
 .toasts {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   bottom: calc(22px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
   z-index: 90;
   display: grid;
   gap: 8px;
