@@ -1,5 +1,15 @@
 import type { EmailPrivacyValue, MeDTO, Privacy, PrivacyValue, QuietHours, SessionDTO, UserDTO } from '@timba/shared';
-import { APP_NAME, APP_VERSION, DEFAULT_QUIET_HOURS, PREMIUM_UPLOAD_FACTOR, REACTIONS, minutesToTime, timeToMinutes } from '@timba/shared';
+import {
+  ADMIN_USERNAME,
+  APP_NAME,
+  APP_VERSION,
+  DEFAULT_QUIET_HOURS,
+  PREMIUM_UPLOAD_FACTOR,
+  REACTIONS,
+  hasAdminPermission,
+  minutesToTime,
+  timeToMinutes,
+} from '@timba/shared';
 import {
   ArrowLeft,
   BookOpen,
@@ -271,11 +281,13 @@ function BotPageView() {
 function SettingsHome() {
   const me = useStore((s) => s.me)!;
   const balance = useStore((s) => s.bank?.balance);
-  // the admin's tickets are the folder «Поддержка» in the chats; the admin panel keeps the payments to check
+  // support-privileged admins keep tickets in the «Поддержка» chat folder; the admin panel keeps payments to check
   const ownTickets = useSupport((s) => s.unread) + useNotificationsUnread('support');
   const folderBadge = useSupportFolderBadge();
-  const unreadTickets = me.isAdmin ? folderBadge : ownTickets;
-  const adminBadge = useSupport((s) => s.adminTopups);
+  const hasSupportPerm = hasAdminPermission(me, 'support');
+  const unreadTickets = hasSupportPerm ? folderBadge : ownTickets;
+  const adminTopups = useSupport((s) => s.adminTopups);
+  const adminBadge = hasAdminPermission(me, 'bank') ? adminTopups : 0;
   const bankUnread = useBankUnread();
   const pvpWaiting = usePvpWaiting();
   const premium = useIsPremium();
@@ -356,7 +368,7 @@ function SettingsHome() {
           color="#ff9f0a"
           label={t.support.button}
           badge={unreadTickets}
-          {...(me.isAdmin ? { onClick: openSupportFolder } : { to: 'support' as const })}
+          {...(hasSupportPerm ? { onClick: openSupportFolder } : { to: 'support' as const })}
         />
         <Row icon={<BookOpen size={18} />} color="#30b0c7" label={t.settings.help} onClick={() => window.open('/site/', '_blank', 'noopener')} />
         <Row icon={<SlidersHorizontal size={18} />} color="#636366" label={t.settings.advanced} to="advanced" />
@@ -458,7 +470,7 @@ function ProfileEdit() {
           <b>@</b>
           <input
             value={username}
-            disabled={me.isAdmin}
+            disabled={me.username.toLowerCase() === ADMIN_USERNAME}
             onChange={(e) => setUsername(e.target.value.replace(/^@/, '').replace(/\s/g, ''))}
           />
         </div>
@@ -952,7 +964,7 @@ const ABOUT_KEY = 'settings.aboutText';
 
 function About() {
   const status = useStore((s) => s.status);
-  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const canEditLabels = useStore((s) => hasAdminPermission(s.me, 'settings'));
   const premium = useIsPremium();
   const baseMb = status?.maxUploadMb ?? 100;
   const [editing, setEditing] = useState<string | null>(null);
@@ -1011,7 +1023,7 @@ function About() {
           </button>
         )}
       </div>
-      {isAdmin && editing === null && (
+      {canEditLabels && editing === null && (
         <div className="about-admin row gap">
           <button className="btn small" onClick={() => setEditing(t.settings.aboutText)}>
             <Pencil size={14} /> {t.settings.aboutEdit}

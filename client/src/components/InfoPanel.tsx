@@ -1,5 +1,5 @@
 import type { ChatDTO, FileDTO, MemberDTO, UserProfileDTO } from '@timba/shared';
-import { AUTO_DELETE_OPTIONS } from '@timba/shared';
+import { AUTO_DELETE_OPTIONS, hasAdminPermission } from '@timba/shared';
 import {
   ArrowLeft,
   AtSign,
@@ -249,7 +249,16 @@ function CommonGroups({ userId }: { userId: number }) {
 function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?: () => void }) {
   const cached = useStore((s) => s.users[userId]);
   const meId = useStore((s) => s.me?.id);
-  const iAmAdmin = useStore((s) => !!s.me?.isAdmin);
+  const iAmAdmin = useStore(
+    (s) =>
+      hasAdminPermission(s.me, 'users') ||
+      hasAdminPermission(s.me, 'badges') ||
+      hasAdminPermission(s.me, 'bank') ||
+      hasAdminPermission(s.me, 'impersonate') ||
+      hasAdminPermission(s.me, 'chats') ||
+      hasAdminPermission(s.me, 'games') ||
+      hasAdminPermission(s.me, 'manageAdmins'),
+  );
   const impersonating = useStore((s) => !!s.me?.impersonator);
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [confirmBlock, setConfirmBlock] = useState(false);
@@ -615,7 +624,9 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
   }, [chat.id, version, canSeeMembers]);
 
   const r = chat.me.rights;
-  const iAmOwner = chat.me.role === 'owner' || me.isAdmin;
+  const superGroup = hasAdminPermission(me, 'supergroup');
+  const canSeeGroupStats = superGroup || hasAdminPermission(me, 'groups');
+  const iAmOwner = chat.me.role === 'owner' || superGroup;
   const link = chat.isPublic && chat.publicUsername
     ? `${location.origin}/u/${chat.publicUsername}`
     : chat.inviteToken
@@ -624,7 +635,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
 
   const canActOn = (m: MemberDTO) => {
     if (m.user.id === me.id) return false;
-    if (me.isAdmin) return true;
+    if (superGroup) return true;
     if (m.role === 'owner') return false;
     if (chat.me.role === 'owner') return true;
     return chat.me.role === 'admin' && m.role === 'member';
@@ -779,7 +790,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
               )}
             </div>
           )}
-          {r.inviteUsers && (chat.me.isMember || me.isAdmin) && (
+          {r.inviteUsers && (chat.me.isMember || superGroup) && (
             <button className="info-row" onClick={() => setModal({ kind: 'invites' })}>
               <Link2 size={22} />
               <div>
@@ -794,7 +805,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
               <div>{t.invites.requestsBar(chat.pendingRequests)}</div>
             </button>
           )}
-          {(chat.me.role === 'owner' || chat.me.role === 'admin' || me.isAdmin) && (
+          {(chat.me.role === 'owner' || chat.me.role === 'admin' || canSeeGroupStats) && (
             <button className="info-row" onClick={() => setModal({ kind: 'stats' })}>
               <BarChart3 size={22} />
               <div>{t.stats.menu}</div>
@@ -804,7 +815,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
           <AutoDeleteRow chat={chat} />
           <ExportRow chat={chat} />
           <ClearRow chat={chat} />
-          {me.isAdmin && chat.me.role !== 'owner' && (
+          {superGroup && chat.me.role !== 'owner' && (
             <button className="info-row accent-row" onClick={() => setModal({ kind: 'takeOwner' })}>
               <Crown size={22} />
               <div>{isChannel ? t.info.becomeChannelOwner : t.info.becomeOwner}</div>

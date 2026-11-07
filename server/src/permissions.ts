@@ -1,5 +1,5 @@
 import type { AdminRights, GroupPermissions, MyMembership, Role } from '@timba/shared';
-import { isAdmin } from './auth.js';
+import { hasAdminPerm } from './auth.js';
 import { db, now } from './db.js';
 import { HttpError, forbidden, notFound } from './errors.js';
 import type { UserRow } from './serialize.js';
@@ -120,7 +120,7 @@ export function parseRights(m: MemberRow): AdminRights {
 }
 
 export function rightsOf(user: UserRow, chat: ChatRow, member: MemberRow | undefined): AdminRights {
-  if (isGroupLike(chat) && isAdmin(user)) return { ...ALL_RIGHTS };
+  if (isGroupLike(chat) && hasAdminPerm(user, 'supergroup')) return { ...ALL_RIGHTS };
   if (!member) return { ...NO_RIGHTS };
   return parseRights(member);
 }
@@ -160,7 +160,7 @@ export function membership(chat: ChatRow, user: UserRow, member = getMember(chat
       slowModeUntil: null,
     };
   }
-  const superUser = isAdmin(user);
+  const superUser = hasAdminPerm(user, 'supergroup');
   const elevated = superUser || member?.role === 'owner' || member?.role === 'admin';
   const active = isMember || superUser;
   if (chat.type === 'channel') {
@@ -224,7 +224,7 @@ export function assertSlowMode(chat: ChatRow, user: UserRow) {
 
 export function canView(chat: ChatRow, user: UserRow): boolean {
   if (getMember(chat.id, user.id)) return true;
-  if (isGroupLike(chat) && (isAdmin(user) || (chat.is_public && !isChatBanned(chat.id, user.id)))) return true;
+  if (isGroupLike(chat) && (hasAdminPerm(user, 'supergroup') || (chat.is_public && !isChatBanned(chat.id, user.id)))) return true;
   return false;
 }
 
@@ -244,8 +244,8 @@ export function requireRight(chat: ChatRow, user: UserRow, right: keyof AdminRig
 /** Can `actor` moderate `target` (kick/ban/mute/edit) in the group? */
 export function canActOn(chat: ChatRow, actor: UserRow, target: MemberRow | undefined): boolean {
   if (target?.user_id === actor.id) return false;
-  // the global admin has power over everyone, including group owners
-  if (isAdmin(actor)) return true;
+  // supergroup-privileged admins have power over everyone, including group owners
+  if (hasAdminPerm(actor, 'supergroup')) return true;
   if (target?.role === 'owner') return false;
   const am = getMember(chat.id, actor.id);
   if (!am) return false;

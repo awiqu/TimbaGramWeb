@@ -83,9 +83,85 @@ export interface Privacy {
   email: EmailPrivacyValue;
 }
 
+export const ADMIN_PERMISSION_KEYS = [
+  'stats',
+  'users',
+  'impersonate',
+  'chats',
+  'supergroup',
+  'groups',
+  'badges',
+  'support',
+  'notifications',
+  'bank',
+  'bots',
+  'games',
+  'settings',
+  'manageAdmins',
+] as const;
+
+export type AdminPermissionKey = (typeof ADMIN_PERMISSION_KEYS)[number];
+export type AdminPermissions = Record<AdminPermissionKey, boolean>;
+
+export const ALL_ADMIN_PERMISSIONS: AdminPermissions = {
+  stats: true,
+  users: true,
+  impersonate: true,
+  chats: true,
+  supergroup: true,
+  groups: true,
+  badges: true,
+  support: true,
+  notifications: true,
+  bank: true,
+  bots: true,
+  games: true,
+  settings: true,
+  manageAdmins: true,
+};
+
+export const NO_ADMIN_PERMISSIONS: AdminPermissions = {
+  stats: false,
+  users: false,
+  impersonate: false,
+  chats: false,
+  supergroup: false,
+  groups: false,
+  badges: false,
+  support: false,
+  notifications: false,
+  bank: false,
+  bots: false,
+  games: false,
+  settings: false,
+  manageAdmins: false,
+};
+
+export const DEFAULT_NEW_ADMIN_PERMISSIONS: AdminPermissions = {
+  ...NO_ADMIN_PERMISSIONS,
+  stats: true,
+  users: true,
+  groups: true,
+  badges: true,
+  support: true,
+};
+
+export function hasAdminPermission(
+  subject: { isAdmin?: boolean; isSuperAdmin?: boolean; adminPermissions?: AdminPermissions | null } | null | undefined,
+  perm: AdminPermissionKey,
+): boolean {
+  if (!subject?.isAdmin) return false;
+  if (subject.isSuperAdmin) return true;
+  return Boolean(subject.adminPermissions?.[perm]);
+}
+
 export interface MeDTO extends UserDTO, ProfileExtras {
   isAdmin: boolean;
-  /** set while the global admin is signed in as this user */
+  /** primary owner / super-administrator with full powers and ownership transfer ability */
+  isSuperAdmin: boolean;
+  /** granular admin permissions (null for non-admins) */
+  adminPermissions: AdminPermissions | null;
+  /** set while an admin is signed in as this user */
   impersonator: string | null;
   prefs: Prefs;
   privacy: Privacy;
@@ -753,11 +829,32 @@ export interface AdminUserDetail extends AdminUserDTO, ProfileExtras {
   /** real values, without privacy applied */
   realLastSeenAt: number | null;
   isAdmin: boolean;
+  isSuperAdmin: boolean;
+  adminTitle: string;
+  adminPermissions: AdminPermissions | null;
   messageCount: number;
   chatCount: number;
   ownedGroups: number;
   sessions: SessionDTO[];
   devices: AdminDeviceDTO[];
+}
+
+export interface SiteAdminDTO {
+  user: UserDTO;
+  email: string | null;
+  isOwner: boolean;
+  /** internal note visible ONLY inside the admin panel */
+  title: string;
+  permissions: AdminPermissions;
+  grantedBy: UserDTO | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SiteAdminsOverviewDTO {
+  admins: SiteAdminDTO[];
+  emailEnabled: boolean;
+  myEmailMasked: string | null;
 }
 
 export interface AdminChatDTO {

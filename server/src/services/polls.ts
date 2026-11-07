@@ -1,6 +1,6 @@
 import type { PollVotersDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
-import { isAdmin } from '../auth.js';
+import { hasAdminPerm } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { botHooks } from '../bots/hooks.js';
@@ -96,7 +96,7 @@ const isExpired = (p: PollRow) => !!p.closed || (p.close_at !== null && p.close_
 export function votePoll(messageId: number, user: UserRow, options: number[]) {
   const { chat, poll } = requirePollMessage(messageId, user);
   // members vote (even if they may not write); previewing a public chat is read-only
-  if (!getMember(chat.id, user.id) && !isAdmin(user)) throw forbidden(txt.errors.notMember);
+  if (!getMember(chat.id, user.id) && !hasAdminPerm(user, 'supergroup')) throw forbidden(txt.errors.notMember);
   if (isExpired(poll)) {
     closeExpiredPolls();
     throw badRequest(txt.errors.pollClosed, 'poll_closed');

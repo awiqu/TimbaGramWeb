@@ -14,7 +14,7 @@ import {
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { requireAdmin, requireAuth } from '../auth.js';
+import { getAdminIdsWithPerm, rateLimit, requireAdminPerm, requireAuth } from '../auth.js';
 import {
   activatePromo,
   adminCreatePromo,
@@ -43,7 +43,6 @@ import { getSettings } from '../settings.js';
 import { spinRoulette, spinSlots } from '../bank/casino.js';
 import { announcePremium, redeemPromo } from '../premium.js';
 import { notify, topupDecided } from '../notifications.js';
-import { rateLimit } from '../auth.js';
 import { parse } from '../util.js';
 import { txt } from '../strings.js';
 
@@ -72,7 +71,9 @@ export default async function bankRoutes(app: FastifyInstance) {
     return activatePromo(req.auth.user, parse(bankPromoSchema, req.body).code);
   });
 
-  /** "I sent the money": the admin gets a check with buttons in the support notifications. */
+  const requireBankAdmin = requireAdminPerm('bank');
+
+  /** "I sent the money": bank admins get a check with buttons in the support notifications. */
   app.post('/api/bank/topup', { preHandler: requireAuth }, async (req) => {
     rateLimit(`topup:${req.auth.user.id}`, 10, 60 * 60_000);
     const { amount } = parse(bankTopupSchema, req.body);
@@ -81,17 +82,26 @@ export default async function bankRoutes(app: FastifyInstance) {
     const text = getSettings().topupUrl
       ? txt.bank.topupCheckLink(displayName(u), u.username, amount)
       : txt.bank.topupCheck(displayName(u), u.username, amount, BANK_TOPUP_PHONE);
-    notify('support', cashUser().id, text, topup.id);
+    for (const adminId of getAdminIdsWithPerm('bank')) {
+      if (adminId !== u.id || getAdminIdsWithPerm('bank').length === 1) {
+        notify('support', adminId, text, topup.id);
+      }
+    }
     return { id: topup.id };
   });
 
-  /** TimbaGram Premium: "Проверить оплату" sends the admin the same check as a top-up. */
+  /** TimbaGram Premium: "Проверить оплату" sends bank admins the same check as a top-up. */
   app.post('/api/premium/check', { preHandler: requireAuth }, async (req) => {
     rateLimit(`premium:${req.auth.user.id}`, 10, 60 * 60_000);
     const u = req.auth.user;
     const { premiumUrl, premiumPrice } = getSettings();
     const topup = createTopup(u, premiumPrice, 'premium');
-    notify('support', cashUser().id, txt.premium.check(displayName(u), u.username, premiumPrice, premiumUrl ? null : BANK_TOPUP_PHONE), topup.id);
+    const checkText = txt.premium.check(displayName(u), u.username, premiumPrice, premiumUrl ? null : BANK_TOPUP_PHONE);
+    for (const adminId of getAdminIdsWithPerm('bank')) {
+      if (adminId !== u.id || getAdminIdsWithPerm('bank').length === 1) {
+        notify('support', adminId, checkText, topup.id);
+      }
+    }
     return { id: topup.id };
   });
 
@@ -120,21 +130,21 @@ export default async function bankRoutes(app: FastifyInstance) {
   app.post('/api/bank/joke', { preHandler: requireAuth }, async (req) => buyJoke(req.auth.user));
 
   // ---------- admin ----------
-  app.get('/api/admin/bank', { preHandler: requireAdmin }, async () => adminOverview());
+  app.get('/api/admin/bank', { preHandler: requireBankAdmin }, async () => adminOverview());
 
-  app.get<{ Params: { id: string } }>('/api/admin/bank/accounts/:id', { preHandler: requireAdmin }, async (req) =>
+  app.get<{ Params: { id: string } }>('/api/admin/bank/accounts/:id', { preHandler: requireBankAdmin }, async (req) =>
     adminAccount(Number(req.params.id)),
   );
 
-  app.get<{ Querystring: { userId?: string; offset?: string } }>('/api/admin/bank/ops', { preHandler: requireAdmin }, async (req) =>
+  app.get<{ Querystring: { userId?: string; offset?: string } }>('/api/admin/bank/ops', { preHandler: requireBankAdmin }, async (req) =>
     adminOps(Number(req.query.userId) || null, Math.max(0, Number(req.query.offset) || 0)),
   );
 
-  app.put('/api/admin/bank/settings', { preHandler: requireAdmin }, async (req) =>
+  app.put('/api/admin/bank/settings', { preHandler: requireBankAdmin }, async (req) =>
     updateBankSettings(parse(adminBankSettingsSchema, req.body)),
   );
 
-  app.post('/api/admin/bank/give', { preHandler: requireAdmin }, async (req) => {
+  app.post('/api/admin/bank/give', { preHandler: requireBankAdmin }, async (req) => {
     const { userId, amount, set, reason, notify: tell } = parse(adminBankGiveSchema, req.body);
     const res = adminGive(userId, amount, set, reason);
     if (tell && res.delta && res.user.id !== req.auth.user.id) {
@@ -143,17 +153,17 @@ export default async function bankRoutes(app: FastifyInstance) {
     return { balance: res.balance };
   });
 
-  app.post<{ Params: { id: string } }>('/api/admin/bank/accounts/:id/ban', { preHandler: requireAdmin }, async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/bank/accounts/:id/ban', { preHandler: requireBankAdmin }, async (req) => {
     const { banned } = parse(z.object({ banned: z.boolean() }), req.body);
     adminSetBanned(Number(req.params.id), banned);
     return { ok: true };
   });
 
-  app.get('/api/admin/bank/topups', { preHandler: requireAdmin }, async () => pendingTopups());
+  app.get('/api/admin/bank/topups', { preHandler: requireBankAdmin }, async () => pendingTopups());
 
   app.post<{ Params: { id: string; action: string } }>(
     '/api/admin/bank/topups/:id/:action',
-    { preHandler: requireAdmin },
+    { preHandler: requireBankAdmin },
     async (req) => {
       if (req.params.action !== 'approve' && req.params.action !== 'reject') throw notFound(txt.errors.notFound);
       const approve = req.params.action === 'approve';
@@ -171,18 +181,18 @@ export default async function bankRoutes(app: FastifyInstance) {
     },
   );
 
-  app.post('/api/admin/bank/promos', { preHandler: requireAdmin }, async (req) => {
+  app.post('/api/admin/bank/promos', { preHandler: requireBankAdmin }, async (req) => {
     const { code, tcoins, maxUses } = parse(adminBankPromoSchema, req.body);
     adminCreatePromo(code, tcoins, maxUses);
     return { ok: true };
   });
 
-  app.patch<{ Params: { code: string } }>('/api/admin/bank/promos/:code', { preHandler: requireAdmin }, async (req) => {
+  app.patch<{ Params: { code: string } }>('/api/admin/bank/promos/:code', { preHandler: requireBankAdmin }, async (req) => {
     adminUpdatePromo(req.params.code, parse(adminBankPromoPatchSchema, req.body));
     return { ok: true };
   });
 
-  app.post<{ Params: { code: string } }>('/api/admin/bank/promos/:code/delete', { preHandler: requireAdmin }, async (req) => {
+  app.post<{ Params: { code: string } }>('/api/admin/bank/promos/:code/delete', { preHandler: requireBankAdmin }, async (req) => {
     adminDeletePromo(req.params.code);
     return { ok: true };
   });

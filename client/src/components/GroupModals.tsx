@@ -1,5 +1,5 @@
 import type { AdminRights, BanDTO, ChatDTO, GroupPermissions, MemberDTO, SearchResult, UserDTO } from '@timba/shared';
-import { BOOST_MAX, SLOW_MODE_OPTIONS } from '@timba/shared';
+import { BOOST_MAX, SLOW_MODE_OPTIONS, hasAdminPermission } from '@timba/shared';
 import { Camera, Check, Search, TrendingUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { del, get, patch, post } from '../lib/api';
@@ -146,7 +146,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
   const [busy, setBusy] = useState(false);
   const [boosting, setBoosting] = useState(false);
   const isChannel = chat.type === 'channel';
-  const siteAdmin = useStore((s) => !!s.me?.isAdmin);
+  const siteAdmin = useStore((s) => hasAdminPermission(s.me, 'groups') || hasAdminPermission(s.me, 'supergroup'));
 
   async function save() {
     setBusy(true);
@@ -437,7 +437,7 @@ export function AdminRightsModal({
   member: MemberDTO;
   onClose: () => void;
 }) {
-  const isOwner = chat.me.role === 'owner' || useStore.getState().me?.isAdmin;
+  const isOwner = chat.me.role === 'owner' || hasAdminPermission(useStore.getState().me, 'supergroup');
   const [rights, setRights] = useState<AdminRights>(
     member.role === 'admin'
       ? member.rights

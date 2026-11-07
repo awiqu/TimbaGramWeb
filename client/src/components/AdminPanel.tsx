@@ -1,9 +1,21 @@
-import type { AdminChatDTO, AdminGroupDTO, AdminStats, AdminUserDTO, AppStatus, ChatDTO, MessageDTO, UserDTO } from '@timba/shared';
+import type {
+  AdminChatDTO,
+  AdminGroupDTO,
+  AdminStats,
+  AdminUserDTO,
+  AppStatus,
+  ChatDTO,
+  MeDTO,
+  MessageDTO,
+  UserDTO,
+} from '@timba/shared';
+import { hasAdminPermission } from '@timba/shared';
 import {
   ArrowLeft,
   BellRing,
   Bot,
   Coins,
+  Crown,
   BarChart3,
   ChevronRight,
   CreditCard,
@@ -42,6 +54,7 @@ import AdminBots from './AdminBots';
 import AdminGames from './AdminGames';
 import AdminLabels from './AdminLabels';
 import AdminNotificationCenter from './AdminNotificationCenter';
+import AdminRoles from './AdminRoles';
 import AdminUploads from './AdminUploads';
 import { BoostModal } from './GroupModals';
 import AdminPremium from './AdminPremium';
@@ -125,6 +138,19 @@ const sections = (): Section[] => [
       { label: t.admin.impersonate },
       { label: t.admin.deleteAccount },
       { label: t.premium.title },
+    ],
+  },
+  {
+    id: 'admins',
+    group: 'people',
+    label: 'Администраторы',
+    hint: 'Команда админов, гибкие права доступа и передача владельца',
+    icon: <Crown size={18} />,
+    color: '#af52de',
+    items: [
+      { label: 'Назначить администратора' },
+      { label: 'Гибкие права доступа' },
+      { label: 'Передача главных прав' },
     ],
   },
   {
@@ -371,20 +397,63 @@ function searchSections(list: Section[], q: string): SearchHit[] {
   return hits;
 }
 
+function canSeeAdminSection(me: MeDTO | null, id: AdminTab): boolean {
+  if (!me?.isAdmin) return false;
+  switch (id) {
+    case 'stats':
+      return hasAdminPermission(me, 'stats');
+    case 'notifications':
+      return hasAdminPermission(me, 'notifications');
+    case 'users':
+      return hasAdminPermission(me, 'users');
+    case 'admins':
+      return hasAdminPermission(me, 'manageAdmins');
+    case 'badges':
+      return hasAdminPermission(me, 'badges');
+    case 'chats':
+      return hasAdminPermission(me, 'chats');
+    case 'groups':
+      return hasAdminPermission(me, 'groups') || hasAdminPermission(me, 'supergroup');
+    case 'bots':
+      return hasAdminPermission(me, 'bots');
+    case 'games':
+      return hasAdminPermission(me, 'games');
+    case 'bank':
+      return hasAdminPermission(me, 'bank');
+    case 'premium':
+      return hasAdminPermission(me, 'users') || hasAdminPermission(me, 'bank');
+    case 'payments':
+      return hasAdminPermission(me, 'bank') || hasAdminPermission(me, 'settings');
+    case 'messages':
+      return hasAdminPermission(me, 'notifications') || hasAdminPermission(me, 'settings');
+    case 'brand':
+    case 'access':
+    case 'features':
+    case 'uploads':
+    case 'labels':
+      return hasAdminPermission(me, 'settings');
+  }
+}
+
 export default function AdminPanel() {
+  const me = useStore((s) => s.me);
   const target = useStore((s) => s.adminTarget);
   const [tab, setTab] = useState<AdminTab | undefined>(target.tab);
   const [q, setQ] = useState('');
   const [recent, setRecent] = useState(readRecent);
   const narrow = useNarrow();
   const adminTopups = useSupport((x) => x.adminTopups);
-  const list = useMemo(sections, []);
+  const list = useMemo(
+    () => sections().filter((s) => canSeeAdminSection(me, s.id)),
+    [me],
+  );
   useEffect(() => setTab(target.tab), [target]);
 
+  const fallbackTab = list[0]?.id;
   // on a phone the section list is its own screen: "back" returns to it
-  const home = narrow && !tab;
-  const shown: AdminTab = tab ?? 'stats';
-  const current = list.find((s) => s.id === shown)!;
+  const home = narrow && (!tab || !list.some((s) => s.id === tab));
+  const shown: AdminTab | undefined = tab && list.some((s) => s.id === tab) ? tab : fallbackTab;
+  const current = list.find((s) => s.id === shown) ?? list[0];
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -407,7 +476,7 @@ export default function AdminPanel() {
   const hits = useMemo(() => searchSections(list, q), [list, q]);
   const groups = groupLabels();
   // what waits for the admin: payment checks in "ТимбаКоины" (the tickets are in the chats, in the folder «Поддержка»)
-  const waiting: Partial<Record<AdminTab, number>> = { bank: adminTopups };
+  const waiting: Partial<Record<AdminTab, number>> = hasAdminPermission(me, 'bank') ? { bank: adminTopups } : {};
   useEffect(() => refreshSupportBadge(), []);
   const row = (s: Section, key: string, sub?: string, anchor?: string) => (
     <button key={key} className={`admin-nav-row${!q && s.id === shown && !home ? ' on' : ''}`} onClick={() => open(s.id, anchor)}>
@@ -435,7 +504,7 @@ export default function AdminPanel() {
           ) : (
             <ShieldCheck size={24} className="accent" />
           )}
-          <h2>{narrow && !home ? current.label : t.admin.title}</h2>
+          <h2>{narrow && !home && current ? current.label : t.admin.title}</h2>
           <button className="icon-btn" onClick={() => ui.setAdminOpen(false)} aria-label={t.common.close}>
             <X size={22} />
           </button>
@@ -471,20 +540,25 @@ export default function AdminPanel() {
                     </div>
                   </div>
                 )}
-                {(Object.keys(groups) as NavGroup[]).map((g) => (
-                  <div key={g} className="admin-nav-group">
-                    <div className="settings-caption">{groups[g]}</div>
-                    {list.filter((s) => s.group === g).map((s) => row(s, s.id))}
-                  </div>
-                ))}
+                {(Object.keys(groups) as NavGroup[]).map((g) => {
+                  const groupItems = list.filter((s) => s.group === g);
+                  if (!groupItems.length) return null;
+                  return (
+                    <div key={g} className="admin-nav-group">
+                      <div className="settings-caption">{groups[g]}</div>
+                      {groupItems.map((s) => row(s, s.id))}
+                    </div>
+                  );
+                })}
               </>
             )}
           </nav>
-          {!home && (
+          {!home && current && (
             <div className={`admin-body${current.flush ? ' flush' : ' scroll'}`}>
               {shown === 'stats' && <StatsTab />}
               {shown === 'notifications' && <AdminNotificationCenter />}
               {shown === 'users' && <UsersTab />}
+              {shown === 'admins' && <AdminRoles />}
               {shown === 'chats' && (
                 <ChatsTab
                   key={target.userId ?? 0}
@@ -528,6 +602,12 @@ function useDebounced<T>(value: T, ms = 250) {
 // ---------- overview ----------
 
 function StatsTab() {
+  const me = useStore((s) => s.me);
+  const canInspectUser =
+    hasAdminPermission(me, 'users') ||
+    hasAdminPermission(me, 'badges') ||
+    hasAdminPermission(me, 'bank') ||
+    hasAdminPermission(me, 'manageAdmins');
   const [s, setS] = useState<AdminStats | null>(null);
   const [manage, setManage] = useState<number | null>(null);
   const load = () => get<AdminStats>('/api/admin/stats').then(setS).catch(toastError);
@@ -582,7 +662,12 @@ function StatsTab() {
         <div className="admin-card">
           <div className="settings-caption">{t.admin.topSenders}</div>
           {s.topSenders.map(({ user, count }) => (
-            <button key={user.id} className="admin-row clickable" onClick={() => setManage(user.id)}>
+            <button
+              key={user.id}
+              className={`admin-row${canInspectUser ? ' clickable' : ''}`}
+              disabled={!canInspectUser}
+              onClick={() => canInspectUser && setManage(user.id)}
+            >
               <Avatar id={user.id} name={fullName(user)} fileId={user.avatarFileId} size={36} online={user.online} />
               <div className="admin-row-body">
                 <b><UserName user={user} /></b>

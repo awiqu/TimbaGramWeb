@@ -14,7 +14,7 @@ import {
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { isAdmin, requireAuth } from '../auth.js';
+import { hasAdminPerm, isAdmin, requireAuth } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import {
@@ -237,7 +237,9 @@ export default async function chatRoutes(app: FastifyInstance) {
     const user = req.auth.user;
     const chat = requireGroup(intParam(req.params.id));
     const m = getMember(chat.id, user.id);
-    if (!isAdmin(user) && m?.role !== 'owner') throw forbidden(txt.errors.onlyOwnerCanDelete);
+    if (!hasAdminPerm(user, 'supergroup') && !hasAdminPerm(user, 'groups') && m?.role !== 'owner') {
+      throw forbidden(txt.errors.onlyOwnerCanDelete);
+    }
     toChat(chat.id, EV.chatRemoved, { chatId: chat.id });
     deleteChat(chat.id);
     return { ok: true };
@@ -277,7 +279,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (isChatBanned(chat.id, user.id)) throw forbidden(channel ? txt.errors.bannedInChannel : txt.errors.bannedInGroup);
     if (!getMember(chat.id, user.id)) {
       // "approve new members": the button sends a request instead
-      if (chat.join_approval && !isAdmin(user)) {
+      if (chat.join_approval && !hasAdminPerm(user, 'supergroup')) {
         createRequest(chat, user, null);
         return { requested: true };
       }
@@ -323,7 +325,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (isChatBanned(chat.id, user.id)) {
       throw forbidden(isChannel(chat) ? txt.errors.bannedInChannel : txt.errors.bannedInGroup);
     }
-    if (invite?.approval && !isAdmin(user)) {
+    if (invite?.approval && !hasAdminPerm(user, 'supergroup')) {
       createRequest(chat, user, invite.token);
       return { requested: true };
     }
@@ -389,7 +391,9 @@ export default async function chatRoutes(app: FastifyInstance) {
     const user = req.auth.user;
     const chat = requireGroup(intParam(req.params.id));
     const m = getMember(chat.id, user.id);
-    if (!isAdmin(user) && m?.role !== 'owner' && m?.role !== 'admin') throw forbidden(txt.errors.statsForbidden);
+    if (!hasAdminPerm(user, 'supergroup') && !hasAdminPerm(user, 'groups') && m?.role !== 'owner' && m?.role !== 'admin') {
+      throw forbidden(txt.errors.statsForbidden);
+    }
     const tz = Math.max(-840, Math.min(840, Number(req.query.tz) || 0));
     return chatStats(chat, user, tz);
   });
@@ -447,7 +451,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     if (!canActOn(chat, user, target)) throw forbidden(txt.errors.cannotEditRights);
     if (target.role === 'owner') throw forbidden(txt.errors.ownerRightsViaTransfer);
     const body = parse(updateMemberSchema, req.body);
-    const actorIsOwner = isAdmin(user) || getMember(chat.id, user.id)?.role === 'owner';
+    const actorIsOwner = hasAdminPerm(user, 'supergroup') || getMember(chat.id, user.id)?.role === 'owner';
 
     const role = body.role ?? target.role;
     let rights = role === 'admin' ? body.rights ?? (target.role === 'admin' ? parseRights(target) : DEFAULT_ADMIN_RIGHTS) : {};
@@ -559,10 +563,11 @@ export default async function chatRoutes(app: FastifyInstance) {
     const user = req.auth.user;
     const chat = requireGroup(intParam(req.params.id));
     const me = getMember(chat.id, user.id);
-    if (!isAdmin(user) && me?.role !== 'owner') throw forbidden(txt.errors.onlyOwnerCanTransfer);
+    const superGroup = hasAdminPerm(user, 'supergroup');
+    if (!superGroup && me?.role !== 'owner') throw forbidden(txt.errors.onlyOwnerCanTransfer);
     const { userId } = parse(z.object({ userId: z.number().int().positive() }), req.body);
-    // the global admin may take ownership of any group, joining it if needed
-    if (isAdmin(user) && userId === user.id && !getMember(chat.id, user.id)) addMember(chat.id, user.id);
+    // supergroup-privileged admins may take ownership of any group, joining it if needed
+    if (superGroup && userId === user.id && !getMember(chat.id, user.id)) addMember(chat.id, user.id);
     const target = getMember(chat.id, userId);
     if (!target) throw notFound(txt.errors.memberNotFound);
     if (target.role === 'owner') return { ok: true };

@@ -14,7 +14,8 @@ import type {
   StickerDTO,
   UserDTO,
 } from '@timba/shared';
-import { ADMIN_USERNAME, BUILTIN_STICKER_PREFIX, stripFormatting } from '@timba/shared';
+import { BUILTIN_STICKER_PREFIX, stripFormatting } from '@timba/shared';
+import { hasAdminPerm } from './adminRoles.js';
 import { db } from './db.js';
 import { badgeOf } from './profile.js';
 import { isOnline } from './realtime.js';
@@ -108,17 +109,17 @@ export const DEFAULT_PRIVACY: Privacy = {
   email: 'nobody',
 };
 
-/** The number as `viewerId` may see it: the owner and the global admin always, others by privacy. */
+/** The number as `viewerId` may see it: the owner and supergroup-privileged admins always, others by privacy. */
 export function visiblePhone(r: UserRow, viewer: UserRow): string | null {
   if (!r.phone) return null;
-  if (r.id === viewer.id || viewer.username.toLowerCase() === ADMIN_USERNAME) return r.phone;
+  if (r.id === viewer.id || hasAdminPerm(viewer, 'supergroup')) return r.phone;
   return parsePrivacy(r).phone === 'everybody' && !isBlockedBy(r.id, viewer.id) ? r.phone : null;
 }
 
-/** The email address as `viewer` may see it: owner and global admin always, others by privacy ('everybody' | 'contacts' | 'nobody'). */
+/** The email address as `viewer` may see it: owner and supergroup-privileged admins always, others by privacy ('everybody' | 'contacts' | 'nobody'). */
 export function visibleEmail(r: UserRow, viewer: UserRow): string | null {
   if (!r.email) return null;
-  if (r.id === viewer.id || viewer.username.toLowerCase() === ADMIN_USERNAME) return r.email;
+  if (r.id === viewer.id || hasAdminPerm(viewer, 'supergroup')) return r.email;
   if (isBlockedBy(r.id, viewer.id)) return null;
   const p = parsePrivacy(r).email;
   if (p === 'everybody') return r.email;
@@ -177,11 +178,11 @@ export function isBlockedBy(ownerId: number, viewerId: number): boolean {
   return !!db.prepare('SELECT 1 FROM user_blocks WHERE user_id = ? AND blocked_id = ?').get(ownerId, viewerId);
 }
 
-/** May `actor` add `target` to a group? (privacy "groupInvites" and blocks; the global admin always may) */
+/** May `actor` add `target` to a group? (privacy "groupInvites" and blocks; supergroup-privileged admins always may) */
 export function canInviteUser(actor: UserRow, target: UserRow): boolean {
   // a bot's owner decides whether it may be added to groups (even the admin cannot override that)
   if (target.is_bot) return !!db.prepare('SELECT 1 FROM bots WHERE user_id = ? AND can_join_groups = 1').get(target.id);
-  if (actor.username.toLowerCase() === ADMIN_USERNAME) return true;
+  if (hasAdminPerm(actor, 'supergroup')) return true;
   if (isBlockedBy(target.id, actor.id)) return false;
   return parsePrivacy(target).groupInvites !== 'nobody';
 }

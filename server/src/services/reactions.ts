@@ -1,6 +1,6 @@
 import type { ReactionDTO, ReactionsEvent, ReactorDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
-import { isAdmin } from '../auth.js';
+import { hasAdminPerm } from '../auth.js';
 import { db, now } from '../db.js';
 import { botHooks } from '../bots/hooks.js';
 import { forbidden, notFound } from '../errors.js';
@@ -19,7 +19,7 @@ function requireReactable(messageId: number, user: UserRow) {
 /** Set (or with `emoji = null` remove) the user's reaction. Returns the viewer's view of the reactions. */
 export function setReaction(messageId: number, user: UserRow, emoji: string | null): ReactionDTO[] {
   const { m, chat } = requireReactable(messageId, user);
-  if (!getMember(chat.id, user.id) && !isAdmin(user)) throw forbidden(txt.errors.notMember);
+  if (!getMember(chat.id, user.id) && !hasAdminPerm(user, 'supergroup')) throw forbidden(txt.errors.notMember);
   if (chat.type !== 'private' && !chat.reactions_enabled) throw forbidden(txt.errors.reactionsOff);
   const before = (
     db.prepare('SELECT emoji FROM message_reactions WHERE message_id = ? AND user_id = ?').get(m.id, user.id) as { emoji: string } | undefined

@@ -809,6 +809,24 @@ const migrations: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  // v30: granular site administrators and primary ownership transfer
+  `
+  CREATE TABLE IF NOT EXISTS site_admins (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    is_owner INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL DEFAULT '',
+    permissions TEXT NOT NULL DEFAULT '{}',
+    granted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_site_admins_owner ON site_admins(is_owner);
+  INSERT OR IGNORE INTO site_admins (user_id, is_owner, title, permissions, created_at, updated_at)
+  SELECT u.id, 1, '', '{"stats":true,"users":true,"impersonate":true,"chats":true,"supergroup":true,"groups":true,"badges":true,"support":true,"notifications":true,"bank":true,"bots":true,"games":true,"settings":true,"manageAdmins":true}', u.created_at, u.created_at
+  FROM users u
+  WHERE LOWER(u.username) = 'admin'
+    AND NOT EXISTS (SELECT 1 FROM site_admins WHERE is_owner = 1);
+  `,
 ];
 
 export function initDb(file: string): DB {

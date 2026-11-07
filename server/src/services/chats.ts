@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { ChatDTO, ChatKeyboardDTO, MemberDTO, MessageDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
-import { isAdmin } from '../auth.js';
+import { hasAdminPerm, isAdmin } from '../auth.js';
 import { db, now } from '../db.js';
 import { botHooks } from '../bots/hooks.js';
 import { badRequest, conflict } from '../errors.js';
@@ -160,7 +160,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
         ? (db.prepare('SELECT COUNT(*) c FROM join_requests WHERE chat_id = ?').get(chat.id) as { c: number }).c
         : 0,
     slowMode: chat.slow_mode ?? 0,
-    boostSubscribers: isAdmin(viewer) && chat.type === 'channel' ? chat.boost_subscribers ?? 0 : 0,
+    boostSubscribers: (hasAdminPerm(viewer, 'groups') || hasAdminPerm(viewer, 'supergroup')) && chat.type === 'channel' ? chat.boost_subscribers ?? 0 : 0,
     scheduledCount: (
       db.prepare('SELECT COUNT(*) c FROM scheduled_messages WHERE chat_id = ? AND user_id = ?').get(chat.id, viewer.id) as { c: number }
     ).c,

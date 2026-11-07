@@ -79,18 +79,28 @@ export async function imageCommit(tag: string): Promise<string | null> {
 
 async function imageSha(imageId: string): Promise<string | null> {
   if (!imageId) return null;
-  const result = await runCommand('docker', ['image', 'inspect', imageId, '--format', '{{json .RepoTags}}'], {
-    timeoutMs: 20_000,
-  });
+  const result = await runCommand(
+    'docker',
+    ['image', 'inspect', imageId, '--format', '{{json .RepoTags}}\n{{json .Config.Labels}}'],
+    { timeoutMs: 20_000 },
+  );
   if (result.code !== 0) return null;
+  const [rawTags, rawLabels] = result.stdout.trim().split('\n');
   try {
-    const tags = JSON.parse(result.stdout) as (string | null)[] | null;
+    const tags = JSON.parse(rawTags || '[]') as (string | null)[] | null;
     for (const tag of tags ?? []) {
       const match = /(?:^|\/)timbagram:sha-([0-9a-f]{7,40})$/i.exec(tag ?? '');
       if (match) return match[1]!.toLowerCase();
     }
   } catch {
-    // образ без тегов (dangling) — коммит неизвестен
+    // образ без тегов (dangling)
+  }
+  try {
+    const labels = JSON.parse(rawLabels || '{}') as Record<string, string | undefined> | null;
+    const labelSha = (labels?.['timbagram.sha'] || labels?.['org.opencontainers.image.revision'] || '').trim();
+    if (SHA_RE.test(labelSha)) return labelSha.toLowerCase();
+  } catch {
+    // метки отсутствуют
   }
   return null;
 }

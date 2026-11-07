@@ -29,11 +29,13 @@ import {
   type Auth,
   SESSION_COOKIE,
   type SessionRow,
+  adminPermissionsOf,
   assertAccess,
   createSession,
   deleteSession,
   hashPassword,
   isAdmin,
+  isSuperAdmin,
   rateLimit,
   readAccounts,
   requireAuth,
@@ -89,6 +91,8 @@ export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>)
     ...userDTO(u, { self: true }),
     ...profileExtras(u.id),
     isAdmin: isAdmin(u),
+    isSuperAdmin: isSuperAdmin(u),
+    adminPermissions: adminPermissionsOf(u),
     impersonator: impersonator?.username ?? null,
     prefs: JSON.parse(u.prefs || '{}'),
     privacy: parsePrivacy(u),
@@ -403,7 +407,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const user = req.auth.user;
     const body = parse(updateProfileSchema, req.body);
     if (body.username && body.username.toLowerCase() !== user.username.toLowerCase()) {
-      if (isAdmin(user)) throw forbidden(txt.errors.adminUsernameLocked);
+      if (user.username.toLowerCase() === ADMIN_USERNAME) throw forbidden(txt.errors.adminUsernameLocked);
       if (body.username.toLowerCase() === ADMIN_USERNAME || isUsernameTaken(body.username, undefined, user.id)) {
         throw conflict(txt.errors.usernameTaken, 'username_taken');
       }

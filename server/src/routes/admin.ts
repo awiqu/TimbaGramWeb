@@ -1,27 +1,37 @@
 import { deleteBot } from '../bots/manage.js';
 import { ownBots } from '../bots/store.js';
-import type { AdminGameSort, AdminUploadSort, AdminBadgeDTO, AdminChatDTO, AdminStats, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, SessionDTO } from '@timba/shared';
+import type {
+  AdminBadgeDTO,
+  AdminChatDTO,
+  AdminGameSort,
+  AdminStats,
+  AdminUploadSort,
+  AdminUserDetail,
+  AdminUserDTO,
+  BannedDeviceDTO,
+  SessionDTO,
+  SiteAdminsOverviewDTO,
+} from '@timba/shared';
 import {
-  ADMIN_USERNAME,
+  BOOST_MAX,
   EV,
+  PREMIUM_DAYS,
+  adminAwardSchema,
+  adminBadgeSchema,
   adminBoostSchema,
   adminBroadcastSchema,
-  BOOST_MAX,
+  adminCampaignSchema,
+  adminCampaignTemplateSchema,
   adminDeleteUserSchema,
-  adminPasswordSchema,
-  adminPremiumSchema,
-  adminPromoSchema,
-  PREMIUM_DAYS,
-  adminSendSchema,
-  adminSettingsSchema,
   adminGameResetSchema,
   adminGameSaveSchema,
   adminLabelsSchema,
-  adminAwardSchema,
-  adminBadgeSchema,
-  adminCampaignSchema,
-  adminCampaignTemplateSchema,
+  adminPasswordSchema,
+  adminPremiumSchema,
+  adminPromoSchema,
+  adminSendSchema,
   adminSetEmailSchema,
+  adminSettingsSchema,
   adminTagSchema,
   adminTestEmailSchema,
   adminUploadsDeleteSchema,
@@ -31,6 +41,12 @@ import {
   banUserSchema,
   campaignAudienceSchema,
   deleteMessagesSchema,
+  isBotUsername,
+  maskEmail,
+  transferSiteOwnerConfirmSchema,
+  transferSiteOwnerSendCodeSchema,
+  updateSiteAdminSchema,
+  upsertSiteAdminSchema,
 } from '@timba/shared';
 import {
   cancelScheduledCampaign,
@@ -51,15 +67,33 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   ADMIN_RETURN_COOKIE,
   SESSION_COOKIE,
+  adminPermissionsOf,
+  canModerateUser,
   createSession,
+  deleteSiteAdmin,
+  getAdminRecord,
+  getAllAdminIds,
+  hasAdminPerm,
   hashPassword,
   isAdmin,
+  isSuperAdmin,
+  listSiteAdminRows,
+  patchSiteAdmin,
+  rateLimit,
   requireAdmin,
+  requireAdminPerm,
+  requireAnyAdminPerm,
+  requireSuperAdmin,
+  saveSiteAdmin,
   setSessionCookie,
+  toSiteAdminDTO,
+  transferSiteOwnership,
+  verifyPassword,
 } from '../auth.js';
 import { db, now } from '../db.js';
 import { banDevice, devicesOf, listBannedDevices, unbanDevice } from '../devices.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import { isEmailActive, sendVerificationCode, verifyEmailCode } from '../mailer.js';
 import { type ChatRow, isGroupLike, requireChat } from '../permissions.js';
 import {
   disconnectAllExcept,
@@ -112,15 +146,16 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const count = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { c: number }).c;
 const DAY = 86400_000;
 
-function adminUserDTO(r: UserRow): AdminUserDTO {
-  // the admin sees the real profile, privacy settings do not apply
+function adminUserDTO(r: UserRow, viewer?: UserRow): AdminUserDTO {
+  const showFullContact = !viewer || hasAdminPerm(viewer, 'users') || hasAdminPerm(viewer, 'supergroup');
+  const dto = userDTO(r, { self: showFullContact });
   return {
-    ...userDTO(r, { self: true }),
+    ...dto,
     isBanned: !!r.is_banned,
     banReason: r.ban_reason,
     createdAt: r.created_at,
     premiumUntil: isPremium(r) ? r.premium_until : null,
-    email: r.email ?? null,
+    email: showFullContact ? (r.email ?? null) : null,
   };
 }
 
@@ -130,11 +165,39 @@ function requireUser(id: unknown): UserRow {
   return u;
 }
 
-/** A user the admin may ban, delete, sign in as… — anybody but the admin themself. */
-function requireTarget(id: unknown): UserRow {
+/** A user the acting admin may ban, delete, sign in as, or reset credentials for. */
+function requireModeratableTarget(actor: UserRow, id: unknown, errMsg: string = txt.errors.cannotTouchAdmin): UserRow {
   const u = requireUser(id);
-  if (isAdmin(u)) throw forbidden(txt.errors.cannotTouchAdmin);
+  if (!canModerateUser(actor, u)) throw forbidden(errMsg);
   return u;
+}
+
+async function revokeImpersonationSessionsBy(impersonatorId: number) {
+  const ids = (db.prepare('SELECT id FROM sessions WHERE impersonator_id = ?').all(impersonatorId) as { id: string }[]).map(
+    (r) => r.id,
+  );
+  if (!ids.length) return;
+  db.prepare('DELETE FROM sessions WHERE impersonator_id = ?').run(impersonatorId);
+  await disconnectSessions(new Set(ids), EV.sessionRevoked);
+}
+
+/** Silently refresh `MeDTO` for an account whose admin role/permissions changed (visible only to that user). */
+function pushSelfMeRefresh(userId: number) {
+  const fresh = getUserRow(userId);
+  if (fresh) toUser(userId, EV.userUpdate, userDTO(fresh, { self: true }));
+}
+
+function listSiteAdminsDTO() {
+  const rows = listSiteAdminRows();
+  const ids = new Set<number>();
+  for (const r of rows) {
+    ids.add(r.user_id);
+    if (r.granted_by) ids.add(r.granted_by);
+  }
+  const map = usersByIds([...ids]);
+  return rows
+    .map((r) => toSiteAdminDTO(r, map, (u) => userDTO(u, { self: true })))
+    .filter((x): x is NonNullable<typeof x> => x !== null);
 }
 
 function sessionsOf(userId: number): SessionDTO[] {
@@ -235,11 +298,122 @@ function requirePrivateChat(id: unknown): ChatRow {
   return chat;
 }
 
+const PAYMENT_SETTING_KEYS = new Set(['premiumPrice', 'premiumUrl', 'topupUrl', 'donateUrl', 'donateText']);
+const MESSAGE_SETTING_KEYS = new Set(['announcement']);
+
 export default async function adminRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAdmin);
 
+  const canStats = requireAdminPerm('stats');
+  const canUsers = requireAdminPerm('users');
+  const canLookupUsers = requireAnyAdminPerm('users', 'badges', 'bank', 'games', 'manageAdmins');
+  const canImpersonate = requireAdminPerm('impersonate');
+  const canChats = requireAdminPerm('chats');
+  const canDeleteAnyMessages = requireAnyAdminPerm('chats', 'supergroup', 'groups');
+  const canGroups = requireAnyAdminPerm('groups', 'supergroup');
+  const canBadges = requireAdminPerm('badges');
+  const canNotifications = requireAdminPerm('notifications');
+  const canBroadcast = requireAnyAdminPerm('notifications', 'settings');
+  const canPremium = requireAnyAdminPerm('users', 'bank');
+  const canGames = requireAdminPerm('games');
+  const canSettings = requireAdminPerm('settings');
+  const canAnySettings = requireAnyAdminPerm('settings', 'bank', 'notifications');
+  const canManageAdmins = requireAdminPerm('manageAdmins');
+
+  // ---------- site administrators & primary ownership transfer ----------
+  app.get('/api/admin/admins', { preHandler: canManageAdmins }, async (req): Promise<SiteAdminsOverviewDTO> => {
+    const actor = req.auth.user;
+    return {
+      admins: listSiteAdminsDTO(),
+      emailEnabled: isEmailActive(),
+      myEmailMasked: actor.email ? maskEmail(actor.email) : null,
+    };
+  });
+
+  app.post('/api/admin/admins', { preHandler: canManageAdmins }, async (req) => {
+    const { userId, permissions, title } = parse(upsertSiteAdminSchema, req.body);
+    const target = requireUser(userId);
+    const rec = saveSiteAdmin(req.auth.user, target, { title, permissions });
+    if (!rec.permissions.impersonate) await revokeImpersonationSessionsBy(target.id);
+    pushSelfMeRefresh(target.id);
+    return listSiteAdminsDTO().find((a) => a.user.id === target.id)!;
+  });
+
+  app.patch<{ Params: { userId: string } }>('/api/admin/admins/:userId', { preHandler: canManageAdmins }, async (req) => {
+    const target = requireUser(req.params.userId);
+    const patch = parse(updateSiteAdminSchema, req.body);
+    const rec = patchSiteAdmin(req.auth.user, target, patch);
+    if (!rec.permissions.impersonate) await revokeImpersonationSessionsBy(target.id);
+    pushSelfMeRefresh(target.id);
+    return listSiteAdminsDTO().find((a) => a.user.id === target.id)!;
+  });
+
+  app.delete<{ Params: { userId: string } }>('/api/admin/admins/:userId', { preHandler: canManageAdmins }, async (req) => {
+    const target = requireUser(req.params.userId);
+    deleteSiteAdmin(req.auth.user, target);
+    await revokeImpersonationSessionsBy(target.id);
+    pushSelfMeRefresh(target.id);
+    return { ok: true };
+  });
+
+  app.post('/api/admin/admins/transfer-owner/send-code', { preHandler: requireSuperAdmin }, async (req) => {
+    const owner = req.auth.user;
+    rateLimit(`transfer-owner-code:${owner.id}`, 5, 10 * 60_000);
+    const { targetUserId, password } = parse(transferSiteOwnerSendCodeSchema, req.body);
+    const target = requireUser(targetUserId);
+    if (target.id === owner.id) throw badRequest('Вы уже являетесь главным администратором');
+    if (target.is_bot || isBotUsername(target.username)) throw badRequest('Боту нельзя передать главные права');
+    if (target.is_banned) throw badRequest('Нельзя передать главные права заблокированному пользователю');
+    if (!(await verifyPassword(owner.password_hash, password))) {
+      throw forbidden('Неверный текущий пароль', 'bad_password');
+    }
+    if (!isEmailActive() || !owner.email) {
+      return { ok: true, otpRequired: false, maskedEmail: null, cooldownSec: 0, expiresInSec: 0 };
+    }
+    const sent = await sendVerificationCode({
+      email: owner.email,
+      purpose: 'transfer_owner',
+      userId: owner.id,
+      recipientName: owner.first_name || owner.username,
+      siteOrigin: requestOrigin(req),
+    });
+    return {
+      ok: true,
+      otpRequired: true,
+      maskedEmail: maskEmail(owner.email),
+      cooldownSec: sent.cooldownSec,
+      expiresInSec: sent.expiresInSec,
+    };
+  });
+
+  app.post('/api/admin/admins/transfer-owner', { preHandler: requireSuperAdmin }, async (req) => {
+    const owner = req.auth.user;
+    rateLimit(`transfer-owner-confirm:${owner.id}`, 10, 15 * 60_000);
+    const { targetUserId, password, code } = parse(transferSiteOwnerConfirmSchema, req.body);
+    const target = requireUser(targetUserId);
+    if (target.id === owner.id) throw badRequest('Вы уже являетесь главным администратором');
+    if (target.is_bot || isBotUsername(target.username)) throw badRequest('Боту нельзя передать главные права');
+    if (target.is_banned) throw badRequest('Нельзя передать главные права заблокированному пользователю');
+    if (!(await verifyPassword(owner.password_hash, password))) {
+      throw forbidden('Неверный текущий пароль', 'bad_password');
+    }
+    if (isEmailActive() && owner.email) {
+      if (!code) throw badRequest('Введите 6-значный код подтверждения из письма', 'otp_required');
+      verifyEmailCode({
+        email: owner.email,
+        purpose: 'transfer_owner',
+        code,
+        consume: true,
+      });
+    }
+    transferSiteOwnership(owner, target);
+    pushSelfMeRefresh(owner.id);
+    pushSelfMeRefresh(target.id);
+    return { ok: true, admins: listSiteAdminsDTO() };
+  });
+
   // ---------- overview ----------
-  app.get('/api/admin/stats', async (): Promise<AdminStats> => {
+  app.get('/api/admin/stats', { preHandler: canStats }, async (): Promise<AdminStats> => {
     const t = now();
     const since = t - 13 * DAY;
     const start = new Date(since);
@@ -285,44 +459,57 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   // ---------- users ----------
-  app.get<{ Querystring: { q?: string; offset?: string; filter?: string } }>('/api/admin/users', async (req) => {
-    const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
-    const offset = Math.max(0, Number(req.query.offset) || 0);
-    const filter =
-      req.query.filter === 'banned' ? 'AND is_banned = 1' : req.query.filter === 'new' ? `AND created_at >= ${now() - 7 * DAY}` : '';
-    const rows = db
-      .prepare(
-        `SELECT * FROM users WHERE (
-           username LIKE @q ESCAPE '\\' OR
-           (first_name || ' ' || last_name) LIKE @q ESCAPE '\\' OR
-           COALESCE(email, '') LIKE @q ESCAPE '\\'
-         ) ${filter}
-         ORDER BY id DESC LIMIT 50 OFFSET @offset`,
-      )
-      .all({ q: `%${q}%`, offset }) as UserRow[];
-    let list = rows.map(adminUserDTO);
-    if (req.query.filter === 'online') list = list.filter((u) => u.online);
-    return list;
-  });
+  app.get<{ Querystring: { q?: string; offset?: string; filter?: string } }>(
+    '/api/admin/users',
+    { preHandler: canLookupUsers },
+    async (req) => {
+      const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
+      const offset = Math.max(0, Number(req.query.offset) || 0);
+      const filter =
+        req.query.filter === 'banned' ? 'AND is_banned = 1' : req.query.filter === 'new' ? `AND created_at >= ${now() - 7 * DAY}` : '';
+      const rows = db
+        .prepare(
+          `SELECT * FROM users WHERE (
+             username LIKE @q ESCAPE '\\' OR
+             (first_name || ' ' || last_name) LIKE @q ESCAPE '\\' OR
+             COALESCE(email, '') LIKE @q ESCAPE '\\'
+           ) ${filter}
+           ORDER BY id DESC LIMIT 50 OFFSET @offset`,
+        )
+        .all({ q: `%${q}%`, offset }) as UserRow[];
+      let list = rows.map((r) => adminUserDTO(r, req.auth.user));
+      if (req.query.filter === 'online') list = list.filter((u) => u.online);
+      return list;
+    },
+  );
 
-  app.get<{ Params: { id: string } }>('/api/admin/users/:id', async (req): Promise<AdminUserDetail> => {
-    const u = requireUser(req.params.id);
-    return {
-      ...adminUserDTO(u),
-      realLastSeenAt: u.last_seen_at,
-      isAdmin: isAdmin(u),
-      messageCount: count('SELECT COUNT(*) c FROM messages WHERE sender_id = ?', u.id),
-      chatCount: count('SELECT COUNT(*) c FROM chat_members WHERE user_id = ?', u.id),
-      ownedGroups: count(`SELECT COUNT(*) c FROM chats WHERE owner_id = ? AND type IN ('group', 'channel')`, u.id),
-      sessions: sessionsOf(u.id),
-      devices: devicesOf(u.id),
-      ...profileExtras(u.id),
-    };
-  });
+  app.get<{ Params: { id: string } }>(
+    '/api/admin/users/:id',
+    { preHandler: canLookupUsers },
+    async (req): Promise<AdminUserDetail> => {
+      const u = requireUser(req.params.id);
+      const fullUsersPerm = hasAdminPerm(req.auth.user, 'users');
+      const canSeeAdminRole = hasAdminPerm(req.auth.user, 'manageAdmins');
+      const adminRec = canSeeAdminRole ? getAdminRecord(u.id) : null;
+      return {
+        ...adminUserDTO(u, req.auth.user),
+        realLastSeenAt: fullUsersPerm ? u.last_seen_at : null,
+        isAdmin: isAdmin(u),
+        isSuperAdmin: isSuperAdmin(u),
+        adminTitle: adminRec?.title ?? '',
+        adminPermissions: canSeeAdminRole ? adminPermissionsOf(u) : null,
+        messageCount: count('SELECT COUNT(*) c FROM messages WHERE sender_id = ?', u.id),
+        chatCount: count('SELECT COUNT(*) c FROM chat_members WHERE user_id = ?', u.id),
+        ownedGroups: count(`SELECT COUNT(*) c FROM chats WHERE owner_id = ? AND type IN ('group', 'channel')`, u.id),
+        sessions: fullUsersPerm ? sessionsOf(u.id) : [],
+        devices: fullUsersPerm ? devicesOf(u.id) : [],
+        ...profileExtras(u.id),
+      };
+    },
+  );
 
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/ban', async (req) => {
-    const u = requireUser(req.params.id);
-    if (isAdmin(u)) throw forbidden(txt.errors.cannotBanAdmin);
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/ban', { preHandler: canUsers }, async (req) => {
+    const u = requireModeratableTarget(req.auth.user, req.params.id, txt.errors.cannotBanAdmin);
     const { reason, devices } = parse(banUserSchema, req.body);
     db.prepare('UPDATE users SET is_banned = 1, ban_reason = ? WHERE id = ?').run(reason, u.id);
     toUser(u.id, EV.accountBanned, { reason });
@@ -337,8 +524,9 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { ok: true, devices: banned };
   });
 
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/unban', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/unban', { preHandler: canUsers }, async (req) => {
     const u = requireUser(req.params.id);
+    if (u.id !== req.auth.user.id && !canModerateUser(req.auth.user, u)) throw forbidden(txt.errors.cannotTouchAdmin);
     db.prepare(`UPDATE users SET is_banned = 0, ban_reason = '' WHERE id = ?`).run(u.id);
     // the devices that were banned through this account are let in again
     const freed = db.prepare('DELETE FROM banned_devices WHERE user_id = ?').run(u.id).changes;
@@ -352,28 +540,32 @@ export default async function adminRoutes(app: FastifyInstance) {
   };
 
   /** Ban one device: nobody can open an account or sign in on it (the admin excepted). */
-  app.post<{ Params: { deviceId: string }; Querystring: { userId?: string } }>('/api/admin/devices/:deviceId/ban', async (req) => {
-    const id = requireDeviceId(req.params.deviceId);
-    const { reason } = parse(banDeviceSchema, req.body ?? {});
-    const via = req.query.userId ? requireTarget(req.query.userId) : null;
-    const known = db.prepare('SELECT 1 FROM user_devices WHERE device_id = ?').get(id);
-    if (!known) throw notFound(txt.errors.deviceNotFound);
-    banDevice(id, reason, via);
-    void disconnectDevice(id, { reason, device: true });
-    return { ok: true };
-  });
+  app.post<{ Params: { deviceId: string }; Querystring: { userId?: string } }>(
+    '/api/admin/devices/:deviceId/ban',
+    { preHandler: canUsers },
+    async (req) => {
+      const id = requireDeviceId(req.params.deviceId);
+      const { reason } = parse(banDeviceSchema, req.body ?? {});
+      const via = req.query.userId ? requireModeratableTarget(req.auth.user, req.query.userId) : null;
+      const known = db.prepare('SELECT 1 FROM user_devices WHERE device_id = ?').get(id);
+      if (!known) throw notFound(txt.errors.deviceNotFound);
+      banDevice(id, reason, via);
+      void disconnectDevice(id, { reason, device: true });
+      return { ok: true };
+    },
+  );
 
-  app.post<{ Params: { deviceId: string } }>('/api/admin/devices/:deviceId/unban', async (req) => {
+  app.post<{ Params: { deviceId: string } }>('/api/admin/devices/:deviceId/unban', { preHandler: canUsers }, async (req) => {
     if (!unbanDevice(requireDeviceId(req.params.deviceId))) throw notFound(txt.errors.deviceNotFound);
     return { ok: true };
   });
 
-  app.get('/api/admin/devices/banned', async (): Promise<BannedDeviceDTO[]> =>
+  app.get('/api/admin/devices/banned', { preHandler: canUsers }, async (): Promise<BannedDeviceDTO[]> =>
     listBannedDevices().map((r) => ({ id: r.device_id, reason: r.reason, bannedAt: r.banned_at, userId: r.user_id, username: r.username })),
   );
 
   /** TimbaGram Premium: give, extend, make it endless, set or cut its end, or take it away. */
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/premium', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/premium', { preHandler: canPremium }, async (req) => {
     const u = requireUser(req.params.id);
     const { action, days, until: at, notify } = parse(adminPremiumSchema, req.body);
     const had = isPremium(u);
@@ -394,40 +586,47 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   // ---------- Премиум promo codes ----------
-  app.get('/api/admin/promos', async () => listPromos());
+  app.get('/api/admin/promos', { preHandler: canPremium }, async () => listPromos());
 
-  app.post('/api/admin/promos', async (req) => createPromo(parse(adminPromoSchema, req.body)));
+  app.post('/api/admin/promos', { preHandler: canPremium }, async (req) => createPromo(parse(adminPromoSchema, req.body)));
 
-  app.delete<{ Params: { id: string } }>('/api/admin/promos/:id', async (req) => {
+  app.delete<{ Params: { id: string } }>('/api/admin/promos/:id', { preHandler: canPremium }, async (req) => {
     deletePromo(intParam(req.params.id));
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/logout', async (req) => {
-    const u = requireTarget(req.params.id);
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/logout', { preHandler: canUsers }, async (req) => {
+    const u = requireModeratableTarget(req.auth.user, req.params.id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
     toUser(u.id, EV.sessionRevoked, {});
     disconnectUser(u.id);
     return { ok: true };
   });
 
-  app.delete<{ Params: { id: string; sid: string } }>('/api/admin/users/:id/sessions/:sid', async (req) => {
-    const u = requireTarget(req.params.id);
-    const r = db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(req.params.sid, u.id);
-    if (!r.changes) throw notFound(txt.errors.sessionNotFound);
-    await disconnectSessions(new Set([req.params.sid]), EV.sessionRevoked);
-    return { ok: true };
-  });
+  app.delete<{ Params: { id: string; sid: string } }>(
+    '/api/admin/users/:id/sessions/:sid',
+    { preHandler: canUsers },
+    async (req) => {
+      const u = requireModeratableTarget(req.auth.user, req.params.id);
+      const r = db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(req.params.sid, u.id);
+      if (!r.changes) throw notFound(txt.errors.sessionNotFound);
+      await disconnectSessions(new Set([req.params.sid]), EV.sessionRevoked);
+      return { ok: true };
+    },
+  );
 
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/password', async (req) => {
-    const u = requireTarget(req.params.id);
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/password', { preHandler: canUsers }, async (req) => {
+    const u = requireModeratableTarget(req.auth.user, req.params.id);
     const { password } = parse(adminPasswordSchema, req.body);
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(password), u.id);
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/email', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/email', { preHandler: canUsers }, async (req) => {
     const u = requireUser(req.params.id);
+    if (u.id !== req.auth.user.id && !canModerateUser(req.auth.user, u)) {
+      throw forbidden(txt.errors.cannotTouchAdmin);
+    }
     const { email } = parse(adminSetEmailSchema, req.body);
     if (email && emailTaken(email, u.id)) {
       throw conflict('Эта почта уже привязана к другому аккаунту', 'email_taken');
@@ -437,46 +636,54 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   /** Sign in as the user; the admin's own session waits in a separate cookie. */
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/impersonate', async (req, reply) => {
-    const u = requireTarget(req.params.id);
-    const token = createSession(u.id, txt.labels.impersonationDevice, req.ip, req.auth.user.id);
-    setSessionCookie(reply, req.cookies[SESSION_COOKIE]!, ADMIN_RETURN_COOKIE);
-    setSessionCookie(reply, token);
-    return { ok: true };
-  });
+  app.post<{ Params: { id: string } }>(
+    '/api/admin/users/:id/impersonate',
+    { preHandler: canImpersonate },
+    async (req, reply) => {
+      const u = requireModeratableTarget(req.auth.user, req.params.id);
+      const token = createSession(u.id, txt.labels.impersonationDevice, req.ip, req.auth.user.id);
+      setSessionCookie(reply, req.cookies[SESSION_COOKIE]!, ADMIN_RETURN_COOKIE);
+      setSessionCookie(reply, token);
+      return { ok: true };
+    },
+  );
 
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/delete', async (req) => {
-    const u = requireTarget(req.params.id);
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/delete', { preHandler: canUsers }, async (req) => {
+    const u = requireModeratableTarget(req.auth.user, req.params.id);
     const { wipeMessages } = parse(adminDeleteUserSchema, req.body);
     deleteUser(u, wipeMessages);
     return { ok: true };
   });
 
   // ---------- private chats ----------
-  app.get<{ Querystring: { q?: string; userId?: string; offset?: string } }>('/api/admin/chats', async (req) => {
-    const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
-    const rows = db
-      .prepare(
-        `SELECT c.id, c.last_activity_at, (SELECT COUNT(*) FROM messages x WHERE x.chat_id = c.id) AS message_count
-         FROM chats c WHERE c.type = 'private'
-         AND NOT EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = @me)
-         AND (@q = '' OR EXISTS (SELECT 1 FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = c.id
-           AND (u.username LIKE @like ESCAPE '\\' OR (u.first_name || ' ' || u.last_name) LIKE @like ESCAPE '\\')))
-         AND (@user IS NULL OR EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = @user))
-         ORDER BY c.last_activity_at DESC LIMIT 50 OFFSET @offset`,
-      )
-      .all({
-        q,
-        like: `%${q}%`,
-        user: optInt(req.query.userId) ?? null,
-        offset: Math.max(0, Number(req.query.offset) || 0),
-        // the admin's own chats are in their chat list, not here
-        me: req.auth.user.id,
-      }) as { id: number; last_activity_at: number; message_count: number }[];
-    return rows.map(adminChatDTO);
-  });
+  app.get<{ Querystring: { q?: string; userId?: string; offset?: string } }>(
+    '/api/admin/chats',
+    { preHandler: canChats },
+    async (req) => {
+      const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
+      const rows = db
+        .prepare(
+          `SELECT c.id, c.last_activity_at, (SELECT COUNT(*) FROM messages x WHERE x.chat_id = c.id) AS message_count
+           FROM chats c WHERE c.type = 'private'
+           AND NOT EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = @me)
+           AND (@q = '' OR EXISTS (SELECT 1 FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = c.id
+             AND (u.username LIKE @like ESCAPE '\\' OR (u.first_name || ' ' || u.last_name) LIKE @like ESCAPE '\\')))
+           AND (@user IS NULL OR EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = @user))
+           ORDER BY c.last_activity_at DESC LIMIT 50 OFFSET @offset`,
+        )
+        .all({
+          q,
+          like: `%${q}%`,
+          user: optInt(req.query.userId) ?? null,
+          offset: Math.max(0, Number(req.query.offset) || 0),
+          // the admin's own chats are in their chat list, not here
+          me: req.auth.user.id,
+        }) as { id: number; last_activity_at: number; message_count: number }[];
+      return rows.map(adminChatDTO);
+    },
+  );
 
-  app.get<{ Params: { id: string } }>('/api/admin/chats/:id', async (req) => {
+  app.get<{ Params: { id: string } }>('/api/admin/chats/:id', { preHandler: canChats }, async (req) => {
     const chat = requirePrivateChat(req.params.id);
     return adminChatDTO({
       id: chat.id,
@@ -487,6 +694,7 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string }; Querystring: { before?: string; after?: string } }>(
     '/api/admin/chats/:id/messages',
+    { preHandler: canChats },
     async (req) => {
       const chat = requirePrivateChat(req.params.id);
       return listMessages(chat.id, req.auth.user, { before: optInt(req.query.before), after: optInt(req.query.after) });
@@ -494,15 +702,18 @@ export default async function adminRoutes(app: FastifyInstance) {
   );
 
   /** Write into a private chat on behalf of one of its members. */
-  app.post<{ Params: { id: string } }>('/api/admin/chats/:id/messages', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/chats/:id/messages', { preHandler: canChats }, async (req) => {
     const chat = requirePrivateChat(req.params.id);
     const body = parse(adminSendSchema, req.body);
     const as = requireUser(body.asUserId);
+    if (as.id !== req.auth.user.id && !canModerateUser(req.auth.user, as)) {
+      throw forbidden(txt.errors.cannotTouchAdmin);
+    }
     return sendMessage(chat.id, as, { text: body.text, replyToId: body.replyToId, fileIds: [] });
   });
 
   /** Delete any messages for everybody. */
-  app.post('/api/admin/messages/delete', async (req) => {
+  app.post('/api/admin/messages/delete', { preHandler: canDeleteAnyMessages }, async (req) => {
     const { ids } = parse(deleteMessagesSchema, req.body);
     const rows = db
       .prepare(`SELECT id, chat_id FROM messages WHERE id IN (${ids.map(() => '?').join(',')})`)
@@ -518,66 +729,78 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   // ---------- uploaded files ----------
   const uploadSorts = new Set(['date', 'size', 'kind', 'name', 'chat', 'uploader']);
-  app.get<{ Querystring: Record<string, string | undefined> }>('/api/admin/uploads', async (req) => {
-    const q = req.query;
-    const filter = parse(adminUploadsFilterSchema, {
-      kind: q.kind || undefined,
-      q: q.q || undefined,
-      chatId: q.chatId ? Number(q.chatId) : undefined,
-      usage: q.usage || undefined,
-    });
-    const sort = (uploadSorts.has(q.sort ?? '') ? q.sort : 'date') as AdminUploadSort;
-    const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 100);
-    return listUploads(filter, sort, q.order !== 'asc', Math.max(Number(q.offset) || 0, 0), limit);
-  });
+  app.get<{ Querystring: Record<string, string | undefined> }>(
+    '/api/admin/uploads',
+    { preHandler: canSettings },
+    async (req) => {
+      const q = req.query;
+      const filter = parse(adminUploadsFilterSchema, {
+        kind: q.kind || undefined,
+        q: q.q || undefined,
+        chatId: q.chatId ? Number(q.chatId) : undefined,
+        usage: q.usage || undefined,
+      });
+      const sort = (uploadSorts.has(q.sort ?? '') ? q.sort : 'date') as AdminUploadSort;
+      const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 100);
+      return listUploads(filter, sort, q.order !== 'asc', Math.max(Number(q.offset) || 0, 0), limit);
+    },
+  );
 
-  app.get('/api/admin/uploads/summary', async () => uploadsSummary());
+  app.get('/api/admin/uploads/summary', { preHandler: canSettings }, async () => uploadsSummary());
 
-  app.post('/api/admin/uploads/delete', async (req) => {
+  app.post('/api/admin/uploads/delete', { preHandler: canSettings }, async (req) => {
     const body = parse(adminUploadsDeleteSchema, req.body);
     return deleteUploads(body.all ? uploadIds(body.filter ?? {}) : (body.ids ?? []));
   });
 
   // ---------- mini-games: every player's progress ----------
   const gameSorts = new Set(['updated', 'progress', 'name']);
-  app.get('/api/admin/games', async () => gamesSummary());
+  app.get('/api/admin/games', { preHandler: canGames }, async () => gamesSummary());
 
-  app.get<{ Querystring: Record<string, string | undefined> }>('/api/admin/games/saves', async (req) => {
-    const q = req.query;
-    return listGameSaves({
-      game: q.game || undefined,
-      userId: q.userId ? intParam(q.userId) : undefined,
-      q: q.q?.slice(0, 100),
-      has: q.has === 'yes' || q.has === 'no' ? q.has : undefined,
-      min: optInt(q.min),
-      max: optInt(q.max),
-      sort: (gameSorts.has(q.sort ?? '') ? q.sort : 'updated') as AdminGameSort,
-      desc: q.order !== 'asc',
-      offset: Math.max(Number(q.offset) || 0, 0),
-      limit: Math.min(Math.max(Number(q.limit) || 50, 1), 100),
-    });
-  });
-
-  app.get<{ Params: { userId: string; game: string } }>('/api/admin/games/saves/:userId/:game', async (req) =>
-    gameSaveDetail(intParam(req.params.userId), req.params.game),
+  app.get<{ Querystring: Record<string, string | undefined> }>(
+    '/api/admin/games/saves',
+    { preHandler: canGames },
+    async (req) => {
+      const q = req.query;
+      return listGameSaves({
+        game: q.game || undefined,
+        userId: q.userId ? intParam(q.userId) : undefined,
+        q: q.q?.slice(0, 100),
+        has: q.has === 'yes' || q.has === 'no' ? q.has : undefined,
+        min: optInt(q.min),
+        max: optInt(q.max),
+        sort: (gameSorts.has(q.sort ?? '') ? q.sort : 'updated') as AdminGameSort,
+        desc: q.order !== 'asc',
+        offset: Math.max(Number(q.offset) || 0, 0),
+        limit: Math.min(Math.max(Number(q.limit) || 50, 1), 100),
+      });
+    },
   );
 
-  app.put('/api/admin/games/saves', async (req) => {
+  app.get<{ Params: { userId: string; game: string } }>(
+    '/api/admin/games/saves/:userId/:game',
+    { preHandler: canGames },
+    async (req) => gameSaveDetail(intParam(req.params.userId), req.params.game),
+  );
+
+  app.put('/api/admin/games/saves', { preHandler: canGames }, async (req) => {
     const { userId, game, values } = parse(adminGameSaveSchema, req.body);
     return setGameSave(userId, game, values);
   });
 
-  app.post('/api/admin/games/saves/reset', async (req) => {
+  app.post('/api/admin/games/saves/reset', { preHandler: canGames }, async (req) => {
     const { userId, game } = parse(adminGameResetSchema, req.body);
     return resetGameSave(userId, game);
   });
 
-  app.post<{ Params: { userId: string; id: string } }>('/api/admin/games/clicker/:userId/backups/:id/restore', async (req) =>
-    restoreGameBackup(intParam(req.params.userId), intParam(req.params.id)),
+  app.post<{ Params: { userId: string; id: string } }>(
+    '/api/admin/games/clicker/:userId/backups/:id/restore',
+    { preHandler: canGames },
+    async (req) => restoreGameBackup(intParam(req.params.userId), intParam(req.params.id)),
   );
 
   // ---------- groups & channels ----------
-  app.get<{ Querystring: { q?: string } }>('/api/admin/groups', async (req) => {
+  app.get<{ Querystring: { q?: string } }>('/api/admin/groups', { preHandler: canGroups }, async (req) => {
     const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
     const rows = db
       .prepare(
@@ -604,7 +827,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     }));
   });
 
-  app.post<{ Params: { id: string } }>('/api/admin/groups/:id/delete', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/groups/:id/delete', { preHandler: canGroups }, async (req) => {
     const chat = requireChat(intParam(req.params.id));
     if (!isGroupLike(chat)) throw badRequest(txt.errors.notAGroup);
     deleteChat(chat.id);
@@ -612,7 +835,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   /** Fake subscribers on top of the real ones; everybody sees the sum. */
-  app.post<{ Params: { id: string } }>('/api/admin/groups/:id/boost', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/groups/:id/boost', { preHandler: canGroups }, async (req) => {
     const chat = requireChat(intParam(req.params.id));
     if (chat.type !== 'channel') throw badRequest(txt.errors.notAChannel);
     const { mode, count } = parse(adminBoostSchema, req.body);
@@ -623,8 +846,8 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   // ---------- messenger ----------
-  /** A message from @admin to every user, in their private chat with the admin. */
-  app.post('/api/admin/broadcast', async (req) => {
+  /** A message from the acting admin to every user, in their private chat. */
+  app.post('/api/admin/broadcast', { preHandler: canBroadcast }, async (req) => {
     const { text } = parse(adminBroadcastSchema, req.body);
     const admin = req.auth.user;
     const users = db.prepare('SELECT * FROM users WHERE is_banned = 0 AND bot IS NULL AND is_bot = 0 AND id != ?').all(admin.id) as UserRow[];
@@ -636,24 +859,40 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { sent: users.length };
   });
 
-  app.get('/api/admin/settings', async () => appStatus());
+  app.get('/api/admin/settings', { preHandler: canAnySettings }, async () => appStatus());
 
-  app.put('/api/admin/settings', async (req) => {
-    const { forceReload, ...patch } = parse(adminSettingsSchema, req.body);
+  app.put('/api/admin/settings', { preHandler: canAnySettings }, async (req) => {
+    const actor = req.auth.user;
+    const parsed = parse(adminSettingsSchema, req.body);
+    const { forceReload, ...patch } = parsed;
+    const hasFullSettings = hasAdminPerm(actor, 'settings');
+    if (!hasFullSettings) {
+      if (forceReload !== undefined) throw forbidden(txt.errors.adminOnly);
+      const definedKeys = Object.entries(patch).filter(([, v]) => v !== undefined);
+      if (!definedKeys.length) throw forbidden(txt.errors.adminOnly);
+      for (const [k] of definedKeys) {
+        if (PAYMENT_SETTING_KEYS.has(k)) {
+          if (!hasAdminPerm(actor, 'bank')) throw forbidden(txt.errors.adminOnly);
+        } else if (MESSAGE_SETTING_KEYS.has(k)) {
+          if (!hasAdminPerm(actor, 'notifications')) throw forbidden(txt.errors.adminOnly);
+        } else {
+          throw forbidden(txt.errors.adminOnly);
+        }
+      }
+    }
     updateSettings({ ...patch, ...(forceReload ? { buildId: getSettings().buildId + 1 } : {}) });
     const status = appStatus();
     toAll(EV.appStatus, status);
     if (status.maintenance) {
-      const admin = db.prepare('SELECT id FROM users WHERE username = ?').get(ADMIN_USERNAME) as { id: number } | undefined;
-      await disconnectAllExcept(new Set(admin ? [admin.id] : []));
+      await disconnectAllExcept(new Set(getAllAdminIds()));
     }
     return status;
   });
 
   // ---------- labels ----------
-  app.get('/api/admin/labels', async () => ({ ...labelsDTO(), serverDefaults: serverLabelDefaults }));
+  app.get('/api/admin/labels', { preHandler: canSettings }, async () => ({ ...labelsDTO(), serverDefaults: serverLabelDefaults }));
 
-  app.put('/api/admin/labels', async (req) => {
+  app.put('/api/admin/labels', { preHandler: canSettings }, async (req) => {
     const { set, reload } = parse(adminLabelsSchema, req.body);
     const dto = updateLabels(set);
     if (reload) updateSettings({ buildId: getSettings().buildId + 1 });
@@ -672,35 +911,35 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { file, title: typeof field?.value === 'string' ? field.value : '' };
   }
 
-  app.get('/api/admin/badges', async (): Promise<AdminBadgeDTO[]> => listBadges());
+  app.get('/api/admin/badges', { preHandler: canBadges }, async (): Promise<AdminBadgeDTO[]> => listBadges());
 
-  app.post('/api/admin/badges', async (req): Promise<AdminBadgeDTO> => {
+  app.post('/api/admin/badges', { preHandler: canBadges }, async (req): Promise<AdminBadgeDTO> => {
     const { file, title } = await readBadgeForm(req);
     return createBadge(parse(adminBadgeSchema, { title }).title, file);
   });
 
-  app.patch<{ Params: { id: string } }>('/api/admin/badges/:id', async (req): Promise<AdminBadgeDTO> =>
+  app.patch<{ Params: { id: string } }>('/api/admin/badges/:id', { preHandler: canBadges }, async (req): Promise<AdminBadgeDTO> =>
     updateBadge(intParam(req.params.id), { title: parse(adminBadgeSchema, req.body).title }),
   );
 
-  app.put<{ Params: { id: string } }>('/api/admin/badges/:id/image', async (req): Promise<AdminBadgeDTO> => {
+  app.put<{ Params: { id: string } }>('/api/admin/badges/:id/image', { preHandler: canBadges }, async (req): Promise<AdminBadgeDTO> => {
     const { file } = await readBadgeForm(req);
     return updateBadge(intParam(req.params.id), { file });
   });
 
-  app.delete<{ Params: { id: string } }>('/api/admin/badges/:id', async (req) => {
+  app.delete<{ Params: { id: string } }>('/api/admin/badges/:id', { preHandler: canBadges }, async (req) => {
     deleteBadge(intParam(req.params.id));
     return { ok: true };
   });
 
   /** Give a user a badge (it appears left of their name everywhere) or take it away with null. */
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/badge', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/badge', { preHandler: canBadges }, async (req) => {
     const u = requireUser(req.params.id);
     setUserBadge(u.id, parse(adminUserBadgeSchema, req.body).badgeId);
     return { badge: userDTO(requireUser(u.id), { self: true }).badge };
   });
 
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/tags', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/tags', { preHandler: canBadges }, async (req) => {
     const u = requireUser(req.params.id);
     const { text, color } = parse(adminTagSchema, req.body);
     addTag(u.id, text, color);
@@ -708,30 +947,38 @@ export default async function adminRoutes(app: FastifyInstance) {
     return profileExtras(u.id);
   });
 
-  app.delete<{ Params: { id: string; tagId: string } }>('/api/admin/users/:id/tags/:tagId', async (req) => {
-    const u = requireUser(req.params.id);
-    removeTag(u.id, intParam(req.params.tagId));
-    announceUser(u.id);
-    return profileExtras(u.id);
-  });
+  app.delete<{ Params: { id: string; tagId: string } }>(
+    '/api/admin/users/:id/tags/:tagId',
+    { preHandler: canBadges },
+    async (req) => {
+      const u = requireUser(req.params.id);
+      removeTag(u.id, intParam(req.params.tagId));
+      announceUser(u.id);
+      return profileExtras(u.id);
+    },
+  );
 
-  app.post<{ Params: { id: string } }>('/api/admin/users/:id/awards', async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/awards', { preHandler: canBadges }, async (req) => {
     const u = requireUser(req.params.id);
     addAward(u.id, parse(adminAwardSchema, req.body));
     announceUser(u.id);
     return profileExtras(u.id);
   });
 
-  app.delete<{ Params: { id: string; awardId: string } }>('/api/admin/users/:id/awards/:awardId', async (req) => {
-    const u = requireUser(req.params.id);
-    removeAward(u.id, intParam(req.params.awardId));
-    announceUser(u.id);
-    return profileExtras(u.id);
-  });
+  app.delete<{ Params: { id: string; awardId: string } }>(
+    '/api/admin/users/:id/awards/:awardId',
+    { preHandler: canBadges },
+    async (req) => {
+      const u = requireUser(req.params.id);
+      removeAward(u.id, intParam(req.params.awardId));
+      announceUser(u.id);
+      return profileExtras(u.id);
+    },
+  );
 
   // ---------- logo ----------
   /** Any picture becomes a 512×512 PNG: app icons, favicon and the login screen use it. */
-  app.post('/api/admin/logo', async (req) => {
+  app.post('/api/admin/logo', { preHandler: canSettings }, async (req) => {
     const part = await req.file({ limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
     if (!part) throw badRequest(txt.errors.noFile);
     const data = await part.toBuffer();
@@ -750,7 +997,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     return status;
   });
 
-  app.delete('/api/admin/logo', async () => {
+  app.delete('/api/admin/logo', { preHandler: canSettings }, async () => {
     fs.rmSync(customLogoPath(), { force: true });
     updateSettings({ logoVersion: 0 });
     resetIconCache();
@@ -760,52 +1007,69 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   // ---------- Notification Center (push + email broadcasts) ----------
-  app.get('/api/admin/notification-center', async () => getNotificationCenterOverview());
+  app.get('/api/admin/notification-center', { preHandler: canNotifications }, async () => getNotificationCenterOverview());
 
-  app.post('/api/admin/notification-center/estimate', async (req) =>
+  app.post('/api/admin/notification-center/estimate', { preHandler: canNotifications }, async (req) =>
     estimateAudience(parse(campaignAudienceSchema, req.body)),
   );
 
-  app.post('/api/admin/notification-center/test-push', async (req) => sendAdminTestPush(req.auth.user));
+  app.post('/api/admin/notification-center/test-push', { preHandler: canNotifications }, async (req) =>
+    sendAdminTestPush(req.auth.user),
+  );
 
-  app.post('/api/admin/notification-center/test-email', async (req) => {
+  app.post('/api/admin/notification-center/test-email', { preHandler: canNotifications }, async (req) => {
     const { to } = parse(adminTestEmailSchema, req.body);
     await sendAdminTestEmail(to, requestOrigin(req));
     return { ok: true };
   });
 
-  app.post('/api/admin/notification-center/campaigns', async (req) =>
+  app.post('/api/admin/notification-center/campaigns', { preHandler: canNotifications }, async (req) =>
     createOrUpdateCampaign(parse(adminCampaignSchema, req.body), req.auth.user.id, {
       siteOrigin: requestOrigin(req),
     }),
   );
 
-  app.put<{ Params: { id: string } }>('/api/admin/notification-center/campaigns/:id', async (req) =>
-    createOrUpdateCampaign(parse(adminCampaignSchema, req.body), req.auth.user.id, {
-      id: intParam(req.params.id),
-      siteOrigin: requestOrigin(req),
-    }),
+  app.put<{ Params: { id: string } }>(
+    '/api/admin/notification-center/campaigns/:id',
+    { preHandler: canNotifications },
+    async (req) =>
+      createOrUpdateCampaign(parse(adminCampaignSchema, req.body), req.auth.user.id, {
+        id: intParam(req.params.id),
+        siteOrigin: requestOrigin(req),
+      }),
   );
 
-  app.post<{ Params: { id: string } }>('/api/admin/notification-center/campaigns/:id/send', async (req) =>
-    executeCampaign(intParam(req.params.id), requestOrigin(req)),
+  app.post<{ Params: { id: string } }>(
+    '/api/admin/notification-center/campaigns/:id/send',
+    { preHandler: canNotifications },
+    async (req) => executeCampaign(intParam(req.params.id), requestOrigin(req)),
   );
 
-  app.post<{ Params: { id: string } }>('/api/admin/notification-center/campaigns/:id/cancel', async (req) =>
-    cancelScheduledCampaign(intParam(req.params.id)),
+  app.post<{ Params: { id: string } }>(
+    '/api/admin/notification-center/campaigns/:id/cancel',
+    { preHandler: canNotifications },
+    async (req) => cancelScheduledCampaign(intParam(req.params.id)),
   );
 
-  app.delete<{ Params: { id: string } }>('/api/admin/notification-center/campaigns/:id', async (req) => {
-    deleteCampaign(intParam(req.params.id));
-    return { ok: true };
-  });
+  app.delete<{ Params: { id: string } }>(
+    '/api/admin/notification-center/campaigns/:id',
+    { preHandler: canNotifications },
+    async (req) => {
+      deleteCampaign(intParam(req.params.id));
+      return { ok: true };
+    },
+  );
 
-  app.post('/api/admin/notification-center/templates', async (req) =>
+  app.post('/api/admin/notification-center/templates', { preHandler: canNotifications }, async (req) =>
     createCampaignTemplate(parse(adminCampaignTemplateSchema, req.body)),
   );
 
-  app.delete<{ Params: { id: string } }>('/api/admin/notification-center/templates/:id', async (req) => {
-    deleteCampaignTemplate(intParam(req.params.id));
-    return { ok: true };
-  });
+  app.delete<{ Params: { id: string } }>(
+    '/api/admin/notification-center/templates/:id',
+    { preHandler: canNotifications },
+    async (req) => {
+      deleteCampaignTemplate(intParam(req.params.id));
+      return { ok: true };
+    },
+  );
 }

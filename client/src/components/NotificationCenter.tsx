@@ -1,3 +1,4 @@
+import { hasAdminPermission } from '@timba/shared';
 import { Bell, Coins, LifeBuoy, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { post } from '../lib/api';
@@ -59,7 +60,9 @@ export function NotificationPopup() {
 /** Both lists in a sheet over whatever is open: no trip through Settings, nothing to press «back» on. */
 export function NotificationCenter() {
   const kind = useNotifyUi((s) => s.center);
-  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const isSupportOrBankAdmin = useStore(
+    (s) => hasAdminPermission(s.me, 'support') || hasAdminPermission(s.me, 'bank'),
+  );
   const unread = useNotifications((s) => s.unread);
   const supportList = useNotifications((s) => s.lists.support);
   const [tab, setTab] = useState<'bank' | 'support'>('bank');
@@ -67,8 +70,8 @@ export function NotificationCenter() {
     if (kind) setTab(kind);
   }, [kind]);
   if (!kind) return null;
-  // the support's notifications are the admin's; others see only the bank
-  const showSupport = isAdmin || !!supportList?.length || unread.support > 0;
+  // the support's notifications are for support/bank admins; others see only the bank unless they received support notifications
+  const showSupport = isSupportOrBankAdmin || !!supportList?.length || unread.support > 0;
   const readAll = () => {
     for (const k of ['bank', 'support'] as const) if (unread[k]) post(`/api/notifications/${k}/read`).catch(() => {});
   };

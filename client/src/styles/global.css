@@ -14757,3 +14757,236 @@ button.sticker-cell:active:not(:disabled) {
   }
 }
 
+/* ---------- Site Administrators & Granular Permissions ---------- */
+.admin-roles-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.admin-roles-head h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+.admin-roles-head p {
+  margin: 0;
+  font-size: 13.5px;
+  max-width: 560px;
+}
+.admin-roles-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-roles-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-roles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.admin-role-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.admin-role-card.owner {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg));
+}
+.admin-role-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.admin-role-card-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.admin-role-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.admin-role-meta {
+  font-size: 12px;
+}
+.admin-role-card-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.admin-role-card-btns .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.admin-role-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+.admin-perm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--bg-2);
+  color: var(--text-2);
+}
+.admin-perm-chip.sensitive {
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-2));
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.admin-role-modal .modal-body {
+  max-height: min(74vh, 660px);
+}
+.admin-role-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+.admin-role-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.admin-role-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-2);
+}
+.admin-role-target-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.admin-stealth-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-2));
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.admin-stealth-callout svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--accent);
+}
+.admin-perm-group {
+  margin-top: 12px;
+}
+.admin-perm-sub {
+  font-weight: 400;
+  text-transform: none;
+  opacity: 0.8;
+}
+.admin-perm-row {
+  align-items: flex-start !important;
+  gap: 12px;
+}
+.admin-perm-row.disabled {
+  opacity: 0.55;
+}
+.admin-perm-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.admin-perm-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.admin-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.admin-candidate-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.admin-candidate-row:hover {
+  background: var(--bg-2);
+}
+.admin-candidate-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-transfer-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 11%, var(--bg-2));
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  font-size: 13px;
+  line-height: 1.42;
+  margin-bottom: 12px;
+}
+.admin-transfer-warning svg {
+  flex-shrink: 0;
+  color: var(--danger);
+  margin-top: 2px;
+}
+.admin-transfer-warning p {
+  margin: 4px 0 0;
+  color: var(--text-2);
+}
+.admin-transfer-otp {
+  padding: 6px 0 4px;
+}
+
+

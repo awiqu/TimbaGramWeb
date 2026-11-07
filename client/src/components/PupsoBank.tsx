@@ -7,7 +7,7 @@ import type {
   TopupDTO,
   UserDTO,
 } from '@timba/shared';
-import { BANK_MESSAGE_MAX, BANK_TOPUP_MAX, BANK_TOPUP_PHONE, BANK_TOPUP_PRESETS } from '@timba/shared';
+import { BANK_MESSAGE_MAX, BANK_TOPUP_MAX, BANK_TOPUP_PHONE, BANK_TOPUP_PRESETS, hasAdminPermission } from '@timba/shared';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -227,12 +227,12 @@ function TopUpModal({ onClose }: { onClose: () => void }) {
 
 /** Under the admin's payment check in the support notifications: confirm or reject right there. */
 export function TopupActions({ topup }: { topup: TopupDTO }) {
-  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const canBank = useStore((s) => hasAdminPermission(s.me, 'bank'));
   const [busy, setBusy] = useState(false);
   if (topup.status !== 'pending') {
     return <div className={`topup-status ${topup.status}`}>{topup.status === 'approved' ? t.bank.topupApproved : t.bank.topupRejected}</div>;
   }
-  if (!isAdmin) return null;
+  if (!canBank) return null;
   const decide = async (action: 'approve' | 'reject') => {
     setBusy(true);
     try {

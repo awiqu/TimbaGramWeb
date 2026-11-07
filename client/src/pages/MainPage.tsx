@@ -1,5 +1,5 @@
 import type { ChatDTO, InvitePreview, JoinResult, UserDTO } from '@timba/shared';
-import { APP_NAME } from '@timba/shared';
+import { APP_NAME, hasAdminPermission } from '@timba/shared';
 import { Bell, LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
@@ -89,9 +89,9 @@ export default function MainPage() {
   const chatMatch = matchPath('/c/:chatId', location.pathname) ?? threadMatch;
   const chatId = chatMatch ? Number(chatMatch.params.chatId) || null : null;
   const threadId = threadMatch ? Number(threadMatch.params.postId) || undefined : undefined;
-  // the admin opens a support ticket like a chat: /support/:ticketId (the others have their tickets in the profile)
-  const isAdmin = useStore((s) => !!s.me?.isAdmin);
-  const ticketMatch = isAdmin ? matchPath('/support/:ticketId', location.pathname) : null;
+  // support-privileged admins open a support ticket like a chat: /support/:ticketId (others have their tickets in the profile)
+  const hasSupportPerm = useStore((s) => hasAdminPermission(s.me, 'support'));
+  const ticketMatch = hasSupportPerm ? matchPath('/support/:ticketId', location.pathname) : null;
   const ticketId = ticketMatch ? Number(ticketMatch.params.ticketId) || null : null;
   const chatIdRef = useRef(chatId);
   chatIdRef.current = chatId;
@@ -164,7 +164,7 @@ export default function MainPage() {
     const m = matchPath('/support/:id?', location.pathname);
     if (!m) return;
     const id = Number(m.params.id);
-    if (isAdmin) {
+    if (hasSupportPerm) {
       if (id) {
         ui.setFolderTab('support');
         if (!LIST_VIEWS.includes(useStore.getState().sidebar)) ui.setSidebar('chats');
@@ -177,7 +177,7 @@ export default function MainPage() {
     }
     navigate('/', { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname, location.key, isAdmin, navigate]);
+  }, [location.pathname, location.key, hasSupportPerm, navigate]);
 
   // /notifications/bank|support from a push of the bank or support
   useEffect(() => {

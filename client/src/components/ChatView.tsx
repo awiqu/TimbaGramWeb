@@ -1,5 +1,5 @@
 import type { ChatDTO, FileDTO, JoinResult, MessageDTO } from '@timba/shared';
-import { READERS_DAYS, READERS_MAX_MEMBERS } from '@timba/shared';
+import { READERS_DAYS, READERS_MAX_MEMBERS, hasAdminPermission } from '@timba/shared';
 import {
   ArrowDown,
   ArrowLeft,
@@ -158,7 +158,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   // comments look like a group: authors with names and avatars
   const groupView = isGroup || inThread;
   const channelView = isChannel && !inThread;
-  const canWrite = inThread ? chat.commentsEnabled && (chat.me.isMember || me.isAdmin) : chat.me.canSend;
+  const superGroup = hasAdminPermission(me, 'supergroup');
+  const canWrite = inThread ? chat.commentsEnabled && (chat.me.isMember || superGroup) : chat.me.canSend;
   const readChat = () => !inThread && markRead(chatId);
   // the header's call buttons: a person (not a bot or "Избранное") or a group we are in
   const canCall =
@@ -380,7 +381,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   );
   const onOpenComments = useCallback((m: MessageDTO) => navigate(`/c/${chatId}/t/${m.id}`), [chatId, navigate]);
   const onUserClick = useCallback((userId: number) => ui.openInfo({ kind: 'user', userId }), []);
-  const canReact = (chat.type === 'private' || chat.reactionsEnabled) && (chat.me.isMember || me.isAdmin);
+  const canReact = (chat.type === 'private' || chat.reactionsEnabled) && (chat.me.isMember || superGroup);
   const onReact = useCallback((m: MessageDTO, emoji: string) => void react(m, emoji), []);
   const onShowReactors = useCallback((m: MessageDTO) => setReactorsMsg(m), []);
 

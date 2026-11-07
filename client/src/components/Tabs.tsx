@@ -1,4 +1,5 @@
 import type { CallLogEntry, ChatDTO, SearchResult, UserDTO } from '@timba/shared';
+import { hasAdminPermission } from '@timba/shared';
 import {
   FolderOpen,
   Info,
@@ -60,10 +61,11 @@ export function useSettingsBadge() {
   const bank = useBankUnread();
   const support = useSupport((s) => s.unread) + useNotificationsUnread('support');
   const topups = useSupport((s) => s.adminTopups);
-  const isAdmin = useStore((s) => !!s.me?.isAdmin);
+  const hasSupportPerm = useStore((s) => hasAdminPermission(s.me, 'support'));
+  const hasBankPerm = useStore((s) => hasAdminPermission(s.me, 'bank'));
   const accounts = useOtherAccountsUnread();
   const games = usePvpWaiting();
-  return bank + (isAdmin ? topups : support) + accounts + games;
+  return bank + (hasSupportPerm ? 0 : support) + (hasBankPerm ? topups : 0) + accounts + games;
 }
 
 /** Long press on "Профиль" switches the account, as in Telegram */

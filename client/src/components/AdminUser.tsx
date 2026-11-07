@@ -1,13 +1,30 @@
 import type { AdminDeviceDTO, AdminUserDetail, AdminUserDTO, BannedDeviceDTO, ChatDTO } from '@timba/shared';
-import { isPremiumForever } from '@timba/shared';
-import { Ban, Banknote, Gamepad2, KeyRound, LogIn, LogOut, Mail, MessageCircle, MessagesSquare, Monitor, ShieldCheck, Smartphone, Trash2, UserCheck } from 'lucide-react';
+import { hasAdminPermission, isPremiumForever } from '@timba/shared';
+import {
+  Ban,
+  Banknote,
+  Crown,
+  Gamepad2,
+  KeyRound,
+  LogIn,
+  LogOut,
+  Mail,
+  MessageCircle,
+  MessagesSquare,
+  Monitor,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  UserCheck,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
 import { fullName, userAgentLabel } from '../lib/format';
-import { impersonate, toast, toastError, ui, upsertChat } from '../store';
+import { impersonate, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { BankAccountModal } from './AdminBank';
 import { AdminProfile } from './AdminProfile';
+import { AdminRoleEditorModal } from './AdminRoles';
 import { ProfileTags } from './Awards';
 import { PremiumStar } from './Premium';
 import { UserName } from './UserName';
@@ -16,14 +33,41 @@ import { t } from '../strings';
 
 const dateTime = (ts: number) => new Date(ts).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' });
 
-type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | 'email' | 'bank' | null;
+type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | 'email' | 'bank' | 'role' | null;
 
-/** Everything the global admin can do with one account: from the admin panel or right from the user's profile. */
+/** Everything an administrator can do with one account (gated by the caller's granular permissions). */
 export function AdminUserModal({ userId, onClose, onChanged }: { userId: number; onClose: () => void; onChanged?: () => void }) {
+  const me = useStore((s) => s.me);
   const [u, setU] = useState<AdminUserDetail | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [banDevice, setBanDevice] = useState<AdminDeviceDTO | null>(null);
   const navigate = useNavigate();
+
+  const canUsers = hasAdminPermission(me, 'users');
+  const canImpersonate = hasAdminPermission(me, 'impersonate');
+  const canChats = hasAdminPermission(me, 'chats');
+  const canBadges = hasAdminPermission(me, 'badges');
+  const canBank = hasAdminPermission(me, 'bank');
+  const canGames = hasAdminPermission(me, 'games');
+  const canManageAdmins = hasAdminPermission(me, 'manageAdmins');
+  const canPremium = canUsers || canBank;
+
+  const canModerateTarget = Boolean(
+    me &&
+      u &&
+      u.id !== me.id &&
+      !u.isSuperAdmin &&
+      (!u.isAdmin || me.isSuperAdmin),
+  );
+  const canEditAdminRole = Boolean(
+    me &&
+      u &&
+      canManageAdmins &&
+      u.id !== me.id &&
+      !u.isSuperAdmin &&
+      !u.isBot &&
+      (me.isSuperAdmin || !u.adminPermissions?.manageAdmins),
+  );
 
   const load = () =>
     get<AdminUserDetail>(`/api/admin/users/${userId}`)
@@ -107,9 +151,13 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
               </div>
               {u.isBanned ? (
                 <span className="admin-badge danger">{t.admin.bannedLabel(u.banReason)}</span>
+              ) : u.isSuperAdmin ? (
+                <span className="admin-badge">
+                  <Crown size={13} /> Главный администратор
+                </span>
               ) : u.isAdmin ? (
                 <span className="admin-badge">
-                  <ShieldCheck size={13} /> {t.admin.thisIsAdmin}
+                  <ShieldCheck size={13} /> {u.adminTitle ? `Админ · ${u.adminTitle}` : t.admin.thisIsAdmin}
                 </span>
               ) : u.online ? (
                 <span className="admin-badge online">{t.format.online}</span>
@@ -135,55 +183,75 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
             <span>
               {t.admin.registered}: <b>{dateTime(u.createdAt)}</b>
             </span>
-            <span>
-              {t.admin.lastSeenReal}:{' '}
-              <b>{u.online ? t.format.online : u.realLastSeenAt ? dateTime(u.realLastSeenAt) : t.admin.never}</b>
-            </span>
-            <span>
-              Почта: <b>{u.email ?? 'не привязана'}</b>
-            </span>
+            {canUsers && (
+              <span>
+                {t.admin.lastSeenReal}:{' '}
+                <b>{u.online ? t.format.online : u.realLastSeenAt ? dateTime(u.realLastSeenAt) : t.admin.never}</b>
+              </span>
+            )}
+            {(canUsers || hasAdminPermission(me, 'supergroup')) && (
+              <span>
+                Почта: <b>{u.email ?? 'не привязана'}</b>
+              </span>
+            )}
           </div>
 
-          <PremiumAdmin user={u} onChanged={changed} />
-          <AdminProfile user={u} onChanged={changed} />
+          {canPremium && <PremiumAdmin user={u} onChanged={changed} />}
+          {canBadges && <AdminProfile user={u} onChanged={changed} />}
 
           <div className="admin-action-grid">
             <button onClick={write}>
               <MessageCircle size={20} />
               <span>{t.admin.write}</span>
             </button>
-            <button
-              onClick={() => {
-                onClose();
-                ui.openAdmin({ tab: 'chats', userId: u.id, username: u.username });
-              }}
-            >
-              <MessagesSquare size={20} />
-              <span>{t.admin.openChats}</span>
-            </button>
-            <button
-              onClick={() => {
-                onClose();
-                ui.openAdmin({ tab: 'games', userId: u.id, username: u.username });
-              }}
-            >
-              <Gamepad2 size={20} />
-              <span>{t.admin.tabGames}</span>
-            </button>
-            <button onClick={() => setDialog('bank')}>
-              <Banknote size={20} />
-              <span>{t.bank.title}</span>
-            </button>
-            <button onClick={() => setDialog('email')}>
-              <Mail size={20} />
-              <span>Почта</span>
-            </button>
-            {!u.isAdmin && (
+            {canChats && (
+              <button
+                onClick={() => {
+                  onClose();
+                  ui.openAdmin({ tab: 'chats', userId: u.id, username: u.username });
+                }}
+              >
+                <MessagesSquare size={20} />
+                <span>{t.admin.openChats}</span>
+              </button>
+            )}
+            {canGames && (
+              <button
+                onClick={() => {
+                  onClose();
+                  ui.openAdmin({ tab: 'games', userId: u.id, username: u.username });
+                }}
+              >
+                <Gamepad2 size={20} />
+                <span>{t.admin.tabGames}</span>
+              </button>
+            )}
+            {canBank && (
+              <button onClick={() => setDialog('bank')}>
+                <Banknote size={20} />
+                <span>{t.bank.title}</span>
+              </button>
+            )}
+            {canEditAdminRole && !u.isBanned && (
+              <button onClick={() => setDialog('role')}>
+                <ShieldCheck size={20} />
+                <span>{u.isAdmin ? 'Права админа' : 'Сделать админом'}</span>
+              </button>
+            )}
+            {canUsers && (u.id === me?.id || canModerateTarget) && (
+              <button onClick={() => setDialog('email')}>
+                <Mail size={20} />
+                <span>Почта</span>
+              </button>
+            )}
+            {canImpersonate && canModerateTarget && (
+              <button onClick={() => setDialog('impersonate')}>
+                <LogIn size={20} />
+                <span>{t.admin.impersonate}</span>
+              </button>
+            )}
+            {canUsers && canModerateTarget && (
               <>
-                <button onClick={() => setDialog('impersonate')}>
-                  <LogIn size={20} />
-                  <span>{t.admin.impersonate}</span>
-                </button>
                 <button onClick={() => setDialog('password')}>
                   <KeyRound size={20} />
                   <span>{t.admin.setPassword}</span>
@@ -211,57 +279,61 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
             )}
           </div>
 
-          <div className="settings-caption">
-            {t.admin.sessions} · {u.sessions.length}
-          </div>
-          {!u.sessions.length && <div className="list-hint">{t.admin.noSessions}</div>}
-          {u.sessions.map((s) => (
-            <div key={s.id} className="session-row">
-              {s.impersonated ? <ShieldCheck size={24} /> : <Monitor size={24} />}
-              <div className="session-body">
-                <b>{s.impersonated ? t.admin.adminSession : userAgentLabel(s.userAgent)}</b>
-                <small>
-                  {s.ip} · {dateTime(s.lastUsedAt)}
-                </small>
+          {canUsers && (
+            <>
+              <div className="settings-caption">
+                {t.admin.sessions} · {u.sessions.length}
               </div>
-              {!u.isAdmin && (
-                <button className="btn text small danger" onClick={() => void endSession(s.id)}>
-                  {t.settings.endSession}
-                </button>
-              )}
-            </div>
-          ))}
+              {!u.sessions.length && <div className="list-hint">{t.admin.noSessions}</div>}
+              {u.sessions.map((s) => (
+                <div key={s.id} className="session-row">
+                  {s.impersonated ? <ShieldCheck size={24} /> : <Monitor size={24} />}
+                  <div className="session-body">
+                    <b>{s.impersonated ? t.admin.adminSession : userAgentLabel(s.userAgent)}</b>
+                    <small>
+                      {s.ip} · {dateTime(s.lastUsedAt)}
+                    </small>
+                  </div>
+                  {canModerateTarget && (
+                    <button className="btn text small danger" onClick={() => void endSession(s.id)}>
+                      {t.settings.endSession}
+                    </button>
+                  )}
+                </div>
+              ))}
 
-          <div className="settings-caption">
-            {t.admin.devices} · {u.devices.length}
-          </div>
-          {!u.devices.length && <div className="list-hint">{t.admin.noDevices}</div>}
-          {u.devices.map((d) => (
-            <div key={d.id} className="session-row">
-              <Smartphone size={24} />
-              <div className="session-body">
-                <b>
-                  {userAgentLabel(d.userAgent)}
-                  {d.banned && <span className="admin-badge danger"> {t.admin.deviceBanned(d.banReason)}</span>}
-                </b>
-                <small>
-                  {d.ip} · {dateTime(d.lastSeen)}
-                </small>
-                {d.otherUsers.length > 0 && <small>{t.admin.deviceAlso(d.otherUsers.map((o) => `@${o.username}`).join(', '))}</small>}
+              <div className="settings-caption">
+                {t.admin.devices} · {u.devices.length}
               </div>
-              {!u.isAdmin &&
-                (d.banned ? (
-                  <button className="btn text small" onClick={() => void unbanDevice(d.id)}>
-                    {t.admin.deviceUnban}
-                  </button>
-                ) : (
-                  <button className="btn text small danger" onClick={() => setBanDevice(d)}>
-                    {t.admin.deviceBan}
-                  </button>
-                ))}
-            </div>
-          ))}
-          <small className="muted-text">{t.admin.deviceHint}</small>
+              {!u.devices.length && <div className="list-hint">{t.admin.noDevices}</div>}
+              {u.devices.map((d) => (
+                <div key={d.id} className="session-row">
+                  <Smartphone size={24} />
+                  <div className="session-body">
+                    <b>
+                      {userAgentLabel(d.userAgent)}
+                      {d.banned && <span className="admin-badge danger"> {t.admin.deviceBanned(d.banReason)}</span>}
+                    </b>
+                    <small>
+                      {d.ip} · {dateTime(d.lastSeen)}
+                    </small>
+                    {d.otherUsers.length > 0 && <small>{t.admin.deviceAlso(d.otherUsers.map((o) => `@${o.username}`).join(', '))}</small>}
+                  </div>
+                  {canModerateTarget &&
+                    (d.banned ? (
+                      <button className="btn text small" onClick={() => void unbanDevice(d.id)}>
+                        {t.admin.deviceUnban}
+                      </button>
+                    ) : (
+                      <button className="btn text small danger" onClick={() => setBanDevice(d)}>
+                        {t.admin.deviceBan}
+                      </button>
+                    ))}
+                </div>
+              ))}
+              <small className="muted-text">{t.admin.deviceHint}</small>
+            </>
+          )}
         </>
       )}
 
@@ -270,6 +342,19 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
       {u && dialog === 'ban' && <BanModal user={u} onClose={() => setDialog(null)} onDone={changed} />}
       {u && dialog === 'password' && <PasswordModal user={u} onClose={() => setDialog(null)} />}
       {u && dialog === 'email' && <EmailModal user={u} onClose={() => setDialog(null)} onDone={changed} />}
+      {u && dialog === 'role' && (
+        <AdminRoleEditorModal
+          target={{
+            user: u,
+            isExistingAdmin: u.isAdmin,
+            isOwner: u.isSuperAdmin,
+            initialTitle: u.adminTitle,
+            initialPermissions: u.adminPermissions,
+          }}
+          onClose={() => setDialog(null)}
+          onSaved={changed}
+        />
+      )}
       {u && dialog === 'impersonate' && (
         <Confirm
           title={t.admin.impersonateTitle}

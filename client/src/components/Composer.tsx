@@ -1,5 +1,5 @@
 import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, StickerDTO, UserDTO } from '@timba/shared';
-import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR, splitLongText } from '@timba/shared';
+import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR, hasAdminPermission, splitLongText } from '@timba/shared';
 import {
   BarChart3,
   Bell,
@@ -588,7 +588,7 @@ export default function Composer({
         addMessage(m, { fromSelf: true });
       }
       // slow mode starts counting for members
-      const elevated = chat.me.role === 'owner' || chat.me.role === 'admin' || me.isAdmin;
+      const elevated = chat.me.role === 'owner' || chat.me.role === 'admin' || hasAdminPermission(me, 'supergroup');
       if (!threadId && chat.type === 'group' && chat.slowMode && !elevated) {
         patchChat(chat.id, { me: { ...chat.me, slowModeUntil: Date.now() + chat.slowMode * 1000 } });
       }

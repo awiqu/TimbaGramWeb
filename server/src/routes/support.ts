@@ -1,7 +1,7 @@
 import { createTicketSchema, ticketMessageSchema } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { isAdmin, rateLimit, requireAdmin, requireAuth } from '../auth.js';
+import { hasAdminPerm, isAdmin, rateLimit, requireAdminPerm, requireAuth } from '../auth.js';
 import { pendingTopups } from '../bank/bank.js';
 import {
   adminMarkTicketRead,
@@ -29,9 +29,9 @@ export default async function supportRoutes(app: FastifyInstance) {
   app.get('/api/support/badge', { preHandler: requireAuth }, async (req) => {
     const unread = listTickets(req.auth.user).reduce((n, x) => n + x.unread, 0);
     if (!isAdmin(req.auth.user)) return { unread, admin: 0, adminSupport: 0, adminTopups: 0 };
-    // the panel shows both parts on their own sections
-    const adminSupport = adminTicketBadge();
-    const adminTopups = pendingTopups().length;
+    // the panel shows both parts on their own sections, filtered by each admin's permissions
+    const adminSupport = hasAdminPerm(req.auth.user, 'support') ? adminTicketBadge() : 0;
+    const adminTopups = hasAdminPerm(req.auth.user, 'bank') ? pendingTopups().length : 0;
     return { unread, admin: adminSupport + adminTopups, adminSupport, adminTopups };
   });
 
@@ -57,28 +57,30 @@ export default async function supportRoutes(app: FastifyInstance) {
   );
 
   // ---------- operator ----------
-  app.get<{ Querystring: { status?: string } }>('/api/admin/support/tickets', { preHandler: requireAdmin }, async (req) => {
+  const requireSupportAdmin = requireAdminPerm('support');
+
+  app.get<{ Querystring: { status?: string } }>('/api/admin/support/tickets', { preHandler: requireSupportAdmin }, async (req) => {
     const status = z.enum(['active', 'closed', 'all']).catch('active').parse(req.query.status);
     return { tickets: adminTickets(status), badge: adminTicketBadge() };
   });
 
-  app.get<IdParams>('/api/admin/support/tickets/:id', { preHandler: requireAdmin }, async (req) => adminOpenTicket(intParam(req.params.id)));
+  app.get<IdParams>('/api/admin/support/tickets/:id', { preHandler: requireSupportAdmin }, async (req) => adminOpenTicket(intParam(req.params.id)));
 
   /** The ticket is open on the operator's screen: what came into it meanwhile is read. */
-  app.post<IdParams>('/api/admin/support/tickets/:id/read', { preHandler: requireAdmin }, async (req) => {
+  app.post<IdParams>('/api/admin/support/tickets/:id/read', { preHandler: requireSupportAdmin }, async (req) => {
     adminMarkTicketRead(intParam(req.params.id));
     return { ok: true };
   });
 
-  app.post<IdParams>('/api/admin/support/tickets/:id/messages', { preHandler: requireAdmin }, async (req) =>
+  app.post<IdParams>('/api/admin/support/tickets/:id/messages', { preHandler: requireSupportAdmin }, async (req) =>
     operatorReply(req.auth.user, intParam(req.params.id), parse(ticketMessageSchema, req.body).text),
   );
 
-  app.post<IdParams>('/api/admin/support/tickets/:id/close', { preHandler: requireAdmin }, async (req) =>
+  app.post<IdParams>('/api/admin/support/tickets/:id/close', { preHandler: requireSupportAdmin }, async (req) =>
     closeTicket(req.auth.user, intParam(req.params.id), true),
   );
 
-  app.delete<IdParams>('/api/admin/support/tickets/:id', { preHandler: requireAdmin }, async (req) => {
+  app.delete<IdParams>('/api/admin/support/tickets/:id', { preHandler: requireSupportAdmin }, async (req) => {
     deleteTicket(intParam(req.params.id));
     return { ok: true };
   });
