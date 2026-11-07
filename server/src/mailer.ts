@@ -5,7 +5,7 @@ import { db, now } from './db.js';
 import { HttpError, badRequest } from './errors.js';
 import { getSettings } from './settings.js';
 
-export type EmailCodePurpose = 'register' | 'bind_email' | 'change_password' | 'reset_password';
+export type EmailCodePurpose = 'register' | 'bind_email' | 'change_password' | 'reset_password' | 'transfer_owner';
 
 export const EMAIL_CODE_TTL_MS = 10 * 60_000;
 export const EMAIL_CODE_COOLDOWN_MS = 60_000;
@@ -189,6 +189,13 @@ const PURPOSE_META: Record<
     subject: (code, app) => `${code} — код восстановления пароля в ${app}`,
     intro: (app) => `Мы получили запрос на восстановление пароля в ${app}. Введите этот код на экране входа, чтобы задать новый пароль:`,
     footer: 'Если вы не запрашивали сброс пароля, просто проигнорируйте письмо — ваш текущий пароль останется прежним.',
+  },
+  transfer_owner: {
+    badge: 'Главный администратор',
+    heading: 'Передача главных прав',
+    subject: (code, app) => `${code} — подтверждение передачи главных прав в ${app}`,
+    intro: (app) => `Вы подтверждаете передачу статуса главного администратора в ${app} другому пользователю. Введите этот код в окне подтверждения:`,
+    footer: 'Если вы не запрашивали передачу прав, срочно смените пароль и завершите чужие сессии.',
   },
 };
 

@@ -1,7 +1,25 @@
 import crypto from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
-import { ADMIN_USERNAME } from '@timba/shared';
+import { ADMIN_USERNAME, type AdminPermissionKey } from '@timba/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import {
+  adminPermissionsOf,
+  canModerateUser,
+  deleteSiteAdmin,
+  ensureInitialSuperAdmin,
+  getAdminIdsWithPerm,
+  getAdminRecord,
+  getAllAdminIds,
+  getSuperAdminUser,
+  hasAdminPerm,
+  isAdmin,
+  isSuperAdmin,
+  listSiteAdminRows,
+  patchSiteAdmin,
+  saveSiteAdmin,
+  toSiteAdminDTO,
+  transferSiteOwnership,
+} from './adminRoles.js';
 import { config } from './config.js';
 import { db, now } from './db.js';
 import { assertDevice, touchDevice } from './devices.js';
@@ -9,6 +27,24 @@ import { HttpError, unauthorized } from './errors.js';
 import type { UserRow } from './serialize.js';
 import { getSettings } from './settings.js';
 import { txt } from './strings.js';
+
+export {
+  adminPermissionsOf,
+  canModerateUser,
+  deleteSiteAdmin,
+  getAdminIdsWithPerm,
+  getAdminRecord,
+  getAllAdminIds,
+  getSuperAdminUser,
+  hasAdminPerm,
+  isAdmin,
+  isSuperAdmin,
+  listSiteAdminRows,
+  patchSiteAdmin,
+  saveSiteAdmin,
+  toSiteAdminDTO,
+  transferSiteOwnership,
+};
 
 export const SESSION_COOKIE = 'tg_session';
 /** the admin's own session while they are signed in as somebody else */
@@ -41,8 +77,6 @@ declare module 'fastify' {
 export const hashPassword = (p: string) => hash(p);
 export const verifyPassword = (h: string, p: string) => verify(h, p).catch(() => false);
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
-
-export const isAdmin = (u: Pick<UserRow, 'username'>) => u.username.toLowerCase() === ADMIN_USERNAME;
 
 export function createSession(userId: number, userAgent: string, ip: string, impersonatorId: number | null = null): string {
   const token = crypto.randomBytes(32).toString('base64url');
@@ -108,6 +142,31 @@ export async function requireAdmin(req: FastifyRequest) {
   if (!isAdmin(req.auth.user)) throw new HttpError(403, 'forbidden', txt.errors.adminOnly);
 }
 
+export async function requireSuperAdmin(req: FastifyRequest) {
+  await requireAuth(req);
+  if (!isSuperAdmin(req.auth.user)) {
+    throw new HttpError(403, 'forbidden', 'Доступно только главному администратору');
+  }
+}
+
+export function requireAdminPerm(perm: AdminPermissionKey) {
+  return async (req: FastifyRequest) => {
+    await requireAuth(req);
+    if (!hasAdminPerm(req.auth.user, perm)) {
+      throw new HttpError(403, 'forbidden', txt.errors.adminOnly);
+    }
+  };
+}
+
+export function requireAnyAdminPerm(...perms: AdminPermissionKey[]) {
+  return async (req: FastifyRequest) => {
+    await requireAuth(req);
+    if (!perms.some((p) => hasAdminPerm(req.auth.user, p))) {
+      throw new HttpError(403, 'forbidden', txt.errors.adminOnly);
+    }
+  };
+}
+
 export function setSessionCookie(reply: FastifyReply, token: string, name = SESSION_COOKIE) {
   reply.setCookie(name, token, {
     path: '/',
@@ -131,11 +190,14 @@ export function writeAccounts(reply: FastifyReply, tokens: string[]) {
 }
 
 export async function seedAdmin() {
-  const exists = db.prepare('SELECT id FROM users WHERE username = ?').get(ADMIN_USERNAME);
-  if (exists) return;
-  db.prepare(
-    `INSERT INTO users (username, first_name, password_hash, created_at) VALUES (?, ?, ?, ?)`,
-  ).run(ADMIN_USERNAME, txt.labels.adminName, await hashPassword(config.adminPassword), now());
+  let exists = db.prepare('SELECT id FROM users WHERE username = ?').get(ADMIN_USERNAME) as { id: number } | undefined;
+  if (!exists) {
+    const res = db
+      .prepare(`INSERT INTO users (username, first_name, password_hash, created_at) VALUES (?, ?, ?, ?)`)
+      .run(ADMIN_USERNAME, txt.labels.adminName, await hashPassword(config.adminPassword), now());
+    exists = { id: Number(res.lastInsertRowid) };
+  }
+  ensureInitialSuperAdmin(exists.id);
 }
 
 /** Very small in-memory rate limiter. */

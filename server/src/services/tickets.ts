@@ -1,11 +1,12 @@
 import type { TicketDTO, TicketDetailDTO, TicketMessageDTO, TicketStatus, TicketType } from '@timba/shared';
-import { ADMIN_USERNAME, EV } from '@timba/shared';
+import { EV } from '@timba/shared';
+import { getAdminIdsWithPerm } from '../adminRoles.js';
 import { db, now } from '../db.js';
 import { forbidden, notFound } from '../errors.js';
 import { askGigaChat, gigachatAvailable, type ChatMessage } from '../gigachat.js';
 import { notifyUser } from '../push.js';
 import { isUserActive, toUser } from '../realtime.js';
-import { type UserRow, displayName, getUserByUsername, getUserRow, userDTO } from '../serialize.js';
+import { type UserRow, displayName, getUserRow, userDTO } from '../serialize.js';
 import { getSettings } from '../settings.js';
 import { txt } from '../strings.js';
 import { notify } from '../notifications.js';
@@ -40,7 +41,7 @@ interface TicketMessageRow {
 }
 
 const getTicket = (id: number) => db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(id) as TicketRow | undefined;
-const admin = () => getUserByUsername(ADMIN_USERNAME);
+const supportAdminIds = () => getAdminIdsWithPerm('support');
 
 const messageDTO = (r: TicketMessageRow): TicketMessageDTO => ({
   id: r.id,
@@ -77,14 +78,16 @@ function detail(r: TicketRow, forAdmin: boolean): TicketDetailDTO {
   return { ...ticketDTO(r, forAdmin), messages: rows.map(messageDTO) };
 }
 
-/** The owner and the admin see the change live (the new message, the status, "печатает…"). */
+/** The owner and support admins see the change live (the new message, the status, "печатает…"). */
 function publish(ticketId: number, message?: TicketMessageRow) {
   const r = getTicket(ticketId);
   if (!r) return;
   const m = message ? messageDTO(message) : undefined;
   toUser(r.user_id, EV.supportTicket, { ticket: ticketDTO(r, false), message: m });
-  const a = admin();
-  if (a && a.id !== r.user_id) toUser(a.id, EV.supportTicket, { ticket: ticketDTO(r, true), message: m, admin: true });
+  const adminPayload = { ticket: ticketDTO(r, true), message: m, admin: true };
+  for (const adminId of supportAdminIds()) {
+    if (adminId !== r.user_id) toUser(adminId, EV.supportTicket, adminPayload);
+  }
 }
 
 function addMessage(ticketId: number, author: TicketMessageDTO['author'], authorId: number | null, text: string) {
@@ -97,17 +100,20 @@ function addMessage(ticketId: number, author: TicketMessageDTO['author'], author
   db.prepare(`UPDATE support_tickets SET updated_at = ?${col ? `, ${col} = ${col} + 1` : ''} WHERE id = ?`).run(t, ticketId);
   const row = db.prepare('SELECT * FROM support_ticket_messages WHERE id = ?').get(res.lastInsertRowid) as TicketMessageRow;
   publish(ticketId, row);
-  // a new message for the operator while the admin's app is closed
+  // a new message for the operator while support admins' apps are closed
   const ticket = getTicket(ticketId);
-  const a = author === 'user' && ticket?.status === 'operator' ? admin() : undefined;
-  if (a && ticket && a.id !== ticket.user_id && !isUserActive(a.id)) {
-    notifyUser(a.id, {
-      title: txt.tickets.pushAdmin(ticket.id),
-      body: text.length > 180 ? `${text.slice(0, 177)}…` : text,
-      chatId: 0,
-      url: `/support/${ticket.id}`,
-      tag: `ticket-admin-${ticket.id}`,
-    });
+  if (author === 'user' && ticket?.status === 'operator') {
+    for (const adminId of supportAdminIds()) {
+      if (adminId !== ticket.user_id && !isUserActive(adminId)) {
+        notifyUser(adminId, {
+          title: txt.tickets.pushAdmin(ticket.id),
+          body: text.length > 180 ? `${text.slice(0, 177)}…` : text,
+          chatId: 0,
+          url: `/support/${ticket.id}`,
+          tag: `ticket-admin-${ticket.id}`,
+        });
+      }
+    }
   }
   // an answer while the app is closed or in the background
   const owner = author === 'support' || author === 'operator' ? ticket?.user_id : undefined;
@@ -162,10 +168,12 @@ export function createTicket(user: UserRow, type: TicketType, text: string): Tic
     db.prepare("UPDATE support_tickets SET status = 'operator', operator_requested_at = ? WHERE id = ?").run(now(), id);
     addMessage(id, 'system', null, txt.tickets.operatorAuto);
   }
-  // the admin hears about every new ticket in the support notifications (with a push)
-  const a = admin();
-  if (a && a.id !== user.id) {
-    notify('support', a.id, txt.tickets.adminNewTicket(id, txt.tickets.types[type], displayName(user), user.username, subject, !bot), null, `/support/${id}`);
+  // support admins hear about every new ticket in the support notifications (with a push)
+  const newTicketText = txt.tickets.adminNewTicket(id, txt.tickets.types[type], displayName(user), user.username, subject, !bot);
+  for (const adminId of supportAdminIds()) {
+    if (adminId !== user.id) {
+      notify('support', adminId, newTicketText, null, `/support/${id}`);
+    }
   }
   if (bot) scheduleAnswer(id);
   return detail(getTicket(id)!, false);
@@ -177,8 +185,9 @@ export function deleteTicket(id: number) {
   if (!r) throw notFound(txt.tickets.notFound);
   db.prepare('DELETE FROM support_tickets WHERE id = ?').run(id);
   toUser(r.user_id, EV.supportTicket, { deleted: id });
-  const a = admin();
-  if (a && a.id !== r.user_id) toUser(a.id, EV.supportTicket, { deleted: id, admin: true });
+  for (const adminId of supportAdminIds()) {
+    if (adminId !== r.user_id) toUser(adminId, EV.supportTicket, { deleted: id, admin: true });
+  }
 }
 
 export function userReply(user: UserRow, id: number, text: string): TicketMessageDTO {
@@ -201,10 +210,12 @@ export function callOperator(user: UserRow, id: number): TicketDTO {
   // (an answered ticket goes back to the operator the same way)
   db.prepare("UPDATE support_tickets SET status = 'operator', operator_requested_at = ? WHERE id = ?").run(now(), r.id);
   addMessage(r.id, 'system', null, txt.tickets.operatorCalled);
-  // the admin hears about it in the support notifications, with a push
-  const a = admin();
-  if (a && a.id !== user.id) {
-    notify('support', a.id, txt.tickets.adminOperatorCall(r.id, txt.tickets.types[r.type], displayName(user), user.username, r.subject), null, `/support/${r.id}`);
+  // support admins hear about it in the support notifications, with a push
+  const opText = txt.tickets.adminOperatorCall(r.id, txt.tickets.types[r.type], displayName(user), user.username, r.subject);
+  for (const adminId of supportAdminIds()) {
+    if (adminId !== user.id) {
+      notify('support', adminId, opText, null, `/support/${r.id}`);
+    }
   }
   return ticketDTO(getTicket(r.id)!, false);
 }
@@ -244,8 +255,10 @@ export function adminMarkTicketRead(id: number) {
   if (!r) throw notFound(txt.tickets.notFound);
   if (!r.admin_unread) return;
   db.prepare('UPDATE support_tickets SET admin_unread = 0 WHERE id = ?').run(r.id);
-  const a = admin();
-  if (a) toUser(a.id, EV.supportTicket, { ticket: ticketDTO(getTicket(r.id)!, true), admin: true });
+  const payload = { ticket: ticketDTO(getTicket(r.id)!, true), admin: true };
+  for (const adminId of supportAdminIds()) {
+    toUser(adminId, EV.supportTicket, payload);
+  }
 }
 
 /** The admin answers as an operator: support stays quiet, and the ticket is "answered" until the user writes again. */

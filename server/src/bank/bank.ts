@@ -14,6 +14,7 @@ import type {
 import { ADMIN_USERNAME, PREMIUM_DAYS, PREMIUM_WEEKLY_BONUS, isPremiumForever, BANK_JOKE_PRICE, BANK_START_BALANCE, BOT_CREATE_PRICE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
+import { getSuperAdminUser } from '../adminRoles.js';
 import { db, now } from '../db.js';
 import { HttpError, badRequest, forbidden, notFound } from '../errors.js';
 import { type UserRow, getUserRow, userDTO, usersByIds } from '../serialize.js';
@@ -87,7 +88,7 @@ export function updateBankSettings(patch: Partial<BankSettings>): BankSettings {
 // ---------- accounts ----------
 
 export function cashUser(): UserRow {
-  return db.prepare('SELECT * FROM users WHERE username = ?').get(ADMIN_USERNAME) as UserRow;
+  return getSuperAdminUser() ?? (db.prepare('SELECT * FROM users WHERE username = ?').get(ADMIN_USERNAME) as UserRow);
 }
 
 const getAccount = (userId: number) => db.prepare('SELECT * FROM bank_accounts WHERE user_id = ?').get(userId) as AccountRow | undefined;

@@ -818,3 +818,43 @@ export const adminTestEmailSchema = z.object({
   to: emailSchema,
 });
 
+export const adminPermissionsSchema = z.object({
+  stats: z.boolean(),
+  users: z.boolean(),
+  impersonate: z.boolean(),
+  chats: z.boolean(),
+  supergroup: z.boolean(),
+  groups: z.boolean(),
+  badges: z.boolean(),
+  support: z.boolean(),
+  notifications: z.boolean(),
+  bank: z.boolean(),
+  bots: z.boolean(),
+  games: z.boolean(),
+  settings: z.boolean(),
+  manageAdmins: z.boolean(),
+});
+
+export const upsertSiteAdminSchema = z.object({
+  userId: z.number().int().positive(),
+  title: z.string().trim().max(48, 'Максимум 48 символов').optional().default(''),
+  permissions: adminPermissionsSchema,
+});
+
+export const updateSiteAdminSchema = z.object({
+  title: z.string().trim().max(48, 'Максимум 48 символов').optional(),
+  permissions: adminPermissionsSchema.partial().optional(),
+});
+
+export const transferSiteOwnerSendCodeSchema = z.object({
+  targetUserId: z.number().int().positive(),
+  password: z.string().min(1, 'Введите текущий пароль').max(200),
+});
+
+export const transferSiteOwnerConfirmSchema = z.object({
+  targetUserId: z.number().int().positive(),
+  password: z.string().min(1, 'Введите текущий пароль').max(200),
+  code: otpCodeSchema.optional(),
+});
+
+

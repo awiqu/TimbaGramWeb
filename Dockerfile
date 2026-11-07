@@ -21,6 +21,8 @@ RUN npm run typecheck && npm test && npm run build && npm prune --omit=dev
 # ---------- runtime ----------
 FROM node:24-bookworm-slim
 WORKDIR /app
+ARG GIT_SHA=""
+LABEL timbagram.sha=$GIT_SHA org.opencontainers.image.revision=$GIT_SHA
 
 # ffmpeg: videos are probed, get a preview frame and are made quick to start (FFMPEG=off turns it off).
 # Two static binaries (~170 MB) keep the runtime image smaller than the apt package with its ~260 dependencies.

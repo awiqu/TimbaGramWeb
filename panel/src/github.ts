@@ -128,3 +128,37 @@ export function matchRun(runs: GhRun[], sha: string, since: number): GhRun | nul
   );
   return found ?? null;
 }
+
+export interface GhStep {
+  number: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+}
+
+interface RawRunJob {
+  name?: string;
+  status?: string;
+  conclusion?: string | null;
+  steps?: {
+    number?: number;
+    name?: string;
+    status?: string;
+    conclusion?: string | null;
+  }[];
+}
+
+export async function listRunSteps(runId: number): Promise<GhStep[]> {
+  if (!config.githubToken || !runId) return [];
+  const data = await api<{ jobs?: RawRunJob[] }>(
+    `/repos/${config.repository}/actions/runs/${runId}/jobs?per_page=10`,
+  );
+  const deployJob =
+    (data.jobs ?? []).find((j) => /deploy/i.test(j.name ?? '')) ?? (data.jobs ?? [])[0];
+  return (deployJob?.steps ?? []).map((s, idx) => ({
+    number: s.number ?? idx + 1,
+    name: s.name ?? `Шаг ${idx + 1}`,
+    status: s.status ?? '',
+    conclusion: s.conclusion ?? null,
+  }));
+}

@@ -178,6 +178,16 @@ async function buildSnapshot() {
   ]);
   sourceOk = repo.ok;
   const state = store.get();
+  if (!prod.sha && prod.exists) {
+    const lastSuccess = state.deployments.find(
+      (d) => d.status === 'success' && /^[0-9a-f]{7,40}$/i.test(d.sha),
+    );
+    if (lastSuccess) {
+      prod.sha = lastSuccess.sha;
+    } else if (repo.ok && /^[0-9a-f]{7,40}$/i.test(repo.head)) {
+      prod.sha = repo.head;
+    }
+  }
   const main = ops.cachedMain();
   const runs = await githubRuns();
   const active = state.deployments.filter((d) => d.status === 'queued' || d.status === 'running');
@@ -372,9 +382,95 @@ function startJob(
 
 async function currentProdSha(): Promise<string | null> {
   try {
-    return (await ops.containerStatus('prod')).sha;
+    const st = await ops.containerStatus('prod');
+    if (st.sha) return st.sha;
+    const lastSuccess = store
+      .get()
+      .deployments.find((d) => d.status === 'success' && /^[0-9a-f]{7,40}$/i.test(d.sha));
+    if (lastSuccess) return lastSuccess.sha;
+    const repo = await ops.repoInfo();
+    if (repo.ok && /^[0-9a-f]{7,40}$/i.test(repo.head)) return repo.head;
+    return null;
   } catch {
     return null;
+  }
+}
+
+async function monitorDeploymentJob(
+  deploymentId: string,
+  fullSha: string,
+  commitMsg: string,
+  log: (line: string) => void,
+): Promise<string> {
+  const short = fullSha.slice(0, 7);
+  log(`Отправлен запрос workflow_dispatch для коммита ${short} — «${commitMsg}»`);
+  log('Ожидаю регистрацию запуска в GitHub Actions…');
+
+  let announcedRunId = 0;
+  let announcedRunning = false;
+  const seenStepStates = new Map<number, string>();
+  let lastHeartbeatAt = Date.now();
+
+  while (true) {
+    await new Promise((r) => setTimeout(r, 5000));
+    runsCache = { at: 0, runs: [] };
+    await tickDeployments();
+
+    const dep = store.get().deployments.find((d) => d.id === deploymentId);
+    if (!dep) throw new Error('Запись о деплое не найдена');
+
+    if (dep.runId && dep.runId !== announcedRunId) {
+      announcedRunId = dep.runId;
+      log(`Запуск GitHub Actions #${dep.runId}: ${dep.runUrl || 'создан'}`);
+    }
+
+    if (dep.status === 'running' && !announcedRunning) {
+      announcedRunning = true;
+      log('Runner запущен — выполняется подключение по SSH и сборка образа на сервере…');
+    }
+
+    if (dep.runId && (dep.status === 'running' || dep.status === 'queued')) {
+      try {
+        const steps = await gh.listRunSteps(dep.runId);
+        for (const step of steps) {
+          const prev = seenStepStates.get(step.number);
+          const cur = `${step.status}:${step.conclusion ?? ''}`;
+          if (cur === prev) continue;
+          seenStepStates.set(step.number, cur);
+          if (step.status === 'in_progress') {
+            log(`⏳ Шаг ${step.number}: ${step.name}…`);
+            lastHeartbeatAt = Date.now();
+          } else if (step.status === 'completed') {
+            if (step.conclusion === 'success') {
+              log(`✓ Шаг ${step.number}: ${step.name}`);
+              lastHeartbeatAt = Date.now();
+            } else if (step.conclusion && step.conclusion !== 'skipped') {
+              log(`✕ Шаг ${step.number}: ${step.name} (${step.conclusion})`);
+              lastHeartbeatAt = Date.now();
+            }
+          }
+        }
+      } catch {
+        // Ошибка чтения шагов не должна прерывать ожидание деплоя
+      }
+    }
+
+    if (dep.status === 'success') {
+      return `✅ Прод успешно обновлён до ${short} и отвечает!`;
+    }
+    if (dep.status === 'failure' || dep.status === 'cancelled') {
+      throw new Error(dep.error || `Деплой завершился со статусом ${dep.status}`);
+    }
+
+    if (Date.now() - lastHeartbeatAt >= 20_000) {
+      const elapsedSec = Math.round((Date.now() - dep.startedAt) / 1000);
+      log(
+        dep.runId
+          ? `… выполняется деплой на сервере (${elapsedSec} с)…`
+          : `… ожидаю старт GitHub Actions (${elapsedSec} с)…`,
+      );
+      lastHeartbeatAt = Date.now();
+    }
   }
 }
 
@@ -543,8 +639,11 @@ async function handleAction(req: http.IncomingMessage, res: http.ServerResponse,
         });
         return sendError(res, 502, (error as Error).message, { deployment });
       }
+      const job = jobs.start('prod', `Деплой в прод ${full.slice(0, 7)}`, (log) =>
+        monitorDeploymentJob(deployment.id, full, message, log),
+      );
       stateChanged();
-      return sendJson(res, 200, { ok: true, deployment });
+      return sendJson(res, 202, { ok: true, deployment, job });
     }
     case 'notif.read':
       if (notificationId) store.updateNotification(notificationId, { readAt: Date.now() });

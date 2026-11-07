@@ -12,7 +12,7 @@ import {
   type MyBotsDTO,
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
-import { isAdmin, rateLimit, requireAuth } from '../auth.js';
+import { hasAdminPerm, rateLimit, requireAuth } from '../auth.js';
 import { balanceOfUser, bankSettings, ensureAccount } from '../bank/bank.js';
 import { db } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
@@ -79,7 +79,7 @@ export default async function myBotRoutes(app: FastifyInstance) {
     const bot = getBot(intParam(rawId));
     const user = bot ? getUserRow(bot.user_id) : undefined;
     if (!bot || !user) throw notFound();
-    if (bot.owner_id !== me.id && !isAdmin(me)) throw forbidden(txt.bots.botNotYours);
+    if (bot.owner_id !== me.id && !hasAdminPerm(me, 'bots')) throw forbidden(txt.bots.botNotYours);
     if (bot.builtin && (opts.write !== false)) throw forbidden(txt.bots.botBuiltinReadonly);
     return { bot, user };
   }

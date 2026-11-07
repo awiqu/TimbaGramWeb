@@ -73,7 +73,7 @@ export const bannedDevice = (deviceId: string) =>
  * Throws if the device is banned. The global admin and the admin signed in as somebody else always get through,
  * so a ban can never lock the admin out.
  */
-export function assertDevice(deviceId: string, user?: Pick<UserRow, 'username'>, session?: { impersonator_id: number | null }) {
+export function assertDevice(deviceId: string, user?: Pick<UserRow, 'id' | 'username'>, session?: { impersonator_id: number | null }) {
   if (session?.impersonator_id || (user && isAdmin(user))) return;
   const b = bannedDevice(deviceId);
   if (b) throw new HttpError(403, 'banned', txt.errors.deviceBanned, { reason: b.reason, device: true });

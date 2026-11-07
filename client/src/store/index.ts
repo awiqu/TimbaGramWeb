@@ -60,6 +60,7 @@ export type AdminTab =
   | 'stats'
   | 'notifications'
   | 'users'
+  | 'admins'
   | 'chats'
   | 'groups'
   | 'bank'

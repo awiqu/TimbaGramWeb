@@ -1,7 +1,7 @@
 import type { AdminBotDTO, BotInfoDTO, BotSettingsDTO, InvoiceDTO, InvoicePayResult } from '@timba/shared';
 import { adminBotPatchSchema, adminBotSettingsSchema, botCallbackSchema } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
-import { rateLimit, requireAdmin, requireAuth } from '../auth.js';
+import { rateLimit, requireAdminPerm, requireAuth } from '../auth.js';
 import { db } from '../db.js';
 import { notFound } from '../errors.js';
 import { requireView } from '../permissions.js';
@@ -70,7 +70,9 @@ export default async function botRoutes(app: FastifyInstance) {
     earned: earnings(bot.user_id).earned,
   });
 
-  app.get('/api/admin/bots', { preHandler: requireAdmin }, async (): Promise<AdminBotDTO[]> => {
+  const requireBotsAdmin = requireAdminPerm('bots');
+
+  app.get('/api/admin/bots', { preHandler: requireBotsAdmin }, async (): Promise<AdminBotDTO[]> => {
     const rows = db.prepare('SELECT * FROM bots ORDER BY builtin IS NULL, created_at DESC').all() as BotRow[];
     return rows.flatMap((b) => {
       const u = getUserRow(b.user_id);
@@ -78,14 +80,14 @@ export default async function botRoutes(app: FastifyInstance) {
     });
   });
 
-  app.get('/api/admin/bots/settings', { preHandler: requireAdmin }, async (): Promise<BotSettingsDTO> => botSettings());
+  app.get('/api/admin/bots/settings', { preHandler: requireBotsAdmin }, async (): Promise<BotSettingsDTO> => botSettings());
 
-  app.put('/api/admin/bots/settings', { preHandler: requireAdmin }, async (req): Promise<BotSettingsDTO> =>
+  app.put('/api/admin/bots/settings', { preHandler: requireBotsAdmin }, async (req): Promise<BotSettingsDTO> =>
     updateBotSettings(parse(adminBotSettingsSchema, req.body)),
   );
 
   /** Freeze a bot or switch its payments off. */
-  app.patch<{ Params: { id: string } }>('/api/admin/bots/:id', { preHandler: requireAdmin }, async (req): Promise<AdminBotDTO> => {
+  app.patch<{ Params: { id: string } }>('/api/admin/bots/:id', { preHandler: requireBotsAdmin }, async (req): Promise<AdminBotDTO> => {
     const bot = getBot(intParam(req.params.id));
     if (!bot || bot.builtin) throw notFound();
     const p = parse(adminBotPatchSchema, req.body);
@@ -95,7 +97,7 @@ export default async function botRoutes(app: FastifyInstance) {
     return adminDTO(getBot(bot.user_id)!, getUserRow(bot.user_id)!);
   });
 
-  app.delete<{ Params: { id: string } }>('/api/admin/bots/:id', { preHandler: requireAdmin }, async (req) => {
+  app.delete<{ Params: { id: string } }>('/api/admin/bots/:id', { preHandler: requireBotsAdmin }, async (req) => {
     const bot = getBot(intParam(req.params.id));
     if (!bot) throw notFound();
     // the built-in bots are part of the messenger
@@ -104,7 +106,7 @@ export default async function botRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string } }>('/api/admin/bots/:id/revoke', { preHandler: requireAdmin }, async (req) => {
+  app.post<{ Params: { id: string } }>('/api/admin/bots/:id/revoke', { preHandler: requireBotsAdmin }, async (req) => {
     const bot = getBot(intParam(req.params.id));
     if (!bot || bot.builtin) throw notFound();
     revokeToken(bot);

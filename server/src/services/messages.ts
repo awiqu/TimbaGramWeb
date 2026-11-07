@@ -1,6 +1,6 @@
 import type { MessageSearchResult, ReaderDTO } from '@timba/shared';
 import { EV, HASHTAG_RE, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS, queryHashtags, stripFormatting } from '@timba/shared';
-import { isAdmin } from '../auth.js';
+import { hasAdminPerm } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import {
@@ -390,7 +390,7 @@ function sendComment(
   },
 ) {
   const post = requirePost(chat, input.threadId);
-  if (!getMember(chat.id, user.id) && !isAdmin(user)) throw forbidden(txt.errors.subscribeToComment);
+  if (!getMember(chat.id, user.id) && !hasAdminPerm(user, 'supergroup')) throw forbidden(txt.errors.subscribeToComment);
   const content = messageContent(input, user);
   let replyToId = input.replyToId ?? null;
   if (replyToId) {

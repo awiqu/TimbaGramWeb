@@ -1,5 +1,5 @@
 import type { TicketDTO, TicketDetailDTO, TicketMessageDTO } from '@timba/shared';
-import { EV } from '@timba/shared';
+import { EV, hasAdminPermission } from '@timba/shared';
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import { ui, useStore } from '../store';
@@ -89,7 +89,7 @@ export function bindSupportEvents(s: Socket) {
   s.on('connect', () => {
     refreshSupportBadge();
     // what happened while the connection was down
-    if (useStore.getState().me?.isAdmin) void loadAdminSupport();
+    if (hasAdminPermission(useStore.getState().me, 'support')) void loadAdminSupport();
   });
   s.on(EV.supportTicket, (d: { ticket?: TicketDTO; message?: TicketMessageDTO; admin?: boolean; deleted?: number }) => {
     const st = useSupport.getState();
@@ -124,8 +124,8 @@ export function bindSupportEvents(s: Socket) {
 /** Unanswered tickets for the badge on "Поддержка" in the settings. */
 export const supportUnread = (tickets: TicketDTO[] | null) => (tickets ?? []).reduce((n, x) => n + x.unread, 0);
 
-/** The folder «Поддержка» of the chat list is the admin's: a user keeps their tickets in the profile. */
-export const useSupportFolder = () => useStore((s) => !!s.me?.isAdmin);
+/** The folder «Поддержка» of the chat list is for support-privileged admins: regular users keep their tickets in the profile. */
+export const useSupportFolder = () => useStore((s) => hasAdminPermission(s.me, 'support'));
 
 /** The number on the admin's folder «Поддержка»: tickets with new messages and the ones waiting for an operator. */
 export const useSupportFolderBadge = () => useSupport((s) => s.adminSupport);

@@ -242,7 +242,7 @@ jobs:
 
           echo "Собираю TimbaGram из ${current_sha:0:12}"
           # Сначала полностью собираем новый образ: при ошибке работающий контейнер не трогаем.
-          docker compose build timbagram
+          docker compose build --build-arg GIT_SHA="$current_sha" timbagram
           # Помечаем образ коммитом: панель показывает версию и умеет откатываться.
           docker tag timbagram:latest "timbagram:sha-$current_sha"
           # Старый контейнер мог быть создан compose-проектом из прежнего каталога. Из-за явного
