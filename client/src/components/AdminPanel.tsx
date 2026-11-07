@@ -41,6 +41,7 @@ import {
   Type,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { useSwipeBack } from '../lib/swipeBack';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE, del, fileUrl, get, post, put } from '../lib/api';
@@ -454,6 +455,11 @@ export default function AdminPanel() {
   const home = narrow && (!tab || !list.some((s) => s.id === tab));
   const shown: AdminTab | undefined = tab && list.some((s) => s.id === tab) ? tab : fallbackTab;
   const current = list.find((s) => s.id === shown) ?? list[0];
+  const swipeRoot = useRef<HTMLDivElement>(null);
+  useSwipeBack(swipeRoot, () => {
+    if (!home) setTab(undefined);
+    else ui.setAdminOpen(false);
+  }, narrow, false, tab ?? 'home');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -480,7 +486,7 @@ export default function AdminPanel() {
   useEffect(() => refreshSupportBadge(), []);
   const row = (s: Section, key: string, sub?: string, anchor?: string) => (
     <button key={key} className={`admin-nav-row${!q && s.id === shown && !home ? ' on' : ''}`} onClick={() => open(s.id, anchor)}>
-      <span className="admin-nav-icon" style={{ background: s.color }}>
+      <span className="admin-nav-icon" style={{ background: s.color, ['--icon-color' as string]: s.color }}>
         {s.icon}
       </span>
       <span className="admin-nav-text">
@@ -495,7 +501,7 @@ export default function AdminPanel() {
 
   return createPortal(
     <div className="admin-overlay" onMouseDown={(e) => e.target === e.currentTarget && ui.setAdminOpen(false)}>
-      <div className={`admin${home ? ' home' : ''}`}>
+      <div ref={swipeRoot} className={`admin${home ? ' home' : ''}`}>
         <div className="admin-head">
           {narrow && !home ? (
             <button className="icon-btn" onClick={() => setTab(undefined)} aria-label={t.common.back}>

@@ -5,6 +5,7 @@ import { fileUrl } from '../lib/api';
 import { avatarColor, initials } from '../lib/format';
 import { useStore } from '../store';
 import { t } from '../strings';
+import { useSwipeBack } from '../lib/swipeBack';
 
 /** up to this size (px) an avatar is shown from the 128 px copy */
 const SMALL_AVATAR = 64;
@@ -123,6 +124,8 @@ export function Modal({
     },
     [],
   );
+
+  useSwipeBack(sheet, () => requestClose(), !leaving, false);
 
   const grabDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = sheet.current;
@@ -251,6 +254,7 @@ export function ContextMenu({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y, ready: false });
+  useSwipeBack(ref, onClose, true, false);
   const openedAt = useRef(Date.now());
   // when a finger or the mouse button was last lifted: right after a long-press the browser fires
   // synthetic mouse events on whatever is under the finger, which is now this backdrop
@@ -450,13 +454,14 @@ export function Spinner({ size = 28 }: { size?: number }) {
   return <div className="spinner" style={{ width: size, height: size }} />;
 }
 
-export function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+export function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
   return (
     <button
       type="button"
       className={`toggle${checked ? ' on' : ''}`}
       disabled={disabled}
       onClick={() => onChange(!checked)}
+      aria-label={label}
       role="switch"
       aria-checked={checked}
     >

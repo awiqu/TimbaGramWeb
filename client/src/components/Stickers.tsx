@@ -524,26 +524,26 @@ export function StickerPackEditor() {
       <div className="ios-group sticker-editor-actions">
         {premium && (
           <button className="ios-row" onClick={() => setRenaming(true)}>
-            <span className="ios-icon" style={{ background: '#32ade6' }}>
+            <span className="ios-icon" style={{ background: '#32ade6', ['--icon-color' as string]: '#32ade6' }}>
               <Pencil size={17} />
             </span>
             <span className="ios-label">{t.stickers.rename}</span>
           </button>
         )}
         <button className="ios-row" onClick={() => void share(pack)}>
-          <span className="ios-icon" style={{ background: '#34c759' }}>
+          <span className="ios-icon" style={{ background: '#34c759', ['--icon-color' as string]: '#34c759' }}>
             <Link2 size={17} />
           </span>
           <span className="ios-label">{t.stickers.share}</span>
         </button>
         <button className="ios-row" onClick={() => setConfirm('link')}>
-          <span className="ios-icon" style={{ background: '#ff9500' }}>
+          <span className="ios-icon" style={{ background: '#ff9500', ['--icon-color' as string]: '#ff9500' }}>
             <RefreshCw size={17} />
           </span>
           <span className="ios-label">{t.stickers.resetLink}</span>
         </button>
         <button className="ios-row danger" onClick={() => setConfirm('delete')}>
-          <span className="ios-icon" style={{ background: '#ff3b30' }}>
+          <span className="ios-icon" style={{ background: '#ff3b30', ['--icon-color' as string]: '#ff3b30' }}>
             <Trash2 size={17} />
           </span>
           <span className="ios-label">{t.stickers.deletePack}</span>

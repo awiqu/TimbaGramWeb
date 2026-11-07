@@ -29,3 +29,13 @@ node scripts/redesign-smoke.mjs
 The smoke script checks chat layout at 320, 390, 768, 1024 and 1568px; menu opening/Escape dismissal; settings sections; profile rendering; theme switching; document horizontal overflow; and uncaught browser errors. It does not validate message delivery, calls, payments or persistence against a real server.
 
 During implementation, all workspace typechecks, the client production build, and fixture browser smoke passed. Full server integration tests could not run in the sandbox because the native better-sqlite3 binary was unavailable from the allowed download hosts.
+
+## Mobile polish follow-up
+
+- Bottom navigation now reserves 10px above icons and 8px below labels, plus the device safe area.
+- Compound fields use a single external focus ring; the inner input no longer draws its own outline. Keyboard focus is retained on other controls.
+- Appearance → «Разноцветные иконки» controls `Prefs.colorfulIcons` (boolean, off by default), persisted by the existing preferences API. Section icon colors are semantic and independent of the selected chat theme.
+- On phones, a rightward swipe returns settings subpages to their parent, top-level sections to chats, nested group profiles to group info, and closes shared dialogs/context menus. Form inputs, toggles, sliders, media controls and horizontally scrolling regions retain their own gestures. Short swipes snap back; vertical scroll is not intercepted.
+- Pending back callbacks and animation frames are cancelled when a screen changes/unmounts. A completed drag suppresses accidental click-through.
+
+The fixture smoke test now includes real Chromium touch-event dispatch, persisted icon preference round-trips, compound-input focus styling, navigation padding, short/vertical/input gestures and cancellation during a screen change. This is not a replacement for testing Safari's native edge navigation on an iPhone.

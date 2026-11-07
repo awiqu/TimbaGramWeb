@@ -165,6 +165,7 @@ export const changePasswordSchema = z.object({
 export const prefsSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']).optional(),
   colorTheme: z.string().max(32).optional(),
+  colorfulIcons: z.boolean().optional(),
   /** before themes: a separately picked accent color and chat background, read only to find the closest theme */
   accent: z.string().max(16).optional(),
   wallpaper: z.string().max(32).optional(),
