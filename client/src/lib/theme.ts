@@ -20,6 +20,7 @@ const theme = (id: string, accent: string, light: string, dark: string): ColorTh
 
 /** Ready-made themes: an accent color with a matching chat background (Профиль → Оформление). The first one is the default. */
 export const COLOR_THEMES: ColorTheme[] = [
+  theme('slate', '#4da3ff', 'radial-gradient(ellipse at 90% 0%, #d5e6f6, transparent 55%), #edf3f8', 'radial-gradient(ellipse at 90% 0%, #19334b, transparent 55%), radial-gradient(ellipse at 10% 100%, #142037, transparent 45%), #09141c'),
   theme('aurora', '#18c29c', 'linear-gradient(135deg, #b9f6e0 0%, #b5dcff 50%, #e1c9ff 100%)', 'linear-gradient(135deg, #062a26 0%, #0b1f3a 50%, #221338 100%)'),
   theme('classic', '#3390ec', PATTERN_LIGHT, PATTERN_DARK),
   theme('simple', '#2f6bf0', '#e7ebf0', '#0b0b0d'),
@@ -100,7 +101,7 @@ export function saveLocalPrefs(p: Prefs) {
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 
 export function resolvedTheme(p: Prefs): 'light' | 'dark' {
-  const theme = p.theme ?? 'system';
+  const theme = p.theme ?? 'dark';
   return theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
 }
 
@@ -112,7 +113,7 @@ export function applyPrefs(p: Prefs) {
   root.style.setProperty('--accent', th.accent);
   root.style.setProperty('--font-size', `${p.fontSize ?? 15}px`);
   root.style.setProperty('--wallpaper', mode === 'dark' ? th.dark : th.light);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#17181c' : '#ffffff');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#0d1821' : '#f8fbfe');
 }
 
 media.addEventListener('change', () => applyPrefs(loadLocalPrefs()));

@@ -377,8 +377,6 @@ a.btn.primary {
   color: #fff;
   font-weight: 600;
   user-select: none;
-  background-image: linear-gradient(rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.06)) !important;
-  background-blend-mode: overlay;
 }
 .avatar img {
   width: 100%;
