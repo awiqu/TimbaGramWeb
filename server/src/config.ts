@@ -146,6 +146,22 @@ export const config = {
   gigachatScope: process.env.GIGACHAT_SCOPE?.trim() || 'GIGACHAT_API_PERS',
   /** optional PEM with the Russian Trusted Root CA; set = GigaChat certificates are verified */
   gigachatCaFile: process.env.GIGACHAT_CA_FILE?.trim() || '',
+  /** SMTP settings (e.g. Timeweb Mail: smtp.timeweb.ru:465 SSL/TLS, works directly from Russia without VPN) */
+  smtpHost: (process.env.SMTP_HOST ?? '').trim(),
+  smtpPort: Number(process.env.SMTP_PORT || 465),
+  smtpSecure:
+    process.env.SMTP_SECURE !== undefined && process.env.SMTP_SECURE.trim() !== ''
+      ? ['1', 'true', 'yes', 'on'].includes(process.env.SMTP_SECURE.trim().toLowerCase())
+      : Number(process.env.SMTP_PORT || 465) === 465,
+  smtpUser: (process.env.SMTP_USER ?? '').trim(),
+  smtpPass: process.env.SMTP_PASS ?? '',
+  smtpFrom: (process.env.SMTP_FROM ?? '').trim(),
 };
+
+let emailTestOverride = false;
+export const setEmailTestOverride = (on: boolean) => {
+  emailTestOverride = on;
+};
+export const isSmtpConfigured = () => emailTestOverride || Boolean(config.smtpHost && config.smtpUser && config.smtpPass);
 
 export const uploadsDir = () => path.join(config.dataDir, 'uploads');

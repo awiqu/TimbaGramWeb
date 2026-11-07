@@ -1,4 +1,4 @@
-import type { MeDTO, Privacy, PrivacyValue, QuietHours, SessionDTO, UserDTO } from '@timba/shared';
+import type { EmailPrivacyValue, MeDTO, Privacy, PrivacyValue, QuietHours, SessionDTO, UserDTO } from '@timba/shared';
 import { APP_NAME, APP_VERSION, DEFAULT_QUIET_HOURS, PREMIUM_UPLOAD_FACTOR, REACTIONS, minutesToTime, timeToMinutes } from '@timba/shared';
 import {
   ArrowLeft,
@@ -32,6 +32,8 @@ import {
   Sticker,
   SlidersHorizontal,
   Bot,
+  Mail,
+  CheckCircle2,
 } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -57,6 +59,7 @@ import { BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { PremiumScreen, PremiumStar } from './Premium';
 import { AwardsList, ProfileTags } from './Awards';
 import { ProfilePreviewModal } from './ProfilePreview';
+import { ChangeEmailModal, ConfirmPasswordChangeModal } from './BindEmailGate';
 import { UserName } from './UserName';
 import { useNotificationsUnread } from '../lib/notifications';
 import { usePvpWaiting } from '../lib/pvp';
@@ -386,6 +389,7 @@ function SettingsHome() {
 
 function ProfileEdit() {
   const me = useStore((s) => s.me)!;
+  const emailEnabled = useStore((s) => s.status?.emailEnabled !== false);
   const [firstName, setFirstName] = useState(me.firstName);
   const [lastName, setLastName] = useState(me.lastName);
   const [username, setUsername] = useState(me.username);
@@ -394,6 +398,9 @@ function ProfileEdit() {
   const [busy, setBusy] = useState(false);
   const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
+  const [passBusy, setPassBusy] = useState(false);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [pwCodeModal, setPwCodeModal] = useState<{ maskedEmail: string; cooldownSec: number } | null>(null);
 
   const phoneDirty = phone.trim() !== (me.phone ? formatPhone(me.phone) : '');
   const dirty = firstName !== me.firstName || lastName !== me.lastName || username !== me.username || bio !== me.bio || phoneDirty;
@@ -456,6 +463,34 @@ function ProfileEdit() {
           />
         </div>
       </label>
+      <div className="field">
+        <span>Электронная почта</span>
+        <div className="email-profile-box">
+          <div className="email-profile-info">
+            <Mail size={18} />
+            {me.email ? (
+              <div>
+                <div className="email-profile-addr">
+                  <b>{me.email}</b>
+                  <span className="email-verified-chip">
+                    <CheckCircle2 size={13} /> подтверждена
+                  </span>
+                </div>
+                <small className="muted-text">Используется для входа и восстановления пароля</small>
+              </div>
+            ) : (
+              <div>
+                <div className="danger-text">Почта не привязана</div>
+                <small className="muted-text">Привяжите почту для защиты аккаунта</small>
+              </div>
+            )}
+          </div>
+          <button type="button" className="btn small" onClick={() => setEmailModalOpen(true)}>
+            {me.email ? 'Сменить' : 'Привязать'}
+          </button>
+        </div>
+      </div>
+
       <label className="field">
         <span>{t.settings.phone}</span>
         <input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+7 900 000-00-00" maxLength={32} />
@@ -482,20 +517,53 @@ function ProfileEdit() {
       </label>
       <button
         className="btn block"
-        disabled={!oldPass || newPass.length < 6}
+        disabled={!oldPass || newPass.length < 6 || passBusy}
         onClick={async () => {
+          setPassBusy(true);
           try {
-            await post('/api/me/password', { oldPassword: oldPass, newPassword: newPass });
-            setOldPass('');
-            setNewPass('');
-            toast(t.settings.passwordChanged);
+            if (emailEnabled) {
+              if (!me.email) {
+                setEmailModalOpen(true);
+                toast('Сначала привяжите электронную почту', 'error');
+                return;
+              }
+              const res = await post<{ maskedEmail: string; cooldownSec: number }>('/api/me/password/send-code', {
+                oldPassword: oldPass,
+                newPassword: newPass,
+              });
+              setPwCodeModal({ maskedEmail: res.maskedEmail, cooldownSec: res.cooldownSec || 60 });
+            } else {
+              await post('/api/me/password', { oldPassword: oldPass, newPassword: newPass });
+              setOldPass('');
+              setNewPass('');
+              toast(t.settings.passwordChanged);
+            }
           } catch (e) {
             toastError(e);
+          } finally {
+            setPassBusy(false);
           }
         }}
       >
-        {t.settings.changePasswordButton}
+        {passBusy ? 'Отправляем код…' : t.settings.changePasswordButton}
       </button>
+
+      {emailModalOpen && <ChangeEmailModal currentEmail={me.email} onClose={() => setEmailModalOpen(false)} />}
+      {pwCodeModal && (
+        <ConfirmPasswordChangeModal
+          oldPassword={oldPass}
+          newPassword={newPass}
+          maskedEmail={pwCodeModal.maskedEmail}
+          initialCooldown={pwCodeModal.cooldownSec}
+          onClose={() => setPwCodeModal(null)}
+          onSuccess={() => {
+            setPwCodeModal(null);
+            setOldPass('');
+            setNewPass('');
+            toast(t.settings.passwordChanged);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -737,7 +805,7 @@ function PrivacySettings() {
     void loadBlocked();
   }, []);
 
-  async function change(key: keyof Privacy, value: PrivacyValue) {
+  async function change(key: keyof Privacy, value: PrivacyValue | EmailPrivacyValue) {
     try {
       setMe(await put<MeDTO>('/api/me/privacy', { [key]: value }));
     } catch (e) {
@@ -745,11 +813,17 @@ function PrivacySettings() {
     }
   }
 
-  const rows: [keyof Privacy, string, string][] = [
+  const rows: [Exclude<keyof Privacy, 'email'>, string, string][] = [
     ['lastSeen', t.privacy.lastSeen, t.privacy.lastSeenHint],
     ['avatar', t.privacy.avatar, t.privacy.avatarHint],
     ['groupInvites', t.privacy.groupInvites, t.privacy.groupInvitesHint],
     ['phone', t.privacy.phone, t.privacy.phoneHint],
+  ];
+
+  const emailOptions: [EmailPrivacyValue, string][] = [
+    ['everybody', t.privacy.everybody],
+    ['contacts', 'Мои контакты'],
+    ['nobody', t.privacy.nobody],
   ];
 
   return (
@@ -766,6 +840,16 @@ function PrivacySettings() {
           <small className="muted-text">{hint}</small>
         </div>
       ))}
+      <div className="settings-group">
+        <div className="settings-caption">Электронная почта</div>
+        {emailOptions.map(([v, label]) => (
+          <label key={v} className="check-row">
+            <input type="radio" name="email" checked={(me.privacy.email ?? 'nobody') === v} onChange={() => void change('email', v)} />
+            <span>{label}</span>
+          </label>
+        ))}
+        <small className="muted-text">Кто видит адрес вашей почты в профиле (по умолчанию скрыт от всех).</small>
+      </div>
       <div className="settings-group">
         <div className="settings-caption">{t.privacy.blockedTitle}</div>
         {!blocked && <Spinner />}

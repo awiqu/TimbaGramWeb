@@ -1,24 +1,46 @@
 import type { MeDTO } from '@timba/shared';
 import { APP_NAME } from '@timba/shared';
-import { Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, Mail, MailCheck } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { ApiError, post } from '../lib/api';
-import { setMe, useStore } from '../store';
-import { themedLogoUrl } from '../lib/branding';
-import { t } from '../strings';
 import { AuthAccounts } from '../components/Accounts';
+import { OtpCodeInput, ResendCodeBar, useCooldownTimer } from '../components/OtpCodeInput';
+import { ApiError, post } from '../lib/api';
+import { themedLogoUrl } from '../lib/branding';
+import { setMe, toast, useStore } from '../store';
+import { t } from '../strings';
+
+type AuthView = 'login' | 'register' | 'register-code' | 'forgot-request' | 'forgot-code' | 'forgot-newpass';
+
+interface CodeSentResponse {
+  ok: true;
+  email?: string;
+  maskedEmail?: string;
+  cooldownSec: number;
+  expiresInSec: number;
+}
 
 export default function AuthPage() {
   const status = useStore((s) => s.status);
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [view, setView] = useState<AuthView>('login');
+
+  // Login & Registration fields
+  const [identifier, setIdentifier] = useState('');
   const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
-  /** asked once "continue without a number?" */
-  const [phoneNag, setPhoneNag] = useState(false);
+
+  // OTP & Password Reset fields
+  const [code, setCode] = useState('');
+  const [resetIdentifier, setResetIdentifier] = useState('');
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newPassword2, setNewPassword2] = useState('');
+  const [cooldown, setCooldown] = useCooldownTimer(0);
+
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,30 +48,143 @@ export default function AuthPage() {
   const appName = status?.appName ?? APP_NAME;
   const registrationOpen = status?.registrationOpen !== false;
 
-  async function submit(e: FormEvent) {
+  const isEmailIdentifier = (val: string) => val.includes('@') && !val.startsWith('@');
+
+  function handleApiErr(err: unknown) {
+    if (err instanceof ApiError) {
+      if (err.code === 'banned') return;
+      const retry = Number(err.data?.retryAfterSec);
+      if (retry > 0) setCooldown(retry);
+    }
+    setError(err instanceof Error ? err.message : t.common.error);
+  }
+
+  async function submitLogin(e: FormEvent) {
     e.preventDefault();
     setError('');
-    if (mode === 'register' && password !== password2) {
-      setError(t.auth.passwordsMismatch);
-      return;
+    setBusy(true);
+    try {
+      const me = await post<MeDTO>('/api/auth/login', {
+        username: identifier.trim(),
+        password,
+      });
+      setMe(me);
+      useStore.setState({ phase: 'main' });
+    } catch (err) {
+      handleApiErr(err);
+    } finally {
+      setBusy(false);
     }
-    if (mode === 'register' && !phone.trim() && !phoneNag) {
-      setPhoneNag(true);
-      document.querySelector<HTMLInputElement>('input[name="phone"]')?.focus();
+  }
+
+  async function requestRegisterCode(e?: FormEvent) {
+    e?.preventDefault();
+    setError('');
+    if (password !== password2) {
+      setError(t.auth.passwordsMismatch);
       return;
     }
     setBusy(true);
     try {
-      const body =
-        mode === 'login'
-          ? { username, password }
-          : { username, password, firstName: firstName.trim(), lastName: lastName.trim(), phone: phone.trim() };
-      const me = await post<MeDTO>(mode === 'login' ? '/api/auth/login' : '/api/auth/register', body);
+      const res = await post<CodeSentResponse>('/api/auth/register/send-code', {
+        username,
+        email: email.trim().toLowerCase(),
+        password,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phone: phone.trim(),
+      });
+      setCode('');
+      setCooldown(res.cooldownSec || 60);
+      setView('register-code');
+    } catch (err) {
+      handleApiErr(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmRegister(otpOverride?: string) {
+    const finalCode = (otpOverride ?? code).trim();
+    if (finalCode.length !== 6 || busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      const me = await post<MeDTO>('/api/auth/register', {
+        username,
+        email: email.trim().toLowerCase(),
+        code: finalCode,
+        password,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phone: phone.trim(),
+      });
       setMe(me);
       useStore.setState({ phase: 'main' });
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'banned') return;
-      setError(err instanceof Error ? err.message : t.common.error);
+      handleApiErr(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestResetCode(e?: FormEvent) {
+    e?.preventDefault();
+    if (!resetIdentifier.trim()) return;
+    setError('');
+    setBusy(true);
+    try {
+      const res = await post<CodeSentResponse>('/api/auth/password-reset/send-code', {
+        identifier: resetIdentifier.trim(),
+      });
+      setMaskedEmail(res.maskedEmail ?? resetIdentifier.trim());
+      setCode('');
+      setCooldown(res.cooldownSec || 60);
+      setView('forgot-code');
+    } catch (err) {
+      handleApiErr(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyResetCode(otpOverride?: string) {
+    const finalCode = (otpOverride ?? code).trim();
+    if (finalCode.length !== 6 || busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      await post('/api/auth/password-reset/verify', {
+        identifier: resetIdentifier.trim(),
+        code: finalCode,
+      });
+      setView('forgot-newpass');
+    } catch (err) {
+      handleApiErr(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmResetPassword(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (newPassword !== newPassword2) {
+      setError(t.auth.passwordsMismatch);
+      return;
+    }
+    setBusy(true);
+    try {
+      const me = await post<MeDTO>('/api/auth/password-reset/confirm', {
+        identifier: resetIdentifier.trim(),
+        code: code.trim(),
+        newPassword,
+      });
+      setMe(me);
+      useStore.setState({ phase: 'main' });
+      toast('Пароль успешно обновлён');
+    } catch (err) {
+      handleApiErr(err);
     } finally {
       setBusy(false);
     }
@@ -57,32 +192,129 @@ export default function AuthPage() {
 
   return (
     <div className="auth-page">
-      <form className="auth-card" onSubmit={submit}>
-        <img src={themedLogoUrl(useStore.getState().status)} alt="" className="auth-logo" />
-        <h1>{appName}</h1>
-        <p className="muted-text center">
-          {mode === 'login' ? t.auth.loginSubtitle : t.auth.registerSubtitle}
-        </p>
-        <AuthAccounts />
+      {view === 'login' && (
+        <form className="auth-card" onSubmit={submitLogin}>
+          <img src={themedLogoUrl(useStore.getState().status)} alt="" className="auth-logo" />
+          <h1>{appName}</h1>
+          <p className="muted-text center">Войдите по @имени пользователя или почте</p>
+          <AuthAccounts />
 
-        <label className="field">
-          <span>{t.auth.username}</span>
-          <div className="input-prefix">
-            <b>@</b>
-            <input
-              autoFocus
-              autoComplete="username"
-              autoCapitalize="off"
-              spellCheck={false}
-              value={username}
-              onChange={(e) => setUsername(e.target.value.replace(/^@/, '').replace(/\s/g, ''))}
-              placeholder="username"
-              required
-            />
+          <label className="field">
+            <span>Имя пользователя или Email</span>
+            <div className="input-prefix">
+              <b>{isEmailIdentifier(identifier) ? <Mail size={16} /> : '@'}</b>
+              <input
+                autoFocus
+                autoComplete="username"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={identifier}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\s/g, '');
+                  setIdentifier(v.startsWith('@') && !v.slice(1).includes('@') ? v.slice(1) : v);
+                }}
+                placeholder="username или mail@example.ru"
+                required
+              />
+            </div>
+          </label>
+
+          <div className="field">
+            <div className="field-label-row">
+              <span>{t.auth.password}</span>
+              <button
+                type="button"
+                className="field-inline-link"
+                onClick={() => {
+                  setResetIdentifier(identifier);
+                  setError('');
+                  setView('forgot-request');
+                }}
+              >
+                Забыли пароль?
+              </button>
+            </div>
+            <div className="input-suffix">
+              <input
+                type={show ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button type="button" className="icon-btn" onClick={() => setShow(!show)} tabIndex={-1}>
+                {show ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
-        </label>
 
-        {mode === 'register' && (
+          {error && <div className="form-error">{error}</div>}
+
+          <button className="btn primary block" disabled={busy}>
+            {busy ? '…' : t.auth.login}
+          </button>
+
+          {registrationOpen ? (
+            <button
+              type="button"
+              className="btn text block"
+              onClick={() => {
+                setView('register');
+                setError('');
+              }}
+            >
+              {t.auth.toRegister}
+            </button>
+          ) : (
+            <p className="muted-text center small">{t.auth.registrationClosed}</p>
+          )}
+        </form>
+      )}
+
+      {view === 'register' && (
+        <form className="auth-card" onSubmit={requestRegisterCode}>
+          <img src={themedLogoUrl(useStore.getState().status)} alt="" className="auth-logo" />
+          <h1>{appName}</h1>
+          <p className="muted-text center">{t.auth.registerSubtitle}</p>
+
+          <label className="field">
+            <span>{t.auth.username}</span>
+            <div className="input-prefix">
+              <b>@</b>
+              <input
+                autoFocus
+                autoComplete="username"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={username}
+                onChange={(e) => setUsername(e.target.value.replace(/^@/, '').replace(/\s/g, ''))}
+                placeholder="username"
+                required
+              />
+            </div>
+          </label>
+
+          <label className="field">
+            <span>Электронная почта</span>
+            <div className="input-prefix">
+              <b>
+                <Mail size={16} />
+              </b>
+              <input
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={email}
+                onChange={(e) => setEmail(e.target.value.replace(/\s/g, ''))}
+                placeholder="you@example.ru"
+                required
+              />
+            </div>
+            <small className="muted-text">На эту почту придёт код подтверждения и коды восстановления доступа.</small>
+          </label>
+
           <div className="field-row">
             <label className="field">
               <span>{t.auth.firstName}</span>
@@ -93,9 +325,7 @@ export default function AuthPage() {
               <input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder={t.common.optional} maxLength={64} />
             </label>
           </div>
-        )}
 
-        {mode === 'register' && (
           <label className="field">
             <span>{t.auth.phone}</span>
             <input
@@ -105,32 +335,28 @@ export default function AuthPage() {
               autoComplete="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+7 900 000-00-00"
+              placeholder={`${t.common.optional} · +7 900 000-00-00`}
               maxLength={32}
             />
-            <small className={`phone-hint${phoneNag && !phone.trim() ? ' warn' : ''}`}>
-              {phoneNag && !phone.trim() ? t.auth.phoneNag : t.auth.phoneHint}
-            </small>
           </label>
-        )}
 
-        <label className="field">
-          <span>{t.auth.password}</span>
-          <div className="input-suffix">
-            <input
-              type={show ? 'text' : 'password'}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <button type="button" className="icon-btn" onClick={() => setShow(!show)} tabIndex={-1}>
-              {show ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
-          </div>
-        </label>
+          <label className="field">
+            <span>{t.auth.password}</span>
+            <div className="input-suffix">
+              <input
+                type={show ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={6}
+                required
+              />
+              <button type="button" className="icon-btn" onClick={() => setShow(!show)} tabIndex={-1}>
+                {show ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+          </label>
 
-        {mode === 'register' && (
           <label className="field">
             <span>{t.auth.repeatPassword}</span>
             <input
@@ -138,31 +364,229 @@ export default function AuthPage() {
               autoComplete="new-password"
               value={password2}
               onChange={(e) => setPassword2(e.target.value)}
+              minLength={6}
               required
             />
           </label>
-        )}
 
-        {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{error}</div>}
 
-        <button className="btn primary block" disabled={busy}>
-          {busy ? '…' : mode === 'login' ? t.auth.login : phoneNag && !phone.trim() ? t.auth.registerNoPhone : t.auth.register}
-        </button>
+          <button className="btn primary block" disabled={busy}>
+            {busy ? 'Отправляем код…' : 'Получить код подтверждения'}
+          </button>
 
-        {mode === 'login' ? (
-          registrationOpen ? (
-            <button type="button" className="btn text block" onClick={() => { setMode('register'); setError(''); }}>
-              {t.auth.toRegister}
-            </button>
-          ) : (
-            <p className="muted-text center small">{t.auth.registrationClosed}</p>
-          )
-        ) : (
-          <button type="button" className="btn text block" onClick={() => { setMode('login'); setError(''); }}>
+          <button
+            type="button"
+            className="btn text block"
+            onClick={() => {
+              setView('login');
+              setError('');
+            }}
+          >
             {t.auth.toLogin}
           </button>
-        )}
-      </form>
+        </form>
+      )}
+
+      {view === 'register-code' && (
+        <form
+          className="auth-card otp-step-card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void confirmRegister();
+          }}
+        >
+          <div className="otp-hero-badge">
+            <MailCheck size={28} />
+          </div>
+          <h1>Проверьте почту</h1>
+          <p className="muted-text center otp-subtitle">
+            Мы отправили 6-значный код подтверждения на
+            <span className="otp-email-pill">{email.trim().toLowerCase()}</span>
+          </p>
+
+          <OtpCodeInput
+            value={code}
+            onChange={(v) => {
+              setCode(v);
+              if (error) setError('');
+            }}
+            onComplete={(v) => void confirmRegister(v)}
+            disabled={busy}
+            hasError={Boolean(error)}
+          />
+
+          {error && <div className="form-error center">{error}</div>}
+
+          <button className="btn primary block" disabled={busy || code.length !== 6}>
+            {busy ? 'Проверяем…' : t.auth.register}
+          </button>
+
+          <ResendCodeBar secondsLeft={cooldown} busy={busy} onResend={() => void requestRegisterCode()} />
+
+          <button
+            type="button"
+            className="btn text block otp-back-btn"
+            disabled={busy}
+            onClick={() => {
+              setError('');
+              setView('register');
+            }}
+          >
+            <ArrowLeft size={16} />
+            <span>Изменить почту или данные</span>
+          </button>
+        </form>
+      )}
+
+      {view === 'forgot-request' && (
+        <form className="auth-card otp-step-card" onSubmit={requestResetCode}>
+          <div className="otp-hero-badge">
+            <KeyRound size={28} />
+          </div>
+          <h1>Восстановление пароля</h1>
+          <p className="muted-text center otp-subtitle">
+            Укажите ваш @username или привязанную почту — мы отправим 6-значный код для сброса пароля.
+          </p>
+
+          <label className="field">
+            <span>Имя пользователя или Email</span>
+            <div className="input-prefix">
+              <b>{isEmailIdentifier(resetIdentifier) ? <Mail size={16} /> : '@'}</b>
+              <input
+                autoFocus
+                autoComplete="username"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={resetIdentifier}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\s/g, '');
+                  setResetIdentifier(v.startsWith('@') && !v.slice(1).includes('@') ? v.slice(1) : v);
+                }}
+                placeholder="username или mail@example.ru"
+                required
+              />
+            </div>
+          </label>
+
+          {error && <div className="form-error">{error}</div>}
+
+          <button className="btn primary block" disabled={busy || !resetIdentifier.trim()}>
+            {busy ? 'Отправляем код…' : 'Отправить код на почту'}
+          </button>
+
+          <button
+            type="button"
+            className="btn text block otp-back-btn"
+            onClick={() => {
+              setError('');
+              setView('login');
+            }}
+          >
+            <ArrowLeft size={16} />
+            <span>Вернуться ко входу</span>
+          </button>
+        </form>
+      )}
+
+      {view === 'forgot-code' && (
+        <form
+          className="auth-card otp-step-card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void verifyResetCode();
+          }}
+        >
+          <div className="otp-hero-badge">
+            <MailCheck size={28} />
+          </div>
+          <h1>Введите код из письма</h1>
+          <p className="muted-text center otp-subtitle">
+            Код восстановления отправлен на адрес
+            <span className="otp-email-pill">{maskedEmail}</span>
+          </p>
+
+          <OtpCodeInput
+            value={code}
+            onChange={(v) => {
+              setCode(v);
+              if (error) setError('');
+            }}
+            onComplete={(v) => void verifyResetCode(v)}
+            disabled={busy}
+            hasError={Boolean(error)}
+          />
+
+          {error && <div className="form-error center">{error}</div>}
+
+          <button className="btn primary block" disabled={busy || code.length !== 6}>
+            {busy ? 'Проверяем…' : 'Продолжить'}
+          </button>
+
+          <ResendCodeBar secondsLeft={cooldown} busy={busy} onResend={() => void requestResetCode()} />
+
+          <button
+            type="button"
+            className="btn text block otp-back-btn"
+            disabled={busy}
+            onClick={() => {
+              setError('');
+              setView('forgot-request');
+            }}
+          >
+            <ArrowLeft size={16} />
+            <span>Указать другой аккаунт</span>
+          </button>
+        </form>
+      )}
+
+      {view === 'forgot-newpass' && (
+        <form className="auth-card otp-step-card" onSubmit={confirmResetPassword}>
+          <div className="otp-hero-badge">
+            <KeyRound size={28} />
+          </div>
+          <h1>Новый пароль</h1>
+          <p className="muted-text center otp-subtitle">
+            Придумайте надёжный пароль (минимум 6 символов). Старые сеансы на других устройствах будут завершены.
+          </p>
+
+          <label className="field">
+            <span>Новый пароль</span>
+            <div className="input-suffix">
+              <input
+                autoFocus
+                type={show ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                minLength={6}
+                required
+              />
+              <button type="button" className="icon-btn" onClick={() => setShow(!show)} tabIndex={-1}>
+                {show ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+          </label>
+
+          <label className="field">
+            <span>Повторите новый пароль</span>
+            <input
+              type={show ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={newPassword2}
+              onChange={(e) => setNewPassword2(e.target.value)}
+              minLength={6}
+              required
+            />
+          </label>
+
+          {error && <div className="form-error">{error}</div>}
+
+          <button className="btn primary block" disabled={busy || newPassword.length < 6}>
+            {busy ? 'Сохраняем…' : 'Сохранить пароль и войти'}
+          </button>
+        </form>
+      )}
     </div>
   );
 }

@@ -58,6 +58,7 @@ export type SidebarView =
 export type InfoTarget = { kind: 'chat' } | { kind: 'user'; userId: number };
 export type AdminTab =
   | 'stats'
+  | 'notifications'
   | 'users'
   | 'chats'
   | 'groups'

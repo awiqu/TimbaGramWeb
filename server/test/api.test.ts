@@ -918,7 +918,7 @@ describe('blocking and privacy', () => {
     const a = await register('priva');
     const b = await register('privb');
     const me = (await a.req('PUT', '/api/me/privacy', { lastSeen: 'nobody', groupInvites: 'nobody', avatar: 'nobody' })).body;
-    expect(me.privacy).toEqual({ lastSeen: 'nobody', avatar: 'nobody', groupInvites: 'nobody', phone: 'nobody' });
+    expect(me.privacy).toEqual({ lastSeen: 'nobody', avatar: 'nobody', groupInvites: 'nobody', phone: 'nobody', email: 'nobody' });
     // the user still sees their own data
     expect((await a.req('GET', '/api/auth/me')).body.lastSeenApprox).toBeNull();
     const seen = (await b.req('GET', `/api/users/${a.id}`)).body;

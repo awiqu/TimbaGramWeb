@@ -1,5 +1,5 @@
 import type { UserProfileDTO } from '@timba/shared';
-import { AtSign, Info, Phone } from 'lucide-react';
+import { AtSign, Info, Mail, Phone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { get } from '../lib/api';
 import { formatPhone, fullName, lastSeen } from '../lib/format';
@@ -54,6 +54,15 @@ export function ProfilePreviewModal({ onClose }: { onClose: () => void }) {
                 <div>
                   <div>{formatPhone(p.phone)}</div>
                   <small>{t.info.phone}</small>
+                </div>
+              </div>
+            )}
+            {p.email && (
+              <div className="info-row">
+                <Mail size={22} />
+                <div>
+                  <div className="break">{p.email}</div>
+                  <small>Почта</small>
                 </div>
               </div>
             )}

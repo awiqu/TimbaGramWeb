@@ -19,6 +19,7 @@ import { initSecretPages, resetSecretKey } from './secret.js';
 import { initLeaderboard, startLeaderboardTimer, stopLeaderboardTimer } from './leaderboard.js';
 import { initNotifications } from './notifications.js';
 import { initPvp, startPvpTimer, stopPvpTimer } from './bank/pvp.js';
+import { startCampaignTimer, stopCampaignTimer } from './services/campaigns.js';
 import { applyServerLabels } from './labels.js';
 import { HttpError } from './errors.js';
 import adminRoutes from './routes/admin.js';
@@ -168,7 +169,11 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(leaderboardRoutes);
   await app.register(secretRoutes);
   startLeaderboardTimer();
-  app.addHook('onClose', async () => stopLeaderboardTimer());
+  startCampaignTimer();
+  app.addHook('onClose', async () => {
+    stopLeaderboardTimer();
+    stopCampaignTimer();
+  });
 
   // The docs site (VitePress, docs/) is built into client/dist/site; relative links need the trailing slash
   app.get('/site', (_req, reply) => reply.redirect('/site/'));

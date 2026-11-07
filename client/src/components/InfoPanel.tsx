@@ -14,6 +14,7 @@ import {
   Info,
   Link2,
   LogOut,
+  Mail,
   MessageCircle,
   MicOff,
   Pencil,
@@ -340,6 +341,15 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
               <div>
                 <div>{formatPhone(user.phone)}</div>
                 <small>{t.info.phone}</small>
+              </div>
+            </button>
+          )}
+          {user?.email && (
+            <button className="info-row" onClick={async () => toast((await copyText(user.email!)) ? 'Почта скопирована' : t.common.copyFailed)}>
+              <Mail size={22} />
+              <div>
+                <div className="break">{user.email}</div>
+                <small>Почта</small>
               </div>
             </button>
           )}
