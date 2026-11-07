@@ -39,6 +39,7 @@ export default defineConfig({
   plugins: [react(), preloadStart()],
   server: {
     port: 5173,
+    allowedHosts: ['.e2b.app'],
     proxy: {
       '/api': { target, changeOrigin: false },
       '/socket.io': { target, ws: true, changeOrigin: false },

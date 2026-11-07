@@ -432,7 +432,7 @@ function ProfileEdit() {
   }
 
   return (
-    <div className="form-pad">
+    <div className="form-pad profile-form">
       <div className="avatar-edit">
         <button
           className="avatar-upload"

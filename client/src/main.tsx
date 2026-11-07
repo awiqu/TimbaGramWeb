@@ -6,6 +6,7 @@ import { restoreDeviceCookie } from './lib/device';
 import { reloadOnStaleChunk } from './lib/lazy';
 import { applyPrefs, loadLocalPrefs } from './lib/theme';
 import './styles/global.css';
+import './styles/redesign.css';
 
 reloadOnStaleChunk();
 

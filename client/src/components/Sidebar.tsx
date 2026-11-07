@@ -52,8 +52,9 @@ import { NewCallLinkModal } from './GroupCallScreen';
 import NewChannel from './NewChannel';
 import NewGroup from './NewGroup';
 import Settings from './Settings';
+import { DesktopNavigation } from './DesktopNavigation';
 import { NotificationBell } from './NotificationCenter';
-import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, Rail, RoundPlus, TabBar } from './Tabs';
+import { CallsView, ContactsView, LargeHead, ROOT_VIEWS, RoundPlus, TabBar } from './Tabs';
 import { useSwipeRow } from '../lib/swipeRow';
 import { useSupportFolder, useSupportFolderBadge } from '../lib/support';
 import { Avatar, Confirm, ContextMenu, type MenuItem, useLongPress } from './ui';
@@ -68,20 +69,21 @@ export default function Sidebar({ activeChatId, activeTicketId = null }: { activ
   if (desktop && !LIST_VIEWS.includes(view)) {
     return (
       <>
-        <Rail />
-        <aside className="sidebar">
+        <aside className="sidebar desktop-sidebar">
+          <DesktopNavigation />
           <Settings pane="menu" />
         </aside>
         <section className={`sidebar settings-content${WIDE_VIEWS.includes(view) ? ' wide' : ''}`}>
           <Settings pane="content" />
+          <button className="icon-btn settings-close" aria-label={t.common.close} onClick={() => ui.setSidebar('chats')}><X size={22} /></button>
         </section>
       </>
     );
   }
   return (
     <>
-      {desktop && <Rail />}
-      <aside className="sidebar">
+      <aside className={`sidebar${desktop ? ' desktop-sidebar' : ''}`}>
+        {desktop && <DesktopNavigation />}
         {view === 'chats' && <ChatsView activeChatId={activeChatId} activeTicketId={activeTicketId} />}
         {view === 'contacts' && <ContactsView />}
         {view === 'calls' && <CallsView />}
@@ -293,7 +295,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
         )}
       </div>
 
-      {!desktop && (folders.length > 0 || showSupport) && !searching && !showArchive && (
+      {(folders.length > 0 || showSupport) && !searching && !showArchive && (
         <div className="folder-tabs">
           {[{ id: 'all' as const, title: t.folders.all, list: chats.filter((c) => !c.archived) }, ...folders.map((f) => ({ id: f.id, title: f.title, list: chats.filter((c) => inFolder(c, f)) }))].map((f) => {
             const n = unreadIn(f.list);
