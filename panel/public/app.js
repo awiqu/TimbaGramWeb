@@ -3,12 +3,15 @@
    через один /api/action, а журнал долгих операций приходит по SSE. */
 
 const app = document.getElementById('app');
+const jobHost = document.getElementById('job-host');
+const modalHost = document.getElementById('modal-host');
 const toastHost = document.getElementById('toasts');
 
 const S = {
   auth: false,
   state: null,
   view: 'overview',
+  lastRenderedView: null,
   loading: true,
   error: '',
   loginError: '',
@@ -317,20 +320,20 @@ async function doAction(action, payload = {}) {
 }
 
 function openConfirm({ title, text, yes = 'Подтвердить', danger = false, action, payload = {} }) {
-  S.modal = { kind: 'confirm', title, text, yes, danger, action, payload };
-  render();
+  S.modal = { id: `${Date.now()}-${Math.random()}`, kind: 'confirm', title, text, yes, danger, action, payload };
+  renderModal();
 }
 
 function closeModal() {
   S.modal = null;
-  render();
+  renderModal();
 }
 
 async function confirmYes() {
   const modal = S.modal;
   if (!modal || modal.kind !== 'confirm') return;
   S.modal = null;
-  render();
+  renderModal();
   if (modal.action === 'logout.confirm') {
     await logoutDevice();
     return;
@@ -348,20 +351,24 @@ async function logoutDevice() {
   S.auth = false;
   S.state = null;
   S.modal = null;
+  S.job = null;
   render();
 }
 
 async function openLogs(target) {
-  S.modal = { kind: 'logs', target, text: 'Загружаю журнал…', loading: true };
-  render();
+  const modalId = `logs:${target}:${Date.now()}`;
+  S.modal = { id: modalId, kind: 'logs', target, text: 'Загружаю журнал…', loading: true };
+  renderModal();
   try {
     const data = await api(`/api/logs?target=${encodeURIComponent(target)}&lines=300`);
-    if (S.modal?.kind === 'logs') S.modal.text = data.text || '(пусто)';
+    if (S.modal?.id === modalId) S.modal.text = data.text || '(пусто)';
   } catch (error) {
-    if (S.modal?.kind === 'logs') S.modal.text = error.message;
+    if (S.modal?.id === modalId) S.modal.text = error.message;
   }
-  S.modal && (S.modal.loading = false);
-  render();
+  if (S.modal?.id === modalId) {
+    S.modal.loading = false;
+    renderModal();
+  }
 }
 
 async function copyText(text, label = 'Скопировано') {
@@ -868,27 +875,38 @@ function shell(view) {
           <div class="nav-note">${icon('github', 14)} main → тест → прод</div>
           <div class="nav-note">версия панели ${esc(S.state?.panel?.version || '')}</div>
         </nav>
-        <main class="content" id="main">${content}</main>
+        <main class="content${S.lastRenderedView !== view ? ' animate-in' : ''}" id="main">${content}</main>
       </div>
       <nav class="tabbar" aria-label="Разделы">
         ${NAV.map((item) => `<a href="#/${item.view}" class="${view === item.view ? 'active' : ''}">${icon(item.icon, 21)}<span>${esc(item.label === 'Уведомления' ? 'Сигналы' : item.label)}</span>${item.count && unread ? `<span class="count">${unread}</span>` : ''}</a>`).join('')}
       </nav>
-      <div id="job-host"></div>
     </div>`;
 }
 
-function modalHtml() {
-  const modal = S.modal;
-  if (!modal) return '';
+function renderModal() {
+  if (!modalHost) return;
+  const modal = S.auth ? S.modal : null;
+  if (!modal) {
+    modalHost.innerHTML = '';
+    return;
+  }
+  const existing = modalHost.querySelector('.overlay');
   if (modal.kind === 'logs') {
-    return `
-      <div class="overlay" data-action="modal-close" role="dialog" aria-modal="true" aria-label="Журнал">
+    if (existing && existing.dataset.modalId === String(modal.id)) {
+      const pre = existing.querySelector('.logs');
+      if (pre && pre.textContent !== modal.text) pre.textContent = modal.text;
+      const refreshBtn = existing.querySelector('[data-action="logs-refresh"]');
+      refreshBtn?.classList.toggle('spin', Boolean(modal.loading));
+      return;
+    }
+    modalHost.innerHTML = `
+      <div class="overlay" data-action="modal-close" data-modal-id="${esc(modal.id)}" role="dialog" aria-modal="true" aria-label="Журнал">
         <div class="sheet wide" data-stop="1">
           <div class="sheet-head">
             <div class="confirm-icon">${icon('terminal', 20)}</div>
             <h2>Журнал · ${modal.target === 'dev' ? 'тестовый сервер' : 'прод'}</h2>
             <div class="spacer"></div>
-            <button class="icon-btn" data-action="logs-refresh" data-target="${esc(modal.target)}" title="Обновить">${icon('refresh', 18)}</button>
+            <button class="icon-btn${modal.loading ? ' spin' : ''}" data-action="logs-refresh" data-target="${esc(modal.target)}" title="Обновить">${icon('refresh', 18)}</button>
             <button class="icon-btn" data-action="modal-close" title="Закрыть">${icon('close', 20)}</button>
           </div>
           <div class="sheet-body">
@@ -900,9 +918,11 @@ function modalHtml() {
           </div>
         </div>
       </div>`;
+    return;
   }
-  return `
-    <div class="overlay" data-action="modal-close" role="dialog" aria-modal="true" aria-label="${esc(modal.title)}">
+  if (existing && existing.dataset.modalId === String(modal.id)) return;
+  modalHost.innerHTML = `
+    <div class="overlay" data-action="modal-close" data-modal-id="${esc(modal.id)}" role="dialog" aria-modal="true" aria-label="${esc(modal.title)}">
       <div class="sheet" data-stop="1">
         <div class="sheet-head">
           <div class="confirm-icon ${modal.danger ? 'bad' : ''}">${icon(modal.danger ? 'alert' : 'info', 21)}</div>
@@ -918,15 +938,15 @@ function modalHtml() {
 }
 
 function renderJob() {
-  const host = document.getElementById('job-host');
-  if (!host) return;
-  if (!S.job) {
-    host.innerHTML = '';
+  if (!jobHost) return;
+  if (!S.auth || !S.job) {
+    jobHost.innerHTML = '';
     return;
   }
   const job = S.job;
   const running = job.status === 'queued' || job.status === 'running';
-  const status =
+  const iconKind = running ? 'refresh' : job.status === 'success' ? 'checkCircle' : 'alert';
+  const statusHtml =
     job.status === 'success'
       ? pill('ok', 'Готово')
       : job.status === 'failure'
@@ -934,30 +954,78 @@ function renderJob() {
         : job.status === 'queued'
           ? pill('warn', 'В очереди')
           : pill('accent', 'Идёт');
-  host.innerHTML = `
-    <div class="jobbar${S.jobCollapsed ? ' collapsed' : ''}">
-      <div class="jobbar-head" data-action="job-toggle">
-        <span class="${running ? 'spin' : ''}" style="display:inline-flex">${icon(running ? 'refresh' : job.status === 'success' ? 'checkCircle' : 'alert', 17)}</span>
-        <span class="title">${esc(job.title)}</span>
-        <span class="status">${status}</span>
-        <button class="icon-btn" data-action="job-close" title="Скрыть" aria-label="Скрыть">${icon('close', 18)}</button>
-      </div>
-      <div class="jobbar-body" id="job-lines">${esc((job.lines || []).join('\n'))}</div>
-    </div>`;
-  const lines = document.getElementById('job-lines');
-  if (lines && !S.jobCollapsed) lines.scrollTop = lines.scrollHeight;
+  const text = (job.lines || []).join('\n');
+
+  const bar = jobHost.querySelector('.jobbar');
+  if (!bar) {
+    jobHost.innerHTML = `
+      <div class="jobbar${S.jobCollapsed ? ' collapsed' : ''}" data-job-id="${esc(job.id)}">
+        <div class="jobbar-head" data-action="job-toggle">
+          <span class="jobbar-icon${running ? ' spin' : ''}" data-icon="${iconKind}" style="display:inline-flex">${icon(iconKind, 17)}</span>
+          <span class="title">${esc(job.title)}</span>
+          <span class="status" data-status="${esc(job.status)}">${statusHtml}</span>
+          <button class="icon-btn" data-action="job-close" title="Скрыть" aria-label="Скрыть">${icon('close', 18)}</button>
+        </div>
+        <div class="jobbar-body" id="job-lines">${esc(text)}</div>
+      </div>`;
+    const lines = document.getElementById('job-lines');
+    if (lines && !S.jobCollapsed) lines.scrollTop = lines.scrollHeight;
+    return;
+  }
+
+  const switchedJob = bar.dataset.jobId !== String(job.id);
+  const wasCollapsed = bar.classList.contains('collapsed');
+  bar.dataset.jobId = String(job.id);
+  bar.classList.toggle('collapsed', Boolean(S.jobCollapsed));
+
+  const iconEl = bar.querySelector('.jobbar-icon');
+  if (iconEl) {
+    iconEl.classList.toggle('spin', running);
+    if (iconEl.dataset.icon !== iconKind) {
+      iconEl.dataset.icon = iconKind;
+      iconEl.innerHTML = icon(iconKind, 17);
+    }
+  }
+
+  const titleEl = bar.querySelector('.title');
+  if (titleEl && titleEl.textContent !== String(job.title ?? '')) {
+    titleEl.textContent = String(job.title ?? '');
+  }
+
+  const statusEl = bar.querySelector('.status');
+  if (statusEl && statusEl.dataset.status !== job.status) {
+    statusEl.dataset.status = job.status;
+    statusEl.innerHTML = statusHtml;
+  }
+
+  const lines = bar.querySelector('#job-lines');
+  if (lines) {
+    const stickToBottom =
+      switchedJob || wasCollapsed || lines.scrollHeight - lines.scrollTop - lines.clientHeight < 32;
+    if (lines.textContent !== text) {
+      lines.textContent = text;
+    }
+    if (!S.jobCollapsed && stickToBottom) {
+      lines.scrollTop = lines.scrollHeight;
+    }
+  }
 }
 
 function render() {
   if (!S.auth) {
+    S.lastRenderedView = null;
+    if (jobHost) jobHost.innerHTML = '';
+    if (modalHost) modalHost.innerHTML = '';
     renderLogin();
     return;
   }
   if (S.loading && !S.state) {
+    S.lastRenderedView = null;
     app.innerHTML = '<div class="boot"><div class="boot-logo"></div><div class="boot-spinner"></div></div>';
     return;
   }
   if (!S.state) {
+    S.lastRenderedView = null;
     app.innerHTML = `
       <div class="login"><div class="login-card">
         <div class="brand"><span class="brand-logo">T</span><b>TimbaGram</b><small>панель</small></div>
@@ -967,7 +1035,9 @@ function render() {
       </div></div>`;
     return;
   }
-  app.innerHTML = shell(S.view) + modalHtml();
+  app.innerHTML = shell(S.view);
+  S.lastRenderedView = S.view;
+  renderModal();
   renderJob();
 }
 
@@ -1035,16 +1105,19 @@ document.addEventListener('click', async (event) => {
     case 'logs-refresh': {
       const current = S.modal;
       if (current?.kind !== 'logs') return;
+      const modalId = current.id;
       current.loading = true;
-      render();
+      renderModal();
       try {
         const data = await api(`/api/logs?target=${encodeURIComponent(current.target)}&lines=300`);
-        current.text = data.text || '(пусто)';
+        if (S.modal?.id === modalId) current.text = data.text || '(пусто)';
       } catch (error) {
-        current.text = error.message;
+        if (S.modal?.id === modalId) current.text = error.message;
       }
-      current.loading = false;
-      render();
+      if (S.modal?.id === modalId) {
+        current.loading = false;
+        renderModal();
+      }
       return;
     }
     case 'copy-logs':
