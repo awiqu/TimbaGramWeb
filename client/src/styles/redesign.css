@@ -225,9 +225,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .composer-wrap:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .settings-close { position: absolute; right: 18px; top: 20px; z-index: 5; background: var(--bg); }
 @media (min-width: 1100px) {
-  .app-shell:has(.settings-content:not(.wide)) { background: radial-gradient(ellipse at top, #142c4030, transparent 60%), var(--bg-2); }
-  .layout:has(> .settings-content:not(.wide)) { width: min(1200px, calc(100% - 72px)); margin: 36px auto; border: 1px solid var(--border); border-radius: 28px; box-shadow: var(--shadow); }
-  .layout:has(> .settings-content:not(.wide)) > .desktop-sidebar { width: 300px; }
+  .app-shell:has(.settings-content) { background: radial-gradient(ellipse at top, #142c4030, transparent 60%), var(--bg-2); }
+  .layout:has(> .settings-content) { width: min(1200px, calc(100% - 72px)); margin: 36px auto; border: 1px solid var(--border); border-radius: 28px; box-shadow: var(--shadow); }
+  .layout:has(> .settings-content) > .desktop-sidebar { width: 300px; }
   .settings-content .profile-form { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
   .settings-content .profile-form > * { grid-column: 1 / -1; }
   .settings-content .profile-form > label:nth-of-type(1),
@@ -290,3 +290,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .coins-review-comment { padding: 12px; border-radius: 12px; background: var(--fill); overflow-wrap: anywhere; }
 .coins-confirm-modal .modal-foot { display: flex; flex-wrap: wrap; gap: 10px; }
 .coins-confirm-modal .modal-foot .btn { flex: 1; }
+
+/* Every desktop section shares one frame. Wide content must not move its sidebar. */
+.desktop-account > .desktop-account-icon { flex: none; overflow: visible; }
+@media (min-width: 768px) {
+  .desktop-sidebar .ios-label { overflow-wrap: anywhere; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+  .desktop-sidebar .ios-row { padding-block: 12px; gap: 10px; }
+  .desktop-sidebar .ios-value { max-width: 38%; white-space: normal; text-align: right; font-size: 13px; }
+  .admin-overlay { padding: 0; }
+  .admin { max-width: none; height: 100%; border-radius: 0; }
+}
+@media (min-width: 1100px) {
+  .admin-overlay { padding: 36px; }
+  .admin { max-width: 1200px; height: 100%; border-radius: 28px; }
+  .admin-tabs { width: 300px; }
+}

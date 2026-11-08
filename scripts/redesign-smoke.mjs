@@ -15,6 +15,7 @@ await page.route('**/api/**',async r=>{
  if(path==='/api/app/labels')body={version:0,labels:{}};
  else if(path==='/api/app/status')body={appName:'TimbaGram',registrationOpen:true,groupCreation:true,channelCreation:true};
  else if(path==='/api/auth/me')body=me;
+ else if(path==='/api/admin/stats')body={users:1,bannedUsers:0,groups:0,channels:0,privateChats:1,messages:4,files:0,filesBytes:0,online:1,sessions:1,newUsersWeek:1,messagesDay:4,messagesByDay:[],topSenders:[]};
  else if(path==='/api/me/prefs' && r.request().method()==='PUT'){me.prefs={...me.prefs,...r.request().postDataJSON()};body={};}
  else if(path==='/api/chats')body=[chat,...['Design Team','Максим Ветров','Проект «Атлас»','Мама','Саша Лебедева','Telegram Tips'].map((title,i)=>({...chat,id:i+2,title,peer:{...user,id:i+3,firstName:title,lastName:'',online:i%2===0}}))];
  else if(path==='/api/chats/1')body=chat;
@@ -53,6 +54,52 @@ for (const width of [1568,390,320]) {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${view} overflow ${width}`);
  }
  console.log(`PASS settings sections ${width}px`);
+}
+// Desktop account navigation has one persistent home and a stable section frame.
+await page.goto(process.env.SMOKE_URL || 'http://localhost:5173');
+await page.waitForSelector('.chat-row');
+for (const width of [1024,1280,1568]) {
+ await page.setViewportSize({width,height:1000});
+ await page.evaluate(async()=>{
+  const {ui,useStore}=await import('/src/store/index.ts');
+  useStore.setState({me:{...useStore.getState().me,isAdmin:true,isSuperAdmin:true,premiumUntil:Date.now()+86400000}});
+  ui.setSidebar('settings');
+ });
+ await page.waitForSelector('.settings-content');
+ assert.equal(await page.locator('.desktop-sidebar .profile-hero').count(),0, 'no duplicate profile card above settings');
+ assert.equal(await page.locator('.desktop-account').count(),1);
+ assert.equal(await page.locator('.desktop-sidebar .side-title').innerText(),'Настройки');
+ const frame=await page.locator('.layout').boundingBox();
+ const sidebar=await page.locator('.desktop-sidebar').boundingBox();
+ for (const view of ['games','casino','appearance','settings']) {
+  await page.evaluate(async view => {(await import('/src/store/index.ts')).ui.setSidebar(view)},view);
+  if (view === 'games') await page.waitForSelector('.games-grid');
+  await page.waitForTimeout(300);
+  const next=await page.locator('.desktop-sidebar').boundingBox();
+  assert.ok(Math.abs(next.x-sidebar.x)<1 && Math.abs(next.width-sidebar.width)<1,`stable sidebar for ${view} at ${width}`);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ }
+ await page.evaluate(async()=>{(await import('/src/store/index.ts')).ui.openAdmin()});
+ await page.waitForSelector('.admin');
+ const admin=await page.locator('.admin').boundingBox();
+ assert.ok(Math.abs(admin.x-frame.x)<2 && Math.abs(admin.width-frame.width)<2,`admin frame aligned at ${width}`);
+ await page.evaluate(async()=>{(await import('/src/store/index.ts')).ui.setAdminOpen(false)});
+ await page.waitForSelector('.admin',{state:'detached'});
+ const restored=await page.locator('.desktop-sidebar').boundingBox();
+ assert.ok(Math.abs(restored.x-sidebar.x)<1);
+ await page.getByRole('button',{name:'Главное меню',exact:true}).click();
+ assert.equal(await page.locator('.navigation-panel .navigation-account').count(),0);
+ assert.equal(await page.locator('.navigation-panel').getByText('Профиль',{exact:true}).count(),0);
+ assert.equal(await page.locator('.navigation-panel').getByText('Настройки',{exact:true}).count(),0);
+ await page.keyboard.press('Escape');
+ await page.locator('.desktop-account').click();
+ await page.waitForSelector('.profile-form');
+ assert.equal(await page.locator('.profile-view-btn').count(),1, 'profile preview remains available in the editor');
+ await page.locator('.desktop-account').click({button:'right'});
+ await page.waitForSelector('.ctx-menu');
+ await page.keyboard.press('Escape');
+ await page.waitForSelector('.ctx-menu',{state:'detached'});
+ console.log(`PASS single account entry and stable settings/games/admin frame ${width}px`);
 }
 await page.setViewportSize({width:1568,height:900});
 await page.goto(new URL('/c/1', process.env.SMOKE_URL || 'http://localhost:5173').href);

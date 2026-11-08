@@ -925,6 +925,7 @@ export const t = {
   },
 
   settings: {
+    menuTitle: 'Настройки',
     title: 'Профиль',
     pickSection: 'Выберите раздел',
     profile: 'Мой профиль',
