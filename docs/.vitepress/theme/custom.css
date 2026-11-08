@@ -13,8 +13,784 @@
   --vp-c-brand-soft: rgba(62, 211, 173, 0.14);
 }
 .VPHome .VPHero .name,
-.VPHome .VPHero .text { letter-spacing: -0.02em; }
-.VPImage.logo { border-radius: 8px; }
-.VPFeature { border-radius: 8px; }
-.custom-block { border-radius: 6px; }
-table { display: table; width: 100%; }
+.VPHome .VPHero .text {
+  letter-spacing: -0.02em;
+}
+.VPImage.logo {
+  border-radius: 8px;
+}
+.VPFeature {
+  border-radius: 8px;
+}
+.custom-block {
+  border-radius: 6px;
+}
+table {
+  display: table;
+  width: 100%;
+}
+/* The marketing page is deliberately independent of the documentation theme. */
+.docs-app-link{
+  display:inline-flex;
+  align-items:center;
+  margin-left:20px;
+  background:var(--vp-c-brand-1);
+  color:var(--vp-c-bg)!important;
+  padding:8px 15px;
+  border-radius:8px;
+  font-size:13px;
+  font-weight:650;
+  white-space:nowrap}
+  .landing{
+    --ink:#163c36;
+    --muted:#66766e;
+    --teal:#087b61;
+    --paper:#f7f8f2;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;
+    line-height:1.6;
+    overflow:hidden;
+    color-scheme:light}
+    .landing *{
+      box-sizing:border-box}
+      .landing a{
+        text-decoration:none}
+        .landing button{
+          font:inherit}
+          .landing a:focus-visible,.landing button:focus-visible{
+            outline:3px solid #128566;
+            outline-offset:5px}
+            .landing .wrap{
+              width:min(1200px,calc(100% - 96px));
+              margin-inline:auto}
+              .landing-skip{
+                position:fixed;
+                top:-70px;
+                left:20px;
+                z-index:100;
+                padding:10px 20px;
+                background:white;
+                border:2px solid var(--teal)}
+                .landing-skip:focus{
+                  top:10px}
+                  .landing-header{
+                    height:104px;
+                    display:flex;
+                    align-items:center;
+                    gap:40px;
+                    width:min(1320px,calc(100% - 80px));
+                    margin:auto;
+                    border-bottom:1px solid #dce2d7}
+                    .landing-brand{
+                      display:inline-flex;
+                      align-items:center;
+                      gap:10px;
+                      font-size:24px;
+                      font-weight:760;
+                      letter-spacing:-1px;
+                      white-space:nowrap}
+                      .landing-brand img{
+                        border-radius:11px}
+                        .brand-dot{
+                          font-size:11px;
+                          align-self:flex-start;
+                          margin:4px 0 0 -5px}
+                          .landing-header nav{
+                            display:flex;
+                            gap:34px;
+                            margin:auto;
+                            font-size:14px;
+                            font-weight:550}
+                            .landing-header nav a:hover{
+                              color:var(--teal)}
+                              .landing-header nav a span{
+                                margin-left:3px}
+                                .landing .button{
+                                  display:inline-flex;
+                                  align-items:center;
+                                  justify-content:center;
+                                  gap:35px;
+                                  min-height:58px;
+                                  padding:15px 25px;
+                                  border-radius:10px;
+                                  background:var(--teal);
+                                  color:#fff;
+                                  font-weight:600;
+                                  font-size:15px;
+                                  transition:background .2s,transform .2s}
+                                  .landing .button:hover{
+                                    background:#075e4b;
+                                    transform:translateY(-2px)}
+                                    .landing .button span{
+                                      font-size:23px;
+                                      line-height:1}
+                                      .landing .button-small{
+                                        font-size:13px;
+                                        min-height:44px;
+                                        padding:10px 17px;
+                                        gap:21px;
+                                        border-radius:7px}
+                                        .menu-toggle{
+                                          display:none}
+                                          .landing-hero{
+                                            display:grid;
+                                            grid-template-columns:1fr 1fr;
+                                            align-items:center;
+                                            gap:32px;
+                                            min-height:660px;
+                                            padding-block:75px 84px}
+                                            .eyebrow{
+                                              font-size:10px;
+                                              font-weight:700;
+                                              letter-spacing:1.6px;
+                                              display:flex;
+                                              align-items:center;
+                                              gap:9px;
+                                              margin:0 0 24px}
+                                              .live-dot{
+                                                display:inline-block;
+                                                width:7px;
+                                                height:7px;
+                                                border-radius:50%;
+                                                background:#119777;
+                                                flex-shrink:0}
+                                                .landing h1{
+                                                  font-size:clamp(64px,6.4vw,94px);
+                                                  line-height:1.02;
+                                                  letter-spacing:-5px;
+                                                  font-weight:650;
+                                                  margin:0 0 27px;
+                                                  position:relative}
+                                                  .hero-accent{
+                                                    color:var(--teal)}
+                                                    .spark{
+                                                      position:absolute;
+                                                      width:49px;
+                                                      height:49px;
+                                                      top:6px;
+                                                      margin-left:17px;
+                                                      color:#bdca5e}
+                                                      .hero-description{
+                                                        color:var(--muted);
+                                                        font-size:17px;
+                                                        line-height:1.8;
+                                                        margin:0 0 30px}
+                                                        .hero-actions{
+                                                          display:flex;
+                                                          align-items:center;
+                                                          gap:26px}
+                                                          .landing .text-link{
+                                                            font-size:13px;
+                                                            font-weight:600;
+                                                            display:inline-flex;
+                                                            gap:18px;
+                                                            align-items:center}
+                                                            .text-link:hover{
+                                                              text-decoration:underline}
+                                                              .hero-note{
+                                                                display:flex;
+                                                                gap:7px;
+                                                                align-items:center;
+                                                                color:var(--muted);
+                                                                font-size:11px;
+                                                                margin:17px 0 0}
+                                                                .hero-note>span:first-child{
+                                                                  color:var(--teal)}
+                                                                  .note-separator{
+                                                                    margin:0 4px}
+                                                                    .hero-visual{
+                                                                      position:relative;
+                                                                      min-width:0;
+                                                                      height:430px;
+                                                                      display:flex;
+                                                                      align-items:center;
+                                                                      justify-content:center}
+                                                                      .hero-visual:before{
+                                                                        content:'';
+                                                                        position:absolute;
+                                                                        inset:-12px -60px;
+                                                                        background:radial-gradient(ellipse,#d8e7c9 0,transparent 67%)}
+                                                                        .orbit{
+                                                                          position:absolute;
+                                                                          border:1px solid #d5dece;
+                                                                          border-radius:50%;
+                                                                          width:580px;
+                                                                          height:410px;
+                                                                          transform:rotate(-29deg)}
+                                                                          .orbit-two{
+                                                                            transform:rotate(30deg);
+                                                                            width:540px;
+                                                                            height:400px}
+                                                                            .visual-label{
+                                                                              position:absolute;
+                                                                              top:7px;
+                                                                              left:30px;
+                                                                              display:flex;
+                                                                              align-items:center;
+                                                                              gap:8px;
+                                                                              font-size:11px;
+                                                                              background:#fffdf6;
+                                                                              padding:9px 14px;
+                                                                              border-radius:30px;
+                                                                              border:1px solid #e1e7da;
+                                                                              transform:rotate(-4deg);
+                                                                              z-index:2}
+                                                                              .hero-window{
+                                                                                position:relative;
+                                                                                width:640px;
+                                                                                flex-shrink:0;
+                                                                                margin-left:75px;
+                                                                                border:5px solid #fff;
+                                                                                border-radius:13px;
+                                                                                overflow:hidden;
+                                                                                box-shadow:0 30px 60px -25px #25423755;
+                                                                                transform:rotate(-3deg)}
+                                                                                .hero-window img{
+                                                                                  width:100%;
+                                                                                  height:auto;
+                                                                                  display:block}
+                                                                                  .window-top{
+                                                                                    display:flex;
+                                                                                    align-items:center;
+                                                                                    gap:5px;
+                                                                                    height:29px;
+                                                                                    background:#fff;
+                                                                                    padding:0 10px}
+                                                                                    .window-top>span{
+                                                                                      width:6px;
+                                                                                      height:6px;
+                                                                                      background:#dfe5e1;
+                                                                                      border-radius:50%}
+                                                                                      .window-top b{
+                                                                                        font-size:8px;
+                                                                                        margin:auto;
+                                                                                        font-weight:500;
+                                                                                        color:#7e8c83}
+                                                                                        .window-top i{
+                                                                                          font-size:11px;
+                                                                                          color:#7e8c83;
+                                                                                          font-style:normal}
+                                                                                          .floating-note{
+                                                                                            display:flex;
+                                                                                            align-items:center;
+                                                                                            gap:12px;
+                                                                                            position:absolute;
+                                                                                            bottom:-8px;
+                                                                                            left:0;
+                                                                                            background:#fff;
+                                                                                            padding:15px 21px;
+                                                                                            border:1px solid #e3e8de;
+                                                                                            border-radius:11px;
+                                                                                            box-shadow:0 9px 30px #213e3610;
+                                                                                            transform:rotate(3deg);
+                                                                                            font-size:13px;
+                                                                                            font-weight:650}
+                                                                                            .floating-note>span{
+                                                                                              font-size:26px;
+                                                                                              color:var(--teal);
+                                                                                              background:#edf5e6;
+                                                                                              padding:2px 11px;
+                                                                                              border-radius:10px}
+                                                                                              .floating-note small{
+                                                                                                display:block;
+                                                                                                font-size:10px;
+                                                                                                font-weight:400;
+                                                                                                color:var(--muted);
+                                                                                                margin-top:2px}
+                                                                                                .visual-caption{
+                                                                                                  position:absolute;
+                                                                                                  bottom:-44px;
+                                                                                                  right:-15px;
+                                                                                                  font-size:8px;
+                                                                                                  letter-spacing:1.5px;
+                                                                                                  color:#7c887a}
+                                                                                                  .feature-strip{
+                                                                                                    background:#e9eddf;
+                                                                                                    border-block:1px solid #dde4d4}
+                                                                                                    .feature-strip .wrap{
+                                                                                                      display:flex;
+                                                                                                      justify-content:space-between;
+                                                                                                      gap:20px;
+                                                                                                      padding-block:25px;
+                                                                                                      font-size:14px;
+                                                                                                      font-weight:550}
+                                                                                                      .feature-strip b{
+                                                                                                        margin-left:45px;
+                                                                                                        color:#7e965f;
+                                                                                                        font-size:20px;
+                                                                                                        font-weight:500}
+                                                                                                        .features-section{
+                                                                                                          padding-block:100px}
+                                                                                                          .section-heading{
+                                                                                                            display:flex;
+                                                                                                            justify-content:space-between;
+                                                                                                            align-items:flex-end;
+                                                                                                            gap:30px;
+                                                                                                            margin-bottom:38px}
+                                                                                                            .landing h2{
+                                                                                                              font-size:clamp(31px,3.3vw,45px);
+                                                                                                              font-weight:550;
+                                                                                                              line-height:1.15;
+                                                                                                              letter-spacing:-1.7px;
+                                                                                                              margin:0}
+                                                                                                              .section-heading .eyebrow{
+                                                                                                                margin-bottom:20px}
+                                                                                                                .section-heading>p{
+                                                                                                                  font-size:14px;
+                                                                                                                  color:var(--muted);
+                                                                                                                  line-height:1.8;
+                                                                                                                  margin:0 0 4px}
+                                                                                                                  .feature-grid{
+                                                                                                                    display:grid;
+                                                                                                                    grid-template-columns:repeat(4,1fr);
+                                                                                                                    gap:16px}
+                                                                                                                    .feature-card{
+                                                                                                                      border:1px solid #dce3d6;
+                                                                                                                      border-radius:13px;
+                                                                                                                      padding:25px 23px;
+                                                                                                                      transition:transform .2s,background .2s}
+                                                                                                                      .feature-card:hover{
+                                                                                                                        transform:translateY(-5px);
+                                                                                                                        background:#eef2e6}
+                                                                                                                        .card-top{
+                                                                                                                          display:flex;
+                                                                                                                          align-items:center;
+                                                                                                                          gap:9px;
+                                                                                                                          font-size:10px;
+                                                                                                                          color:var(--muted);
+                                                                                                                          margin-bottom:39px}
+                                                                                                                          .feature-icon{
+                                                                                                                            font-size:24px;
+                                                                                                                            color:var(--teal)}
+                                                                                                                            .card-arrow{
+                                                                                                                              margin-left:auto;
+                                                                                                                              font-size:18px}
+                                                                                                                              .landing h3{
+                                                                                                                                font-size:18px;
+                                                                                                                                line-height:1.4;
+                                                                                                                                letter-spacing:-.4px;
+                                                                                                                                font-weight:600;
+                                                                                                                                margin:0 0 12px}
+                                                                                                                                .feature-card p{
+                                                                                                                                  font-size:12px;
+                                                                                                                                  line-height:1.85;
+                                                                                                                                  color:var(--muted);
+                                                                                                                                  margin:0}
+                                                                                                                                  .preview-section{
+                                                                                                                                    padding-block:85px;
+                                                                                                                                    background:#eaf0e6}
+                                                                                                                                    .preview-tabs{
+                                                                                                                                      display:flex;
+                                                                                                                                      gap:4px;
+                                                                                                                                      border:1px solid #d6dfd2;
+                                                                                                                                      padding:4px;
+                                                                                                                                      border-radius:30px;
+                                                                                                                                      width:fit-content;
+                                                                                                                                      margin:0 auto 30px;
+                                                                                                                                      background:#dfe8da}
+                                                                                                                                      .preview-tabs button{
+                                                                                                                                        padding:9px 23px;
+                                                                                                                                        border-radius:30px;
+                                                                                                                                        font-size:12px;
+                                                                                                                                        color:#4f6659}
+                                                                                                                                        .preview-tabs button[aria-pressed=true]{
+                                                                                                                                          background:var(--ink);
+                                                                                                                                          color:#fff}
+                                                                                                                                          .screenshot-stage{
+                                                                                                                                            max-width:1000px;
+                                                                                                                                            margin:auto;
+                                                                                                                                            background:#dce6d6;
+                                                                                                                                            padding:12px;
+                                                                                                                                            border:1px solid #cddbc6;
+                                                                                                                                            border-radius:18px}
+                                                                                                                                            .screenshot-stage img{
+                                                                                                                                              width:100%;
+                                                                                                                                              height:auto;
+                                                                                                                                              border-radius:9px;
+                                                                                                                                              display:block}
+                                                                                                                                              .screenshot-stage.mobile{
+                                                                                                                                                max-width:350px;
+                                                                                                                                                border-radius:28px;
+                                                                                                                                                padding:8px;
+                                                                                                                                                background:#17362e}
+                                                                                                                                                .screenshot-stage.mobile img{
+                                                                                                                                                  border-radius:20px}
+                                                                                                                                                  .preview-bottom{
+                                                                                                                                                    max-width:1000px;
+                                                                                                                                                    margin:23px auto 0;
+                                                                                                                                                    display:flex;
+                                                                                                                                                    justify-content:space-between;
+                                                                                                                                                    align-items:center;
+                                                                                                                                                    font-size:11px;
+                                                                                                                                                    color:#52695a}
+                                                                                                                                                    .preview-bottom .live-dot{
+                                                                                                                                                      margin-right:6px}
+                                                                                                                                                      .start-section{
+                                                                                                                                                        display:grid;
+                                                                                                                                                        grid-template-columns:1fr 1fr;
+                                                                                                                                                        gap:90px;
+                                                                                                                                                        padding-block:110px}
+                                                                                                                                                        .start-section h2{
+                                                                                                                                                          margin-bottom:30px}
+                                                                                                                                                          .start-help{
+                                                                                                                                                            font-size:11px;
+                                                                                                                                                            color:var(--muted);
+                                                                                                                                                            margin-top:13px}
+                                                                                                                                                            .start-steps{
+                                                                                                                                                              list-style:none;
+                                                                                                                                                              padding:0;
+                                                                                                                                                              margin:0}
+                                                                                                                                                              .start-steps li{
+                                                                                                                                                                display:flex;
+                                                                                                                                                                gap:25px;
+                                                                                                                                                                padding:23px 0;
+                                                                                                                                                                border-bottom:1px solid #dce3d6}
+                                                                                                                                                                .start-steps li:first-child{
+                                                                                                                                                                  padding-top:0}
+                                                                                                                                                                  .start-steps li>span{
+                                                                                                                                                                    font-size:11px;
+                                                                                                                                                                    color:var(--teal);
+                                                                                                                                                                    padding-top:4px}
+                                                                                                                                                                    .start-steps p{
+                                                                                                                                                                      font-size:13px;
+                                                                                                                                                                      color:var(--muted);
+                                                                                                                                                                      margin:0}
+                                                                                                                                                                      .start-steps a{
+                                                                                                                                                                        color:var(--teal);
+                                                                                                                                                                        display:inline-block;
+                                                                                                                                                                        margin-top:9px}
+                                                                                                                                                                        .help-section{
+                                                                                                                                                                          border-top:1px solid #dce3d6;
+                                                                                                                                                                          padding-block:55px 70px;
+                                                                                                                                                                          display:grid;
+                                                                                                                                                                          grid-template-columns:1fr 1fr;
+                                                                                                                                                                          gap:90px}
+                                                                                                                                                                          .help-section h2{
+                                                                                                                                                                            font-size:30px}
+                                                                                                                                                                            .help-section .eyebrow{
+                                                                                                                                                                              margin-bottom:13px}
+                                                                                                                                                                              .help-links{
+                                                                                                                                                                                display:grid;
+                                                                                                                                                                                grid-template-columns:1fr 1fr;
+                                                                                                                                                                                gap:10px 30px}
+                                                                                                                                                                                .help-links a{
+                                                                                                                                                                                  display:flex;
+                                                                                                                                                                                  justify-content:space-between;
+                                                                                                                                                                                  align-items:center;
+                                                                                                                                                                                  gap:15px;
+                                                                                                                                                                                  padding:12px 0;
+                                                                                                                                                                                  border-bottom:1px solid #dce3d6;
+                                                                                                                                                                                  font-size:12px}
+                                                                                                                                                                                  .help-links a:hover{
+                                                                                                                                                                                    color:var(--teal)}
+                                                                                                                                                                                    .landing-footer{
+                                                                                                                                                                                      display:flex;
+                                                                                                                                                                                      align-items:center;
+                                                                                                                                                                                      gap:30px;
+                                                                                                                                                                                      border-top:1px solid #dce3d6;
+                                                                                                                                                                                      padding-block:25px 35px}
+                                                                                                                                                                                      .landing-footer .landing-brand{
+                                                                                                                                                                                        font-size:19px}
+                                                                                                                                                                                        .landing-footer>span{
+                                                                                                                                                                                          font-size:11px;
+                                                                                                                                                                                          color:var(--muted);
+                                                                                                                                                                                          margin-right:auto}
+                                                                                                                                                                                          .landing-footer>a:not(.landing-brand),.landing-footer small{
+                                                                                                                                                                                            font-size:11px;
+                                                                                                                                                                                            color:var(--muted)}
+                                                                                                                                                                                            @media(min-width:1450px){
+                                                                                                                                                                                              .hero-window{
+                                                                                                                                                                                                width:690px}
+                                                                                                                                                                                                .landing-hero{
+                                                                                                                                                                                                  min-height:700px}
+                                                                                                                                                                                                }
+                                                                                                                                                                                                @media(max-width:1100px){
+                                                                                                                                                                                                  .landing .wrap{
+                                                                                                                                                                                                    width:calc(100% - 64px)}
+                                                                                                                                                                                                    .landing-header{
+                                                                                                                                                                                                      width:calc(100% - 64px);
+                                                                                                                                                                                                      gap:20px}
+                                                                                                                                                                                                      .landing-header nav{
+                                                                                                                                                                                                        gap:20px}
+                                                                                                                                                                                                        .landing h1{
+                                                                                                                                                                                                          font-size:72px}
+                                                                                                                                                                                                          .hero-window{
+                                                                                                                                                                                                            width:530px;
+                                                                                                                                                                                                            margin-left:80px}
+                                                                                                                                                                                                            .hero-visual{
+                                                                                                                                                                                                              height:380px}
+                                                                                                                                                                                                              .hero-hero{
+                                                                                                                                                                                                                gap:20px}
+                                                                                                                                                                                                                .hero-actions{
+                                                                                                                                                                                                                  gap:16px}
+                                                                                                                                                                                                                  .hero-actions .button{
+                                                                                                                                                                                                                    gap:20px;
+                                                                                                                                                                                                                    padding-inline:20px}
+                                                                                                                                                                                                                    .spark{
+                                                                                                                                                                                                                      width:35px;
+                                                                                                                                                                                                                      height:35px}
+                                                                                                                                                                                                                      .feature-grid{
+                                                                                                                                                                                                                        grid-template-columns:1fr 1fr}
+                                                                                                                                                                                                                        .feature-strip b{
+                                                                                                                                                                                                                          margin-left:20px}
+                                                                                                                                                                                                                          .card-top{
+                                                                                                                                                                                                                            margin-bottom:22px}
+                                                                                                                                                                                                                            .start-section,.help-section{
+                                                                                                                                                                                                                              gap:40px}
+                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                            @media(max-width:760px){
+                                                                                                                                                                                                                              .docs-app-link{
+                                                                                                                                                                                                                                font-size:11px;
+                                                                                                                                                                                                                                padding:6px 9px;
+                                                                                                                                                                                                                                margin-left:8px}
+                                                                                                                                                                                                                                .landing .wrap{
+                                                                                                                                                                                                                                  width:calc(100% - 40px)}
+                                                                                                                                                                                                                                  .landing-header{
+                                                                                                                                                                                                                                    width:calc(100% - 40px);
+                                                                                                                                                                                                                                    height:80px;
+                                                                                                                                                                                                                                    gap:14px;
+                                                                                                                                                                                                                                    flex-wrap:wrap;
+                                                                                                                                                                                                                                    position:relative;
+                                                                                                                                                                                                                                    z-index:5}
+                                                                                                                                                                                                                                    .landing-brand{
+                                                                                                                                                                                                                                      font-size:21px}
+                                                                                                                                                                                                                                      .landing-brand img{
+                                                                                                                                                                                                                                        width:31px;
+                                                                                                                                                                                                                                        height:31px}
+                                                                                                                                                                                                                                        .brand-dot{
+                                                                                                                                                                                                                                          display:none}
+                                                                                                                                                                                                                                          .landing-header .button-small{
+                                                                                                                                                                                                                                            margin-left:auto;
+                                                                                                                                                                                                                                            min-height:39px;
+                                                                                                                                                                                                                                            font-size:11px;
+                                                                                                                                                                                                                                            gap:12px;
+                                                                                                                                                                                                                                            padding:8px 11px}
+                                                                                                                                                                                                                                            .menu-toggle{
+                                                                                                                                                                                                                                              display:block;
+                                                                                                                                                                                                                                              font-size:11px;
+                                                                                                                                                                                                                                              order:3}
+                                                                                                                                                                                                                                              .landing-header nav{
+                                                                                                                                                                                                                                                display:none;
+                                                                                                                                                                                                                                                position:absolute;
+                                                                                                                                                                                                                                                top:70px;
+                                                                                                                                                                                                                                                left:0;
+                                                                                                                                                                                                                                                right:0;
+                                                                                                                                                                                                                                                padding:20px;
+                                                                                                                                                                                                                                                background:var(--paper);
+                                                                                                                                                                                                                                                border:1px solid #dce3d6;
+                                                                                                                                                                                                                                                border-radius:12px;
+                                                                                                                                                                                                                                                box-shadow:0 15px 20px #163c3610}
+                                                                                                                                                                                                                                                .landing-header nav.is-open{
+                                                                                                                                                                                                                                                  display:flex;
+                                                                                                                                                                                                                                                  flex-direction:column}
+                                                                                                                                                                                                                                                  .landing-hero{
+                                                                                                                                                                                                                                                    grid-template-columns:1fr;
+                                                                                                                                                                                                                                                    gap:45px;
+                                                                                                                                                                                                                                                    padding-block:48px 70px;
+                                                                                                                                                                                                                                                    min-height:auto}
+                                                                                                                                                                                                                                                    .eyebrow{
+                                                                                                                                                                                                                                                      font-size:8px;
+                                                                                                                                                                                                                                                      letter-spacing:1.15px;
+                                                                                                                                                                                                                                                      margin-bottom:21px}
+                                                                                                                                                                                                                                                      .landing h1{
+                                                                                                                                                                                                                                                        font-size:72px;
+                                                                                                                                                                                                                                                        letter-spacing:-4px;
+                                                                                                                                                                                                                                                        max-width:400px}
+                                                                                                                                                                                                                                                        .spark{
+                                                                                                                                                                                                                                                          width:38px;
+                                                                                                                                                                                                                                                          height:38px;
+                                                                                                                                                                                                                                                          top:8px;
+                                                                                                                                                                                                                                                          margin-left:17px}
+                                                                                                                                                                                                                                                          .hero-description{
+                                                                                                                                                                                                                                                            font-size:15px;
+                                                                                                                                                                                                                                                            margin-bottom:24px}
+                                                                                                                                                                                                                                                            .hero-actions{
+                                                                                                                                                                                                                                                              gap:22px}
+                                                                                                                                                                                                                                                              .landing .button{
+                                                                                                                                                                                                                                                                min-height:52px;
+                                                                                                                                                                                                                                                                font-size:13px;
+                                                                                                                                                                                                                                                                gap:24px;
+                                                                                                                                                                                                                                                                padding-inline:19px}
+                                                                                                                                                                                                                                                                .hero-actions .text-link{
+                                                                                                                                                                                                                                                                  font-size:11px;
+                                                                                                                                                                                                                                                                  gap:9px}
+                                                                                                                                                                                                                                                                  .hero-note{
+                                                                                                                                                                                                                                                                    font-size:9px;
+                                                                                                                                                                                                                                                                    gap:5px}
+                                                                                                                                                                                                                                                                    .hero-visual{
+                                                                                                                                                                                                                                                                      height:300px;
+                                                                                                                                                                                                                                                                      margin-top:10px}
+                                                                                                                                                                                                                                                                      .hero-window{
+                                                                                                                                                                                                                                                                        width:106%;
+                                                                                                                                                                                                                                                                        margin-left:30px;
+                                                                                                                                                                                                                                                                        border-width:4px}
+                                                                                                                                                                                                                                                                        .orbit{
+                                                                                                                                                                                                                                                                          width:110%;
+                                                                                                                                                                                                                                                                          height:280px}
+                                                                                                                                                                                                                                                                          .orbit-two{
+                                                                                                                                                                                                                                                                            width:100%;
+                                                                                                                                                                                                                                                                            height:270px}
+                                                                                                                                                                                                                                                                            .visual-label{
+                                                                                                                                                                                                                                                                              left:12px;
+                                                                                                                                                                                                                                                                              top:-17px;
+                                                                                                                                                                                                                                                                              font-size:9px;
+                                                                                                                                                                                                                                                                              padding:7px 12px}
+                                                                                                                                                                                                                                                                              .floating-note{
+                                                                                                                                                                                                                                                                                bottom:-7px;
+                                                                                                                                                                                                                                                                                left:3px;
+                                                                                                                                                                                                                                                                                font-size:11px;
+                                                                                                                                                                                                                                                                                padding:10px 15px}
+                                                                                                                                                                                                                                                                                .floating-note small{
+                                                                                                                                                                                                                                                                                  font-size:9px}
+                                                                                                                                                                                                                                                                                  .floating-note>span{
+                                                                                                                                                                                                                                                                                    font-size:20px;
+                                                                                                                                                                                                                                                                                    padding:1px 8px}
+                                                                                                                                                                                                                                                                                    .visual-caption{
+                                                                                                                                                                                                                                                                                      bottom:-36px;
+                                                                                                                                                                                                                                                                                      right:5px;
+                                                                                                                                                                                                                                                                                      font-size:6px}
+                                                                                                                                                                                                                                                                                      .feature-strip .wrap{
+                                                                                                                                                                                                                                                                                        display:grid;
+                                                                                                                                                                                                                                                                                        grid-template-columns:1fr 1fr;
+                                                                                                                                                                                                                                                                                        gap:15px 25px;
+                                                                                                                                                                                                                                                                                        padding-block:23px;
+                                                                                                                                                                                                                                                                                        font-size:12px}
+                                                                                                                                                                                                                                                                                        .feature-strip span{
+                                                                                                                                                                                                                                                                                          display:flex;
+                                                                                                                                                                                                                                                                                          align-items:center;
+                                                                                                                                                                                                                                                                                          justify-content:space-between}
+                                                                                                                                                                                                                                                                                          .feature-strip b{
+                                                                                                                                                                                                                                                                                            margin-left:5px;
+                                                                                                                                                                                                                                                                                            font-size:18px}
+                                                                                                                                                                                                                                                                                            .features-section{
+                                                                                                                                                                                                                                                                                              padding-block:60px}
+                                                                                                                                                                                                                                                                                              .section-heading{
+                                                                                                                                                                                                                                                                                                align-items:flex-start;
+                                                                                                                                                                                                                                                                                                flex-direction:column;
+                                                                                                                                                                                                                                                                                                gap:20px;
+                                                                                                                                                                                                                                                                                                margin-bottom:28px}
+                                                                                                                                                                                                                                                                                                .landing h2{
+                                                                                                                                                                                                                                                                                                  font-size:34px;
+                                                                                                                                                                                                                                                                                                  letter-spacing:-1.3px}
+                                                                                                                                                                                                                                                                                                  .section-heading>p{
+                                                                                                                                                                                                                                                                                                    font-size:13px}
+                                                                                                                                                                                                                                                                                                    .feature-grid{
+                                                                                                                                                                                                                                                                                                      gap:12px}
+                                                                                                                                                                                                                                                                                                      .feature-card{
+                                                                                                                                                                                                                                                                                                        padding:18px 15px}
+                                                                                                                                                                                                                                                                                                        .card-top{
+                                                                                                                                                                                                                                                                                                          flex-wrap:wrap;
+                                                                                                                                                                                                                                                                                                          font-size:9px;
+                                                                                                                                                                                                                                                                                                          gap:6px;
+                                                                                                                                                                                                                                                                                                          margin-bottom:23px}
+                                                                                                                                                                                                                                                                                                          .feature-icon{
+                                                                                                                                                                                                                                                                                                            font-size:20px}
+                                                                                                                                                                                                                                                                                                            .landing h3{
+                                                                                                                                                                                                                                                                                                              font-size:16px}
+                                                                                                                                                                                                                                                                                                              .feature-card p{
+                                                                                                                                                                                                                                                                                                                font-size:11px}
+                                                                                                                                                                                                                                                                                                                .preview-section{
+                                                                                                                                                                                                                                                                                                                  padding-block:55px}
+                                                                                                                                                                                                                                                                                                                  .preview-tabs button{
+                                                                                                                                                                                                                                                                                                                    padding:8px 18px;
+                                                                                                                                                                                                                                                                                                                    font-size:11px}
+                                                                                                                                                                                                                                                                                                                    .screenshot-stage{
+                                                                                                                                                                                                                                                                                                                      padding:5px;
+                                                                                                                                                                                                                                                                                                                      border-radius:10px}
+                                                                                                                                                                                                                                                                                                                      .screenshot-stage img{
+                                                                                                                                                                                                                                                                                                                        border-radius:5px}
+                                                                                                                                                                                                                                                                                                                        .preview-bottom{
+                                                                                                                                                                                                                                                                                                                          font-size:9px;
+                                                                                                                                                                                                                                                                                                                          gap:15px;
+                                                                                                                                                                                                                                                                                                                          align-items:flex-start}
+                                                                                                                                                                                                                                                                                                                          .preview-bottom .text-link{
+                                                                                                                                                                                                                                                                                                                            font-size:10px}
+                                                                                                                                                                                                                                                                                                                            .start-section{
+                                                                                                                                                                                                                                                                                                                              padding-block:65px;
+                                                                                                                                                                                                                                                                                                                              grid-template-columns:1fr;
+                                                                                                                                                                                                                                                                                                                              gap:35px}
+                                                                                                                                                                                                                                                                                                                              .start-steps li{
+                                                                                                                                                                                                                                                                                                                                padding-block:20px}
+                                                                                                                                                                                                                                                                                                                                .help-section{
+                                                                                                                                                                                                                                                                                                                                  grid-template-columns:1fr;
+                                                                                                                                                                                                                                                                                                                                  padding-block:40px 50px;
+                                                                                                                                                                                                                                                                                                                                  gap:25px}
+                                                                                                                                                                                                                                                                                                                                  .help-section h2{
+                                                                                                                                                                                                                                                                                                                                    font-size:29px}
+                                                                                                                                                                                                                                                                                                                                    .help-links{
+                                                                                                                                                                                                                                                                                                                                      gap:5px 20px}
+                                                                                                                                                                                                                                                                                                                                      .landing-footer{
+                                                                                                                                                                                                                                                                                                                                        flex-wrap:wrap;
+                                                                                                                                                                                                                                                                                                                                        gap:15px 20px}
+                                                                                                                                                                                                                                                                                                                                        .landing-footer>span{
+                                                                                                                                                                                                                                                                                                                                          width:100%;
+                                                                                                                                                                                                                                                                                                                                          order:3}
+                                                                                                                                                                                                                                                                                                                                          .landing-footer>a:not(.landing-brand){
+                                                                                                                                                                                                                                                                                                                                            margin-left:auto}
+                                                                                                                                                                                                                                                                                                                                            .landing-footer small{
+                                                                                                                                                                                                                                                                                                                                              width:100%;
+                                                                                                                                                                                                                                                                                                                                              order:4}
+                                                                                                                                                                                                                                                                                                                                              .desktop-break{
+                                                                                                                                                                                                                                                                                                                                                display:none}
+                                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                                              @media(prefers-reduced-motion:reduce){
+                                                                                                                                                                                                                                                                                                                                                .landing *{
+                                                                                                                                                                                                                                                                                                                                                  scroll-behavior:auto!important;
+                                                                                                                                                                                                                                                                                                                                                  transition:none!important}
+                                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                                                .landing .arrow-icon{
+                                                                                                                                                                                                                                                                                                                                                  display:inline-block;
+                                                                                                                                                                                                                                                                                                                                                  width:1.15em;
+                                                                                                                                                                                                                                                                                                                                                  height:1.15em;
+                                                                                                                                                                                                                                                                                                                                                  vertical-align:middle;
+                                                                                                                                                                                                                                                                                                                                                  flex-shrink:0}
+                                                                                                                                                                                                                                                                                                                                                  .landing .button .header-cta-full{
+                                                                                                                                                                                                                                                                                                                                                    font-size:13px}
+                                                                                                                                                                                                                                                                                                                                                    .landing .header-cta-short{
+                                                                                                                                                                                                                                                                                                                                                      display:none}
+                                                                                                                                                                                                                                                                                                                                                      .spark{
+                                                                                                                                                                                                                                                                                                                                                        right:12px;
+                                                                                                                                                                                                                                                                                                                                                        top:6px}
+                                                                                                                                                                                                                                                                                                                                                        .landing-skip{
+                                                                                                                                                                                                                                                                                                                                                          clip-path:inset(50%);
+                                                                                                                                                                                                                                                                                                                                                          width:1px;
+                                                                                                                                                                                                                                                                                                                                                          height:1px;
+                                                                                                                                                                                                                                                                                                                                                          overflow:hidden}
+                                                                                                                                                                                                                                                                                                                                                          .landing-skip:focus-visible{
+                                                                                                                                                                                                                                                                                                                                                            clip-path:none;
+                                                                                                                                                                                                                                                                                                                                                            width:auto;
+                                                                                                                                                                                                                                                                                                                                                            height:auto;
+                                                                                                                                                                                                                                                                                                                                                            top:10px}
+                                                                                                                                                                                                                                                                                                                                                            @media(max-width:760px){
+                                                                                                                                                                                                                                                                                                                                                              .landing-header{
+                                                                                                                                                                                                                                                                                                                                                                flex-wrap:nowrap}
+                                                                                                                                                                                                                                                                                                                                                                .landing-header .button-small{
+                                                                                                                                                                                                                                                                                                                                                                  min-height:38px;
+                                                                                                                                                                                                                                                                                                                                                                  font-size:11px;
+                                                                                                                                                                                                                                                                                                                                                                  gap:10px;
+                                                                                                                                                                                                                                                                                                                                                                  padding:8px 12px}
+                                                                                                                                                                                                                                                                                                                                                                  .landing .header-cta-full{
+                                                                                                                                                                                                                                                                                                                                                                    display:none}
+                                                                                                                                                                                                                                                                                                                                                                    .landing .button .header-cta-short{
+                                                                                                                                                                                                                                                                                                                                                                      display:inline;
+                                                                                                                                                                                                                                                                                                                                                                      font-size:12px}
+                                                                                                                                                                                                                                                                                                                                                                      .landing .menu-toggle{
+                                                                                                                                                                                                                                                                                                                                                                        font-size:10px;
+                                                                                                                                                                                                                                                                                                                                                                        flex-shrink:0}
+                                                                                                                                                                                                                                                                                                                                                                        .landing h1{
+                                                                                                                                                                                                                                                                                                                                                                          font-size:54px;
+                                                                                                                                                                                                                                                                                                                                                                          letter-spacing:-2.9px}
+                                                                                                                                                                                                                                                                                                                                                                          .spark{
+                                                                                                                                                                                                                                                                                                                                                                            width:27px;
+                                                                                                                                                                                                                                                                                                                                                                            height:27px;
+                                                                                                                                                                                                                                                                                                                                                                            top:8px;
+                                                                                                                                                                                                                                                                                                                                                                            right:4px}
+                                                                                                                                                                                                                                                                                                                                                                            .hero-visual{
+                                                                                                                                                                                                                                                                                                                                                                              height:270px}
+                                                                                                                                                                                                                                                                                                                                                                              .hero-window{
+                                                                                                                                                                                                                                                                                                                                                                                width:104%;
+                                                                                                                                                                                                                                                                                                                                                                                margin-left:17px}
+                                                                                                                                                                                                                                                                                                                                                                                .landing .eyebrow{
+                                                                                                                                                                                                                                                                                                                                                                                  line-height:1.7}
+                                                                                                                                                                                                                                                                                                                                                                                }

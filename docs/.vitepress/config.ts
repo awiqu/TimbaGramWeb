@@ -83,7 +83,7 @@ export default defineConfig({
   lang: 'ru-RU',
   title: 'TimbaGram',
   titleTemplate: ':title — TimbaGram',
-  description: 'Инструкция по мессенджеру TimbaGram: регистрация, установка на телефон, чаты, звонки, игры. Отдельный раздел для создателей ботов.',
+  description: 'TimbaGram — мессенджер для своих. Чаты, группы, каналы и звонки на телефоне и компьютере.',
   base: '/site/',
   srcExclude: ['snippets/**'],
   outDir: '../client/dist/site',
@@ -92,8 +92,8 @@ export default defineConfig({
   lastUpdated: false,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/site/logo.svg' }],
-    ['meta', { name: 'theme-color', content: '#0f9d7e' }],
-    ['meta', { property: 'og:title', content: 'TimbaGram — инструкция' }],
+    ['meta', { name: 'theme-color', content: '#f7f8f2' }],
+    ['meta', { property: 'og:title', content: 'TimbaGram — общение ближе' }],
     ['meta', { property: 'og:image', content: '/api/icon/512' }],
   ],
   themeConfig: {
@@ -105,7 +105,6 @@ export default defineConfig({
       { text: 'Боты', link: '/bots/', activeMatch: '/(bots|api)/' },
       { text: 'Что нового', link: '/changelog' },
       { text: 'FAQ', link: '/faq' },
-      { text: 'Открыть приложение', link: '/', target: '_self' },
     ],
     sidebar: { '/guide/': guide, '/bots/': bots, '/api/': bots },
     search: {
