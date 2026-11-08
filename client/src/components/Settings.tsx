@@ -139,13 +139,13 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
     return (
       <>
         <div className="side-head settings-top">
-          <span className="side-title">{t.settings.title}</span>
+          <span className="side-title">{t.settings.menuTitle}</span>
           <button className="head-pill" onClick={() => ui.setSidebar('profile')}>
             {t.settings.edit}
           </button>
         </div>
         <div className="side-body scroll grouped">
-          <SettingsHome />
+          <SettingsHome showProfile={false} />
         </div>
       </>
     );
@@ -278,7 +278,7 @@ function BotPageView() {
   return <BotPage id={id} onGone={() => ui.setSidebar('bots')} />;
 }
 
-function SettingsHome() {
+function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
   const me = useStore((s) => s.me)!;
   const balance = useStore((s) => s.bank?.balance);
   // support-privileged admins keep tickets in the «Поддержка» chat folder; the admin panel keeps payments to check
@@ -312,20 +312,24 @@ function SettingsHome() {
   };
   return (
     <>
-      <div className="profile-hero ios">
-        <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={96} />
-        <button className="btn small profile-view-btn" onClick={() => setPreview(true)}>
-          <Eye size={15} /> {t.settings.viewProfile}
-        </button>
-        <h2>
-          <UserName user={me} size="0.95em" />
-        </h2>
-        <ProfileTags tags={me.tags} />
-        <div className="muted-text">
-          {me.phone ? `${formatPhone(me.phone)} · ` : ''}@{me.username}
-        </div>
-      </div>
-      <AwardsList awards={me.awards} />
+      {showProfile && (
+        <>
+          <div className="profile-hero ios">
+            <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={96} />
+            <button className="btn small profile-view-btn" onClick={() => setPreview(true)}>
+              <Eye size={15} /> {t.settings.viewProfile}
+            </button>
+            <h2>
+              <UserName user={me} size="0.95em" />
+            </h2>
+            <ProfileTags tags={me.tags} />
+            <div className="muted-text">
+              {me.phone ? `${formatPhone(me.phone)} · ` : ''}@{me.username}
+            </div>
+          </div>
+          <AwardsList awards={me.awards} />
+        </>
+      )}
       <AccountsGroup />
       <Group>
         <Row
@@ -400,6 +404,7 @@ function SettingsHome() {
 }
 
 function ProfileEdit() {
+  const [preview, setPreview] = useState(false);
   const me = useStore((s) => s.me)!;
   const emailEnabled = useStore((s) => s.status?.emailEnabled !== false);
   const [firstName, setFirstName] = useState(me.firstName);
@@ -433,6 +438,7 @@ function ProfileEdit() {
 
   return (
     <div className="form-pad profile-form">
+      {preview && <ProfilePreviewModal onClose={() => setPreview(false)} />}
       <div className="avatar-edit">
         <button
           className="avatar-upload"
@@ -449,6 +455,9 @@ function ProfileEdit() {
           <span className="avatar-upload-icon">
             <Camera size={28} />
           </span>
+        </button>
+        <button className="btn small profile-view-btn" onClick={() => setPreview(true)}>
+          <Eye size={15} /> {t.settings.viewProfile}
         </button>
         {me.avatarFileId && (
           <button className="btn text small" onClick={() => void save({ avatarFileId: null })}>

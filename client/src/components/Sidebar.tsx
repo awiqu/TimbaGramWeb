@@ -70,7 +70,7 @@ export default function Sidebar({ activeChatId, activeTicketId = null }: { activ
   useSwipeBack(swipeRoot, () => {
     ui.setSidebar(PARENT_VIEW[view] ?? (['settings', 'contacts', 'calls', 'newGroup', 'newChannel'].includes(view) ? 'chats' : 'settings'));
   }, !desktop && view !== 'chats', false, view);
-  // on a computer the settings, the games and the casino take the whole window next to the rail
+  // Desktop sections share the same settings navigation and centered frame.
   if (desktop && !LIST_VIEWS.includes(view)) {
     return (
       <>

@@ -49,3 +49,11 @@ The peer profile and the bank dashboard no longer start the separate bank transf
 Sticker bubbles now contain their time/checkmark row in normal flex layout, without inherited negative margins or vertical offsets from text messages.
 
 With the Vite dev server and Playwright installed as above, run `node scripts/transfer-sticker-smoke.mjs`. The fixture test checks metadata bounds at 320, 390, 768 and 1568px, absence of the profile transfer action, review/back/Escape, duplicate-submit guarding, pending dismissal and the resulting chat card. No real money or backend transfers are performed.
+
+## Single desktop account entry and stable section frame
+
+Desktop account access now lives only in the persistent footer (name/avatar → profile editor, gear → settings). The duplicate account header, profile and settings links were removed from the dropdown. The footer keeps the settings unread badge and account-switching context/long-press menu. The top profile hero is omitted only from the desktop settings menu; mobile settings keep it. Profile preview remains available in the editor.
+
+All desktop settings sections, including games/casino, use the same centered frame and sidebar width. The admin overlay follows the same frame dimensions on desktop; mobile remains full-screen. Sidebar labels wrap instead of truncating long names beside balances/statuses.
+
+The fixture browser smoke asserts that the sidebar keeps its x-position and width across settings, premium games, casino and appearance at 1024/1280/1568px, that admin frame bounds align, that only one account footer exists, and that profile editing/account switching remain accessible.

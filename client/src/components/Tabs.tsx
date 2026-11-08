@@ -25,7 +25,6 @@ import { del, get, post } from '../lib/api';
 import { startCall, useCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
 import { addContact, inviteFriends } from '../lib/contacts';
-import { LIST_VIEWS } from '../lib/desktop';
 import { inFolder } from '../lib/folders';
 import { fullName, lastSeen, timeHM } from '../lib/format';
 import { joinGroupCall, useGroupCall } from '../lib/groupCall';
@@ -69,7 +68,7 @@ export function useSettingsBadge() {
 }
 
 /** Long press on "Профиль" switches the account, as in Telegram */
-function useAccountsPress() {
+export function useAccountsPress() {
   const impersonating = useStore((s) => !!s.me?.impersonator);
   const [accountsMenu, setAccountsMenu] = useState<{ x: number; y: number } | null>(null);
   const press = useLongPress((x, y) => !impersonating && setAccountsMenu({ x: Math.min(x, window.innerWidth - 250), y: y - 12 }));
@@ -110,15 +109,12 @@ export function TabBar() {
   );
 }
 
-/** The column on the left of a computer: the folders of the chats, contacts and calls, and the settings below. */
+/** Desktop menu destinations. Account/settings live only in the persistent footer. */
 export function Rail() {
   const view = useStore((s) => s.sidebar);
   const chatsMap = useStore((s) => s.chats);
   const folders = useStore((s) => s.folders);
   const folderTab = useStore((s) => s.folderTab);
-  const settingsBadge = useSettingsBadge();
-  const { press, menu } = useAccountsPress();
-  const me = useStore((s) => s.me);
   const chats = useMemo(() => Object.values(chatsMap).filter((c) => c.me.isMember), [chatsMap]);
   const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
   const showSupport = useSupportFolder();
@@ -164,14 +160,6 @@ export function Rail() {
           <span className="rail-label">{t.tabs.calls}</span>
         </button>
       </div>
-      <button className={!LIST_VIEWS.includes(view) ? 'on' : ''} onClick={() => ui.setSidebar('settings')} {...press}>
-        <span className="tab-icon">
-          <ProfileIcon me={me} />
-          {badge(settingsBadge)}
-        </span>
-        <span className="rail-label">{t.tabs.profile}</span>
-      </button>
-      {menu}
     </nav>
   );
 }
