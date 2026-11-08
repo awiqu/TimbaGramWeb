@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title"><title id="title">TimbaGram — 01 · Север</title>
+<defs><linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#78c8ff"/><stop offset="1" stop-color="#398cf5"/></linearGradient></defs>
+<rect width="64" height="64" rx="18" fill="#101c26"/>
+<rect x=".5" y=".5" width="63" height="63" rx="17.5" fill="none" stroke="#29465d"/>
+<path d="M14 20a6 6 0 0 1 6-6h24a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6H28l-9 7v-7h1a6 6 0 0 1-6-6Z" fill="url(#blue)" />
+<path d="M23 22h18v5h-6.5v14h-5V27H23Z" fill="#102a40"/>
+</svg>

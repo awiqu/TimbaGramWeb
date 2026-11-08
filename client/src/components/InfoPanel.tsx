@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   AtSign,
   Ban,
-  Banknote,
   BarChart3,
   Bot,
   Bell,
@@ -42,7 +41,7 @@ import { startCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
 import { addContact, removeContact } from '../lib/contacts';
 import { chatMembersLabel, duration, formatPhone, fullName, lastSeen, mutedUntilLabel } from '../lib/format';
-import { openBankTransfer, setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
+import { setBlocked, setNotifications, toast, toastError, ui, upsertChat, useStore } from '../store';
 import {
   AddMembersModal,
   AdminRightsModal,
@@ -424,19 +423,6 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             <button className="info-row accent-text" onClick={() => setAddToGroup(true)}>
               <UserPlus size={22} />
               <div>{t.bots.addToGroup}</div>
-            </button>
-          )}
-          {!saved && !isABot && (
-            <button
-              className="info-row"
-              onClick={() => {
-                openBankTransfer(u);
-                // on a phone the settings live where the chat is shown
-                if (matchMedia('(max-width: 767px)').matches) navigate('/');
-              }}
-            >
-              <Banknote size={22} />
-              <div>{t.bank.sendTo}</div>
             </button>
           )}
           {!isPeerOfChat && (

@@ -31,7 +31,7 @@ import { get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { dayLabel, fullName, timeHM } from '../lib/format';
 import { openNotifications, useNotificationsUnread } from '../lib/notifications';
-import { loadBank, openBankTransfer, setBankBalance, toast, toastError, ui, upsertChat, useStore } from '../store';
+import { loadBank, setBankBalance, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { Avatar, Confirm, Modal, Spinner } from './ui';
 import { t } from '../strings';
 import { UserName } from './UserName';
@@ -60,10 +60,8 @@ export function BankHome() {
       <button className="btn primary block" disabled={off} onClick={() => setDialog('topup')}>
         <Plus size={18} /> {t.bank.topUp}
       </button>
+      <p className="muted-text small">Чтобы перевести ТК, откройте чат с получателем и выберите «Перевести ТК» в меню вложений.</p>
       <div className="menu-list coins-menu">
-        <button disabled={off} onClick={() => openBankTransfer()}>
-          <Send size={22} /> {t.bank.sendTo}
-        </button>
         <button disabled={off} onClick={() => setDialog('promo')}>
           <Ticket size={22} /> {t.bank.promoTitle}
         </button>
