@@ -39,3 +39,13 @@ During implementation, all workspace typechecks, the client production build, an
 - Pending back callbacks and animation frames are cancelled when a screen changes/unmounts. A completed drag suppresses accidental click-through.
 
 The fixture smoke test now includes real Chromium touch-event dispatch, persisted icon preference round-trips, compound-input focus styling, navigation padding, short/vertical/input gestures and cancellation during a screen change. This is not a replacement for testing Safari's native edge navigation on an iPhone.
+
+## Logo concepts, coin-transfer confirmation and sticker metadata
+
+Run `node scripts/generate-logo-concepts.mjs` to regenerate three standalone SVG concepts and the self-contained comparison page at `client/public/brand-concepts/index.html`. All are code-drawn evolutions of the existing speech-bubble/T mark. The production logos are intentionally unchanged pending a choice.
+
+The peer profile and the bank dashboard no longer start the separate bank transfer workflow. The dashboard points to chat attachments instead. Chat attachments retain their message-producing `/api/chats/:id/send-coins` endpoint and now review a snapshot of the recipient, amount and comment before sending. The confirm step guards duplicate submits and prevents dismissal while a request is pending; failures retain the review for retry. Balance, top-ups, promo codes and history are unchanged.
+
+Sticker bubbles now contain their time/checkmark row in normal flex layout, without inherited negative margins or vertical offsets from text messages.
+
+With the Vite dev server and Playwright installed as above, run `node scripts/transfer-sticker-smoke.mjs`. The fixture test checks metadata bounds at 320, 390, 768 and 1568px, absence of the profile transfer action, review/back/Escape, duplicate-submit guarding, pending dismissal and the resulting chat card. No real money or backend transfers are performed.

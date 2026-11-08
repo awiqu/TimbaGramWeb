@@ -1,7 +1,7 @@
 import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, UserDTO } from '@timba/shared';
 import { BANK_MESSAGE_MAX, CHECKLIST_MAX_ITEMS } from '@timba/shared';
 import { Check, Coins, Lock, Plus, Send, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { get, post } from '../lib/api';
 import { fullName } from '../lib/format';
 import { addMessage, loadBank, replaceMessage, setBankBalance, toastError, useStore } from '../store';
@@ -255,6 +255,8 @@ export function CoinsModal({ chat, onClose, onSent }: { chat: ChatDTO; onClose: 
   const [amount, setAmount] = useState('');
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const [review, setReview] = useState<{ recipient: UserDTO; amount: number; comment: string } | null>(null);
 
   useEffect(() => {
     if (!bank) void loadBank();
@@ -270,10 +272,12 @@ export function CoinsModal({ chat, onClose, onSent }: { chat: ChatDTO; onClose: 
   const tooMuch = !!bank && bank.balance !== -1 && n > bank.balance;
 
   async function send() {
-    if (!to) return;
+    if (!review || sending.current) return;
+    if (!Number.isSafeInteger(review.amount) || review.amount <= 0 || !bank || (bank.balance !== -1 && review.amount > bank.balance)) return;
+    sending.current = true;
     setBusy(true);
     try {
-      const m = await post<MessageDTO>(`/api/chats/${chat.id}/send-coins`, { toUserId: to.id, amount: n, comment });
+      const m = await post<MessageDTO>(`/api/chats/${chat.id}/send-coins`, { toUserId: review.recipient.id, amount: review.amount, comment: review.comment });
       addMessage(m, { fromSelf: true });
       void loadBank();
       onClose();
@@ -281,12 +285,32 @@ export function CoinsModal({ chat, onClose, onSent }: { chat: ChatDTO; onClose: 
     } catch (e) {
       toastError(e);
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
 
+  if (review) return (
+    <Modal key="review" title="Подтвердите перевод" dismissible={!busy} onClose={() => { if (!sending.current) setReview(null); }} className="coins-confirm-modal"
+      footer={<>
+        <button className="btn" disabled={busy} onClick={() => setReview(null)}>{t.common.back}</button>
+        <button className="btn primary" disabled={busy || !bank || (bank.balance !== -1 && review.amount > bank.balance)} onClick={() => void send()}>
+          {busy ? <Spinner size={18} /> : t.cards.send(review.amount)}
+        </button>
+      </>}>
+      <div className="coins-review-recipient">
+        <Avatar id={review.recipient.id} name={fullName(review.recipient)} fileId={review.recipient.avatarFileId} size={52} />
+        <div><strong>{fullName(review.recipient)}</strong><div className="muted-text">@{review.recipient.username}</div></div>
+      </div>
+      <div className="coins-review-amount">{t.bank.coins(review.amount)}</div>
+      {review.comment && <p className="pre-wrap coins-review-comment">{review.comment}</p>}
+      <p className="muted-text">Перевод будет отправлен сообщением в этот чат. Проверьте получателя и сумму перед подтверждением.</p>
+      {bank && bank.balance !== -1 && review.amount > bank.balance && <div className="danger-text">{t.bank.notEnough}</div>}
+    </Modal>
+  );
+
   return (
-    <Modal title={t.cards.coinsTitle} onClose={onClose} className="topup-modal">
+    <Modal key="edit" title={t.cards.coinsTitle} onClose={onClose} className="topup-modal">
       {bank && (
         <div className="bank-mini">
           {t.bank.balance}: <b>{t.bank.coins(bank.balance)}</b>
@@ -318,8 +342,8 @@ export function CoinsModal({ chat, onClose, onSent }: { chat: ChatDTO; onClose: 
         <span>{t.cards.comment}</span>
         <input value={comment} maxLength={BANK_MESSAGE_MAX} onChange={(e) => setComment(e.target.value)} />
       </label>
-      <button className="btn primary block" disabled={!to || !n || tooMuch || busy} onClick={() => void send()}>
-        {t.cards.send(n)}
+      <button className="btn primary block" disabled={!to || !bank || !Number.isSafeInteger(n) || n <= 0 || tooMuch || busy} onClick={() => { if (to) setReview({ recipient: to, amount: n, comment: comment.trim() }); }}>
+        Продолжить
       </button>
     </Modal>
   );

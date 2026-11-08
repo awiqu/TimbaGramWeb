@@ -57,6 +57,7 @@ export function Modal({
   footer,
   wide,
   className,
+  dismissible = true,
 }: {
   title?: ReactNode;
   onClose: () => void;
@@ -64,9 +65,12 @@ export function Modal({
   footer?: ReactNode;
   wide?: boolean;
   className?: string;
+  dismissible?: boolean;
 }) {
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
+  const canDismiss = useRef(dismissible);
+  canDismiss.current = dismissible;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeCb = useRef(onClose);
   closeCb.current = onClose;
@@ -77,7 +81,7 @@ export function Modal({
 
   // the box fades out before it is gone; a close the parent does on its own just unmounts it
   const requestClose = useCallback((after = 160) => {
-    if (leavingRef.current) return;
+    if (leavingRef.current || !canDismiss.current) return;
     leavingRef.current = true;
     setLeaving(true);
     timer.current = setTimeout(() => closeCb.current(), after);
@@ -125,11 +129,11 @@ export function Modal({
     [],
   );
 
-  useSwipeBack(sheet, () => requestClose(), !leaving, false);
+  useSwipeBack(sheet, () => requestClose(), !leaving && dismissible, false);
 
   const grabDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = sheet.current;
-    if (!el || !window.matchMedia('(max-width: 767px)').matches || leavingRef.current || settleTimer.current || (e.target as HTMLElement).closest('button,a,input,textarea,select')) return;
+    if (!dismissible || !el || !window.matchMedia('(max-width: 767px)').matches || leavingRef.current || settleTimer.current || (e.target as HTMLElement).closest('button,a,input,textarea,select')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     // the two heights it can have: its own, and the whole screen (measured, the CSS decides what that is)
     const wasFull = el.classList.contains('full');
