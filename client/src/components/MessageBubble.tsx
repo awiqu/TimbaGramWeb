@@ -1,3 +1,4 @@
+import { SummaryText } from './SummaryText';
 import type { FileDTO, MessageDTO } from '@timba/shared';
 import { FORMAT_RE, HASHTAG_RE, unquote } from '@timba/shared';
 import { BellOff, Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileText, Play, Reply, Timer } from 'lucide-react';
@@ -535,7 +536,7 @@ function MessageBubble({
             )}
             {text && (
               <div className="msg-text">
-                <RichText text={text} highlight={highlight} />
+                <SummaryText key={`${msg.id}:${msg.editedAt}`} messageId={msg.id} text={text} disabled={selectionMode}>{value => <RichText text={value} highlight={highlight} />}</SummaryText>
                 {!msg.reactions.length && !preview && time}
               </div>
             )}

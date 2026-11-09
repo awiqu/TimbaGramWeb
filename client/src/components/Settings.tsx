@@ -1,3 +1,5 @@
+import { TwoFactorSettings } from './TwoFactorSettings';
+import { PrivacyExceptions } from './PrivacyExceptions';
 import type { EmailPrivacyValue, MeDTO, Privacy, PrivacyValue, QuietHours, SessionDTO, UserDTO } from '@timba/shared';
 import {
   ADMIN_USERNAME,
@@ -838,7 +840,7 @@ function PrivacySettings() {
     void loadBlocked();
   }, []);
 
-  async function change(key: keyof Privacy, value: PrivacyValue | EmailPrivacyValue) {
+  async function change(key: Exclude<keyof Privacy, 'exceptions'>, value: PrivacyValue | EmailPrivacyValue) {
     try {
       setMe(await put<MeDTO>('/api/me/privacy', { [key]: value }));
     } catch (e) {
@@ -846,7 +848,7 @@ function PrivacySettings() {
     }
   }
 
-  const rows: [Exclude<keyof Privacy, 'email'>, string, string][] = [
+  const rows: [Exclude<keyof Privacy, 'email' | 'exceptions'>, string, string][] = [
     ['lastSeen', t.privacy.lastSeen, t.privacy.lastSeenHint],
     ['avatar', t.privacy.avatar, t.privacy.avatarHint],
     ['groupInvites', t.privacy.groupInvites, t.privacy.groupInvitesHint],
@@ -864,13 +866,14 @@ function PrivacySettings() {
       {rows.map(([key, label, hint]) => (
         <div key={key} className="settings-group">
           <div className="settings-caption">{label}</div>
-          {(['everybody', 'nobody'] as PrivacyValue[]).map((v) => (
+          {(['everybody', 'contacts', 'nobody'] as PrivacyValue[]).map((v) => (
             <label key={v} className="check-row">
               <input type="radio" name={key} checked={me.privacy[key] === v} onChange={() => void change(key, v)} />
-              <span>{v === 'everybody' ? t.privacy.everybody : t.privacy.nobody}</span>
+              <span>{v === 'everybody' ? t.privacy.everybody : v === 'contacts' ? t.enhance.contacts : t.privacy.nobody}</span>
             </label>
           ))}
           <small className="muted-text">{hint}</small>
+          <PrivacyExceptions field={key} />
         </div>
       ))}
       <div className="settings-group">
@@ -883,6 +886,8 @@ function PrivacySettings() {
         ))}
         <small className="muted-text">Кто видит адрес вашей почты в профиле (по умолчанию скрыт от всех).</small>
       </div>
+      <PrivacyExceptions field="email" />
+      <TwoFactorSettings />
       <div className="settings-group">
         <div className="settings-caption">{t.privacy.blockedTitle}</div>
         {!blocked && <Spinner />}

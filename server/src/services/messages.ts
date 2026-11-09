@@ -1,6 +1,7 @@
 import type { MessageSearchResult, ReaderDTO } from '@timba/shared';
 import { EV, HASHTAG_RE, MESSAGES_PAGE, READERS_DAYS, READERS_MAX_MEMBERS, queryHashtags, stripFormatting } from '@timba/shared';
 import { hasAdminPerm } from '../auth.js';
+import { decryptText } from '../crypt.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import {
@@ -17,7 +18,7 @@ import {
 import { botHooks } from '../bots/hooks.js';
 import { notifyNewMessage } from '../push.js';
 import { chatDTO } from './chats.js';
-import { toChat, toChatExcept, toUser } from '../realtime.js';
+import { toChat, toChatByViewer, toChatExcept, toUser } from '../realtime.js';
 import {
   type FileRow,
   type MessageRow,
@@ -97,45 +98,44 @@ function queryWords(q: string): string[] {
 /** The texts are encrypted in the database, so the search reads them in batches and compares them here. */
 const SEARCH_PAGE = 40;
 const SEARCH_BATCH = 500;
-/** how many messages one search looks through at most, newest first */
-const SEARCH_SCAN_MAX = 100_000;
+/** Bound each request; nextBefore resumes an older window without dropping results. */
+const SEARCH_SCAN_MAX = 5000;
 
 /** Search in one chat (chatId) or in every chat the viewer is a member of. */
 export function searchMessages(
   viewer: UserRow,
   q: string,
-  opts: { chatId?: number; before?: number; fromId?: number },
+  opts: { chatId?: number; before?: number; fromId?: number; since?: number; until?: number; kind?: string; tag?: string },
 ): MessageSearchResult {
-  const words = queryWords(q);
-  // without words only "everything from this person" in one chat makes sense
-  if (!words.length && !(opts.fromId && opts.chatId)) return { messages: [], hasMore: false };
+  const words = queryWords(q); const tags = queryHashtags(q);
   if (opts.chatId) requireView(opts.chatId, viewer);
-  // "#новости" finds the tag itself, not every "новости"
-  const tags = queryHashtags(q);
-  const params = { chat: opts.chatId ?? null, from: opts.fromId ?? null, viewer: viewer.id, limit: SEARCH_BATCH };
-  const batch = db.prepare(
-    `SELECT m.* FROM messages m
-     WHERE m.id < @before AND m.thread_id IS NULL AND m.kind != 'service' AND m.text != ''
-     ${opts.fromId ? 'AND m.sender_id = @from' : ''}
-     AND ${opts.chatId ? 'm.chat_id = @chat' : 'm.chat_id IN (SELECT chat_id FROM chat_members WHERE user_id = @viewer)'}
-     AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = @viewer)
-     ORDER BY m.id DESC LIMIT @limit`,
-  );
-  const found: MessageRow[] = [];
-  let before = opts.before ?? Number.MAX_SAFE_INTEGER;
-  let scanned = 0;
-  while (found.length <= SEARCH_PAGE && scanned < SEARCH_SCAN_MAX) {
-    const rows = batch.all({ ...params, before }) as MessageRow[];
-    if (!rows.length) break;
+  if (!words.length && !opts.fromId && !opts.since && !opts.until && !opts.kind && !opts.tag) return { messages: [], hasMore: false };
+  const kinds = ['photo','video','file','voice','round','link'];
+  if (opts.kind && !kinds.includes(opts.kind)) throw badRequest(txt.enhance.invalidDraft);
+  const batch = db.prepare(`SELECT m.* FROM messages m WHERE m.id < @before AND m.kind != 'service'
+    AND ${opts.chatId ? 'm.chat_id = @chat' : 'm.chat_id IN (SELECT chat_id FROM chat_members WHERE user_id = @viewer)'}
+    AND (@from IS NULL OR m.sender_id=@from) AND (@since IS NULL OR m.created_at>=@since) AND (@until IS NULL OR m.created_at<@until)
+    AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=@viewer)
+    ORDER BY m.id DESC LIMIT @limit`);
+  const files = db.prepare('SELECT f.name, f.transcript, f.kind FROM files f JOIN message_files mf ON mf.file_id=f.id WHERE mf.message_id=?');
+  const meta = db.prepare('SELECT tags, note FROM saved_meta WHERE user_id=? AND message_id=?');
+  const found: MessageRow[] = []; let before = opts.before ?? Number.MAX_SAFE_INTEGER, scanned = 0, exhausted = false, nextBefore = before;
+  while (found.length < SEARCH_PAGE && scanned < SEARCH_SCAN_MAX) {
+    const rows = batch.all({ before, chat: opts.chatId ?? null, viewer: viewer.id, from: opts.fromId ?? null, since: opts.since ?? null, until: opts.until ?? null, limit: SEARCH_BATCH }) as MessageRow[];
+    if (!rows.length) { exhausted = true; break; }
     for (const r of rows) {
-      if (matches(r.text, words, tags)) found.push(r);
-      if (found.length > SEARCH_PAGE) break;
+      scanned++; before = r.id; nextBefore = r.id;
+      const fs = files.all(r.id) as { name: string; transcript: string | null; kind: string }[];
+      const sm = meta.get(viewer.id, r.id) as { tags: string; note: string } | undefined;
+      if (opts.kind && (opts.kind === 'link' ? !/https?:\/\//i.test(r.text) : !fs.some(f => f.kind === opts.kind))) continue;
+      if (opts.tag && (!sm || !(JSON.parse(sm.tags) as string[]).includes(opts.tag))) continue;
+      const searchable = [r.text, ...fs.flatMap(f => [f.name, f.transcript ?? '']), sm ? decryptText(sm.note) : '', sm?.tags ?? ''].join(' ');
+      if (matches(searchable, words, tags)) found.push(r);
+      if (found.length === SEARCH_PAGE) break;
     }
-    scanned += rows.length;
-    before = rows[rows.length - 1]!.id;
-    if (rows.length < SEARCH_BATCH) break;
+    if (rows.length < SEARCH_BATCH && before === rows[rows.length-1]!.id) { exhausted = true; break; }
   }
-  return { messages: messagesDTO(found.slice(0, SEARCH_PAGE), viewer.id), hasMore: found.length > SEARCH_PAGE };
+  return { messages: messagesDTO(found, viewer.id), hasMore: !exhausted, nextBefore, incomplete: !exhausted && found.length < SEARCH_PAGE };
 }
 
 /** All the words start some word of the text (case-insensitive), and the exact #tags are there. */
@@ -265,7 +265,7 @@ export function mentionedIn(messageId: number): number[] {
 export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, clientId?: string) {
   const own = { ...messageDTO(row, sender.id), clientId };
   const pub = { ...messageDTO(row), clientId };
-  toChatExcept(chat.id, sender.id, EV.messageNew, pub);
+  toChatByViewer(chat.id, sender.id, EV.messageNew, viewerId => ({ ...messageDTO(row, viewerId), clientId }));
   toUser(sender.id, EV.messageNew, own);
   notifyNewMessage(chat, sender, pub, mentionedIn(row.id));
   botHooks.newMessage(chat, sender, row);
@@ -442,7 +442,7 @@ export function editMessage(messageId: number, user: UserRow, text: string) {
   if (!trimmed && m.kind !== 'media') throw badRequest(txt.errors.emptyMessage);
   db.prepare('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?').run(encryptText(trimmed), now(), m.id);
   const row = getMessageRow(m.id)!;
-  toChat(m.chat_id, EV.messageEdit, messageDTO(row));
+  toChatByViewer(m.chat_id, 0, EV.messageEdit, viewerId => messageDTO(row, viewerId));
   botHooks.editedMessage(chat, user, row);
   return messageDTO(row, user.id);
 }
@@ -546,6 +546,7 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
       pollId: r.poll_id,
       ...(r.kind === 'sticker' && r.sticker ? { kind: 'sticker' as const, sticker: r.sticker, extraId: r.extra_id } : {}),
     });
+    if (target.private_key === `${user.id}:${user.id}`) db.prepare('INSERT INTO saved_meta(user_id,message_id,source_id) VALUES (?,?,?)').run(user.id, row.id, r.id);
     // "shares" in the statistics of the source chat
     db.prepare('INSERT INTO message_shares (message_id, chat_id, user_id, at) VALUES (?, ?, ?, ?)').run(r.id, source.id, user.id, now());
     out.push(publishMessage(target, user, row));

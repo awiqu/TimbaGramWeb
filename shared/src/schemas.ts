@@ -14,6 +14,7 @@ import {
   STICKER_PACK_TITLE_MAX,
   MAX_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
+  MAX_AI_TEXT_LENGTH,
   BANK_MESSAGE_MAX,
   BANK_TOPUP_MAX,
   CASINO_MAX_BET,
@@ -261,9 +262,10 @@ export const reactionSchema = z.object({
   emoji: z.enum(REACTIONS as unknown as [string, ...string[]]),
 });
 
-const privacyValue = z.enum(['everybody', 'nobody']);
+const privacyValue = z.enum(['everybody', 'contacts', 'nobody']);
 const emailPrivacyValue = z.enum(['everybody', 'contacts', 'nobody']);
 export const privacySchema = z.object({
+  exceptions: z.object(Object.fromEntries(['lastSeen', 'avatar', 'groupInvites', 'phone', 'email'].map(k => [k, z.object({ allow: z.array(z.number().int().positive()).max(100), deny: z.array(z.number().int().positive()).max(100) }).optional()]))).optional(),
   lastSeen: privacyValue.optional(),
   avatar: privacyValue.optional(),
   groupInvites: privacyValue.optional(),
@@ -859,3 +861,14 @@ export const transferSiteOwnerConfirmSchema = z.object({
 });
 
 
+// Synced drafts, Premium saved annotations and text editing.
+export const draftUpdateSchema = z.object({
+  key: z.string().regex(/^draft:[1-9]\d*(?::[1-9]\d*)?$/), text: z.string().max(40960),
+  replyToId: z.number().int().positive().nullable().default(null), revision: z.number().int().nonnegative(),
+});
+export const savedMetaUpdateSchema = z.object({ tags: z.array(z.string().trim().min(1).max(32)).max(20), note: z.string().max(4096) });
+export const aiEditSchema = z.union([z.object({
+  text: z.string().min(1).max(MAX_AI_TEXT_LENGTH, 'Для ИИ доступно не более 2000 символов за запрос').trim().min(1), mode: z.enum(['fix', 'style', 'translate']),
+  style: z.enum(['business', 'friendly', 'concise', 'polite']).default('business'),
+  language: z.enum(['ru', 'en', 'de', 'fr', 'es', 'it', 'tr', 'zh']).default('en'),
+}), z.object({ mode: z.literal('summarize'), messageId: z.number().int().positive() })]);

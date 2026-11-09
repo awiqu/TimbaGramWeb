@@ -1,4 +1,4 @@
-import type { ApiErrorBody, FileDTO } from '@timba/shared';
+import type { AiEditRequest, ApiErrorBody, FileDTO } from '@timba/shared';
 import { t } from '../strings';
 import { rememberDeviceCookie } from './device';
 
@@ -110,4 +110,37 @@ export function uploadFile(
     xhr.send(fd);
   });
   return { promise, abort: () => xhr.abort() };
+}
+
+/** Read incremental JSON records; cancellation closes both browser and provider streams. */
+export async function streamEdit(body: AiEditRequest, onDelta: (text: string) => void, signal: AbortSignal) {
+  let res: Response;
+  try {
+    res = await fetch(API_BASE + '/api/ai/edit', { method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+  } catch (e) { if (signal.aborted) throw e; throw new ApiError(0, 'network', t.errors.network); }
+  rememberDeviceCookie();
+  if (!res.ok) {
+    const data = await res.json().catch(() => null) as ApiErrorBody | null;
+    const error = new ApiError(res.status, data?.error ?? 'error', data?.message ?? t.errors.http(res.status), data);
+    errorHook(error); throw error;
+  }
+  if (!res.body) throw new Error(t.enhance.aiFailed);
+  const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = '', done = false;
+  try {
+    while (true) {
+      const chunk = await reader.read(); buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+      if (chunk.done) buffer += '\n';
+      let end: number;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!line.trim()) continue;
+        const item = JSON.parse(line) as { delta?: string; done?: boolean; error?: string };
+        if (item.error) throw new Error(item.error);
+        if (item.delta) onDelta(item.delta);
+        if (item.done) done = true;
+      }
+      if (chunk.done) break;
+    }
+    if (!done) throw new Error(t.enhance.aiFailed);
+  } finally { await reader.cancel().catch(() => {}); }
 }

@@ -1,5 +1,7 @@
-import { BANK_TOPUP_PHONE, PREMIUM_UPLOAD_FACTOR, PREMIUM_WEEKLY_BONUS, isPremiumForever } from '@timba/shared';
-import { CloudUpload, Coins, CreditCard, Gamepad2, Gift, Smile, Sparkles, Ticket } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Modal } from './ui';
+import { BANK_TOPUP_PHONE, PREMIUM_SHOP, PREMIUM_UPLOAD_FACTOR, PREMIUM_WEEKLY_BONUS, isPremiumForever } from '@timba/shared';
+import { Bookmark, X, ChevronLeft, ChevronRight, Users, Check, CloudUpload, Coins, CreditCard, Gamepad2, Gift, Smile, Sparkles, Ticket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
@@ -56,6 +58,9 @@ export function PremiumScreen() {
   const me = useStore((s) => s.me)!;
   const status = useStore((s) => s.status);
   const premium = useIsPremium();
+  const navigate = useNavigate();
+  const [detail, setDetail] = useState<number | null>(null);
+  const [method, setMethod] = useState<'coins' | 'rub'>('coins');
   const [paid, setPaid] = useState(false);
   const [busy, setBusy] = useState(false);
   const price = status?.premiumPrice ?? 399;
@@ -86,11 +91,13 @@ export function PremiumScreen() {
   }
 
   const features = [
+    { icon: <Sparkles size={20} />, color: '#49bba8', title: t.enhance.ai, text: t.enhance.aiHint + t.enhance.summaryHint, fresh: true, onClick: undefined },
+    { icon: <Bookmark size={20} />, color: '#b358db', title: t.enhance.tags, text: t.enhance.savedHint, fresh: true, onClick: undefined },
     {
       icon: <Gamepad2 size={20} />,
       color: '#6f5bd6',
       title: t.premium.featGames,
-      text: t.premium.featGamesText,
+      text: t.premium.featGamesText + t.enhance.casinoHint,
       onClick: premium ? () => ui.setSidebar('games') : undefined,
     },
     {
@@ -119,12 +126,14 @@ export function PremiumScreen() {
       text: t.premium.featBonusText(PREMIUM_WEEKLY_BONUS),
       onClick: premium ? () => ui.setSidebar('pupsobank') : undefined,
     },
+    { icon: <Users size={20} />, color: '#477fe5', title: t.enhance.accounts, text: t.enhance.accountsHint, fresh: false, onClick: undefined },
   ];
 
   return (
     <div className="form-pad premium-screen">
-      <div className="prem-hero">
-        <PremiumStar size={112} className="prem-star" />
+      <div className="prem-hero tg-prem-hero">
+        <div className="prem-sparkles" aria-hidden="true">{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: `${(i*37)%100}%`, top: `${(i*23)%90}%`, animationDelay: `${i*.13}s`, fontSize: 10+(i%4)*7 }}>✦</i>)}</div>
+        <svg className="tg-prem-star" viewBox="0 0 120 120" width="140" height="140" aria-hidden="true"><defs><linearGradient id="prem-gradient" x2="1" y2="1"><stop stopColor="#628aff" /><stop offset=".5" stopColor="#a06aff" /><stop offset="1" stopColor="#ea8be2" /></linearGradient></defs><path fill="url(#prem-gradient)" d="M60 9c5 0 13 27 18 31s33 4 35 10-20 23-22 29 7 32 2 36-27-14-33-14-28 18-33 14 4-30 2-36S5 56 7 50s30-6 35-10S55 9 60 9Z" /></svg>
       </div>
       <h2 className="prem-title">{t.premium.title}</h2>
       <p className="prem-sub muted-text">
@@ -132,27 +141,34 @@ export function PremiumScreen() {
           ? isPremiumForever(me.premiumUntil)
             ? t.premium.activeForever
             : t.premium.activeUntil(until(me.premiumUntil))
-          : t.premium.subtitle}
+          : t.enhance.premiumIntro}
       </p>
 
       {premium && <BonusButton />}
 
+      {!(premium && isPremiumForever(me.premiumUntil)) && <div className="prem-plans">
+        <label className="prem-plan"><input type="radio" name="premium-method" checked={method === 'coins'} onChange={() => setMethod('coins')} /><span><b>{t.enhance.coinsPlans}</b><small>{PREMIUM_SHOP.map(p => t.enhance.coinPlan(p.days, p.price)).join(' / ')}</small></span></label>
+        <label className="prem-plan"><input type="radio" name="premium-method" checked={method === 'rub'} onChange={() => setMethod('rub')} /><span><b>{t.enhance.rubPlan(price)}</b><small>{t.premium.checkHint}</small></span></label>
+      </div>}
+      <div className="prem-section-label">{t.enhance.benefits}</div>
       <div className="prem-features">
-        {features.map((f) => (
-          <button key={f.title} className="prem-feature" onClick={f.onClick} disabled={!f.onClick}>
+        {features.map((f, index) => (
+          <button key={f.title} className="prem-feature" onClick={() => setDetail(index)}>
             <span className="prem-feature-icon" style={{ background: f.color }}>
               {f.icon}
             </span>
             <span className="prem-feature-body">
-              <b>{f.title}</b>
+              <b>{f.title}{f.fresh && <em className="prem-new">{t.enhance.new}</em>}</b>
               <small>{f.text}</small>
             </span>
+            <ChevronRight size={19} className="muted-text" />
           </button>
         ))}
       </div>
 
       {!(premium && isPremiumForever(me.premiumUntil)) && (
         <div className="prem-pay">
+          {method === 'coins' ? <button className="btn block prem-pay-btn" onClick={() => { ui.setSidebar('chats'); navigate('/u/PremiumBot?start=buy'); }}><Sparkles size={18} />{t.enhance.chooseInBot}</button> : <>
           {payUrl ? (
             <a className="btn block prem-pay-btn" href={payUrl} target="_blank" rel="noopener noreferrer" onClick={() => setPaid(true)}>
               <CreditCard size={18} /> {premium ? t.premium.extend(price) : t.premium.pay(price)}
@@ -176,9 +192,23 @@ export function PremiumScreen() {
             </button>
           )}
           <p className="muted-text prem-hint">{t.premium.checkHint}</p>
+          </>}
         </div>
       )}
       <PromoBox />
+      {detail !== null && <Modal onClose={() => setDetail(null)} className="premium-detail">
+        <div className="prem-detail-art" style={{ '--feature-color': features[detail]!.color } as React.CSSProperties}>
+          <button className="prem-detail-close" aria-label={t.common.close} onClick={() => setDetail(null)}><X size={22} /></button>
+          <div className="prem-demo-phone"><div className="prem-demo-head">{t.premium.title}</div><div className="prem-demo-chat"><span>{t.enhance.demoText}</span></div>
+          {detail === 0 ? <div className="prem-demo-editor"><b>✦ {t.enhance.ai}</b><div className="ai-tabs"><span>{t.enhance.fix}</span><span className="active">{t.enhance.style}</span><span>{t.enhance.translate}</span></div><div className="ai-styles"><span>💼 {t.enhance.business}</span><span>☀️ {t.enhance.friendly}</span></div><p className="prem-demo-typing">{t.enhance.demoRewrite}</p><div className="prem-demo-apply">{t.enhance.apply}</div></div>
+          : detail === 1 ? <div className="prem-demo-editor"><b>{t.enhance.tags}</b><div className="saved-tags"><span>📌 {t.enhance.demoTag1}</span><span>✈️ {t.enhance.demoTag2}</span></div><p>{t.enhance.note}</p><div className="prem-demo-apply">{t.common.save}</div></div>
+          : <div className="prem-demo-icon">{features[detail]!.icon}</div>}</div>
+        </div>
+        <h2>{features[detail]!.title}</h2><p className="muted-text center">{features[detail]!.text}</p>
+        <div className="prem-carousel"><button className="icon-btn" aria-label={t.common.back} onClick={() => setDetail((detail+features.length-1)%features.length)}><ChevronLeft /></button><div className="prem-dots">{features.map((f,i) => <button aria-label={f.title} aria-current={i === detail} key={i} className={i === detail ? 'active' : ''} onClick={() => setDetail(i)} />)}</div><button className="icon-btn" aria-label={t.enhance.more} onClick={() => setDetail((detail+1)%features.length)}><ChevronRight /></button></div>
+        <button className="btn primary block" onClick={() => { setDetail(null); if (premium) features[detail]?.onClick?.(); }}>{premium ? t.common.done : t.enhance.subscribe}</button>
+      </Modal>}
+
     </div>
   );
 }

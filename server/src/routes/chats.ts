@@ -410,7 +410,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     const chat = requireView(intParam(req.params.id), req.auth.user);
     // channel subscribers do not see each other
     if (!membership(chat, req.auth.user).canSeeMembers) throw forbidden(txt.errors.membersHidden);
-    return membersDTO(chat.id);
+    return membersDTO(chat.id, req.auth.user.id);
   });
 
   app.post<IdParams>('/api/chats/:id/members', async (req) => {

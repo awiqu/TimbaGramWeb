@@ -1,3 +1,4 @@
+import { queueDraft, startDraftSync, stopDraftSync } from '../lib/drafts';
 import type {
   AccountDTO,
   AppStatus,
@@ -156,9 +157,9 @@ interface State {
 }
 
 const DRAFTS_KEY = 'tg_drafts';
-function loadDrafts(): Record<string, string> {
+function loadDrafts(uid: number): Record<string, string> {
   try {
-    return JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}') as Record<string, string>;
+    return JSON.parse(localStorage.getItem(`${DRAFTS_KEY}:${uid}`) ?? '{}') as Record<string, string>;
   } catch {
     return {};
   }
@@ -202,7 +203,7 @@ export const useStore = create<State>(() => ({
   adminOpen: false,
   adminTarget: {},
   bank: null,
-  drafts: loadDrafts(),
+  drafts: {},
   bankTransferTo: null,
   updateAvailable: null,
   accounts: [],
@@ -243,8 +244,10 @@ export function toastError(e: unknown) {
 
 // ---------- session ----------
 export function resetSession() {
+  stopDraftSync();
   set({
     phase: 'auth',
+    drafts: {},
     bank: null,
     bankTransferTo: null,
     me: null,
@@ -288,10 +291,13 @@ export async function bootstrap() {
 }
 
 export function setMe(me: MeDTO) {
+  const changed = st().me?.id !== me.id;
+  if (changed) set({ drafts: loadDrafts(me.id) });
   const prefs = { ...loadLocalPrefs(), ...me.prefs };
   saveLocalPrefs(prefs);
   applyPrefs(prefs);
   set((s) => ({ me, prefs, users: { ...s.users, [me.id]: me } }));
+  if (changed) startDraftSync(me.id);
 }
 
 /** Reload the own profile (premium given, extended or taken away). */
@@ -381,18 +387,19 @@ export async function returnToAdmin() {
 // ---------- drafts ----------
 export const draftKey = (chatId: number, threadId?: number | null) => (threadId ? `draft:${chatId}:${threadId}` : `draft:${chatId}`);
 
-export function setDraft(key: string, text: string) {
+export function setDraft(key: string, text: string, replyToId?: number | null) {
   const cur = st().drafts;
-  if ((cur[key] ?? '') === text) return;
+  if ((cur[key] ?? '') === text) { if (replyToId !== undefined) queueDraft(key, replyToId); return; }
   const drafts = { ...cur };
   if (text.trim()) drafts[key] = text;
   else delete drafts[key];
   set({ drafts });
   try {
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+    localStorage.setItem(`${DRAFTS_KEY}:${st().me?.id}`, JSON.stringify(drafts));
   } catch {
     /* private mode */
   }
+  queueDraft(key, replyToId);
 }
 
 // ---------- PupsoBank ----------
@@ -463,6 +470,17 @@ export async function loadChats() {
   for (const c of Object.values(st().chats)) if (!c.me.isMember && !chats[c.id]) chats[c.id] = c;
   rememberUsers(list.map((c) => c.peer));
   set({ chats, chatsLoaded: true });
+  // One-time migration of legacy browser drafts; only chats owned by this signed-in account are imported.
+  try {
+    const legacy = JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}') as Record<string, string>;
+    for (const [key, text] of Object.entries(legacy)) if (chats[Number(key.split(':')[1])]?.me.isMember && typeof text === 'string') {
+      if (!st().drafts[key]) setDraft(key, text);
+      else if (st().drafts[key] !== text) setDraft(`conflict:${key}`, text);
+      delete legacy[key];
+    }
+    if (Object.keys(legacy).length) localStorage.setItem(DRAFTS_KEY, JSON.stringify(legacy)); else localStorage.removeItem(DRAFTS_KEY);
+  } catch { /* storage unavailable */ }
+
 }
 
 export function upsertChat(c: ChatDTO) {

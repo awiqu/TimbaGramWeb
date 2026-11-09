@@ -38,6 +38,7 @@ export interface UserRow {
   phone: string | null;
   email: string | null;
   email_verified_at: number | null;
+  email_2fa: number;
   premium_until: number | null;
   badge_id: number | null;
   /** a bot made by a person (see bots/) */
@@ -109,25 +110,29 @@ export const DEFAULT_PRIVACY: Privacy = {
   email: 'nobody',
 };
 
+/** Deny exceptions and blocks take precedence over allow; contacts are the owner's list. */
+export function privacyAllows(r: UserRow, key: import('@timba/shared').PrivacyField, viewerId?: number): boolean {
+  if (viewerId === r.id) return true;
+  if (viewerId && isBlockedBy(r.id, viewerId)) return false;
+  const p = parsePrivacy(r); const ex = p.exceptions?.[key];
+  if (!viewerId && ex?.deny.length) return false;
+  if (viewerId && ex?.deny.includes(viewerId)) return false;
+  if (viewerId && ex?.allow.includes(viewerId)) return true;
+  return p[key] === 'everybody' || (p[key] === 'contacts' && !!viewerId && !!db.prepare('SELECT 1 FROM user_contacts WHERE user_id=? AND contact_id=?').get(r.id, viewerId));
+}
+
 /** The number as `viewerId` may see it: the owner and supergroup-privileged admins always, others by privacy. */
 export function visiblePhone(r: UserRow, viewer: UserRow): string | null {
   if (!r.phone) return null;
   if (r.id === viewer.id || hasAdminPerm(viewer, 'supergroup')) return r.phone;
-  return parsePrivacy(r).phone === 'everybody' && !isBlockedBy(r.id, viewer.id) ? r.phone : null;
+  return privacyAllows(r, 'phone', viewer.id) ? r.phone : null;
 }
 
 /** The email address as `viewer` may see it: owner and supergroup-privileged admins always, others by privacy ('everybody' | 'contacts' | 'nobody'). */
 export function visibleEmail(r: UserRow, viewer: UserRow): string | null {
   if (!r.email) return null;
   if (r.id === viewer.id || hasAdminPerm(viewer, 'supergroup')) return r.email;
-  if (isBlockedBy(r.id, viewer.id)) return null;
-  const p = parsePrivacy(r).email;
-  if (p === 'everybody') return r.email;
-  if (p === 'contacts') {
-    const inContacts = !!db.prepare('SELECT 1 FROM user_contacts WHERE user_id = ? AND contact_id = ?').get(r.id, viewer.id);
-    return inContacts ? r.email : null;
-  }
-  return null;
+  return privacyAllows(r, 'email', viewer.id) ? r.email : null;
 }
 
 export function parsePrivacy(r: Pick<UserRow, 'privacy'>): Privacy {
@@ -149,11 +154,11 @@ export function lastSeenApprox(online: boolean, lastSeenAt: number | null): Last
  * Public view of a user. Applies the owner's privacy settings unless `self` is set;
  * `blocked` (the owner blocked the viewer) hides the avatar and last seen, too.
  */
-export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean } = {}): UserDTO {
-  const privacy = parsePrivacy(r);
+export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean; viewerId?: number } = {}): UserDTO {
   const online = isOnline(r.id);
-  const hideSeen = !opts.self && (privacy.lastSeen === 'nobody' || !!opts.blocked);
-  const hideAvatar = !opts.self && (privacy.avatar === 'nobody' || !!opts.blocked);
+  const blocked = !!opts.blocked || (!!opts.viewerId && isBlockedBy(r.id, opts.viewerId));
+  const hideSeen = !opts.self && (!privacyAllows(r, 'lastSeen', opts.viewerId) || blocked);
+  const hideAvatar = !opts.self && (!privacyAllows(r, 'avatar', opts.viewerId) || blocked);
   return {
     id: r.id,
     username: r.username,
@@ -163,7 +168,7 @@ export function userDTO(r: UserRow, opts: { self?: boolean; blocked?: boolean } 
     avatarFileId: hideAvatar ? null : r.avatar_file_id,
     lastSeenAt: hideSeen ? null : r.last_seen_at,
     online: hideSeen ? false : online,
-    lastSeenApprox: hideSeen ? (opts.blocked ? 'long' : lastSeenApprox(online, r.last_seen_at ?? r.created_at)) : null,
+    lastSeenApprox: hideSeen ? (blocked ? 'long' : lastSeenApprox(online, r.last_seen_at ?? r.created_at)) : null,
     premium: isPremium(r),
     badge: badgeOf(r.badge_id),
     // a bot has no last seen: the app shows «бот» instead
@@ -184,7 +189,7 @@ export function canInviteUser(actor: UserRow, target: UserRow): boolean {
   if (target.is_bot) return !!db.prepare('SELECT 1 FROM bots WHERE user_id = ? AND can_join_groups = 1').get(target.id);
   if (hasAdminPerm(actor, 'supergroup')) return true;
   if (isBlockedBy(target.id, actor.id)) return false;
-  return parsePrivacy(target).groupInvites !== 'nobody';
+  return privacyAllows(target, 'groupInvites', actor.id);
 }
 
 export function blockedIdsOf(userId: number): number[] {
@@ -196,7 +201,7 @@ export function blockedIdsOf(userId: number): number[] {
 /** userDTO as seen by a specific viewer (blocks + privacy). */
 export function userDTOFor(r: UserRow, viewerId: number): UserDTO {
   if (r.id === viewerId) return userDTO(r, { self: true });
-  return userDTO(r, { blocked: isBlockedBy(r.id, viewerId) });
+  return userDTO(r, { viewerId, blocked: isBlockedBy(r.id, viewerId) });
 }
 
 export function displayName(r: Pick<UserRow, 'first_name' | 'last_name' | 'username'>): string {
@@ -519,7 +524,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       id: r.id,
       chatId: r.chat_id,
       senderId: showSender ? r.sender_id : null,
-      sender: sender ? userDTO(sender) : null,
+      sender: sender ? userDTO(sender, { viewerId }) : null,
       kind: r.kind,
       text: r.text,
       replyTo,
@@ -531,7 +536,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       reactions: reactionsOf(r),
       threadId: r.thread_id,
       commentCount: postIds.includes(r.id) ? (commentCounts.get(r.id) ?? 0) : null,
-      commenters: (commenterIds.get(r.id) ?? []).filter((id) => users.has(id)).map((id) => userDTO(users.get(id)!)),
+      commenters: (commenterIds.get(r.id) ?? []).filter((id) => users.has(id)).map((id) => userDTO(users.get(id)!, { viewerId })),
       editedAt: r.edited_at,
       createdAt: r.created_at,
       ...(r.silent ? { silent: true } : {}),

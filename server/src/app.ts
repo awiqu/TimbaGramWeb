@@ -35,6 +35,7 @@ import leaderboardRoutes from './routes/leaderboard.js';
 import pvpRoutes from './routes/pvp.js';
 import cardRoutes from './routes/cards.js';
 import authRoutes from './routes/auth.js';
+import enhancements from './routes/enhancements.js';
 import badgeRoutes from './routes/badges.js';
 import chatRoutes from './routes/chats.js';
 import fileRoutes from './routes/files.js';
@@ -143,6 +144,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   });
 
   await app.register(authRoutes);
+  await app.register(enhancements);
   await app.register(userRoutes);
   await app.register(chatRoutes);
   await app.register(messageRoutes);

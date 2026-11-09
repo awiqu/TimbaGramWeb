@@ -1,3 +1,4 @@
+import { receiveDraft, syncDrafts } from './drafts';
 import type { AppStatus, ChatDTO, FolderDTO, MessageDTO, PollDTO, ReactionsEvent, TypingAction, UserDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { useSyncExternalStore } from 'react';
@@ -78,6 +79,7 @@ export function connectSocket() {
   s.on('connect', () => {
     setOffline(false);
     reportActive();
+    void syncDrafts();
     if (connectedOnce) {
       // resync after reconnect
       void loadChats().catch(() => {});
@@ -90,6 +92,8 @@ export function connectSocket() {
     connectedOnce = true;
   });
 
+  s.on('draft:update', receiveDraft);
+  s.on('saved:update', () => window.dispatchEvent(new Event('saved-meta-update')));
   s.on('disconnect', () => setOffline(true));
 
   s.on('connect_error', (err) => {

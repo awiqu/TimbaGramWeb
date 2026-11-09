@@ -5,7 +5,7 @@ import { db, now } from './db.js';
 import { HttpError, badRequest } from './errors.js';
 import { getSettings } from './settings.js';
 
-export type EmailCodePurpose = 'register' | 'bind_email' | 'change_password' | 'reset_password' | 'transfer_owner';
+export type EmailCodePurpose = 'login_2fa' | 'manage_2fa' | 'register' | 'bind_email' | 'change_password' | 'reset_password' | 'transfer_owner';
 
 export const EMAIL_CODE_TTL_MS = 10 * 60_000;
 export const EMAIL_CODE_COOLDOWN_MS = 60_000;
@@ -162,6 +162,18 @@ const PURPOSE_META: Record<
     footer: string;
   }
 > = {
+  login_2fa: {
+    badge: 'Подтверждение входа', heading: 'Вход в аккаунт',
+    subject: (code, app) => `${code} — код входа в ${app}`,
+    intro: app => `Для входа в ${app} после проверки пароля введите этот код:`,
+    footer: 'Если это не вы, смените пароль и завершите неизвестные сеансы.',
+  },
+  manage_2fa: {
+    badge: 'Защита аккаунта', heading: 'Двухэтапная проверка',
+    subject: (code, app) => `${code} — настройка защиты ${app}`,
+    intro: app => `Подтвердите изменение двухэтапной проверки в ${app}:`,
+    footer: 'Если вы не меняли защиту, никому не сообщайте код.',
+  },
   register: {
     badge: 'Регистрация',
     heading: 'Подтвердите вашу почту',

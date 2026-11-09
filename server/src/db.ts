@@ -827,6 +827,34 @@ const migrations: string[] = [
   WHERE LOWER(u.username) = 'admin'
     AND NOT EXISTS (SELECT 1 FROM site_admins WHERE is_owner = 1);
   `,
+  // v31: synced encrypted drafts, saved annotations, email 2FA and AI quotas
+  `
+  ALTER TABLE users ADD COLUMN email_2fa INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE drafts (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', reply_to_id INTEGER,
+    revision INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
+    PRIMARY KEY(user_id, key)
+  );
+  CREATE TABLE saved_meta (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    tags TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '', source_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    PRIMARY KEY(user_id, message_id)
+  );
+  CREATE TABLE trusted_browsers (
+    token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE login_challenges (
+    token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL, expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE ai_usage (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day)
+  );
+  `,
 ];
 
 export function initDb(file: string): DB {

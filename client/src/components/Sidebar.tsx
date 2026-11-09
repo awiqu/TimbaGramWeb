@@ -1,3 +1,4 @@
+import { emptyFilters, filterParams, SearchFilters } from './SearchFilters';
 import type { ChatDTO, MessageDTO, MessageSearchResult, SearchResult } from '@timba/shared';
 import { MAX_PINNED_CHATS, stripFormatting } from '@timba/shared';
 import {
@@ -112,6 +113,12 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
   const [searchFocused, setSearchFocused] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [found, setFound] = useState<MessageDTO[]>([]);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [searchPage, setSearchPage] = useState<MessageSearchResult | null>(null);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const searchVersion = useRef(0);
+  const params = filterParams(filters);
+  const messageUrl = `/api/search/messages?q=${encodeURIComponent(query.trim())}&${params}`;
   const [fabMenu, setFabMenu] = useState<{ x: number; y: number } | null>(null);
   const [callLink, setCallLink] = useState(false);
   // «Изменить»: the pinned chats can be dragged into another order, and any chat can be pinned or unpinned
@@ -134,28 +141,31 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
   const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
 
   useEffect(() => {
+    searchVersion.current++;
     const q = query.trim();
     // in the tickets the box filters the tickets on the screen
-    if (!q || inSupport) {
+    if ((!q && !params) || inSupport) {
       setResult(null);
       setFound([]);
+      setSearchPage(null);
       return;
     }
+    setSearchPage(null); setFound([]); setResult(null);
     // answers of an older query must not overwrite the newer ones
     let stale = false;
     const timer = setTimeout(() => {
       get<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`)
         .then((r) => !stale && setResult(r))
         .catch(() => {});
-      get<MessageSearchResult>(`/api/search/messages?q=${encodeURIComponent(q)}`)
-        .then((r) => !stale && setFound(r.messages))
+      get<MessageSearchResult>(messageUrl)
+        .then((r) => { if (!stale) { setFound(r.messages); setSearchPage(r); } })
         .catch(() => {});
     }, 250);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [query, inSupport]);
+  }, [query, inSupport, params]);
 
   const q = query.trim().toLowerCase().replace(/^@/, '');
   const local: ChatDTO[] = q
@@ -165,7 +175,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           c.peer?.username.toLowerCase().includes(q) ||
           c.publicUsername?.toLowerCase().includes(q),
       )
-    : visible;
+    : params ? [] : visible;
 
   const localIds = new Set(local.map((c) => c.id));
   const peerIds = new Set(local.map((c) => c.peer?.id).filter(Boolean));
@@ -181,7 +191,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
     }
   };
 
-  const searching = searchFocused || !!q;
+  const searching = searchFocused || !!q || !!params;
   // one function for every row: a row redraws only when its own chat changes
   const openChat = useCallback(
     (id: number) => {
@@ -300,6 +310,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
         )}
       </div>
 
+      {searching && !inSupport && <SearchFilters value={filters} onChange={setFilters} />}
       {(folders.length > 0 || showSupport) && !searching && !showArchive && (
         <div className="folder-tabs">
           {[{ id: 'all' as const, title: t.folders.all, list: chats.filter((c) => !c.archived) }, ...folders.map((f) => ({ id: f.id, title: f.title, list: chats.filter((c) => inFolder(c, f)) }))].map((f) => {
@@ -361,7 +372,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           ))
         )}
 
-        {q && result && (
+        {(q || params) && result && (
           <>
             {[
               { bots: false, title: t.sidebar.users },
@@ -437,7 +448,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
                   onClick={() => {
                     setPendingJump({ chatId: m.chatId, messageId: m.id });
                     setQuery('');
-                    navigate(`/c/${m.chatId}`);
+                    navigate(m.threadId ? `/c/${m.chatId}/t/${m.threadId}` : `/c/${m.chatId}`);
                   }}
                 >
                   <Avatar
@@ -465,7 +476,14 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
                 </button>
               );
             })}
-            {!local.length && !result.users.length && !result.groups.length && !found.length && (
+            {searchPage?.incomplete && <p className="list-hint">{t.enhance.partial}</p>}
+            {searchPage?.hasMore && <button className="btn text block" disabled={moreBusy} onClick={async () => {
+              const page = searchPage, searchUrl = messageUrl, version = searchVersion.current; setMoreBusy(true);
+              try { const r = await get<MessageSearchResult>(`${searchUrl}&before=${page.nextBefore}`);
+                if (version === searchVersion.current) { setSearchPage(r); setFound(old => [...old, ...r.messages]); }
+              } catch(e) { toastError(e); } finally { setMoreBusy(false); }
+            }}>{t.enhance.continueSearch}</button>}
+            {!local.length && !result.users.length && !result.groups.length && !found.length && !searchPage?.hasMore && (
               <div className="list-hint">{t.common.nothingFound}</div>
             )}
           </>

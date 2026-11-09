@@ -1,0 +1,40 @@
+import { MAX_AI_TEXT_LENGTH } from '@timba/shared';
+import { CheckCheck, Languages, Sparkles, WandSparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { streamEdit } from '../lib/api';
+import { t } from '../strings';
+import { Modal } from './ui';
+
+type Mode = 'fix' | 'style' | 'translate';
+const styles = ['business', 'friendly', 'concise', 'polite'] as const;
+const languages = ['ru', 'en', 'de', 'fr', 'es', 'it', 'tr', 'zh'] as const;
+export function AiEditor({ text, onApply, onClose }: { text: string; onApply: (text: string) => void; onClose: () => void }) {
+  const [mode, setMode] = useState<Mode>('fix');
+  const [style, setStyle] = useState<typeof styles[number]>('business');
+  const [language, setLanguage] = useState<typeof languages[number]>('en');
+  const [result, setResult] = useState(''); const [busy, setBusy] = useState(false); const [complete, setComplete] = useState(false);
+  const [error, setError] = useState(''); const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  function reset() { controller.current?.abort(); controller.current = null; setBusy(false); setComplete(false); setResult(''); setError(''); }
+  async function run() {
+    if (busy || text.length > MAX_AI_TEXT_LENGTH) return;
+    const abort = new AbortController(); controller.current = abort;
+    setBusy(true); setResult(''); setComplete(false); setError('');
+    try {
+      await streamEdit({ text, mode, style, language }, delta => { if (!abort.signal.aborted) setResult(prev => prev + delta); }, abort.signal);
+      if (!abort.signal.aborted) setComplete(true);
+    } catch (e) { if (!abort.signal.aborted) setError(e instanceof Error ? e.message : t.enhance.aiFailed); }
+    finally { if (controller.current === abort) setBusy(false); }
+  }
+  return <Modal title={<span className="ai-heading"><Sparkles size={22} />{t.enhance.ai}</span>} onClose={onClose} className="ai-editor" footer={<div className="ai-actions"><button className="btn" disabled={!busy && text.length > MAX_AI_TEXT_LENGTH} onClick={() => busy ? controller.current?.abort() : void run()}>{busy ? t.enhance.stop : result ? t.enhance.again : t.enhance.generate}</button><button className="btn primary" disabled={!complete || busy || !result.trim()} onClick={() => { onApply(result); onClose(); }}>{t.enhance.apply}</button></div>}>
+    <div className="ai-tabs">{(['fix', 'style', 'translate'] as Mode[]).map((m, i) => <button key={m} className={mode === m ? 'active' : ''} onClick={() => { reset(); setMode(m); }}>
+      {i === 0 ? <CheckCheck size={21} /> : i === 1 ? <WandSparkles size={21} /> : <Languages size={21} />}{t.enhance[m]}</button>)}</div>
+    {mode === 'style' && <div className="ai-styles">{styles.map((s, i) => <button key={s} aria-label={t.enhance[s]} className={style === s ? 'active' : ''} onClick={() => { reset(); setStyle(s); }}><span>{['💼','☀️','⚡','🤝'][i]}</span>{t.enhance[s]}</button>)}</div>}
+    {mode === 'translate' && <label className="field"><span>{t.enhance.translate}</span><select value={language} onChange={e => { reset(); setLanguage(e.target.value as typeof language); }}>{languages.map(l => <option value={l} key={l}>{t.enhance[l]}</option>)}</select></label>}
+    <p className={text.length > MAX_AI_TEXT_LENGTH ? 'error-text' : 'muted-text'} role={text.length > MAX_AI_TEXT_LENGTH ? 'alert' : undefined}>{t.enhance.aiLength(text.length)}</p>
+    <div className="ai-original"><small>{t.enhance.original}</small><p>{text}</p></div>
+    {(result || busy) && <div className={`ai-result${busy ? ' writing' : ''}`} aria-live="polite"><small>{busy ? t.enhance.aiWriting : t.enhance.result}</small><p>{result}<span className="ai-caret" /></p></div>}
+    {error && <p role="alert" className="error-text">{error}</p>}
+    <p className="ai-disclosure muted-text">{t.enhance.aiNotice}</p>
+  </Modal>;
+}

@@ -71,16 +71,17 @@ export default async function userRoutes(app: FastifyInstance) {
   });
 
   /** My own profile the way somebody else sees it: privacy applies (last seen, photo, phone, email), no blocks. */
-  app.get('/api/me/profile-preview', async (req): Promise<UserProfileDTO> => {
+  app.get<{ Querystring: { viewer?: string } }>('/api/me/profile-preview', async (req): Promise<UserProfileDTO> => {
     const me = req.auth.user;
+    const viewer = req.query.viewer ? getUserRow(Number(req.query.viewer)) : undefined;
     const priv = parsePrivacy(me);
     return {
-      ...userDTO(me),
+      ...userDTO(me, { viewerId: viewer?.id, blocked: !!viewer && isBlockedBy(me.id, viewer.id) }),
       ...profileExtras(me.id),
       blockedByMe: false,
       isContact: false,
-      phone: priv.phone === 'everybody' ? me.phone : null,
-      email: priv.email === 'everybody' ? me.email : null,
+      phone: viewer ? visiblePhone(me, viewer) : priv.phone === 'everybody' ? me.phone : null,
+      email: viewer ? visibleEmail(me, viewer) : priv.email === 'everybody' ? me.email : null,
     };
   });
 

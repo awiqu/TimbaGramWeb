@@ -14,8 +14,8 @@ import {
 import sharp from 'sharp';
 import { type DB, db, now } from './db.js';
 import { badRequest, notFound } from './errors.js';
-import { toAll } from './realtime.js';
-import { getUserRow, userDTO } from './serialize.js';
+import { connectedUserIds, toAll, toUser } from './realtime.js';
+import { getUserRow, userDTO, userDTOFor } from './serialize.js';
 import { txt } from './strings.js';
 
 /**
@@ -141,7 +141,7 @@ export function setUserBadge(userId: number, badgeId: number | null) {
 /** Everybody gets the user's fresh public profile (badge and premium come with it). */
 export function announceUser(userId: number) {
   const u = getUserRow(userId);
-  if (u) toAll(EV.userUpdate, userDTO(u));
+  if (u) for (const viewerId of connectedUserIds()) toUser(viewerId, EV.userUpdate, userDTOFor(u, viewerId));
 }
 
 // ---------- captions under the name ----------

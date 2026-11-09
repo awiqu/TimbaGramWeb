@@ -190,7 +190,7 @@ export function broadcastChat(chatId: number, extraUserIds: number[] = []) {
   for (const u of users.values()) toUser(u.id, EV.chatUpdate, chatDTO(chat, u));
 }
 
-export function membersDTO(chatId: number): MemberDTO[] {
+export function membersDTO(chatId: number, viewerId?: number): MemberDTO[] {
   const rows = db
     .prepare(
       `SELECT * FROM chat_members WHERE chat_id = ?
@@ -201,7 +201,7 @@ export function membersDTO(chatId: number): MemberDTO[] {
   return rows
     .filter((r) => users.has(r.user_id))
     .map((r) => ({
-      user: userDTO(users.get(r.user_id)!),
+      user: userDTO(users.get(r.user_id)!, { viewerId }),
       role: r.role,
       rights: parseRights(r),
       customTitle: r.custom_title,

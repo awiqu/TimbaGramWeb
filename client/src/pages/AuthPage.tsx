@@ -9,7 +9,7 @@ import { themedLogoUrl } from '../lib/branding';
 import { setMe, toast, useStore } from '../store';
 import { t } from '../strings';
 
-type AuthView = 'login' | 'register' | 'register-code' | 'forgot-request' | 'forgot-code' | 'forgot-newpass';
+type AuthView = 'login-code' | 'login' | 'register' | 'register-code' | 'forgot-request' | 'forgot-code' | 'forgot-newpass';
 
 interface CodeSentResponse {
   ok: true;
@@ -35,6 +35,8 @@ export default function AuthPage() {
 
   // OTP & Password Reset fields
   const [code, setCode] = useState('');
+  const [challenge, setChallenge] = useState('');
+  const [remember, setRemember] = useState(false);
   const [resetIdentifier, setResetIdentifier] = useState('');
   const [maskedEmail, setMaskedEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -64,10 +66,11 @@ export default function AuthPage() {
     setError('');
     setBusy(true);
     try {
-      const me = await post<MeDTO>('/api/auth/login', {
+      const me = await post<MeDTO | { twoFactorRequired: true; challenge: string; maskedEmail: string; cooldownSec: number }>('/api/auth/login', {
         username: identifier.trim(),
         password,
       });
+      if ('twoFactorRequired' in me) { setChallenge(me.challenge); setMaskedEmail(me.maskedEmail); setCooldown(me.cooldownSec); setCode(''); setView('login-code'); return; }
       setMe(me);
       useStore.setState({ phase: 'main' });
     } catch (err) {
@@ -75,6 +78,22 @@ export default function AuthPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function verifyLogin() {
+    if (busy || code.length !== 6) return;
+    setBusy(true); setError('');
+    try {
+      const me = await post<MeDTO>('/api/auth/login/verify', { challenge, code, remember });
+      setPassword(''); setMe(me); useStore.setState({ phase: 'main' });
+    } catch (e) { handleApiErr(e); } finally { setBusy(false); }
+  }
+  async function resendLogin() {
+    setBusy(true); setError('');
+    try {
+      const r = await post<{ challenge: string; cooldownSec: number }>('/api/auth/login/resend', { challenge });
+      setChallenge(r.challenge); setCooldown(r.cooldownSec); setCode('');
+    } catch (e) { handleApiErr(e); } finally { setBusy(false); }
   }
 
   async function requestRegisterCode(e?: FormEvent) {
@@ -192,6 +211,16 @@ export default function AuthPage() {
 
   return (
     <div className="auth-page">
+      {view === 'login-code' && <form className="auth-card" onSubmit={e => { e.preventDefault(); void verifyLogin(); }}>
+        <button type="button" className="icon-btn" aria-label={t.common.back} onClick={() => { setView('login'); setCode(''); setError(''); }}><ArrowLeft /></button>
+        <MailCheck size={48} className="ai-heading" /><h2>{t.enhance.twoFactor}</h2><p className="muted-text">{maskedEmail}</p>
+        <OtpCodeInput value={code} onChange={setCode} disabled={busy} />
+        <label className="check-row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />{t.enhance.trust}</label>
+        {error && <p className="error-text" role="alert">{error}</p>}
+        <button className="btn primary block" disabled={busy || code.length !== 6}>{t.auth.login}</button>
+        <button type="button" className="btn text block" disabled={busy || cooldown > 0} onClick={() => void resendLogin()}>{t.enhance.sendCode}{cooldown > 0 ? ` (${cooldown})` : ''}</button>
+      </form>}
+
       {view === 'login' && (
         <form className="auth-card" onSubmit={submitLogin}>
           <img src={themedLogoUrl(useStore.getState().status)} alt="" className="auth-logo" />

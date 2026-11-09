@@ -70,10 +70,13 @@ export interface UserProfileDTO extends UserDTO, ProfileExtras {
 }
 
 export type LastSeenApprox = 'recently' | 'week' | 'month' | 'long';
-export type PrivacyValue = 'everybody' | 'nobody';
+export type PrivacyValue = 'everybody' | 'contacts' | 'nobody';
+export type PrivacyField = 'lastSeen' | 'avatar' | 'groupInvites' | 'phone' | 'email';
+export interface PrivacyException { allow: number[]; deny: number[] }
 export type EmailPrivacyValue = 'everybody' | 'contacts' | 'nobody';
 
 export interface Privacy {
+  exceptions?: Partial<Record<PrivacyField, PrivacyException>>;
   lastSeen: PrivacyValue;
   avatar: PrivacyValue;
   groupInvites: PrivacyValue;
@@ -156,6 +159,7 @@ export function hasAdminPermission(
 }
 
 export interface MeDTO extends UserDTO, ProfileExtras {
+  email2fa?: boolean;
   isAdmin: boolean;
   /** primary owner / super-administrator with full powers and ownership transfer ability */
   isSuperAdmin: boolean;
@@ -915,9 +919,14 @@ export interface FolderDTO {
   excludeIds: number[];
 }
 
+export interface DraftDTO { key: string; text: string; replyToId: number | null; revision: number }
+export interface SavedMetaDTO { tags: string[]; note: string; sourceId: number | null }
+
 export interface MessageSearchResult {
+  nextBefore?: number;
+  incomplete?: boolean;
   messages: MessageDTO[];
-  /** more results before the last one */
+  /** Older archive remains; continue with nextBefore, even when this page has no matches. */
   hasMore: boolean;
 }
 
@@ -1551,3 +1560,13 @@ export interface AdminNotificationCenterOverview {
   templates: AdminCampaignTemplateDTO[];
 }
 
+
+/** Premium text editor: only the supplied text is sent to the configured provider. */
+export interface AiTextEditRequest {
+  text: string;
+  mode: 'fix' | 'style' | 'translate';
+  style?: 'business' | 'friendly' | 'concise' | 'polite';
+  language?: 'ru' | 'en' | 'de' | 'fr' | 'es' | 'it' | 'tr' | 'zh';
+}
+
+export type AiEditRequest = AiTextEditRequest | { mode: 'summarize'; messageId: number };

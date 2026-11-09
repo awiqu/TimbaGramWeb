@@ -1,4 +1,4 @@
-import type { UserProfileDTO } from '@timba/shared';
+import type { UserDTO, UserProfileDTO } from '@timba/shared';
 import { AtSign, Info, Mail, Phone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { get } from '../lib/api';
@@ -14,19 +14,26 @@ import { Avatar, Modal, Spinner } from './ui';
  * so it shows exactly what a stranger gets from /api/users/<id>. Nothing here can be changed.
  */
 export function ProfilePreviewModal({ onClose }: { onClose: () => void }) {
+  const [viewer, setViewer] = useState('');
+  const [people, setPeople] = useState<UserDTO[]>([]);
+  const [query, setQuery] = useState('');
+  useEffect(() => { let stale = false; const timer = setTimeout(() => {
+    get<{ users: UserDTO[] }>(`/api/search?q=${encodeURIComponent(query)}`).then(r => { if (!stale) setPeople(prev => [...new Map([...prev, ...r.users].map(u => [u.id, u])).values()]); }).catch(toastError);
+  }, 250); return () => { stale = true; clearTimeout(timer); }; }, [query]);
   const [p, setP] = useState<UserProfileDTO | null>(null);
   useEffect(() => {
-    get<UserProfileDTO>('/api/me/profile-preview')
+    get<UserProfileDTO>(`/api/me/profile-preview${viewer ? `?viewer=${viewer}` : ''}`)
       .then(setP)
       .catch((e) => {
         toastError(e);
         onClose();
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [viewer]);
 
   return (
     <Modal title={t.settings.previewTitle} onClose={onClose} className="profile-preview">
+      <label className="field"><span>{t.enhance.previewAs}</span><input placeholder={t.sidebar.search} value={query} onChange={e => setQuery(e.target.value)} /><select value={viewer} onChange={e => setViewer(e.target.value)}><option value="">{t.enhance.genericViewer}</option>{people.map(u => <option value={u.id} key={u.id}>{fullName(u)} · @{u.username}</option>)}</select></label>
       {!p ? (
         <Spinner />
       ) : (

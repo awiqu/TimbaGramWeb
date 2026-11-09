@@ -1,3 +1,4 @@
+import { SavedBar, SavedMetaModal } from './SavedMessages';
 import type { ChatDTO, FileDTO, JoinResult, MessageDTO } from '@timba/shared';
 import { READERS_DAYS, READERS_MAX_MEMBERS, hasAdminPermission } from '@timba/shared';
 import {
@@ -113,6 +114,7 @@ export default function ChatView({ chatId, threadId }: { chatId: number; threadI
 function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const chatId = chat.id;
   const inThread = !!threadId;
+  const [savedMeta, setSavedMeta] = useState<MessageDTO | null>(null);
   const me = useStore((s) => s.me)!;
   const msgs = useStore((s) => s.messages[feedKey(chatId, threadId)]);
   const users = useStore((s) => s.users);
@@ -330,7 +332,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   // opened from the global message search
   const pendingJump = useStore((s) => s.pendingJump);
   useEffect(() => {
-    if (!pendingJump || pendingJump.chatId !== chatId || !msgs?.loaded || inThread) return;
+    if (!pendingJump || pendingJump.chatId !== chatId || !msgs?.loaded) return;
     setPendingJump(null);
     void jumpTo(pendingJump.messageId);
   }, [pendingJump, chatId, msgs?.loaded, jumpTo]);
@@ -390,6 +392,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   function menuItems(m: MessageDTO): MenuItem[] {
     const out: MenuItem[] = [];
+    if (chat.type === 'private' && chat.peer?.id === me.id && m.id > 0) out.push({ label: t.enhance.tags, icon: <Pencil size={18} />, onClick: () => setSavedMeta(m) });
     if (m.kind === 'service') {
       out.push({ label: t.chat.delete, icon: <Trash2 size={18} />, danger: true, onClick: () => setDeleteIds([m.id]) });
       return out;
@@ -700,7 +703,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
             setSearchSeed((s) => ({ q: '', n: s.n + 1 }));
             setHighlight('');
           }}
-          onJump={(id) => void jumpTo(id)}
+          onJump={(m) => { if (m.threadId) { setPendingJump({ chatId, messageId: m.id }); navigate(`/c/${chatId}/t/${m.threadId}`); } else void jumpTo(m.id); }}
           onQuery={setHighlight}
           onDate={(ts) => void jumpToDate(ts)}
         />
@@ -756,6 +759,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         </header>
       )}
 
+      {savedMeta && <SavedMetaModal message={savedMeta} onClose={() => setSavedMeta(null)} />}
+      {!inThread && chat.type === 'private' && chat.peer?.id === me.id && <SavedBar chatId={chatId} onJump={id => void jumpTo(id)} />}
       {isGroup && !inThread && !impersonating && <GroupCallBanner chatId={chatId} />}
 
       {!inThread && chat.pendingRequests > 0 && (
@@ -864,7 +869,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               reply={reply}
               editing={editing}
               threadId={threadId}
-              onCancelReply={() => setReply(null)}
+              onRestoreReply={setReply}
+            onCancelReply={() => setReply(null)}
               onCancelEdit={() => setEditing(null)}
               onSent={scrollToBottom}
             />
@@ -887,6 +893,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
             chat={chat}
             reply={reply}
             editing={editing}
+            onRestoreReply={setReply}
             onCancelReply={() => setReply(null)}
             onCancelEdit={() => setEditing(null)}
             onSent={scrollToBottom}

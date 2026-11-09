@@ -64,18 +64,18 @@ export default async function messageRoutes(app: FastifyInstance) {
 
   app.get<IdParams>('/api/messages/:id', async (req) => getMessage(intParam(req.params.id), req.auth.user));
 
-  app.get<{ Params: { id: string }; Querystring: { q?: string; before?: string; from?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { q?: string; before?: string; from?: string; since?: string; until?: string; kind?: string; tag?: string } }>(
     '/api/chats/:id/search',
     async (req) =>
       searchMessages(req.auth.user, String(req.query.q ?? ''), {
         chatId: intParam(req.params.id),
         before: optInt(req.query.before),
-        fromId: optInt(req.query.from),
+        fromId: optInt(req.query.from), since: optInt(req.query.since), until: optInt(req.query.until), kind: req.query.kind, tag: req.query.tag,
       }),
   );
 
-  app.get<{ Querystring: { q?: string; before?: string } }>('/api/search/messages', async (req) =>
-    searchMessages(req.auth.user, String(req.query.q ?? ''), { before: optInt(req.query.before) }),
+  app.get<{ Querystring: { q?: string; before?: string; from?: string; since?: string; until?: string; kind?: string } }>('/api/search/messages', async (req) =>
+    searchMessages(req.auth.user, String(req.query.q ?? ''), { before: optInt(req.query.before), fromId: optInt(req.query.from), since: optInt(req.query.since), until: optInt(req.query.until), kind: req.query.kind }),
   );
 
   app.post<IdParams>('/api/chats/:id/messages', async (req) => {

@@ -4,6 +4,7 @@ export const APP_VERSION = '0.1.0';
 export const ADMIN_USERNAME = 'admin';
 export const USERNAME_RE = /^[a-zA-Z][a-zA-Z0-9_]{2,31}$/;
 export const MAX_MESSAGE_LENGTH = 4096;
+export const MAX_AI_TEXT_LENGTH = 2000;
 export const MAX_ATTACHMENTS = 10;
 export const MESSAGES_PAGE = 50;
 /** muted_until value meaning "forever" */

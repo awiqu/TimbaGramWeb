@@ -1,3 +1,5 @@
+import { AiEditor } from './AiEditor';
+import { loadDraftReply } from '../lib/drafts';
 import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, StickerDTO, UserDTO } from '@timba/shared';
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR, hasAdminPermission, splitLongText } from '@timba/shared';
 import {
@@ -98,6 +100,7 @@ export default function Composer({
   reply,
   editing,
   onCancelReply,
+  onRestoreReply,
   onCancelEdit,
   onSent,
   threadId,
@@ -107,6 +110,7 @@ export default function Composer({
   reply: MessageDTO | null;
   editing: MessageDTO | null;
   onCancelReply: () => void;
+  onRestoreReply: (message: MessageDTO | null) => void;
   onCancelEdit: () => void;
   onSent: () => void;
   /** comments under a channel post */
@@ -115,6 +119,8 @@ export default function Composer({
 }) {
   const me = useStore((s) => s.me)!;
   const [text, setText] = useState('');
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiVisible, setAiVisible] = useState(false);
   const [atts, setAtts] = useState<Attachment[]>([]);
   /** several photos and videos: one message with a collage (true) or one message each */
   const [grouped, setGrouped] = useState(true);
@@ -193,6 +199,25 @@ export default function Composer({
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const dKey = draftKey(chat.id, threadId);
+  useEffect(() => {
+    let active = true;
+    const remote = (e: Event) => {
+      const d = (e as CustomEvent<import('@timba/shared').DraftDTO>).detail;
+      if (d.key !== dKey || editing) return;
+      setText(d.text); void loadDraftReply(dKey).then(m => { if (active) onRestoreReply(m); });
+    };
+    window.addEventListener('draft-remote', remote);
+    return () => { active = false; window.removeEventListener('draft-remote', remote); };
+  }, [dKey, editing]);
+  const remoteDraft = useStore(s => s.drafts[dKey] ?? '');
+  const conflictDraft = useStore(s => s.drafts[`conflict:${dKey}`]);
+  useEffect(() => {
+    if (editing) return;
+    setText(remoteDraft);
+    let stale = false;
+    void loadDraftReply(dKey).then(m => { if (!stale) onRestoreReply(m); });
+    return () => { stale = true; };
+  }, [dKey, remoteDraft]);
   const [sendMenu, setSendMenu] = useState<{ x: number; y: number } | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState<{ silent: boolean } | null>(null);
   const [scheduledOpen, setScheduledOpen] = useState(false);
@@ -312,18 +337,18 @@ export default function Composer({
   }, [dKey]);
   useEffect(() => {
     if (editing) return;
-    const timer = setTimeout(() => setDraft(dKey, text), 300);
+    const timer = setTimeout(() => setDraft(dKey, text, reply?.id ?? null), 300);
     return () => clearTimeout(timer);
-  }, [text, dKey, editing]);
+  }, [text, dKey, editing, reply?.id]);
   // leaving the chat within 300 ms of the last keystroke must not lose the end of the draft
-  const latest = useRef({ text, editing: !!editing });
-  latest.current = { text, editing: !!editing };
+  const latest = useRef({ text, editing: !!editing, replyToId: reply?.id ?? null });
+  latest.current = { text, editing: !!editing, replyToId: reply?.id ?? null };
   // the unsent text while a message is being edited: it comes back when the edit ends
   const draftText = useRef(text);
   if (!editing) draftText.current = text;
   useEffect(
     () => () => {
-      if (!latest.current.editing) setDraft(dKey, latest.current.text);
+      if (!latest.current.editing) setDraft(dKey, latest.current.text, latest.current.replyToId);
     },
     [dKey],
   );
@@ -350,12 +375,17 @@ export default function Composer({
     setText(draftText.current);
   }
 
-  // autosize
+  // Visual line count includes wrapping and is recalculated on viewport changes.
   useEffect(() => {
-    const ta = taRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+    const measure = () => {
+      const ta = taRef.current; if (!ta) return;
+      ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+      const css = getComputedStyle(ta);
+      const height = ta.scrollHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+      setAiVisible(height > (parseFloat(css.lineHeight) || 22) * 3 + 2);
+    };
+    measure(); window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
   }, [text]);
 
   // clean object URLs
@@ -992,6 +1022,9 @@ export default function Composer({
       {botKeyboard && kbOpen && !editing && <ReplyKeyboard chat={chat} onPress={(txt) => void quickSend(txt)} />}
       {stickersOpen && !editing && <StickerPanel onPick={(s) => void pickSticker(s)} onClose={() => setStickersOpen(false)} />}
       {bar}
+      {conflictDraft && <button className="draft-conflict btn text small" onClick={() => { setText(conflictDraft); setDraft(dKey, conflictDraft); setDraft(`conflict:${dKey}`, ''); }}>{t.enhance.restoreDraft}</button>}
+      {aiOpen && <AiEditor text={text} onClose={() => setAiOpen(false)} onApply={setText} />}
+      {aiVisible && !!me.premiumUntil && me.premiumUntil > Date.now() && <div className="ai-entry"><button className="ai-trigger" onClick={() => setAiOpen(true)} aria-label={t.enhance.ai}>✦ {t.enhance.ai}</button></div>}
       {linkAt && <LinkEditModal label={text.slice(linkAt.a, linkAt.b)} onClose={() => setLinkAt(null)} onSubmit={addLink} />}
       <div className={`composer${!canMedia && !canPolls && !canCards ? ' text-only' : ''}${canMenu ? ' has-bot-menu' : ''}`}>
         {canMenu && !recorder.state && !sendingRec && <BotMenuButton commands={commands} open={menuOpen} onToggle={() => setMenuOpen((v) => !v)} />}
@@ -1033,6 +1066,7 @@ export default function Composer({
           }
           onChange={(e) => {
             setText(e.target.value);
+            if (!editing) setDraft(dKey, e.target.value, reply?.id ?? null);
             detectMention(e.target.value, e.target.selectionStart);
             if (e.target.value && chat.type !== 'channel') emitTyping(chat.id);
           }}

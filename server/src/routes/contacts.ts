@@ -1,3 +1,4 @@
+import { announceUser } from '../profile.js';
 import { CONTACTS_IMPORT_CHUNK, type ImportContactsResult, type UserDTO, addContactSchema, importContactsSchema, normalizePhone } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { rateLimit, requireAuth } from '../auth.js';
@@ -38,11 +39,13 @@ export default async function contactRoutes(app: FastifyInstance) {
     if (!target) throw notFound(txt.errors.userNotFound);
     if (target.is_bot || target.bot) throw badRequest(txt.errors.cannotContactBot);
     db.prepare('INSERT OR IGNORE INTO user_contacts (user_id, contact_id, created_at) VALUES (?, ?, ?)').run(me.id, target.id, now());
+    announceUser(me.id);
     return userDTOFor(target, me.id);
   });
 
   app.delete<{ Params: { id: string } }>('/api/contacts/:id', async (req) => {
     db.prepare('DELETE FROM user_contacts WHERE user_id = ? AND contact_id = ?').run(req.auth.user.id, intParam(req.params.id));
+    announceUser(req.auth.user.id);
     return { ok: true };
   });
 

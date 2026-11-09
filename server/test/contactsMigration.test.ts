@@ -21,7 +21,10 @@ it('people a user already writes to stay in the contacts after the update', () =
 
   // the database as it was before the contacts table
   const old = new Database(file);
-  old.exec('DROP TABLE user_contacts');
+  old.exec(`DROP TABLE user_contacts;
+    DROP TABLE drafts; DROP TABLE saved_meta; DROP TABLE trusted_browsers;
+    DROP TABLE login_challenges; DROP TABLE ai_usage;
+    ALTER TABLE users DROP COLUMN email_2fa;`);
   old.pragma('user_version = 27');
   old.close();
 

@@ -117,3 +117,18 @@ export async function disconnectSessions(sessionIds: Set<string>, event: string)
     }
   }
 }
+
+/** IDs with sockets currently connected, for privacy-aware profile fan-out. */
+export const connectedUserIds = () => [...online.keys()];
+
+/** Serialize once per viewer, only for sockets in this chat (including public previews). */
+export function toChatByViewer(chatId: number, skipUser: number, event: string, serialize: (viewerId: number) => unknown) {
+  if (!io) return;
+  const viewers = new Map<number, string[]>();
+  for (const sid of io.sockets.adapter.rooms.get(chatRoom(chatId)) ?? []) {
+    const socket = io.sockets.sockets.get(sid); const uid = socket?.data.userId as number | undefined;
+    if (!uid || uid === skipUser) continue;
+    const ids = viewers.get(uid) ?? []; ids.push(sid); viewers.set(uid, ids);
+  }
+  for (const [uid, sockets] of viewers) io.to(sockets).emit(event, serialize(uid));
+}

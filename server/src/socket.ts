@@ -8,8 +8,8 @@ import { db, now } from './db.js';
 import { DEVICE_COOKIE, assertDevice, deviceFromCookies } from './devices.js';
 import { HttpError } from './errors.js';
 import { canView, getChat, getMember, membership } from './permissions.js';
-import { chatRoom, markOffline, markOnline, setIo, setSocketActive, toAllExcept, toUser, userRoom } from './realtime.js';
-import { blockedIdsOf, getUserRow, lastSeenApprox, parsePrivacy } from './serialize.js';
+import { chatRoom, connectedUserIds, markOffline, markOnline, setIo, setSocketActive, toUser, userRoom } from './realtime.js';
+import { privacyAllows, blockedIdsOf, getUserRow, lastSeenApprox } from './serialize.js';
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -32,13 +32,11 @@ function broadcastPresence(uid: number, online: boolean, lastSeenAt: number) {
   const u = getUserRow(uid);
   if (!u) return;
   const hidden = { userId: uid, online: false, lastSeenAt: null, lastSeenApprox: lastSeenApprox(online, lastSeenAt) };
-  const blocked = blockedIdsOf(uid);
-  if (parsePrivacy(u).lastSeen === 'nobody') {
-    toAllExcept([...blocked, uid], EV.presence, hidden);
-  } else {
-    toAllExcept([...blocked, uid], EV.presence, { userId: uid, online, lastSeenAt, lastSeenApprox: null });
-  }
-  for (const id of blocked) toUser(id, EV.presence, { ...hidden, lastSeenApprox: 'long' });
+  const viewers = connectedUserIds().filter(id => id !== uid).map(id => ({ id }));
+  const blocked = new Set(blockedIdsOf(uid));
+  for (const { id } of viewers) toUser(id, EV.presence, privacyAllows(u, 'lastSeen', id)
+    ? { userId: uid, online, lastSeenAt, lastSeenApprox: null }
+    : { ...hidden, ...(blocked.has(id) ? { lastSeenApprox: 'long' } : {}) });
 }
 
 export function attachSocket(server: HttpServer): Server {

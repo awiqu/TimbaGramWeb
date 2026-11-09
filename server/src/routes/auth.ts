@@ -44,14 +44,15 @@ import {
   verifyPassword,
   writeAccounts,
 } from '../auth.js';
+import { browserTrusted, challengeUser, forgetBrowsers, loginChallenge, trustBrowser } from '../twoFactor.js';
 import { config, isSmtpConfigured } from '../config.js';
 import { db, now } from '../db.js';
 import { assertDevice, touchDevice } from '../devices.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
 import { sendVerificationCode, verifyEmailCode } from '../mailer.js';
 import { notMutedSql } from '../permissions.js';
-import { disconnectSessions, toAll } from '../realtime.js';
-import { type UserRow, getUserByIdentifier, getUserRow, isPremium, parsePrivacy, userDTO } from '../serialize.js';
+import { connectedUserIds, disconnectSessions, toAll, toUser } from '../realtime.js';
+import { type UserRow, getUserByIdentifier, getUserRow, isPremium, parsePrivacy, userDTO, userDTOFor } from '../serialize.js';
 import { premiumPending } from '../premium.js';
 import { profileExtras } from '../profile.js';
 import { isUsernameTaken } from '../services/chats.js';
@@ -62,6 +63,8 @@ import { notify } from '../notifications.js';
 import { parse } from '../util.js';
 import { labelsDTO } from '../labels.js';
 import { txt } from '../strings.js';
+
+function forgetLoginChallenges(uid: number) { db.prepare('DELETE FROM login_challenges WHERE user_id=?').run(uid); }
 
 function phoneTaken(phone: string, exceptId = 0) {
   return !!db.prepare('SELECT 1 FROM users WHERE phone = ? AND id != ?').get(phone, exceptId);
@@ -98,6 +101,7 @@ export function meDTO(u: UserRow, session?: Pick<SessionRow, 'impersonator_id'>)
     privacy: parsePrivacy(u),
     phone: u.phone,
     email: u.email ?? null,
+    email2fa: !!u.email_2fa,
     premiumUntil: isPremium(u) ? u.premium_until : null,
     premiumPending: premiumPending(u.id),
     premiumBonusAt: premiumBonusAt(u),
@@ -259,10 +263,54 @@ export default async function authRoutes(app: FastifyInstance) {
     assertAccess(user);
     // no signing in to other accounts from a banned device (the admin is exempt)
     assertDevice(req.deviceId, user);
+    if (user.email_2fa && !browserTrusted(req, user.id)) return { ...await loginChallenge(req, user), maskedEmail: maskEmail(user.email!) };
     touchDevice(req.deviceId, user.id, req.headers['user-agent'] ?? '', req.ip, true);
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
     settleAccounts(req, reply, user.id);
     return meDTO(user);
+  });
+
+  app.post('/api/auth/login/verify', async (req, reply) => {
+    rateLimit(`2fa-verify:${req.ip}`, 20, 600_000);
+    const b = parse(z.object({ challenge: z.string().min(32).max(64), code: z.string().regex(/^\d{6}$/), remember: z.boolean().default(false) }), req.body);
+    const user = getUserRow(challengeUser(req, b.challenge))!;
+    assertAccess(user); assertDevice(req.deviceId, user);
+    verifyEmailCode({ email: user.email!, purpose: 'login_2fa', code: b.code, consume: true });
+    forgetLoginChallenges(user.id);
+    if (b.remember) trustBrowser(reply, user.id);
+    touchDevice(req.deviceId, user.id, req.headers['user-agent'] ?? '', req.ip, true);
+    setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
+    settleAccounts(req, reply, user.id);
+    return meDTO(user);
+  });
+  app.post('/api/auth/login/resend', async req => {
+    rateLimit(`2fa-resend:${req.ip}`, 10, 600_000);
+    const b = parse(z.object({ challenge: z.string().min(32).max(64) }), req.body);
+    const user = getUserRow(challengeUser(req, b.challenge))!;
+    assertAccess(user); assertDevice(req.deviceId, user);
+    return { ...await loginChallenge(req, user), maskedEmail: maskEmail(user.email!) };
+  });
+  app.post('/api/me/2fa/send-code', { preHandler: requireAuth }, async req => {
+    rateLimit(`2fa-manage:${req.auth.user.id}`, 10, 600_000);
+    const user = req.auth.user;
+    if (req.auth.session.impersonator_id) throw forbidden();
+    if (!user.email || !user.email_verified_at) throw badRequest(txt.enhance.emailRequired);
+    return sendVerificationCode({ email: user.email, purpose: 'manage_2fa', userId: user.id, recipientName: user.first_name });
+  });
+  app.put('/api/me/2fa', { preHandler: requireAuth }, async req => {
+    rateLimit(`2fa-toggle:${req.auth.user.id}`, 20, 600_000);
+    if (req.auth.session.impersonator_id) throw forbidden();
+    const b = parse(z.object({ enabled: z.boolean(), code: z.string().regex(/^\d{6}$/) }), req.body);
+    const user = req.auth.user;
+    if (!user.email || !user.email_verified_at) throw badRequest(txt.enhance.emailRequired);
+    verifyEmailCode({ email: user.email, purpose: 'manage_2fa', code: b.code, consume: true });
+    db.prepare('UPDATE users SET email_2fa=? WHERE id=?').run(Number(b.enabled), user.id);
+    forgetBrowsers(user.id);
+    return meDTO(getUserRow(user.id)!, req.auth.session);
+  });
+  app.delete('/api/me/2fa/trusted', { preHandler: requireAuth }, async req => {
+    if (req.auth.session.impersonator_id) throw forbidden();
+    forgetBrowsers(req.auth.user.id); return { ok: true };
   });
 
   app.post('/api/auth/password-reset/send-code', async (req) => {
@@ -310,6 +358,7 @@ export default async function authRoutes(app: FastifyInstance) {
     assertDevice(req.deviceId, user);
     verifyEmailCode({ email: user.email, purpose: 'reset_password', code: body.code, consume: true });
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(body.newPassword), user.id);
+    forgetBrowsers(user.id);
     // Revoke all previous sessions of this user before opening the fresh session
     await revokeOthers(user.id, '');
     const updated = getUserRow(user.id)!;
@@ -432,7 +481,7 @@ export default async function authRoutes(app: FastifyInstance) {
       user.id,
     );
     const updated = getUserRow(user.id)!;
-    toAll(EV.userUpdate, userDTO(updated));
+    for (const viewerId of connectedUserIds()) toUser(viewerId, EV.userUpdate, userDTOFor(updated, viewerId));
     return meDTO(updated, req.auth.session);
   });
 
@@ -448,12 +497,13 @@ export default async function authRoutes(app: FastifyInstance) {
     db.prepare('UPDATE users SET privacy = ? WHERE id = ?').run(JSON.stringify(privacy), user.id);
     const updated = getUserRow(user.id)!;
     // everybody else sees the user through the new settings
-    toAll(EV.userUpdate, userDTO(updated));
+    for (const viewerId of connectedUserIds()) toUser(viewerId, EV.userUpdate, userDTOFor(updated, viewerId));
     return meDTO(updated, req.auth.session);
   });
 
   app.post('/api/me/email/send-code', { preHandler: requireAuth }, async (req) => {
     rateLimit(`bind-email:${req.auth.user.id}`, 10, 10 * 60_000);
+    if (req.auth.user.email_2fa) throw badRequest(txt.enhance.disable2faFirst);
     const body = parse(bindEmailSendCodeSchema, req.body);
     if (req.auth.user.email && req.auth.user.email.toLowerCase() === body.email.toLowerCase()) {
       throw badRequest('Эта почта уже привязана к вашему аккаунту');
@@ -473,6 +523,7 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.post('/api/me/email/confirm', { preHandler: requireAuth }, async (req) => {
     rateLimit(`bind-email-confirm:${req.auth.user.id}`, 20, 10 * 60_000);
+    if (req.auth.user.email_2fa) throw badRequest(txt.enhance.disable2faFirst);
     const body = parse(bindEmailConfirmSchema, req.body);
     if (emailTaken(body.email, req.auth.user.id)) {
       throw conflict('Эта почта уже привязана к другому аккаунту', 'email_taken');
@@ -480,7 +531,7 @@ export default async function authRoutes(app: FastifyInstance) {
     verifyEmailCode({ email: body.email, purpose: 'bind_email', code: body.code, consume: true });
     db.prepare('UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?').run(body.email, now(), req.auth.user.id);
     const updated = getUserRow(req.auth.user.id)!;
-    toAll(EV.userUpdate, userDTO(updated));
+    for (const viewerId of connectedUserIds()) toUser(viewerId, EV.userUpdate, userDTOFor(updated, viewerId));
     return meDTO(updated, req.auth.session);
   });
 
@@ -518,6 +569,7 @@ export default async function authRoutes(app: FastifyInstance) {
       verifyEmailCode({ email: req.auth.user.email, purpose: 'change_password', code: body.code, consume: true });
     }
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(body.newPassword), req.auth.user.id);
+    forgetBrowsers(req.auth.user.id);
     await revokeOthers(req.auth.user.id, req.auth.session.id);
     return { ok: true };
   });
@@ -552,6 +604,7 @@ export default async function authRoutes(app: FastifyInstance) {
   });
 
   app.delete('/api/me/sessions', { preHandler: requireAuth }, async (req) => {
+    forgetBrowsers(req.auth.user.id);
     await revokeOthers(req.auth.user.id, req.auth.session.id);
     return { ok: true };
   });
