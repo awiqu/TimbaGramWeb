@@ -146,6 +146,9 @@ describe('AI editor', () => {
       const call = mock.mock.calls[0] as unknown as [string, RequestInit];
       expect(call[0]).toBe(config.transcribeBaseUrl+'/chat/completions');
       expect(JSON.parse(call[1].body as string).model).toBe('openai/gpt-oss-20b');
+      mock.mockImplementationOnce(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Исправлено' }, finish_reason: 'stop' }] }), { headers: { 'content-type': 'application/json' } }));
+      const jsonReply = await app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload });
+      expect(jsonReply.body).toContain('Исправлено'); expect(jsonReply.body).toContain('"done":true');
       const saved = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
       const original = 'Подробный исходный текст. '.repeat(100);
       const message = (await a.req('POST', `/api/chats/${saved.id}/messages`, { text: original })).body;
@@ -155,6 +158,9 @@ describe('AI editor', () => {
       const outsider = await account();
       db.prepare('UPDATE users SET premium_until=? WHERE id=?').run(now()+86400_000, outsider.id);
       expect((await outsider.req('POST', '/api/ai/edit', { mode: 'summarize', messageId: message.id })).status).toBe(403);
+      mock.mockImplementationOnce(async () => new Response('', { status: 401 }));
+      const authError = await a.req('POST', '/api/ai/edit', payload);
+      expect(authError.status).toBe(503); expect(authError.body.message).toContain('ключ');
       db.prepare('UPDATE ai_usage SET count=100 WHERE user_id=?').run(a.id);
       expect((await a.req('POST', '/api/ai/edit', payload)).status).toBe(429);
     } finally { config.transcribeKey = prev; vi.unstubAllGlobals(); }
