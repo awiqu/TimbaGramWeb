@@ -1,10 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="97 97 830 830">
   <title>TimbaGram</title>
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3a3a3a"/><stop offset="1" stop-color="#090909"/></linearGradient>
     <linearGradient id="silver" x1="0" y1="0" x2=".28" y2="1"><stop stop-color="#e8e8e8"/><stop offset="1" stop-color="#929292"/></linearGradient>
     <linearGradient id="rim" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset=".45" stop-color="#bdbdbd"/><stop offset="1" stop-color="#606060"/></linearGradient>
-    <linearGradient id="tile-rim" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#ababab"/><stop offset=".5" stop-color="#393939"/><stop offset="1" stop-color="#555"/></linearGradient>
     <linearGradient id="inset" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#070707"/><stop offset="1" stop-color="#1b1b1b"/></linearGradient>
     <filter id="halo" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="38"/></filter>
     <filter id="glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="12"/></filter>
@@ -13,10 +12,7 @@
     <path id="letter" d="M394 378H630V440H543V615H481V440H394Z"/>
     <clipPath id="clip"><rect x="97" y="97" width="830" height="830" rx="210"/></clipPath>
   </defs>
-  <rect width="1024" height="1024" fill="#181818"/>
-  <rect x="97" y="97" width="830" height="830" rx="210" fill="#777" opacity=".4" filter="url(#halo)"/>
-  <rect x="97" y="123" width="830" height="830" rx="210" fill="#030303" filter="url(#shadow)"/>
-  <rect x="97" y="97" width="830" height="830" rx="210" fill="url(#tile)" stroke="url(#tile-rim)" stroke-width="3"/>
+  <rect x="97" y="97" width="830" height="830" rx="210" fill="url(#tile)"/>
   <g clip-path="url(#clip)">
     <use href="#bubble" fill="#b4b4b4" opacity=".65" filter="url(#halo)"/>
     <use href="#bubble" fill="#ddd" opacity=".55" filter="url(#glow)"/>
