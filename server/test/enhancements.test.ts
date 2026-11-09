@@ -1,3 +1,5 @@
+import { transcribe } from '../src/services/transcribe.js';
+import { getUserRow } from '../src/serialize.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -137,14 +139,15 @@ describe('AI editor', () => {
     expect((await a.req('POST', '/api/ai/edit', payload)).status).toBe(403);
     db.prepare('UPDATE users SET premium_until=? WHERE id=?').run(now()+86400_000, a.id);
     expect((await a.req('POST', '/api/ai/edit', { ...payload, text: 'x'.repeat(2001) })).status).toBe(400);
-    const prev = config.transcribeKey; config.transcribeKey = 'test-editor-key';
+    const prev = config.transcribeKey, prevBase = config.transcribeBaseUrl; config.transcribeKey = 'test-editor-key';
+    config.transcribeBaseUrl = 'https://provider.example/openai/v1/audio/transcriptions';
     const mock = vi.fn(async () => new Response('data: {"choices":[{"delta":{"reasoning_content":"hidden","content":"Привет"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { status: 200 }));
     vi.stubGlobal('fetch', mock);
     try {
       const r = await app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload: { ...payload, text: 'x'.repeat(2000) } });
       expect(r.statusCode).toBe(200); expect(r.body).toContain('Привет'); expect(r.body).toContain('"done":true'); expect(r.body).not.toContain('hidden');
       const call = mock.mock.calls[0] as unknown as [string, RequestInit];
-      expect(call[0]).toBe(config.transcribeBaseUrl+'/chat/completions');
+      expect(call[0]).toBe('https://provider.example/openai/v1/chat/completions');
       expect(JSON.parse(call[1].body as string).model).toBe('openai/gpt-oss-20b');
       mock.mockImplementationOnce(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Исправлено' }, finish_reason: 'stop' }] }), { headers: { 'content-type': 'application/json' } }));
       const jsonReply = await app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload });
@@ -158,11 +161,16 @@ describe('AI editor', () => {
       const outsider = await account();
       db.prepare('UPDATE users SET premium_until=? WHERE id=?').run(now()+86400_000, outsider.id);
       expect((await outsider.req('POST', '/api/ai/edit', { mode: 'summarize', messageId: message.id })).status).toBe(403);
+      fs.writeFileSync(path.join(tmp, 'uploads', 'endpoint-test.ogg'), 'fixture');
+      db.prepare("INSERT INTO files(id,uploader_id,kind,path,mime,size,name,created_at) VALUES ('endpoint-test',?,'voice','endpoint-test.ogg','audio/ogg',7,'fixture.ogg',?)").run(a.id, now());
+      mock.mockImplementationOnce(async () => new Response(JSON.stringify({ text: 'Голосовой текст' }), { headers: { 'content-type': 'application/json' } }));
+      expect(await transcribe('endpoint-test', getUserRow(a.id)!)).toEqual({ text: 'Голосовой текст' });
+      expect((mock.mock.calls.at(-1) as unknown as [string])[0]).toBe('https://provider.example/openai/v1/audio/transcriptions');
       mock.mockImplementationOnce(async () => new Response('', { status: 401 }));
       const authError = await a.req('POST', '/api/ai/edit', payload);
       expect(authError.status).toBe(503); expect(authError.body.message).toContain('ключ');
       db.prepare('UPDATE ai_usage SET count=100 WHERE user_id=?').run(a.id);
       expect((await a.req('POST', '/api/ai/edit', payload)).status).toBe(429);
-    } finally { config.transcribeKey = prev; vi.unstubAllGlobals(); }
+    } finally { config.transcribeKey = prev; config.transcribeBaseUrl = prevBase; vi.unstubAllGlobals(); }
   });
 });

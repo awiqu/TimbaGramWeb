@@ -1,3 +1,4 @@
+import { openAiEndpoint } from './openAiUrl.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, uploadsDir } from '../config.js';
@@ -54,7 +55,7 @@ async function request(f: FileRow): Promise<string> {
   form.append('response_format', 'json');
   let res: Response;
   try {
-    res = await fetch(`${config.transcribeBaseUrl}/audio/transcriptions`, {
+    res = await fetch(openAiEndpoint(config.transcribeBaseUrl, 'audio/transcriptions'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.transcribeKey}` },
       body: form,
