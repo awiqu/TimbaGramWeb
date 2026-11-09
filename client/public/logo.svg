@@ -1,9 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#062a26"/><stop offset=".5" stop-color="#0b1f3a"/><stop offset="1" stop-color="#221338"/></linearGradient>
-<linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#27e0b4"/><stop offset=".5" stop-color="#4db3ff"/><stop offset="1" stop-color="#b184ff"/></linearGradient>
-<filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
-<clipPath id="c"><rect width="64" height="64" rx="18"/></clipPath></defs>
-<rect width="64" height="64" rx="18" fill="url(#bg)"/>
-<g clip-path="url(#c)"><circle cx="12" cy="54" r="16" fill="#19d3a8" opacity=".45" filter="url(#blur)"/><circle cx="56" cy="8" r="16" fill="#9b6bff" opacity=".45" filter="url(#blur)"/>
-<path d="M14 20a6 6 0 0 1 6-6h24a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6H28l-9 7v-7h1a6 6 0 0 1-6-6Z" fill="url(#b)" opacity=".75" filter="url(#blur)"/></g>
-<path d="M14 20a6 6 0 0 1 6-6h24a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6H28l-9 7v-7h1a6 6 0 0 1-6-6Z" fill="url(#b)"/><path d="M23 22h18v5h-6.5v14h-5V27H23Z" fill="#0b1f3a"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 1024 1024">
+  <title>TimbaGram</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3a3a3a"/><stop offset="1" stop-color="#090909"/></linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2=".28" y2="1"><stop stop-color="#e8e8e8"/><stop offset="1" stop-color="#929292"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset=".45" stop-color="#bdbdbd"/><stop offset="1" stop-color="#606060"/></linearGradient>
+    <linearGradient id="tile-rim" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#ababab"/><stop offset=".5" stop-color="#393939"/><stop offset="1" stop-color="#555"/></linearGradient>
+    <linearGradient id="inset" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#070707"/><stop offset="1" stop-color="#1b1b1b"/></linearGradient>
+    <filter id="halo" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="38"/></filter>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="13"/></filter>
+    <path id="bubble" d="M364 274H660Q742 274 742 356V578Q742 660 660 660H455L346 752V658Q282 643 282 578V356Q282 274 364 274Z"/>
+    <path id="letter" d="M394 378H630V440H543V615H481V440H394Z"/>
+    <clipPath id="clip"><rect x="97" y="97" width="830" height="830" rx="210"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="#181818"/>
+  <rect x="97" y="97" width="830" height="830" rx="210" fill="#777" opacity=".4" filter="url(#halo)"/>
+  <rect x="97" y="123" width="830" height="830" rx="210" fill="#030303" filter="url(#shadow)"/>
+  <rect x="97" y="97" width="830" height="830" rx="210" fill="url(#tile)" stroke="url(#tile-rim)" stroke-width="3"/>
+  <g clip-path="url(#clip)">
+    <use href="#bubble" fill="#b4b4b4" opacity=".65" filter="url(#halo)"/>
+    <use href="#bubble" fill="#ddd" opacity=".55" filter="url(#glow)"/>
+    <use href="#bubble" transform="translate(8 22)" fill="#000" opacity=".9" filter="url(#shadow)"/>
+    <use href="#bubble" transform="translate(0 12)" fill="#555"/>
+    <use href="#bubble" transform="translate(0 6)" fill="#737373"/>
+    <use href="#bubble" fill="url(#silver)" stroke="url(#rim)" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M284 574V356Q284 276 364 276H660" fill="none" stroke="#fff" stroke-width="3" opacity=".9"/>
+    <use href="#letter" transform="translate(0 3)" fill="#f2f2f2" stroke="#f2f2f2" stroke-width="3"/>
+    <use href="#letter" fill="url(#inset)" stroke="#777" stroke-width="3"/>
+    <path d="M397 436V381H627M484 610V440" fill="none" stroke="#000" stroke-width="5" opacity=".65"/>
+  </g>
+</svg>

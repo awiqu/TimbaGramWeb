@@ -29,7 +29,7 @@ function rename(obj: Record<string, unknown>, name: string) {
 /** The logo for icons and the favicon: the dark one looks right on any background. */
 export const logoUrl = (status: AppStatus | null | undefined) => `/api/logo?v=${status?.logoVersion ?? 0}`;
 
-/** The logo inside the app: the pastel one in the light theme, the dark one in the dark theme. */
+/** The built-in silver/graphite logo is shared by both themes; keep the theme URL for compatibility. */
 export const themedLogoUrl = (status: AppStatus | null | undefined) =>
   `${logoUrl(status)}${resolvedTheme(loadLocalPrefs()) === 'light' ? '&theme=light' : ''}`;
 

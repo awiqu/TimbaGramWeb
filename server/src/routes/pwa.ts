@@ -12,7 +12,7 @@ const cache = new Map<string, Buffer>();
 /** The logo the admin uploaded (data/branding/logo.png), if any. */
 export const customLogoPath = () => path.join(config.dataDir, 'branding', 'logo.png');
 
-/** The built-in logo: the dark one (icons, favicon) or, for the light theme of the app, the pastel one. */
+/** The built-in silver/graphite logo, identical in both theme assets. */
 function defaultLogoPath(light = false): string | null {
   const name = light ? 'logo-light.svg' : 'logo.svg';
   const candidates = [path.join(config.publicDir, name), path.resolve(import.meta.dirname, '../../../client/public', name)];
