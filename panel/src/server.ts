@@ -480,15 +480,26 @@ async function handleAction(req: http.IncomingMessage, res: http.ServerResponse,
   const action = String(body.action ?? '');
   const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : '');
   const notificationId = text('notificationId');
+  const cleanupRunning = () => jobs.active().some(job => job.title === 'Очистка старых образов');
+  if (cleanupRunning() && /^(prod\.|dev\.|deploy\.|images\.)/.test(action)) {
+    return sendError(res, 409, 'Идёт очистка образов — дождитесь окончания');
+  }
 
   const deploymentRunning = () => {
     const active = store.activeDeployments()[0];
-    return active
-      ? sendError(res, 409, `Сейчас идёт деплой ${active.shortSha} — дождитесь окончания`)
-      : null;
+    if (!active) return false;
+    sendError(res, 409, `Сейчас идёт деплой ${active.shortSha} — дождитесь окончания`);
+    return true;
   };
 
   switch (action) {
+    case 'images.cleanup': {
+      if (store.activeDeployments().length || jobs.active().some(job => job.target === 'prod' || job.target === 'dev')) {
+        return sendError(res, 409, 'Идёт сборка или деплой — дождитесь окончания');
+      }
+      const previous = store.get().deployments.find(d => d.previousSha)?.previousSha;
+      return startJob(res, 'panel', 'Очистка старых образов', log => ops.cleanupImages(log, 2, previous));
+    }
     case 'prod.start': {
       const busy = deploymentRunning();
       if (busy) return busy;
@@ -620,6 +631,8 @@ async function handleAction(req: http.IncomingMessage, res: http.ServerResponse,
         // нет локального коммита — сообщение не критично
       }
       // Повторная проверка после await: два одновременных нажатия не должны запустить два деплоя.
+      const racedJob = jobs.active().find(job => job.target === 'dev' || job.target === 'prod' || job.title === 'Очистка старых образов');
+      if (racedJob) return sendError(res, 409, `Сейчас выполняется «${racedJob.title}» — дождитесь окончания`);
       const raced = store.activeDeployments()[0];
       if (raced) return sendError(res, 409, `Деплой ${raced.shortSha} уже идёт — дождитесь его окончания`);
       const deployment = store.addDeployment({

@@ -52,6 +52,7 @@ const ICON = {
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   database: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V4h6v2M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   commit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M3 12h5.8M15.2 12H21"/></svg>',
@@ -431,6 +432,12 @@ function deployReadyBanner() {
     </section>`;
 }
 
+function directDeployButton(small = false) {
+  const sha = S.state.git.main?.sha;
+  const busy = (S.state.jobs || []).some(job => ['queued', 'running'].includes(job.status)) || S.state.deployments.some(d => ['queued', 'running'].includes(d.status));
+  return `<button class="btn primary${small ? ' small' : ''}" data-action="notif-deploy" data-sha="${esc(sha || '')}" ${!sha || busy || !S.state.panel.githubReady ? 'disabled' : ''}>${icon('rocket', 16)} Сразу в прод</button>`;
+}
+
 function prodCard() {
   const container = S.state.prod;
   const status = statusOf(container);
@@ -458,6 +465,7 @@ function prodCard() {
       </div>
       ${healthLine(container)}
       <div class="actions">
+        ${directDeployButton()}
         ${
           container.running
             ? `<button class="btn outline" data-action="prod.restart">${icon('restart', 16)} Перезапустить</button>
@@ -548,6 +556,7 @@ function gitCard() {
                </div>
                <div class="gh-foot">
                  <a class="btn ghost small" href="${safeUrl(main.url)}" target="_blank" rel="noopener">${icon('external', 14)} Коммит</a>
+                 ${directDeployButton(true)}
                  <button class="btn outline small" data-action="dev.build">${icon('flask', 15)} Собрать и запустить тест</button>
                </div>`
             : `<div class="empty" style="padding:18px"><span class="emoji">🕓</span>Ещё не проверяли main — нажмите «Проверить».</div>`
@@ -704,7 +713,7 @@ function deploymentCard(deployment) {
             : status === 'queued'
               ? pill('warn', 'В очереди')
               : pill('neutral', 'Неизвестно');
-  const canRollback = deployment.previousSha && (status === 'success' || status === 'failure') && !sameSha(deployment.previousSha, S.state.prod.sha);
+  const canRollback = (S.state.panel.images || []).some(sha => sameSha(sha, deployment.previousSha)) && deployment.previousSha && (status === 'success' || status === 'failure') && !sameSha(deployment.previousSha, S.state.prod.sha);
   return `
     <article class="dep">
       <div class="dep-icon ${kind}">${icon(status === 'success' ? 'checkCircle' : status === 'failure' ? 'alert' : 'rocket', 18)}</div>
@@ -738,6 +747,7 @@ function deploysView() {
         <div class="sub">Прод сейчас на ${prod.sha ? shortSha(prod.sha) : 'неизвестной версии'} · ${prod.running ? 'работает' : 'остановлен'}.</div>
       </div>
       <div class="head-actions">
+        ${directDeployButton(true)}
         ${S.state.panel.tested?.sha && !sameSha(S.state.panel.tested.sha, prod.sha) ? `<button class="btn primary small" data-action="deploy.start" data-sha="${esc(S.state.panel.tested.sha)}">${icon('rocket', 15)} Задеплоить ${esc(shortSha(S.state.panel.tested.sha))}</button>` : ''}
         ${previous ? `<button class="btn outline small" data-action="prod.rollback" data-sha="${esc(previous)}">${icon('undo', 15)} Откатить прод</button>` : ''}
       </div>
@@ -752,12 +762,17 @@ function deploysView() {
         <dt>Есть образы</dt><dd>${(S.state.panel.images || []).length ? S.state.panel.images.slice(0, 6).map((sha) => shaChip(sha)).join(' ') : '<span class="muted">пока нет</span>'}</dd>
       </div>
     </section>
+    <section class="card">
+      <div class="card-head"><div class="title">${icon('server', 18)} Образы на сервере · ${(S.state.panel.images || []).length}</div></div>
+      <p class="muted" style="margin:0 0 14px">Каждый деплой сохраняет образ с тегом коммита. Очистка оставляет образы контейнеров, текущий прод и тест, откат и две свежие запасные версии.</p>
+      <div class="actions"><button class="btn outline" data-action="images.cleanup" ${(S.state.jobs || []).some(j => ['queued', 'running'].includes(j.status)) || deployments.some(d => ['queued', 'running'].includes(d.status)) || !S.state.panel.dockerOk ? 'disabled' : ''}>${icon('trash', 16)} Удалить старые образы</button></div>
+    </section>
     <section class="card flush">
       <div class="section-title" style="padding:16px 18px 0">${icon('rocket', 17)} История деплоев</div>
       ${
         deployments.length
           ? deployments.map(deploymentCard).join('')
-          : `<div class="empty"><span class="emoji">🚀</span>Деплоев ещё не было.<p>Соберите коммит на тесте и нажмите «В прод».</p></div>`
+          : `<div class="empty"><span class="emoji">🚀</span>Деплоев ещё не было.<p>Нажмите «Сразу в прод» или сначала проверьте коммит на тесте.</p></div>`
       }
     </section>
     <section class="card flush">
@@ -872,7 +887,7 @@ function shell(view) {
         <nav class="sidenav" aria-label="Разделы">
           ${NAV.map((item) => `<a href="#/${item.view}" class="${view === item.view ? 'active' : ''}">${icon(item.icon, 18)}<span>${esc(item.label)}</span>${navCount(item)}</a>`).join('')}
           <div class="nav-sep"></div>
-          <div class="nav-note">${icon('github', 14)} main → тест → прод</div>
+          <div class="nav-note">${icon('github', 14)} main → тест или сразу в прод</div>
           <div class="nav-note">версия панели ${esc(S.state?.panel?.version || '')}</div>
         </nav>
         <main class="content${S.lastRenderedView !== view ? ' animate-in' : ''}" id="main">${content}</main>
@@ -1136,6 +1151,15 @@ document.addEventListener('click', async (event) => {
     case 'job-close':
       S.job = null;
       renderJob();
+      return;
+    case 'images.cleanup':
+      openConfirm({
+        title: 'Удалить старые образы?',
+        text: '<p>Будут удалены старые образы TimbaGram с тегами коммитов. Останутся образы всех контейнеров, прод, тест, образ для отката и две свежие запасные версии.</p>',
+        yes: 'Удалить старые',
+        danger: true,
+        action: 'images.cleanup',
+      });
       return;
     case 'notif-deploy': {
       const sha = target.dataset.sha;

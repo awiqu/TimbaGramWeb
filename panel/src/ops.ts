@@ -406,13 +406,46 @@ export async function shaImages(): Promise<string[]> {
   return [...new Set(tags)];
 }
 
-/** Оставляет несколько последних образов: место на диске мини-ПК не бесконечное. */
-async function pruneImages(log: (line: string) => void): Promise<void> {
-  const images = await shaImages();
-  for (const sha of images.slice(8)) {
-    log(`Убираю старый образ timbagram:sha-${sha.slice(0, 7)}`);
-    await runCommand('docker', ['image', 'rm', `timbagram:sha-${sha}`], { timeoutMs: 30_000 });
+/** Removes only old commit tags belonging to TimbaGram, never forced or daemon-wide. */
+export async function cleanupImages(log: (line: string) => void, keep = 2, protectedSha?: string | null): Promise<string> {
+  const listed = await runCommand('docker', ['image', 'ls', '--no-trunc', '--filter', 'reference=timbagram:*', '--format', '{{json .}}'], { timeoutMs: 30_000 });
+  if (listed.code !== 0) throw commandError(listed, 'Список образов');
+  const images = listed.stdout.trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as { ID: string; Repository: string; Tag: string });
+  const protectedIds = new Set<string>();
+  for (const image of images) {
+    if (image.Repository === 'timbagram' && ['latest', 'prev'].includes(image.Tag)) protectedIds.add(image.ID);
+    if (protectedSha && /^sha-[0-9a-f]{7,40}$/i.test(image.Tag) && (image.Tag.slice(4).startsWith(protectedSha) || protectedSha.startsWith(image.Tag.slice(4)))) protectedIds.add(image.ID);
   }
+  // Stopped containers count too: they must remain startable after cleanup.
+  const containers = await runCommand('docker', ['ps', '-aq'], { timeoutMs: 30_000 });
+  if (containers.code !== 0) throw commandError(containers, 'Список контейнеров');
+  const names = containers.stdout.trim().split(/\s+/).filter(Boolean);
+  if (names.length) {
+    const used = await runCommand('docker', ['inspect', '--format', '{{.Image}}', ...names], { timeoutMs: 30_000 });
+    if (used.code !== 0) throw commandError(used, 'Образы контейнеров');
+    for (const id of used.stdout.trim().split(/\s+/)) protectedIds.add(id);
+  }
+  // The test image may be prepared while its container has not yet been recreated.
+  const dev = await runCommand('docker', ['image', 'ls', '--no-trunc', '--filter', 'reference=timbagram-dev:latest', '--format', '{{.ID}}'], { timeoutMs: 30_000 });
+  if (dev.code !== 0) throw commandError(dev, 'Образ тестового сервера');
+  for (const id of dev.stdout.trim().split(/\s+/).filter(Boolean)) protectedIds.add(id);
+  const reserves = new Set<string>();
+  let removed = 0;
+  const failures: string[] = [];
+  // Docker lists images newest first. Count image IDs, not aliases of the same image.
+  for (const image of images) {
+    if (image.Repository !== 'timbagram' || !/^sha-[0-9a-f]{7,40}$/i.test(image.Tag) || protectedIds.has(image.ID)) continue;
+    if (!reserves.has(image.ID) && reserves.size < keep) reserves.add(image.ID);
+    if (reserves.has(image.ID)) continue;
+    const tag = `timbagram:${image.Tag}`;
+    log(`Удаляю ${tag}…`);
+    const result = await runCommand('docker', ['image', 'rm', tag], { timeoutMs: 30_000, onLine: log });
+    if (result.code !== 0) { failures.push(tag); log(`Не удалось удалить ${tag}: ${tail(result)}`); }
+    else removed++;
+  }
+  log(`Удалено старых тегов: ${removed}. Образы контейнеров, прод, тест и откат сохранены.`);
+  if (failures.length) throw new Error(`Не удалось удалить образов: ${failures.length}. Подробности в журнале.`);
+  return removed ? `Очистка завершена: удалено ${removed} старых тегов` : 'Старых образов для удаления нет';
 }
 
 /**
@@ -430,7 +463,8 @@ export async function buildImage(sha: string, tags: string[], log: (line: string
     const result = await runCommand('docker', args, { timeoutMs: 60 * 60_000, onLine: log });
     if (result.code !== 0) throw commandError(result, 'Сборка образа');
     log(`Образ готов: ${tags.join(', ')}`);
-    await pruneImages(log);
+    try { await cleanupImages(log, 8); }
+    catch (error) { log(`Очистка не завершена: ${(error as Error).message}`); }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
