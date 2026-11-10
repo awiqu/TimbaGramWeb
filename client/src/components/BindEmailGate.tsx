@@ -3,6 +3,7 @@ import { ArrowLeft, KeyRound, LogOut, Mail, MailCheck, ShieldCheck } from 'lucid
 import { type FormEvent, useState } from 'react';
 import { ApiError, post } from '../lib/api';
 import { fullName } from '../lib/format';
+import { t } from '../strings';
 import { logout, setMe, toast, useStore } from '../store';
 import { OtpCodeInput, ResendCodeBar, useCooldownTimer } from './OtpCodeInput';
 import { Avatar, Modal } from './ui';
@@ -16,12 +17,11 @@ interface CodeSent {
 }
 
 /**
- * Mandatory full-screen gate for older accounts without a bound email address.
- * Every regular user must attach & confirm an email to continue; only @admin may defer for the session.
+ * Full-screen email prompt for older accounts; any user may defer until it is remounted.
  */
 export function BindEmailGate() {
   const me = useStore((s) => s.me);
-  const [adminSkipped, setAdminSkipped] = useState(false);
+  const [skippedUserId, setSkippedUserId] = useState<MeDTO['id'] | null>(null);
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -29,7 +29,7 @@ export function BindEmailGate() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  if (!me || me.email || me.impersonator || (me.isAdmin && adminSkipped)) {
+  if (!me || me.email || me.impersonator || skippedUserId === me.id) {
     return null;
   }
 
@@ -101,7 +101,7 @@ export function BindEmailGate() {
             </div>
             <h2>Привяжите электронную почту</h2>
             <p className="muted-text center otp-subtitle">
-              Теперь для всех аккаунтов требуется подтверждённая почта — она защищает профиль и позволяет в любой момент восстановить пароль.
+              {t.auth.emailBindingHint}
             </p>
 
             <label className="field">
@@ -134,11 +134,9 @@ export function BindEmailGate() {
               {busy ? 'Отправляем код…' : 'Получить код подтверждения'}
             </button>
 
-            {me.isAdmin && (
-              <button type="button" className="btn text block small" onClick={() => setAdminSkipped(true)}>
-                Отложить сейчас (только для @admin)
-              </button>
-            )}
+            <button type="button" className="btn text block small" disabled={busy} onClick={() => setSkippedUserId(me.id)}>
+              {t.auth.deferEmail}
+            </button>
           </form>
         ) : (
           <form
@@ -187,6 +185,9 @@ export function BindEmailGate() {
             >
               <ArrowLeft size={16} />
               <span>Указать другую почту</span>
+            </button>
+            <button type="button" className="btn text block small" disabled={busy} onClick={() => setSkippedUserId(me.id)}>
+              {t.auth.deferEmail}
             </button>
           </form>
         )}

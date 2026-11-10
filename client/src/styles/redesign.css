@@ -324,6 +324,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .ai-caret { display: none; }
 .writing .ai-caret { display: inline-block; height: 1em; width: 2px; margin-left: 3px; vertical-align: middle; background: var(--accent); animation: ai-blink 1s infinite; }
 .ai-disclosure { font-size: 11px; line-height: 1.5; }
+.ai-process { display: flex; justify-content: center; margin: 16px 0; }
 .ai-actions { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .ai-actions > .btn { flex: 1; }
 .ai-editor { width: min(520px, 100%); }
