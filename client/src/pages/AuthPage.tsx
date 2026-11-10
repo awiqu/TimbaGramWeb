@@ -81,7 +81,7 @@ export default function AuthPage() {
   }
 
   async function verifyLogin() {
-    if (busy || code.length !== 6) return;
+    if (busy || !/^\d{6}$/.test(code)) return;
     setBusy(true); setError('');
     try {
       const me = await post<MeDTO>('/api/auth/login/verify', { challenge, code, remember });
@@ -125,7 +125,7 @@ export default function AuthPage() {
 
   async function confirmRegister(otpOverride?: string) {
     const finalCode = (otpOverride ?? code).trim();
-    if (finalCode.length !== 6 || busy) return;
+    if (!/^\d{6}$/.test(finalCode) || busy) return;
     setError('');
     setBusy(true);
     try {
@@ -169,7 +169,7 @@ export default function AuthPage() {
 
   async function verifyResetCode(otpOverride?: string) {
     const finalCode = (otpOverride ?? code).trim();
-    if (finalCode.length !== 6 || busy) return;
+    if (!/^\d{6}$/.test(finalCode) || busy) return;
     setError('');
     setBusy(true);
     try {
@@ -217,7 +217,7 @@ export default function AuthPage() {
         <OtpCodeInput value={code} onChange={setCode} disabled={busy} />
         <label className="check-row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />{t.enhance.trust}</label>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <button className="btn primary block" disabled={busy || code.length !== 6}>{t.auth.login}</button>
+        <button className="btn primary block" disabled={busy || !/^\d{6}$/.test(code)}>{t.auth.login}</button>
         <button type="button" className="btn text block" disabled={busy || cooldown > 0} onClick={() => void resendLogin()}>{t.enhance.sendCode}{cooldown > 0 ? ` (${cooldown})` : ''}</button>
       </form>}
 
@@ -447,7 +447,7 @@ export default function AuthPage() {
 
           {error && <div className="form-error center">{error}</div>}
 
-          <button className="btn primary block" disabled={busy || code.length !== 6}>
+          <button className="btn primary block" disabled={busy || !/^\d{6}$/.test(code)}>
             {busy ? 'Проверяем…' : t.auth.register}
           </button>
 
@@ -548,7 +548,7 @@ export default function AuthPage() {
 
           {error && <div className="form-error center">{error}</div>}
 
-          <button className="btn primary block" disabled={busy || code.length !== 6}>
+          <button className="btn primary block" disabled={busy || !/^\d{6}$/.test(code)}>
             {busy ? 'Проверяем…' : 'Продолжить'}
           </button>
 

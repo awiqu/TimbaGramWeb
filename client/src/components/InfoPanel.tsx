@@ -81,9 +81,9 @@ export default function InfoPanel({ chatId }: { chatId: number }) {
   return (
     <aside ref={swipeRoot} className="info-panel">
       {info.kind === 'user' ? (
-        <UserInfo userId={info.userId} chat={chat} back={chat.type !== 'private' ? () => ui.openInfo({ kind: 'chat' }) : undefined} />
+        <UserInfo key={info.userId} userId={info.userId} chat={chat} back={chat.type !== 'private' ? () => ui.openInfo({ kind: 'chat' }) : undefined} />
       ) : chat.type === 'private' ? (
-        <UserInfo userId={chat.peer!.id} chat={chat} />
+        <UserInfo key={chat.peer!.id} userId={chat.peer!.id} chat={chat} />
       ) : (
         <GroupInfo chat={chat} />
       )}
@@ -513,10 +513,13 @@ function SharedMedia({ chatId, extraTab }: { chatId: number; extraTab?: { label:
 
   useEffect(() => {
     if (tab === 'extra') return;
+    let stale = false;
     setItems(null);
+    setViewer(null);
     get<SharedItem[]>(`/api/chats/${chatId}/media?kind=${tab}`)
-      .then(setItems)
-      .catch(toastError);
+      .then(items => { if (!stale) setItems(items); })
+      .catch(error => { if (!stale) toastError(error); });
+    return () => { stale = true; };
   }, [tab, chatId]);
 
   return (

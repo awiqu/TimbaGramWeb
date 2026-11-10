@@ -23,7 +23,7 @@ export function TwoFactorSettings() {
     <p>{t.enhance.twoFactorHint}</p><b>{me.email2fa ? t.enhance.enabled : t.enhance.disabled}</b><p className="muted-text">{me.email ?? t.enhance.code}</p>
     {sent && <OtpCodeInput value={code} onChange={setCode} disabled={busy} />}
     <div className="ai-actions"><button className="btn" disabled={busy || !me.email || cooldown > 0} onClick={() => void send()}>{t.enhance.sendCode}{cooldown > 0 ? ` (${cooldown})` : ''}</button>
-      {sent && <button className="btn primary" disabled={busy || code.length !== 6} onClick={() => void toggle()}>{me.email2fa ? t.enhance.disable : t.enhance.enable}</button>}</div>
+      {sent && <button className="btn primary" disabled={busy || !/^\d{6}$/.test(code)} onClick={() => void toggle()}>{me.email2fa ? t.enhance.disable : t.enhance.enable}</button>}</div>
     {me.email2fa && <button className="btn text" onClick={async () => { try { await del('/api/me/2fa/trusted'); toast(t.enhance.trustedForgot); } catch (e) { toastError(e); } }}>{t.enhance.forgetTrusted}</button>}
   </div>;
 }

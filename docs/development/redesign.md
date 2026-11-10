@@ -57,3 +57,18 @@ Desktop account access now lives only in the persistent footer (name/avatar → 
 All desktop settings sections, including games/casino, use the same centered frame and sidebar width. The admin overlay follows the same frame dimensions on desktop; mobile remains full-screen. Sidebar labels wrap instead of truncating long names beside balances/statuses.
 
 The fixture browser smoke asserts that the sidebar keeps its x-position and width across settings, premium games, casino and appearance at 1024/1280/1568px, that admin frame bounds align, that only one account footer exists, and that profile editing/account switching remain accessible.
+
+
+## Shared interaction regression checks
+
+`node scripts/ui-regressions-smoke.mjs` covers OTP edits without shifting later digits,
+full-code autofill from any cell, nested dialog/menu Escape ownership, Tab containment,
+focus restoration, short-screen menu bounds at 320/390/768/1568px, stale profile-preview
+responses and long-press cleanup after unmount. It uses fixture API responses and
+requires Vite, Playwright and Chromium. `PLAYWRIGHT_MODULE` can point to an external
+Playwright installation for all three fixture smoke scripts.
+
+Shared dialogs expose dialog semantics and keep keyboard focus inside the top overlay.
+Menu placement tracks visual viewport changes; headers and action rows keep their space
+when dialog content scrolls. Cancelled sheet gestures return to their current size.
+Profile and media views ignore obsolete requests when the viewer or tab changes.

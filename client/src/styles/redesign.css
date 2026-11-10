@@ -439,3 +439,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .search-filters label:first-child select { grid-column: 1/-1; }
 .search-filters label:first-child:has(input) select { grid-column: auto; }
 .saved-tags > button:last-child { position: sticky; right: 0; background: var(--bg); border: 1px solid var(--border); box-shadow: -8px 0 12px var(--bg); }
+
+/* Shared overlays stay usable with long titles, short screens and large text. */
+.modal-head, .modal-foot, .modal-grab { flex-shrink: 0; }
+.modal-title { min-width: 0; overflow-wrap: anywhere; }
+.modal-head > .icon-btn { flex-shrink: 0; }
+.modal-foot { flex-wrap: wrap; }
+.ctx-menu { min-width: min(200px, calc(100vw - 16px)); max-width: min(280px, calc(100vw - 16px)); }

@@ -22,12 +22,16 @@ export function ProfilePreviewModal({ onClose }: { onClose: () => void }) {
   }, 250); return () => { stale = true; clearTimeout(timer); }; }, [query]);
   const [p, setP] = useState<UserProfileDTO | null>(null);
   useEffect(() => {
+    let stale = false;
+    setP(null);
     get<UserProfileDTO>(`/api/me/profile-preview${viewer ? `?viewer=${viewer}` : ''}`)
-      .then(setP)
+      .then(profile => { if (!stale) setP(profile); })
       .catch((e) => {
+        if (stale) return;
         toastError(e);
         onClose();
       });
+    return () => { stale = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewer]);
 

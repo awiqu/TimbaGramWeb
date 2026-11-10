@@ -1,11 +1,12 @@
 import { X } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { fileUrl } from '../lib/api';
 import { avatarColor, initials } from '../lib/format';
 import { useStore } from '../store';
 import { t } from '../strings';
 import { useSwipeBack } from '../lib/swipeBack';
+import { useOverlay } from '../lib/overlay';
 
 /** up to this size (px) an avatar is shown from the 128 px copy */
 const SMALL_AVATAR = 64;
@@ -67,6 +68,7 @@ export function Modal({
   className?: string;
   dismissible?: boolean;
 }) {
+  const titleId = useId();
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
   const canDismiss = useRef(dismissible);
@@ -92,11 +94,7 @@ export function Modal({
     },
     [],
   );
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [requestClose]);
+  useOverlay(sheet, requestClose);
 
   // on a phone the box is a sheet, and its handle (and title) are the grip: pull down to dismiss it,
   // pull up to stretch it over the screen, pull a stretched one down to shrink it back
@@ -208,7 +206,11 @@ export function Modal({
       }, 360);
     }
   };
-  const grip = { onPointerDown: grabDown, onPointerMove: grabMove, onPointerUp: grabUp, onPointerCancel: grabUp };
+  const grip = { onPointerDown: grabDown, onPointerMove: grabMove, onPointerUp: grabUp, onPointerCancel: () => {
+    drag.current = null;
+    clearInline();
+    if (backdrop.current) backdrop.current.style.opacity = '';
+  } };
 
   return createPortal(
     <div
@@ -216,14 +218,14 @@ export function Modal({
       className={`modal-backdrop${leaving ? ' leaving' : ''}`}
       onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
     >
-      <div ref={sheet} className={`modal${wide ? ' wide' : ''}${full ? ' full' : ''} ${className ?? ''}`}>
+      <div ref={sheet} role="dialog" aria-modal="true" aria-labelledby={title !== undefined ? titleId : undefined} tabIndex={-1} className={`modal${wide ? ' wide' : ''}${full ? ' full' : ''} ${className ?? ''}`}>
         <div className="modal-grab" {...grip}>
           <i />
         </div>
         {title !== undefined && (
           <div className="modal-head" {...grip}>
-            <div className="modal-title">{title}</div>
-            <button className="icon-btn" onClick={() => requestClose()} aria-label={t.common.close}>
+            <div className="modal-title" id={titleId}>{title}</div>
+            <button className="icon-btn" onClick={() => requestClose()} disabled={!dismissible} aria-label={t.common.close}>
               <X size={20} />
             </button>
           </div>
@@ -259,6 +261,7 @@ export function ContextMenu({
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y, ready: false });
   useSwipeBack(ref, onClose, true, false);
+  useOverlay(ref, onClose);
   const openedAt = useRef(Date.now());
   // when a finger or the mouse button was last lifted: right after a long-press the browser fires
   // synthetic mouse events on whatever is under the finger, which is now this backdrop
@@ -268,49 +271,56 @@ export function ContextMenu({
     if (now - openedAt.current < 400 || now - lastUp.current < 600) return;
     onClose();
   };
-  const place = () => {
+  const place = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     // offset sizes: the opening animation scales the box, which would skew getBoundingClientRect
-    const r = { width: el.offsetWidth, height: el.offsetHeight };
+    const viewport = window.visualViewport;
     const vw = window.visualViewport?.width ?? window.innerWidth;
     const vh = window.visualViewport?.height ?? window.innerHeight;
+    el.style.maxHeight = `${Math.max(0, vh - 32)}px`;
+    const r = { width: el.offsetWidth, height: el.offsetHeight };
+    const originX = viewport?.offsetLeft ?? 0;
+    const originY = viewport?.offsetTop ?? 0;
     const pad = 8;
     // the bottom edge keeps clear of the home indicator and the browser bars
-    const bottom = vh - 24;
+    const bottom = originY + vh - 24;
     let left = x;
     let top = y;
-    if (left + r.width > vw - pad) left = x - r.width;
-    left = Math.max(pad, Math.min(left, vw - r.width - pad));
+    if (left + r.width > originX + vw - pad) left = x - r.width;
+    left = Math.max(originX + pad, Math.min(left, originX + vw - r.width - pad));
     if (top + r.height > bottom) {
       // no room below the finger: open upwards, or as high as needed
-      top = y - r.height >= pad ? y - r.height : bottom - r.height;
+      top = y - r.height >= originY + pad ? y - r.height : bottom - r.height;
     }
-    top = Math.max(pad, top);
+    top = Math.max(originY + pad, Math.min(top, bottom - r.height));
     setPos((p) => (p.left === left && p.top === top && p.ready ? p : { left, top, ready: true }));
-  };
-  useLayoutEffect(place, [x, y]);
+  }, [x, y]);
+  useLayoutEffect(place, [place]);
   // the menu may grow after it opened (reactions, icons loading)
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(place);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [x, y]);
+    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
+    return () => {
+      ro.disconnect();
+      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
+    };
+  }, [place]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     // phones fire "resize" when the address bar hides or the keyboard moves: only a turn of the screen closes the menu
     const width = window.innerWidth;
     const onResize = () => window.innerWidth !== width && onClose();
     const up = () => {
       lastUp.current = Date.now();
     };
-    window.addEventListener('keydown', onKey);
     window.addEventListener('resize', onResize);
     for (const ev of ['touchend', 'touchcancel', 'pointerup', 'mouseup']) window.addEventListener(ev, up, true);
     return () => {
-      window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
       for (const ev of ['touchend', 'touchcancel', 'pointerup', 'mouseup']) window.removeEventListener(ev, up, true);
     };
@@ -327,6 +337,7 @@ export function ContextMenu({
     >
       <div
         ref={ref}
+        tabIndex={-1}
         className={`ctx-menu${pos.ready ? ' ready' : ''}`}
         style={{ left: pos.left, top: pos.top }}
       >
@@ -359,6 +370,7 @@ export function useLongPress(onOpen: (x: number, y: number) => void, delay = 450
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   };
+  useEffect(() => cancel, []);
   // after a long-press opened the menu, swallow the synthetic mouse/click events that
   // the browser fires on finger release — otherwise they land on the menu backdrop and close it
   const end = (e?: React.TouchEvent) => {
@@ -372,6 +384,7 @@ export function useLongPress(onOpen: (x: number, y: number) => void, delay = 450
       onOpen(e.clientX, e.clientY);
     },
     onTouchStart: (e: React.TouchEvent) => {
+      if (e.touches.length !== 1) { cancel(); return; }
       const touch = e.touches[0]!;
       start.current = { x: touch.clientX, y: touch.clientY };
       cancel();
@@ -382,6 +395,7 @@ export function useLongPress(onOpen: (x: number, y: number) => void, delay = 450
       }, delay);
     },
     onTouchMove: (e: React.TouchEvent) => {
+      if (e.touches.length !== 1) { cancel(); return; }
       const touch = e.touches[0]!;
       if (start.current && Math.hypot(touch.clientX - start.current.x, touch.clientY - start.current.y) > 10) cancel();
     },

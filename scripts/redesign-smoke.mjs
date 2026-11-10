@@ -1,10 +1,10 @@
-import { chromium } from 'playwright';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 import assert from 'node:assert/strict';
 // Requires Playwright and an installed Chromium. All API responses below are fixtures.
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined,headless:true,args:['--no-sandbox']});
 const page = await browser.newPage();
 await page.addInitScript(() => sessionStorage.setItem('tg_install_hint_hidden', '1'));
-const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
+const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)});
 const user={id:2,username:'anna',firstName:'Анна',lastName:'Соколова',bio:'Дизайнер интерфейсов · Санкт-Петербург',avatarFileId:null,lastSeenAt:Date.now(),online:true,premium:false,badge:null,tags:[],awards:[]};
 const me={...user,id:1,username:'kirill',firstName:'Кирилл',lastName:'Орлов',email:'test@example.test',prefs:{theme:'dark',colorTheme:'slate'},privacy:{},phone:'+7 999 245-18-90',isAdmin:false,isSuperAdmin:false,adminPermissions:null};
 const messages=['Привет! Посмотри, как получилось обновить интерфейс.','Очень нравится новая палитра и аккуратные детали.','Отлично, так и сделаем! 😊','Давай тогда в 16:30? Созвонимся.'].map((text,i)=>({id:i+1,chatId:1,senderId:i%2?1:2,sender:i%2?me:user,kind:'text',text,attachments:[],reactions:[],commenters:[],createdAt:Date.now()-600000+i*60000,replyTo:null,forwardedFrom:null,poll:null}));
@@ -19,6 +19,7 @@ await page.route('**/api/**',async r=>{
  else if(path==='/api/me/prefs' && r.request().method()==='PUT'){me.prefs={...me.prefs,...r.request().postDataJSON()};body={};}
  else if(path==='/api/chats')body=[chat,...['Design Team','Максим Ветров','Проект «Атлас»','Мама','Саша Лебедева','Telegram Tips'].map((title,i)=>({...chat,id:i+2,title,peer:{...user,id:i+3,firstName:title,lastName:'',online:i%2===0}}))];
  else if(path==='/api/chats/1')body=chat;
+ else if(path==='/api/chats/1/search')body={messages:[],hasMore:false,nextBefore:null,incomplete:false};
  else if(path.includes('/messages'))body=messages;
  else if(path==='/api/users/2')body={...user,phone:'+7 921 555-14-22',isContact:true};
  else if(path.includes('/notifications'))body={items:[],unread:0};

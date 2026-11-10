@@ -177,6 +177,7 @@ export function useSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => v
     return () => {
       disposed = true;
       clearTimeout(leaveTimer);
+      clearTimeout(cleanTimer);
       cancelAnimationFrame(routeFrame);
       el.removeEventListener('click', onClick, true);
       el.removeEventListener('touchstart', onStart);

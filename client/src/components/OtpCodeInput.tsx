@@ -43,13 +43,13 @@ export function OtpCodeInput({
   }, [autoFocus]);
 
   useEffect(() => {
-    if (value.length < length) {
+    if (value.length !== length || /\D/.test(value)) {
       lastCompletedRef.current = '';
     }
   }, [value, length]);
 
   function emit(nextDigits: string[], focusIdx?: number) {
-    const joined = nextDigits.join('');
+    const joined = nextDigits.map(d => d || ' ').join('').trimEnd();
     onChange(joined);
     if (focusIdx !== undefined && focusIdx >= 0 && focusIdx < length) {
       refs.current[focusIdx]?.focus();
@@ -67,12 +67,12 @@ export function OtpCodeInput({
     if (!onlyDigits) {
       const next = [...digits];
       next[index] = '';
-      onChange(next.join(''));
+      onChange(next.map(d => d || ' ').join('').trimEnd());
       return;
     }
     if (onlyDigits.length > 1) {
       const next = [...digits];
-      let cursor = index;
+      let cursor = onlyDigits.length >= length ? 0 : index;
       for (const ch of onlyDigits) {
         if (cursor >= length) break;
         next[cursor++] = ch;
@@ -92,10 +92,10 @@ export function OtpCodeInput({
       const next = [...digits];
       if (next[index]) {
         next[index] = '';
-        onChange(next.join(''));
+        onChange(next.map(d => d || ' ').join('').trimEnd());
       } else if (index > 0) {
         next[index - 1] = '';
-        onChange(next.join(''));
+        onChange(next.map(d => d || ' ').join('').trimEnd());
         refs.current[index - 1]?.focus();
       }
       return;
@@ -137,8 +137,9 @@ export function OtpCodeInput({
           inputMode="numeric"
           pattern="[0-9]*"
           autoComplete={i === 0 ? 'one-time-code' : 'off'}
-          maxLength={6}
+          maxLength={length}
           disabled={disabled}
+          aria-invalid={hasError || undefined}
           value={digit}
           aria-label={`Цифра ${i + 1}`}
           className={`otp-cell${digit ? ' filled' : ''}`}
