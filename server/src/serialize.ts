@@ -20,6 +20,7 @@ import { db } from './db.js';
 import { badgeOf } from './profile.js';
 import { isOnline } from './realtime.js';
 import { txt } from './strings.js';
+import { coinReactionSummaries } from './services/coinReactionData.js';
 
 export interface UserRow {
   id: number;
@@ -390,12 +391,14 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
   const chats = new Map(
     (
       db
-        .prepare(`SELECT id, type, title, comments_enabled FROM chats WHERE id IN (${ph(chatIds.length)})`)
+        .prepare(`SELECT id, type, title, comments_enabled, owner_id, reactions_enabled FROM chats WHERE id IN (${ph(chatIds.length)})`)
         .all(...chatIds) as {
         id: number;
         type: string;
         title: string;
         comments_enabled: number;
+        owner_id: number | null;
+        reactions_enabled: number;
       }[]
     ).map((c) => [c.id, c]),
   );
@@ -452,6 +455,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
   const users = usersByIds(
     [
       ...rows.map((r) => r.sender_id),
+      ...[...chats.values()].map((c) => c.owner_id),
       ...[...replies.values()].map((r) => r.sender_id),
       ...reactRows.map((r) => r.user_id),
       ...[...commenterIds.values()].flat(),
@@ -474,6 +478,34 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
     return [...by.values()]
       .sort((a, b) => b.count - a.count || a.first - b.first)
       .map(({ first: _f, ...rest }) => (viewerId === undefined ? rest : { ...rest, mine: !!rest.mine }));
+  };
+
+  const paid = coinReactionSummaries(ids, viewerId);
+  const memberChats = viewerId === undefined ? new Set<number>() : new Set(
+    (db.prepare(`SELECT chat_id FROM chat_members WHERE user_id = ? AND chat_id IN (${ph(chats.size)})`)
+      .all(viewerId, ...chats.keys()) as { chat_id: number }[]).map(r => r.chat_id),
+  );
+  const blockedPeers = new Set(viewerId === undefined ? [] :
+    (db.prepare('SELECT user_id, blocked_id FROM user_blocks WHERE user_id = ? OR blocked_id = ?')
+      .all(viewerId, viewerId) as { user_id: number; blocked_id: number }[])
+      .map(r => r.user_id === viewerId ? r.blocked_id : r.user_id));
+  const bannedChats = new Set(viewerId === undefined ? [] :
+    (db.prepare('SELECT chat_id FROM chat_bans WHERE user_id = ? AND (until IS NULL OR until > ?)')
+      .all(viewerId, Date.now()) as { chat_id: number }[]).map(r => r.chat_id));
+  const bannedAccounts = new Set(viewerId === undefined ? [] :
+    (db.prepare(`SELECT user_id FROM bank_accounts WHERE banned = 1 AND user_id IN (${ph(users.size + 1)})`)
+      .all(viewerId ?? null, ...users.keys()) as { user_id: number }[]).map(r => r.user_id),
+  );
+  const coinSummary = (r: MessageRow) => {
+    const summary = paid.get(r.id) ?? { total: 0, contributors: 0, ...(viewerId === undefined ? {} : { mine: 0 }) };
+    if (viewerId === undefined) return summary;
+    const chat = chats.get(r.chat_id)!;
+    const recipientId = isPost(r) ? chat.owner_id : r.sender_id;
+    const recipient = recipientId ? users.get(recipientId) : undefined;
+    return { ...summary, canSend: r.kind !== 'service' && r.sender_id !== viewerId && memberChats.has(r.chat_id) && !!recipient &&
+      !recipient.is_bot && recipientId !== viewerId && !blockedPeers.has(recipient.id) && !bannedChats.has(r.chat_id) &&
+      !bannedAccounts.has(viewerId) && !bannedAccounts.has(recipient.id) &&
+      (!r.expires_at || r.expires_at > Date.now()) && (chat.type === 'private' || !!chat.reactions_enabled) };
   };
 
   // cards: ТК transfers, fundraisers, checklists
@@ -534,6 +566,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       signature: post ? r.signature : null,
       views: post ? (views.get(r.id) ?? 1) : null,
       reactions: reactionsOf(r),
+      coinReactions: coinSummary(r),
       threadId: r.thread_id,
       commentCount: postIds.includes(r.id) ? (commentCounts.get(r.id) ?? 0) : null,
       commenters: (commenterIds.get(r.id) ?? []).filter((id) => users.has(id)).map((id) => userDTO(users.get(id)!, { viewerId })),

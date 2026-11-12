@@ -5,6 +5,7 @@ import type {
   BankInfo,
   BotInfoDTO,
   ChatDTO,
+  CoinReactionsEvent,
   FolderDTO,
   MeDTO,
   MessageDTO,
@@ -613,6 +614,13 @@ function mergeMessage(old: MessageDTO, m: MessageDTO): MessageDTO {
     sender: m.sender ?? old.sender,
     poll: mergePoll(old.poll, m.poll),
     reactions: keepMine(m.reactions, old.reactions),
+    coinReactions: m.coinReactions ? {
+      ...m.coinReactions,
+      total: Math.max(m.coinReactions.total, old.coinReactions?.total ?? 0),
+      contributors: Math.max(m.coinReactions.contributors, old.coinReactions?.contributors ?? 0),
+      mine: m.coinReactions.mine === undefined ? old.coinReactions?.mine : Math.max(m.coinReactions.mine, old.coinReactions?.mine ?? 0),
+      canSend: m.coinReactions.canSend ?? old.coinReactions?.canSend,
+    } : old.coinReactions,
     clientId: m.clientId ?? old.clientId,
   };
 }
@@ -650,6 +658,18 @@ export function applyReactionsEvent(ev: ReactionsEvent) {
       mine: ev.userId === meId ? r.emoji === ev.emoji : !!m.reactions.find((x) => x.emoji === r.emoji)?.mine,
     })),
   }));
+}
+
+/** Public totals never discard this viewer's own contribution or payment permission. */
+export function applyCoinReactionsEvent(ev: CoinReactionsEvent) {
+  const meId = st().me?.id;
+  mapMessage(ev.messageId, (m) => ({ ...m, coinReactions: {
+    ...ev.coinReactions,
+    total: Math.max(ev.coinReactions.total, m.coinReactions?.total ?? 0),
+    contributors: Math.max(ev.coinReactions.contributors, m.coinReactions?.contributors ?? 0),
+    mine: ev.userId === meId ? Math.max(ev.userTotal, m.coinReactions?.mine ?? 0) : m.coinReactions?.mine,
+    canSend: m.coinReactions?.canSend,
+  } }));
 }
 
 /** Toggle a reaction: the same emoji again removes it. */

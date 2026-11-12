@@ -29,7 +29,7 @@ const ai = createServer(async (req,res) => {
 try {
   await new Promise(resolve => ai.listen(0,'127.0.0.1',resolve));
   config.dataDir=temp; config.smtpPass=''; config.adminPassword='smoke-admin'; config.testData=false;
-  config.transcribeKey='smoke-key'; config.transcribeBaseUrl=`http://127.0.0.1:${ai.address().port}`;
+  config.aiKey='smoke-key'; config.aiBaseUrl=`http://127.0.0.1:${ai.address().port}`; config.aiModel='openai/gpt-oss-20b';
   app=await buildApp({dbFile:':memory:'}); io=attachSocket(app.server);
   await app.listen({port:0,host:'127.0.0.1'}); const api=`http://127.0.0.1:${app.server.address().port}`;
   const reg=await app.inject({method:'POST',url:'/api/auth/register',payload:{username:'smoke_tools',firstName:'Проверка',password:'secret123'}});
@@ -93,7 +93,10 @@ try {
   await page.getByRole('button',{name:'Применить',exact:true}).waitFor();
   await page.waitForFunction(()=>!document.querySelector('.ai-actions button:last-child').disabled);
   assert.equal(await page.locator('.ai-styles button').count(),4);
-  assert.equal(calls,3); assert.match(await page.locator('.ai-result').innerText(),/Добрый день/);
+  assert.equal(calls,3); assert.match(await page.locator('.ai-result textarea').inputValue(),/Добрый день/);
+  await page.locator('.ai-result textarea').fill('Добрый день! Уточнённый вариант.');
+  await page.getByRole('button',{name:'Копировать результат',exact:true}).click();
+  await page.locator('.ai-actions').getByRole('button',{name:'Скопировано',exact:true}).waitFor();
   await page.screenshot({path:path.join(out,'ai-desktop.png')});
   await page.setViewportSize({width:390,height:844});
   await page.waitForFunction(() => { const b=document.querySelector('.ai-editor .modal-foot button:last-child')?.getBoundingClientRect(); return b && b.bottom<=innerHeight; });
@@ -103,7 +106,7 @@ try {
   await page.setViewportSize({width:1440,height:1000});
   await page.getByRole('button',{name:'Применить',exact:true}).click();
   await page.locator('.ai-editor').waitFor({state:'detached'});
-  assert.match(await input.inputValue(),/Добрый день/);
+  assert.equal(await input.inputValue(),'Добрый день! Уточнённый вариант.');
   await delay(1600); const drafts=await request('GET','/api/me/drafts'); assert.match(drafts[0].text,/Добрый день/);
   const other=await browser.newContext({viewport:{width:390,height:844}}); await other.addCookies(reg.cookies.map(c=>({name:c.name,value:c.value,url:base})));
   const second=await other.newPage(); second.on('pageerror',e=>errors.push(e.message)); await second.goto(`${base}/c/${saved.id}`);
@@ -112,7 +115,9 @@ try {
   await second.waitForFunction(()=>document.querySelector('.composer textarea')?.value==='Синхронизация между устройствами');
   await other.close();
   await page.locator(`#msg-${message.id}`).getByRole('button',{name:'Сократить сообщение',exact:true}).click();
-  await page.waitForFunction(() => !document.querySelector('.summary-tools .writing') && document.querySelector('.summary-tools em')?.textContent === 'Суммаризация');
+  await page.locator(`#msg-${message.id}`).getByRole('button',{name:'Копировать результат',exact:true}).waitFor();
+  await page.locator(`#msg-${message.id}`).getByRole('button',{name:'Копировать результат',exact:true}).click();
+  await page.locator(`#msg-${message.id}`).getByRole('button',{name:'Скопировано',exact:true}).waitFor();
   await page.locator(`#msg-${message.id}`).getByRole('button',{name:'Вернуть оригинал',exact:true}).click();
   assert.match(await page.locator(`#msg-${message.id}`).innerText(),/Проверить бюджет/);
   await page.locator(`#msg-${message.id} .bubble`).click({button:'right'});
@@ -149,7 +154,7 @@ try {
   assert.equal(db.prepare('SELECT email_2fa FROM users WHERE id=?').get(id).email_2fa,1);
   const fresh=await browser.newContext(); await fresh.addInitScript(() => sessionStorage.setItem('tg_install_hint_hidden','1')); const login=await fresh.newPage(); await login.goto(base); await login.locator('input[autocomplete="username"]').fill('smoke_tools'); await login.locator('input[autocomplete="current-password"]').fill('secret123'); await login.getByRole('button',{name:'Войти',exact:true}).click();
   await login.getByText('Двухэтапная проверка',{exact:true}).waitFor(); assert.equal((await fresh.cookies()).some(c=>c.name==='tg_session'),false);
-  await fresh.close(); assert.deepEqual(errors,[]); console.log(JSON.stringify({ok:true,screenshots:out,checks:['regular user email deferral on both steps','AI explicit processing only, centered button, streamed preview/apply','3 vs 4 lines','two-device drafts','saved tags and notes','Premium 320/390/1440','Premium demo','email 2FA settings and login challenge']}));
+  await fresh.close(); assert.deepEqual(errors,[]); console.log(JSON.stringify({ok:true,screenshots:out,checks:['regular user email deferral on both steps','AI explicit processing only, streamed preview, editable result, copy and apply','summary completion/copy/restore','3 vs 4 lines','two-device drafts','saved tags and notes','Premium 320/390/1440','Premium demo','email 2FA settings and login challenge']}));
 } catch (e) {
   for (const c of browser?.contexts() ?? []) for (const p of c.pages()) await p.screenshot({ path:path.join(out,'failure.png'),fullPage:true }).catch(()=>{});
   throw e;

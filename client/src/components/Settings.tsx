@@ -51,6 +51,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ChatDTO } from '@timba/shared';
 import { del, get, patch, post, put } from '../lib/api';
+import { openExternalLink } from '../lib/externalLinks';
 import { formatPhone, fullName, userAgentLabel } from '../lib/format';
 import { pickAndUploadPhoto } from '../lib/pick';
 import {
@@ -376,7 +377,7 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
           badge={unreadTickets}
           {...(hasSupportPerm ? { onClick: openSupportFolder } : { to: 'support' as const })}
         />
-        <Row icon={<BookOpen size={18} />} color="#30b0c7" label={t.settings.help} onClick={() => window.open('/site/', '_blank', 'noopener')} />
+        <Row icon={<BookOpen size={18} />} color="#30b0c7" label={t.settings.help} onClick={() => openExternalLink('/site/')} />
         <Row icon={<SlidersHorizontal size={18} />} color="#636366" label={t.settings.advanced} to="advanced" />
         <Row icon={<Info size={18} />} color="#5856d6" label={t.settings.about} to="about" />
         {me.isAdmin && (

@@ -35,6 +35,12 @@ export function Avatar({
       className={`avatar${onClick ? ' clickable' : ''}`}
       style={{ width: size, height: size, fontSize: size * 0.38, background: saved ? 'linear-gradient(145deg, #65bdff, #2584df)' : `linear-gradient(145deg, color-mix(in srgb, ${avatarColor(id)} 65%, white), ${avatarColor(id)} 45%, color-mix(in srgb, ${avatarColor(id)} 70%, #34317b))` }}
       onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={onClick ? name : undefined}
+      onKeyDown={onClick ? (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); }
+      } : undefined}
     >
       {saved ? (
         <svg viewBox="0 0 24 24" width={size * 0.5} height={size * 0.5} fill="#fff">
@@ -174,6 +180,11 @@ export function Modal({
     drag.current = null;
     const el = sheet.current;
     if (!d || !el) return;
+    if (!canDismiss.current) {
+      clearInline();
+      if (backdrop.current) backdrop.current.style.opacity = '';
+      return;
+    }
     const down = d.full ? d.dy - (d.hMax - d.hNat) : d.dy;
     if (down > 90 || d.vy > 0.9 || (!d.full && d.vy > 0.6 && d.dy > 20)) {
       el.style.transition = 'transform 0.22s var(--ease)';
@@ -337,14 +348,25 @@ export function ContextMenu({
     >
       <div
         ref={ref}
+        role="menu"
         tabIndex={-1}
         className={`ctx-menu${pos.ready ? ' ready' : ''}`}
         style={{ left: pos.left, top: pos.top }}
+        onKeyDown={(e) => {
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || (e.target as HTMLElement).closest('input,textarea,select,[role="slider"]')) return;
+          const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('.ctx-item:not(:disabled)')];
+          if (!buttons.length) return;
+          e.preventDefault();
+          const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+          const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : e.key === 'ArrowDown' ? (current + 1) % buttons.length : (current - 1 + buttons.length) % buttons.length;
+          buttons[next]?.focus();
+        }}
       >
         {header}
         {items.map((it) => (
           <button
             key={it.label}
+            role="menuitem"
             className={`ctx-item${it.danger ? ' danger' : ''}`}
             onClick={() => {
               onClose();

@@ -11,6 +11,7 @@ import { InlineKeyboard } from './BotKeyboard';
 import { PollView } from './Poll';
 import { ChecklistCard, FundCard, TranscribeButton, TransferCard } from './Cards';
 import { ReactionChips } from './Reactions';
+import { CoinReactionButton } from './CoinReactions';
 import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, useLongPress } from './ui';
 import { t } from '../strings';
@@ -359,6 +360,8 @@ function MessageBubble({
   const pending = msg.id < 0;
   const showName = isGroup && !mine && first;
   const sender = msg.sender;
+  const canSendCoins = canReact && !mine && !sender?.isBot;
+  const hasCoinReaction = msg.id > 0 && !selectionMode && ((msg.coinReactions?.canSend ?? canSendCoins) || (msg.coinReactions?.total ?? 0) > 0);
 
   const touchHandlers = {
     onTouchStart: (e: React.TouchEvent) => {
@@ -537,13 +540,16 @@ function MessageBubble({
             {text && (
               <div className="msg-text">
                 <SummaryText key={`${msg.id}:${msg.editedAt}`} messageId={msg.id} text={text} disabled={selectionMode}>{value => <RichText text={value} highlight={highlight} />}</SummaryText>
-                {!msg.reactions.length && !preview && time}
+                {!msg.reactions.length && !hasCoinReaction && !preview && time}
               </div>
             )}
             {preview && <LinkCard preview={preview} />}
-            {msg.reactions.length > 0 ? (
+            {msg.reactions.length > 0 || hasCoinReaction ? (
               <div className="msg-foot">
-                <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />
+                <div className="reactions-with-coins">
+                  <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />
+                  {hasCoinReaction && <CoinReactionButton msg={msg} canSend={canSendCoins} />}
+                </div>
                 {time}
               </div>
             ) : preview ? (

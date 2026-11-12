@@ -26,9 +26,15 @@ node scripts/redesign-smoke.mjs
 
 `SMOKE_URL` optionally changes the default localhost test URL; `CHROMIUM_PATH` selects an existing Chromium executable. System browser libraries must be installed in the test environment.
 
+Start a fresh Vite process after editing sources and keep sources unchanged during the
+fixture smoke runs. Some checks import the store directly to select screens; Vite HMR
+can leave timestamped module URLs in the running app, creating a second store for an
+untimestamped test import. A timeout after a direct store action in that situation is a
+test setup problem: restart Vite and rerun the same assertions.
+
 The smoke script checks chat layout at 320, 390, 768, 1024 and 1568px; menu opening/Escape dismissal; settings sections; profile rendering; theme switching; document horizontal overflow; and uncaught browser errors. It does not validate message delivery, calls, payments or persistence against a real server.
 
-During implementation, all workspace typechecks, the client production build, and fixture browser smoke passed. Full server integration tests could not run in the sandbox because the native better-sqlite3 binary was unavailable from the allowed download hosts.
+Verification on 2026-11-12 passed all workspace typechecks, the complete production build (client, documentation, SDK packaging and compression), all 346 server tests and the fixture browser smoke checks. The messaging tools smoke also uses a real isolated SQLite backend and two browser contexts, with only external email and AI providers mocked.
 
 ## Mobile polish follow-up
 
@@ -72,3 +78,9 @@ Shared dialogs expose dialog semantics and keep keyboard focus inside the top ov
 Menu placement tracks visual viewport changes; headers and action rows keep their space
 when dialog content scrolls. Cancelled sheet gestures return to their current size.
 Profile and media views ignore obsolete requests when the viewer or tab changes.
+
+The shared regression script also covers batched attachment picks, upload retry, duplicate
+send protection and recovering attachments/captions without overwriting newer input after
+a failed request. It checks narrow light/dark layouts and menu navigation with arrows,
+Home and End. Attachment queue side effects run outside React state updaters; removing
+an attachment or leaving the composer cancels its upload and releases object URLs.

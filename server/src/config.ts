@@ -17,6 +17,7 @@ try {
 }
 
 const dataDir = path.resolve(root, process.env.DATA_DIR ?? 'data');
+const aiConcurrency = Number(process.env.AI_MAX_CONCURRENT ?? '8');
 
 /**
  * Docker shares this file with coturn. Keeping the random secret in the data volume means TURN
@@ -122,6 +123,11 @@ export const config = {
     (!(process.env.TRANSCRIBE_API_KEY || process.env.POLZA_API_KEY || process.env.POLZA_KEY) && process.env.GROQ_API_KEY
       ? 'whisper-large-v3-turbo'
       : 'openai/whisper-large-v3-turbo'),
+  /** Separate text provider overrides; empty key/address retain transcription fallback. */
+  aiKey: process.env.AI_API_KEY?.trim() || '',
+  aiBaseUrl: process.env.AI_BASE_URL?.trim().replace(/\/+$/, '') || '',
+  aiModel: process.env.AI_MODEL?.trim() || 'openai/gpt-oss-20b',
+  aiMaxConcurrent: Number.isSafeInteger(aiConcurrency) ? Math.max(1, Math.min(64, aiConcurrency)) : 8,
   /**
    * Calls: public STUN servers are enough when at least one side is not behind a strict NAT.
    * Docker also starts coturn and shares TURN_SECRET_FILE with it, so phones behind carrier NAT

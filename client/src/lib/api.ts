@@ -1,4 +1,5 @@
 import type { AiEditRequest, ApiErrorBody, FileDTO } from '@timba/shared';
+import { MAX_AI_TEXT_LENGTH } from '@timba/shared';
 import { t } from '../strings';
 import { rememberDeviceCookie } from './device';
 
@@ -126,21 +127,30 @@ export async function streamEdit(body: AiEditRequest, onDelta: (text: string) =>
     errorHook(error); throw error;
   }
   if (!res.body) throw new Error(t.enhance.aiFailed);
-  const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = '', done = false;
+  const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = '', done = false, length = 0;
   try {
-    while (true) {
+    while (!done) {
+      signal.throwIfAborted();
       const chunk = await reader.read(); buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+      if (buffer.length > 65_536) throw new Error(t.enhance.aiFailed);
       if (chunk.done) buffer += '\n';
       let end: number;
       while ((end = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!line.trim()) continue;
-        const item = JSON.parse(line) as { delta?: string; done?: boolean; error?: string };
-        if (item.error) throw new Error(item.error);
-        if (item.delta) onDelta(item.delta);
-        if (item.done) done = true;
+        let item: { delta?: unknown; done?: unknown; error?: unknown };
+        try { item = JSON.parse(line); } catch { throw new Error(t.enhance.aiFailed); }
+        if (!item || typeof item !== 'object') throw new Error(t.enhance.aiFailed);
+        if (item.error) throw new Error(typeof item.error === 'string' ? item.error : t.enhance.aiFailed);
+        if (item.delta != null) {
+          if (typeof item.delta !== 'string') throw new Error(t.enhance.aiFailed);
+          length += item.delta.length;
+          if (length > MAX_AI_TEXT_LENGTH) throw new Error(t.enhance.aiFailed);
+          onDelta(item.delta);
+        }
+        if (item.done === true) { done = true; break; }
       }
       if (chunk.done) break;
     }
-    if (!done) throw new Error(t.enhance.aiFailed);
+    if (!done || !length) throw new Error(t.enhance.aiFailed);
   } finally { await reader.cancel().catch(() => {}); }
 }

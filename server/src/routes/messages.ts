@@ -4,6 +4,7 @@ import {
   editMessageSchema,
   forwardSchema,
   reactionSchema,
+  coinReactionSchema,
   sendMessageSchema,
   votePollSchema,
 } from '@timba/shared';
@@ -26,6 +27,7 @@ import { deleteScheduled, listScheduled, scheduleMessage, sendScheduledNow } fro
 import { badRequest } from '../errors.js';
 import { txt } from '../strings.js';
 import { listReactors, setReaction } from '../services/reactions.js';
+import { coinReactions, sendCoinReaction } from '../services/coinReactions.js';
 import { intParam, optInt, parse } from '../util.js';
 
 type IdParams = { Params: { id: string } };
@@ -117,6 +119,14 @@ export default async function messageRoutes(app: FastifyInstance) {
   app.post<IdParams>('/api/messages/:id/reaction', async (req) => {
     const { emoji } = parse(reactionSchema, req.body);
     return setReaction(intParam(req.params.id), req.auth.user, emoji);
+  });
+
+  app.get<IdParams>('/api/messages/:id/coin-reactions', async (req) => coinReactions(intParam(req.params.id), req.auth.user));
+
+  app.post<IdParams>('/api/messages/:id/coin-reactions', async (req) => {
+    rateLimit(`coin-reaction:${req.auth.user.id}`, 60, 10_000);
+    const { amount, requestId } = parse(coinReactionSchema, req.body);
+    return sendCoinReaction(intParam(req.params.id), req.auth.user, amount, requestId);
   });
 
   app.delete<IdParams>('/api/messages/:id/reaction', async (req) => setReaction(intParam(req.params.id), req.auth.user, null));

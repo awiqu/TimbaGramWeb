@@ -134,6 +134,53 @@ describe('email second factor', () => {
 });
 
 describe('AI editor', () => {
+  it('uses separate text settings and refunds failed streams without exposing partial text as complete', async () => {
+    const a = await account();
+    db.prepare('UPDATE users SET premium_until=? WHERE id=?').run(now()+86400_000, a.id);
+    const previous = { aiKey: config.aiKey, aiBaseUrl: config.aiBaseUrl, aiModel: config.aiModel };
+    Object.assign(config, { aiKey: 'separate-ai-key', aiBaseUrl: 'https://text.example/v1', aiModel: 'text-editor' });
+    const mock = vi.fn(async () => new Response('data: {"choices":[{"delta":{"content":"Оборвано"}}]}\n\n'));
+    vi.stubGlobal('fetch', mock);
+    const request = () => app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload: { text: 'Превет', mode: 'fix' } });
+    try {
+      const broken = await request();
+      expect(broken.body).toContain('"error":'); expect(broken.body).not.toContain('"done":true');
+      expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(a.id)).toEqual({ count: 0 });
+      const call = mock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(call[0]).toBe('https://text.example/v1/chat/completions');
+      expect(call[1].headers).toMatchObject({ Authorization: 'Bearer separate-ai-key' });
+      expect(JSON.parse(call[1].body as string)).toMatchObject({ model: 'text-editor' });
+      expect(JSON.parse(call[1].body as string)).not.toHaveProperty('reasoning_effort');
+      mock.mockImplementationOnce(async () => new Response('data: {"choices":[{"delta":{"content":"Привет"},"finish_reason":"stop"}]}\n\n'));
+      expect((await request()).body).toContain('"done":true');
+      expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(a.id)).toEqual({ count: 1 });
+      const saved = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
+      const emptyMessage = db.prepare("INSERT INTO messages(chat_id,sender_id,kind,text,created_at) VALUES (?,?,'text','',?)").run(saved.id, a.id, now());
+      expect((await a.req('POST', '/api/ai/edit', { mode: 'summarize', messageId: Number(emptyMessage.lastInsertRowid) })).status).toBe(400);
+      expect(mock).toHaveBeenCalledTimes(2);
+    } finally { Object.assign(config, previous); vi.unstubAllGlobals(); }
+  });
+  it('limits total parallel requests without spending quota for rejected requests', async () => {
+    const a = await account(), b = await account();
+    db.prepare('UPDATE users SET premium_until=? WHERE id IN (?,?)').run(now()+86400_000, a.id, b.id);
+    const previous = { aiKey: config.aiKey, aiMaxConcurrent: config.aiMaxConcurrent };
+    Object.assign(config, { aiKey: 'test-key', aiMaxConcurrent: 1 });
+    let finish: (response: Response) => void = () => {};
+    const mock = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.stubGlobal('fetch', mock);
+    const payload = { text: 'Превет', mode: 'fix' };
+    const pending = app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload }).then(r => r);
+    try {
+      await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+      expect((await b.req('POST', '/api/ai/edit', payload)).body.error).toBe('ai_server_busy');
+      expect((await a.req('POST', '/api/ai/edit', payload)).body.error).toBe('ai_busy');
+      expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(b.id)).toBeUndefined();
+    } finally {
+      finish(new Response('data: {"choices":[{"delta":{"content":"Привет"},"finish_reason":"stop"}]}\n\n'));
+      await pending;
+      Object.assign(config, previous); vi.unstubAllGlobals();
+    }
+  });
   it('enforces Premium and quotas; streams content only using transcription credentials and the requested model', async () => {
     const a = await account(); const payload = { text: 'Превет', mode: 'fix' };
     expect((await a.req('POST', '/api/ai/edit', payload)).status).toBe(403);

@@ -446,3 +446,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .modal-head > .icon-btn { flex-shrink: 0; }
 .modal-foot { flex-wrap: wrap; }
 .ctx-menu { min-width: min(200px, calc(100vw - 16px)); max-width: min(280px, calc(100vw - 16px)); }
+.att-retry { position: absolute; left: 4px; bottom: 4px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--danger); color: #fff; }

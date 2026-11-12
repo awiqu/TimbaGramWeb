@@ -85,6 +85,12 @@ await page.keyboard.press('Escape');
 assert.equal(await page.getByRole('dialog',{name:'Outer'}).count(),1,'viewer owns Escape above a dialog');
 await page.evaluate(()=>document.querySelector('.viewer').remove());
 await page.locator('#menu').click();await page.locator('.ctx-menu').waitFor();
+await page.keyboard.press('End');
+assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Action 29','End focuses last menu action');
+await page.keyboard.press('ArrowDown');
+assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Action 0','Down wraps to first menu action');
+await page.keyboard.press('ArrowUp');
+assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Action 29','Up wraps to last menu action');
 await page.keyboard.press('Escape');await page.locator('.ctx-menu').waitFor({state:'detached'});
 assert.equal(await page.getByRole('dialog',{name:'Outer'}).count(),1,'menu Escape leaves dialog open');
 await page.keyboard.press('Escape');await page.locator('.modal').waitFor({state:'detached'});
@@ -118,6 +124,69 @@ await mount('press');await page.locator('#long-press').waitFor();
 await page.locator('#long-press').evaluate(el=>el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[new Touch({identifier:1,target:el,clientX:10,clientY:10})]})));
 await page.locator('#remove').click();await page.waitForTimeout(600);
 assert.equal(await page.evaluate(()=>window.__longPress),0,'unmounted long press cannot open a stray menu');
+// Real Composer with fixture uploads: React may batch the queue update, but each file must start once.
+let uploads=0, uploadFailures=0, sends=0, releaseSend;
+await page.route('**/api/files',async r=>{
+ uploads++;
+ if(uploadFailures){uploadFailures--;return r.fulfill({status:503,json:{error:'unavailable',message:'Пробная ошибка загрузки'}});}
+ await r.fulfill({json:{id:`file-${uploads}`,kind:'file',name:'test.txt',mime:'text/plain',size:4}});
+});
+await page.route('**/api/chats/1/messages',async r=>{
+ if(r.request().method()!=='POST')return r.fulfill({json:messages});
+ sends++;
+ await new Promise(resolve=>{releaseSend=resolve});
+ await r.fulfill({status:503,json:{error:'unavailable',message:'Пробная ошибка отправки'}});
+});
+await page.setViewportSize({width:1568,height:900});
+await page.goto(new URL('/c/1',process.env.SMOKE_URL || 'http://localhost:5173').href);
+let composer=page.locator('.composer-shell').last();
+await composer.waitFor();
+await composer.locator('input[type=file]').last().setInputFiles([
+ {name:'one.txt',mimeType:'text/plain',buffer:Buffer.from('one')},
+ {name:'two.txt',mimeType:'text/plain',buffer:Buffer.from('two')},
+]);
+await composer.locator('.att-done').nth(1).waitFor();
+assert.equal(uploads,2,'each selected attachment starts uploading exactly once');
+await composer.locator('textarea').fill('Подпись');
+await composer.locator('.send-btn').evaluate(el=>{el.click();el.click()});
+await page.waitForFunction(()=>document.querySelectorAll('.att-strip .att').length===0);
+await composer.locator('textarea').fill('Новая мысль');
+assert.equal(sends,1,'a double click cannot send the same queue twice');
+releaseSend();
+await composer.locator('.att-done').nth(1).waitFor();
+assert.equal(await composer.locator('textarea').inputValue(),'Подпись\n\nНовая мысль','failed send preserves both original and newly typed text');
+await composer.locator('.att-remove').first().click();
+await composer.locator('.att-remove').first().click();
+uploadFailures=1;
+await composer.locator('input[type=file]').last().setInputFiles({name:'retry.txt',mimeType:'text/plain',buffer:Buffer.from('retry')});
+await composer.locator('.att-retry').waitFor();
+assert.ok(await composer.locator('.send-btn').isDisabled(),'a failed attachment cannot be silently dropped while sending its caption');
+await composer.locator('.att-retry').click();
+await composer.locator('.att-done').waitFor();
+assert.equal(uploads,4,'retry starts exactly one new upload');
+let scheduled=0, releaseSchedule;
+await page.route('**/api/chats/1/scheduled',async r=>{
+ scheduled++;
+ await new Promise(resolve=>{releaseSchedule=resolve});
+ await r.fulfill({json:{}});
+});
+await composer.locator('textarea').fill('Запланированное сообщение');
+await composer.locator('.send-btn').click({button:'right'});
+await page.getByRole('menuitem',{name:'Отправить позже',exact:true}).click();
+await page.getByRole('button',{name:'Запланировать',exact:true}).click();
+await composer.locator('.att').waitFor({state:'detached'});
+await composer.locator('textarea').fill('Следующий черновик');
+assert.equal(scheduled,1);
+releaseSchedule();
+await composer.locator('.send-btn:not(:disabled)').waitFor();
+assert.equal(await composer.locator('textarea').inputValue(),'Следующий черновик','scheduled send keeps newer text typed during request');
+for(const theme of ['light','dark']) {
+ await page.setViewportSize({width:320,height:640});
+ await page.evaluate(async theme=>(await import('/src/lib/theme.ts')).applyPrefs({theme,colorTheme:'slate'}),theme);
+ await page.waitForTimeout(450);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`no horizontal overflow on narrow ${theme} screen`);
+ await page.screenshot({path:`/tmp/timba-composer-${theme}-320.png`});
+}
 assert.deepEqual(errors,[]);
 await browser.close();
-console.log('PASS profile response ordering, OTP editing/autofill, nested Escape, keyboard focus, short-screen menus, long-press cleanup');
+console.log('PASS profile ordering, OTP, overlay keyboard/menu navigation, short-screen menus, long-press cleanup, uploads/retry, single send/failure recovery, schedule draft preservation, light/dark 320px');

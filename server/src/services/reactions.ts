@@ -11,7 +11,10 @@ import { txt } from '../strings.js';
 
 function requireReactable(messageId: number, user: UserRow) {
   const m = getMessageRow(messageId);
-  if (!m || m.kind === 'service') throw notFound(txt.errors.messageNotFound);
+  if (!m || m.kind === 'service' || (m.expires_at !== null && m.expires_at <= now()) ||
+    db.prepare('SELECT 1 FROM message_hidden WHERE message_id = ? AND user_id = ?').get(messageId, user.id)) {
+    throw notFound(txt.errors.messageNotFound);
+  }
   const chat = requireView(m.chat_id, user);
   return { m, chat };
 }

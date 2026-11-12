@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { t } from '../strings';
+import { openExternalLink } from '../lib/externalLinks';
 import { Confirm, Modal } from './ui';
 
 /**
@@ -28,7 +29,7 @@ export function LinkConfirmHost() {
       }
       confirmLabel={t.format.openLink}
       onClose={() => setUrl(null)}
-      onConfirm={() => window.open(url, '_blank', 'noopener,noreferrer')}
+      onConfirm={() => openExternalLink(url)}
     />
   );
 }

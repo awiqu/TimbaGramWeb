@@ -1,0 +1,31 @@
+.reactions-with-coins { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; align-items: center; }
+.reactions-with-coins .reactions { margin: 0; }
+.coin-reaction-control { display: inline-flex; min-width: 0; }
+.reaction-chip.coin-reaction-chip { color: #8a5900; background: #fff1c9; gap: 5px; min-height: 30px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+:root[data-theme='dark'] .reaction-chip.coin-reaction-chip { color: #ffd36e; background: #59431c; }
+.reaction-chip.coin-reaction-chip.mine { box-shadow: inset 0 0 0 1px currentColor; }
+.coin-reaction-chip small { font-size: 9px; }
+.coin-reaction-modal { max-width: 430px; }
+.coin-reaction-modal .modal-title { display: flex; align-items: center; gap: 8px; }
+.coin-reaction-modal .modal-foot > .btn { width: 100%; }
+.coin-reaction-body { padding: 2px 20px 20px; min-width: 0; }
+.coin-reaction-explain { font-size: 12px; line-height: 1.5; color: var(--text-2); }
+.coin-reaction-totals { display: flex; flex-direction: column; gap: 6px; margin-block: 16px; font-size: 13px; }
+.coin-reaction-totals > span { color: var(--text-2); }
+.coin-reaction-amount { display: flex; flex-direction: column; gap: 8px; margin-block: 14px; font-size: 12px; }
+.coin-reaction-amount input { width: 100%; font-size: 26px; font-weight: 600; padding: 10px 12px; text-align: center; border-radius: 12px; border: 1px solid var(--border); background: var(--fill); color: var(--text); }
+.coin-reaction-presets { display: flex; gap: 6px; }
+.coin-reaction-presets button { flex: 1; min-width: 0; padding: 9px 3px; display: inline-flex; align-items: center; justify-content: center; text-align: center; background: var(--fill); border-radius: 10px; font-size: 12px; }
+.coin-reaction-presets button.on { background: var(--accent); color: white; }
+.coin-reaction-slider { width: 100%; accent-color: var(--accent); margin-block: 18px; }
+.coin-reaction-consent { display: flex; align-items: flex-start; gap: 9px; font-size: 12px; line-height: 1.5; cursor: pointer; }
+.coin-reaction-consent input { flex-shrink: 0; margin-top: 3px; accent-color: var(--accent); }
+.coin-reaction-reset { margin-top: 12px; color: var(--accent); text-align: left; font-size: 12px; }
+.coin-reaction-leaderboard-title { display: flex; align-items: center; gap: 7px; margin-top: 22px; font-size: 14px; }
+.coin-reaction-leaderboard { list-style: none; margin: 0; padding: 0; }
+.coin-reaction-leaderboard li { display: flex; align-items: center; gap: 8px; padding-block: 9px; font-size: 12px; }
+.coin-reaction-rank { color: var(--text-2); width: 17px; flex-shrink: 0; }
+.coin-reaction-user { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coin-reaction-leaderboard strong { flex-shrink: 0; }
+.coin-reaction-body > .muted { color: var(--text-2); font-size: 12px; line-height: 1.5; }
+.coin-reaction-body > .error-text { color: var(--danger); font-size: 12px; line-height: 1.5; }

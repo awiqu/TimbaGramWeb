@@ -262,6 +262,11 @@ export const reactionSchema = z.object({
   emoji: z.enum(REACTIONS as unknown as [string, ...string[]]),
 });
 
+export const coinReactionSchema = z.object({
+  amount: z.number().int('Только целое число').min(1, 'Минимум 1 ТК').max(1_000_000, 'Максимум 1 000 000 ТК'),
+  requestId: z.string().uuid('Некорректный идентификатор операции'),
+});
+
 const privacyValue = z.enum(['everybody', 'contacts', 'nobody']);
 const emailPrivacyValue = z.enum(['everybody', 'contacts', 'nobody']);
 export const privacySchema = z.object({

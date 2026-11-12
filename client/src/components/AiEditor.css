@@ -1,0 +1,5 @@
+.ai-editor .ai-actions { display: flex; gap: 8px; }
+.ai-editor .ai-actions > button { flex: 1; min-width: 0; }
+.ai-edit-result { display: grid; gap: 8px; margin-top: 8px; }
+.ai-edit-result > span { font-size: 12px; }
+.ai-edit-result textarea { width: 100%; min-height: 120px; max-height: 35dvh; resize: vertical; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; line-height: 1.55; }

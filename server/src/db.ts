@@ -809,7 +809,7 @@ const migrations: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
-  // v30: granular site administrators and primary ownership transfer
+  // v32: granular site administrators and primary ownership transfer
   `
   CREATE TABLE IF NOT EXISTS site_admins (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -827,7 +827,7 @@ const migrations: string[] = [
   WHERE LOWER(u.username) = 'admin'
     AND NOT EXISTS (SELECT 1 FROM site_admins WHERE is_owner = 1);
   `,
-  // v31: synced encrypted drafts, saved annotations, email 2FA and AI quotas
+  // v33: synced encrypted drafts, saved annotations, email 2FA and AI quotas
   `
   ALTER TABLE users ADD COLUMN email_2fa INTEGER NOT NULL DEFAULT 0;
   CREATE TABLE drafts (
@@ -854,6 +854,18 @@ const migrations: string[] = [
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day)
   );
+  `,
+  // v34: paid message reactions; request ids make retries safe across tabs/restarts.
+  `
+  CREATE TABLE IF NOT EXISTS message_coin_reactions (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK(amount > 0 AND amount <= 1000000),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(user_id, request_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_coin_reactions_message ON message_coin_reactions(message_id, user_id);
   `,
 ];
 

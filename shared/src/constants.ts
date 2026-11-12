@@ -157,6 +157,7 @@ export const EV = {
   pinsChanged: 'chat:pins',
   pollUpdate: 'poll:update',
   reactions: 'message:reactions',
+  coinReactions: 'message:coin-reactions',
   foldersUpdate: 'folders:update',
   typing: 'typing',
   presence: 'presence',

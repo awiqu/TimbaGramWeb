@@ -52,6 +52,7 @@ export interface ListOptions {
 export function listMessages(chatId: number, viewer: UserRow, opts: ListOptions) {
   const limit = Math.min(Math.max(opts.limit ?? MESSAGES_PAGE, 1), 100);
   const where = `chat_id = @chat AND ${opts.threadId ? 'thread_id = @thread' : 'thread_id IS NULL'}
+    AND (expires_at IS NULL OR expires_at > ${now()})
     AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = @viewer)`;
   const params = { chat: chatId, thread: opts.threadId ?? null, viewer: viewer.id, limit };
   const older = (before: number, n: number) =>
@@ -114,6 +115,7 @@ export function searchMessages(
   if (opts.kind && !kinds.includes(opts.kind)) throw badRequest(txt.enhance.invalidDraft);
   const batch = db.prepare(`SELECT m.* FROM messages m WHERE m.id < @before AND m.kind != 'service'
     AND ${opts.chatId ? 'm.chat_id = @chat' : 'm.chat_id IN (SELECT chat_id FROM chat_members WHERE user_id = @viewer)'}
+    AND (m.expires_at IS NULL OR m.expires_at > ${now()})
     AND (@from IS NULL OR m.sender_id=@from) AND (@since IS NULL OR m.created_at>=@since) AND (@until IS NULL OR m.created_at<@until)
     AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=@viewer)
     ORDER BY m.id DESC LIMIT @limit`);
@@ -411,7 +413,10 @@ function postChanged(postId: number) {
 
 export function getMessage(messageId: number, user: UserRow) {
   const m = getMessageRow(messageId);
-  if (!m) throw notFound(txt.errors.messageNotFound);
+  if (!m || (m.expires_at !== null && m.expires_at <= now()) ||
+    db.prepare('SELECT 1 FROM message_hidden WHERE message_id = ? AND user_id = ?').get(messageId, user.id)) {
+    throw notFound(txt.errors.messageNotFound);
+  }
   requireView(m.chat_id, user);
   return messageDTO(m, user.id);
 }

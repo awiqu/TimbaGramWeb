@@ -106,7 +106,13 @@ export default defineConfig({
       { text: 'Что нового', link: '/changelog' },
       { text: 'FAQ', link: '/faq' },
     ],
-    sidebar: { '/guide/': guide, '/bots/': bots, '/api/': bots },
+    sidebar: {
+      '/guide/': guide, '/bots/': bots, '/api/': bots,
+      '/development/': [{ text: 'Разработка и эксплуатация', items: [
+        { text: 'Интерфейс и проверки', link: '/development/redesign' },
+        { text: 'Нагрузка и мощность сервера', link: '/development/capacity' },
+      ] }],
+    },
     search: {
       provider: 'local',
       options: {

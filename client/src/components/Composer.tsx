@@ -23,6 +23,7 @@ import {
   Pencil,
   Quote,
   Reply,
+  RotateCcw,
   Send,
   LayoutGrid,
   Rows3,
@@ -121,7 +122,16 @@ export default function Composer({
   const [text, setText] = useState('');
   const [aiOpen, setAiOpen] = useState(false);
   const [aiVisible, setAiVisible] = useState(false);
-  const [atts, setAtts] = useState<Attachment[]>([]);
+  const [atts, setAttsState] = useState<Attachment[]>([]);
+  const attsRef = useRef<Attachment[]>([]);
+  // File picks and upload completions can arrive before React renders the queue.
+  // Keep queue updates synchronous, and keep side effects out of React state updaters.
+  const setAtts = (next: Attachment[] | ((list: Attachment[]) => Attachment[])) => {
+    attsRef.current = typeof next === 'function' ? next(attsRef.current) : next;
+    setAttsState(attsRef.current);
+  };
+  const submitting = useRef(false);
+  const [sendBusy, setSendBusy] = useState(false);
   /** several photos and videos: one message with a collage (true) or one message each */
   const [grouped, setGrouped] = useState(true);
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null);
@@ -388,27 +398,39 @@ export default function Composer({
     return () => window.removeEventListener('resize', measure);
   }, [text]);
 
-  // clean object URLs
-  useEffect(() => () => atts.forEach((a) => a.preview && URL.revokeObjectURL(a.preview)), []); // eslint-disable-line
+  // Stop uploads and release the current queue, including files picked after mounting.
+  useEffect(() => () => {
+    const queue = attsRef.current;
+    attsRef.current = [];
+    queue.forEach((a) => { a.upload?.abort(); if (a.preview) URL.revokeObjectURL(a.preview); });
+  }, []);
 
   const updateAtt = (key: string, patchA: Partial<Attachment>) =>
     setAtts((list) => list.map((a) => (a.key === key ? { ...a, ...patchA } : a)));
 
   async function startUpload(a: Attachment) {
-    // a photo is shrunk first (a camera picture is several MB); a video goes up at once
-    const file = !a.asFile ? await compressImage(a.file) : a.file;
-    // its size and a frame to show in the chat are worked out while it goes up and sent after it: the upload never waits for them
-    const info = !a.asFile && file.type.startsWith('video/') ? videoInfo(file) : null;
-    const up = uploadFile(file, { asFile: a.asFile }, (p) => updateAtt(a.key, { progress: p }));
-    updateAtt(a.key, { upload: up });
     try {
+      // Preparing a photo can fail too, or finish after the user removes it.
+      const file = !a.asFile ? await compressImage(a.file) : a.file;
+      if (!attsRef.current.some(item => item.key === a.key)) return;
+      const info = !a.asFile && file.type.startsWith('video/') ? videoInfo(file).catch(() => null) : null;
+      const up = uploadFile(file, { asFile: a.asFile }, (p) => updateAtt(a.key, { progress: p }));
+      updateAtt(a.key, { upload: up });
       let result = await up.promise;
-      if (info) result = await addVideoMeta(result, await info);
+      const meta = info ? await info : null;
+      if (meta) result = await addVideoMeta(result, meta);
       updateAtt(a.key, { result, progress: 1 });
     } catch (e) {
+      if (!attsRef.current.some(item => item.key === a.key)) return;
       updateAtt(a.key, { error: e instanceof Error ? e.message : t.common.error });
       toastError(e);
     }
+  }
+
+  function retryUpload(a: Attachment) {
+    const next = { ...a, error: null, progress: 0, result: null, upload: null };
+    updateAtt(a.key, next);
+    void startUpload(next);
   }
 
   function addFiles(files: File[], asFile = false) {
@@ -507,12 +529,19 @@ export default function Composer({
   const uploadedBytes = atts.reduce((n, a) => n + (a.error ? 0 : a.result ? a.file.size : a.progress * a.file.size), 0);
   const uploadFraction = totalBytes ? uploadedBytes / totalBytes : 0;
   const readyAtts = atts.filter((a) => a.result);
-  const canSubmit = editing
+  const canSubmit = !sendBusy && (editing
     ? text.trim().length > 0 || editing.attachments.length > 0
-    : (text.trim().length > 0 || readyAtts.length > 0) && !uploading;
+    : (text.trim().length > 0 || readyAtts.length > 0) && !uploading && !atts.some(a => a.error));
 
   async function submit(opts: { silent?: boolean; sendAt?: number } = {}) {
-    if (!canSubmit) return;
+    if (!canSubmit || submitting.current) return;
+    submitting.current = true;
+    setSendBusy(true);
+    try { await performSubmit(opts); }
+    finally { submitting.current = false; setSendBusy(false); }
+  }
+
+  async function performSubmit(opts: { silent?: boolean; sendAt?: number }) {
     const body = text.trim();
     // an edit stays one message; a new long text goes as several, like in Telegram
     if (editing && body.length > MAX_MESSAGE_LENGTH) {
@@ -540,7 +569,25 @@ export default function Composer({
     const pieces = body.length > MAX_MESSAGE_LENGTH ? splitLongText(body, MAX_MESSAGE_LENGTH) : [body];
     const parts = [...groups.map((ids, i) => ({ text: i === 0 ? pieces[0]! : '', ids })), ...pieces.slice(1).map((p) => ({ text: p, ids: [] as string[] }))];
     const replyTo = reply;
+    const sentAttachments = atts;
+    const restoreUnsent = (sent: number) => {
+      const unsent = parts.slice(sent);
+      const unsentIds = new Set(unsent.flatMap(p => p.ids));
+      if (!attsRef.current.length) setGrouped(grouped);
+      setAtts(current => [...sentAttachments.filter(a => a.result && unsentIds.has(a.result.id)), ...current]);
+      const recovered = sent ? unsent.map(p => p.text).filter(Boolean).join('\n\n') : body;
+      if (!sent && !latest.current.replyToId) onRestoreReply(replyTo);
+      setText(current => [recovered, current].filter(Boolean).join('\n\n'));
+    };
+    const releaseSentPreviews = () => sentAttachments.forEach(a => {
+      if (a.preview && !attsRef.current.some(item => item.key === a.key)) URL.revokeObjectURL(a.preview);
+    });
     if (opts.sendAt) {
+      let sent = 0;
+      setText('');
+      setAtts([]);
+      setGrouped(true);
+      onCancelReply();
       try {
         for (const [i, part] of parts.entries()) {
           await post(`/api/chats/${chat.id}/scheduled`, {
@@ -550,15 +597,13 @@ export default function Composer({
             silent: !!opts.silent,
             sendAt: opts.sendAt,
           });
+          sent++;
         }
-        setText('');
-        setAtts([]);
-        setGrouped(true);
-        onCancelReply();
         toast(t.schedule.done);
       } catch (e) {
+        restoreUnsent(sent);
         toastError(e);
-      }
+      } finally { releaseSentPreviews(); }
       return;
     }
     if (slowLeft) {
@@ -626,12 +671,11 @@ export default function Composer({
       // what never went out comes back into the field
       if (!sent) {
         dropPending(chat.id, clientId);
-        setText(body);
-      } else if (sent < parts.length) {
-        setText(parts.slice(sent).map((p) => p.text).filter(Boolean).join('\n\n'));
       }
+      // Keep anything the user typed while this request was in flight.
+      restoreUnsent(sent);
       toastError(e);
-    }
+    } finally { releaseSentPreviews(); }
   }
 
   async function pickSticker(s: StickerDTO) {
@@ -764,6 +808,7 @@ export default function Composer({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     // Telegram Desktop shortcuts, by key position so they work in any layout
     if (e.ctrlKey || e.metaKey) {
       const marker =
@@ -970,6 +1015,7 @@ export default function Composer({
                   <Check size={12} />
                 </span>
               )}
+              {a.error && <button type="button" className="att-retry" onClick={() => retryUpload(a)} aria-label={t.composer.retryUpload} title={`${t.composer.retryUpload}: ${a.error}`}><RotateCcw size={20} /></button>}
               <button className="att-remove" onClick={() => removeAtt(a)} aria-label={t.composer.remove}>
                 <X size={14} />
               </button>

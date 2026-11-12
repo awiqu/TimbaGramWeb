@@ -274,6 +274,36 @@ export interface ReactionDTO {
   recent: UserDTO[];
 }
 
+/** Paid reactions transfer ТК to a message author (channel posts: channel owner). */
+export interface CoinReactionSummary {
+  total: number;
+  contributors: number;
+  /** Viewer-specific fields are omitted in room broadcasts. */
+  mine?: number;
+  canSend?: boolean;
+}
+
+export interface CoinReactorDTO {
+  user: UserDTO;
+  amount: number;
+}
+
+export interface CoinReactionsDTO extends CoinReactionSummary {
+  mine: number;
+  canSend: boolean;
+  balance: number;
+  top: CoinReactorDTO[];
+}
+
+export interface CoinReactionsEvent {
+  chatId: number;
+  messageId: number;
+  coinReactions: CoinReactionSummary;
+  userId: number;
+  amount: number;
+  userTotal: number;
+}
+
 export interface ReactionsEvent {
   chatId: number;
   messageId: number;
@@ -314,6 +344,7 @@ export interface MessageDTO {
   /** channel posts: view count */
   views: number | null;
   reactions: ReactionDTO[];
+  coinReactions?: CoinReactionSummary;
   /** comments: id of the channel post */
   threadId: number | null;
   /** channel posts with comments enabled */

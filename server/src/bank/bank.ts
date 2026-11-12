@@ -142,7 +142,8 @@ export function bankInfo(u: UserRow): BankInfo {
 
 // ---------- operations ----------
 
-export function transfer(from: UserRow, to: UserRow, amount: number, message: string): { balance: number } {
+/** recipientName may hide a channel owner's identity in the payer's public-facing history. */
+export function transfer(from: UserRow, to: UserRow, amount: number, message: string, recipientName?: string): { balance: number } {
   if (from.id === to.id) throw badRequest(txt.bank.selfTransfer);
   requireActive(from);
   ensureAccount(to);
@@ -150,7 +151,7 @@ export function transfer(from: UserRow, to: UserRow, amount: number, message: st
     if (spendable(from.id) < amount) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
     move(from.id, -amount);
     move(to.id, amount);
-    addOp(from.id, 'transfer_out', -amount, to, message);
+    addOp(from.id, 'transfer_out', -amount, to, message, recipientName);
     addOp(to.id, 'transfer_in', amount, from, message);
   })();
   return { balance: balanceOfUser(from) };
