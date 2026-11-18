@@ -100,7 +100,7 @@ export const config = {
   pushContact: process.env.PUSH_CONTACT ?? 'mailto:timbagram@example.com',
   /** https address of the site; pages opened over plain http offer to switch to it */
   publicUrl: process.env.PUBLIC_URL?.trim().replace(/\/+$/, '') || null,
-  /** GigaChat authorization key (GC_API, as in the PupsoBank bot): support chat */
+  /** GigaChat authorization key (GC_API, as in the PupsoBank bot): support chat and AI editor */
   gigachatKey: (process.env.GC_API ?? process.env.GIGACHAT_KEY ?? '').trim(),
   /** polza.ai, an OpenAI compatible API (voice transcription) */
   polzaKey: (process.env.POLZA_API_KEY ?? process.env.POLZA_KEY ?? '').trim(),
@@ -123,10 +123,6 @@ export const config = {
     (!(process.env.TRANSCRIBE_API_KEY || process.env.POLZA_API_KEY || process.env.POLZA_KEY) && process.env.GROQ_API_KEY
       ? 'whisper-large-v3-turbo'
       : 'openai/whisper-large-v3-turbo'),
-  /** Separate text provider overrides; empty key/address retain transcription fallback. */
-  aiKey: process.env.AI_API_KEY?.trim() || '',
-  aiBaseUrl: process.env.AI_BASE_URL?.trim().replace(/\/+$/, '') || '',
-  aiModel: process.env.AI_MODEL?.trim() || 'openai/gpt-oss-20b',
   aiMaxConcurrent: Number.isSafeInteger(aiConcurrency) ? Math.max(1, Math.min(64, aiConcurrency)) : 8,
   /**
    * Calls: public STUN servers are enough when at least one side is not behind a strict NAT.

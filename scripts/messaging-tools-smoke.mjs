@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import https from 'node:https';
+import { mock } from 'node:test';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { config } from '../server/src/config.ts';
@@ -21,7 +23,17 @@ const errors = [], mails = [];
 let calls = 0;
 const ai = createServer(async (req,res) => {
   let body=''; for await(const chunk of req) body+=chunk;
-  assert.equal(JSON.parse(body).model, 'openai/gpt-oss-20b'); calls++;
+  if (req.url === '/api/v2/oauth') {
+    assert.equal(req.headers.authorization, 'Basic smoke-key');
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ access_token: 'smoke-token', expires_at: Date.now() + 600_000 }));
+    return;
+  }
+  assert.equal(req.url, '/api/v1/chat/completions');
+  assert.equal(req.headers.authorization, 'Bearer smoke-token');
+  assert.equal(JSON.parse(body).model, 'GigaChat');
+  assert.equal(JSON.parse(body).stream, true);
+  calls++;
   res.writeHead(200, { 'Content-Type':'text/event-stream' });
   for(const content of ['Добрый день! ', 'Предлагаю встретиться ', 'в субботу ', 'и обсудить проект.']) { res.write(`data: ${JSON.stringify({ choices:[{delta:{content}}] })}\n\n`); await delay(150); }
   res.end('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
@@ -29,7 +41,10 @@ const ai = createServer(async (req,res) => {
 try {
   await new Promise(resolve => ai.listen(0,'127.0.0.1',resolve));
   config.dataDir=temp; config.smtpPass=''; config.adminPassword='smoke-admin'; config.testData=false;
-  config.aiKey='smoke-key'; config.aiBaseUrl=`http://127.0.0.1:${ai.address().port}`; config.aiModel='openai/gpt-oss-20b';
+  config.gigachatKey='smoke-key';
+  const provider = `http://127.0.0.1:${ai.address().port}`;
+  mock.method(https, 'request', (url, options, callback) =>
+    httpRequest(new URL(new URL(url).pathname, provider), { ...options, agent: undefined }, callback));
   app=await buildApp({dbFile:':memory:'}); io=attachSocket(app.server);
   await app.listen({port:0,host:'127.0.0.1'}); const api=`http://127.0.0.1:${app.server.address().port}`;
   const reg=await app.inject({method:'POST',url:'/api/auth/register',payload:{username:'smoke_tools',firstName:'Проверка',password:'secret123'}});
@@ -160,5 +175,5 @@ try {
   throw e;
 } finally {
   await browser?.close(); vite?.kill(); io?.close(); await app?.close(); ai.closeAllConnections(); await new Promise(resolve=>ai.close(resolve));
-  setMailSenderForTest(null); if(!process.env.SMOKE_OUTPUT) fs.rmSync(temp,{recursive:true,force:true});
+  mock.restoreAll(); setMailSenderForTest(null); if(!process.env.SMOKE_OUTPUT) fs.rmSync(temp,{recursive:true,force:true});
 }

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
+import { Readable } from 'node:stream';
 import tls from 'node:tls';
 import { config } from './config.js';
 
@@ -31,23 +32,32 @@ export interface ChatMessage {
 
 export const gigachatAvailable = () => !!config.gigachatKey;
 
-function request(url: string, headers: Record<string, string>, body: string, timeoutMs: number): Promise<{ status: number; json: any }> {
+export class GigaChatHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`GigaChat HTTP ${status}`);
+  }
+}
+
+function request(
+  url: string, headers: Record<string, string>, body: string, timeoutMs: number, signal?: AbortSignal,
+): Promise<Response> {
   return new Promise((resolve, reject) => {
-    const req = https.request(url, { method: 'POST', agent: getAgent(), headers: { ...headers, 'Content-Length': Buffer.byteLength(body) } }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (c: Buffer) => chunks.push(c));
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        let json: any = null;
-        try {
-          json = JSON.parse(text);
-        } catch {
-          /* not json */
-        }
-        resolve({ status: res.statusCode ?? 0, json });
-      });
+    const req = https.request(url, {
+      method: 'POST', agent: getAgent(), signal,
+      headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
+    }, res => {
+      const status = res.statusCode ?? 502;
+      if (status !== 200) {
+        res.destroy();
+        reject(new GigaChatHttpError(status));
+        return;
+      }
+      const stream = Readable.toWeb(res, {
+        strategy: { highWaterMark: res.readableHighWaterMark, size: (chunk: Buffer) => chunk.byteLength },
+      }) as ReadableStream<Uint8Array>;
+      resolve(new Response(stream, { headers: { 'Content-Type': res.headers['content-type'] ?? '' } }));
     });
-    req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('GigaChat timeout')));
     req.on('error', reject);
     req.end(body);
   });
@@ -55,7 +65,7 @@ function request(url: string, headers: Record<string, string>, body: string, tim
 
 let token: { value: string; expiresAt: number } | null = null;
 
-async function getToken(): Promise<string> {
+async function getToken(signal?: AbortSignal): Promise<string> {
   if (token && token.expiresAt - 60_000 > Date.now()) return token.value;
   // like the bot: the key is "client_id:secret"; an already encoded key is passed as is
   const key = config.gigachatKey;
@@ -70,28 +80,47 @@ async function getToken(): Promise<string> {
     },
     `scope=${encodeURIComponent(config.gigachatScope)}`,
     10_000,
+    signal,
   );
-  if (res.status !== 200 || !res.json?.access_token) throw new Error(`GigaChat auth ${res.status}`);
-  token = { value: res.json.access_token, expiresAt: Number(res.json.expires_at) || Date.now() + 25 * 60_000 };
+  const json = await res.json() as { access_token?: unknown; expires_at?: unknown } | null;
+  if (typeof json?.access_token !== 'string' || !json.access_token) throw new Error('Invalid GigaChat access token');
+  token = { value: json.access_token, expiresAt: Number(json.expires_at) || Date.now() + 25 * 60_000 };
   return token.value;
 }
 
-/** One completion; throws when GigaChat is not configured or does not answer. */
-export async function askGigaChat(messages: ChatMessage[], maxTokens = 512): Promise<string> {
+async function completeGigaChat(messages: ChatMessage[], maxTokens: number, stream: boolean, signal?: AbortSignal): Promise<Response> {
   if (!gigachatAvailable()) throw new Error('GigaChat is not configured');
-  const send = async () =>
-    request(
-      CHAT_URL,
-      { Authorization: `Bearer ${await getToken()}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-      JSON.stringify({ model: 'GigaChat', messages, temperature: 0.7, max_tokens: maxTokens }),
-      30_000,
-    );
-  let res = await send();
-  if (res.status === 401) {
-    token = null;
-    res = await send();
+  const body = JSON.stringify({ model: 'GigaChat', messages, temperature: 0.7, max_tokens: maxTokens, stream });
+  const send = (accessToken: string) => request(
+    CHAT_URL,
+    {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: stream ? 'text/event-stream, application/json' : 'application/json',
+    },
+    body,
+    30_000,
+    signal,
+  );
+  const accessToken = await getToken(signal);
+  try {
+    return await send(accessToken);
+  } catch (error) {
+    if (!(error instanceof GigaChatHttpError) || error.status !== 401) throw error;
+    if (token?.value === accessToken) token = null;
+    return send(await getToken(signal));
   }
-  const answer = res.json?.choices?.[0]?.message?.content;
-  if (res.status !== 200 || typeof answer !== 'string' || !answer.trim()) throw new Error(`GigaChat ${res.status}`);
+}
+
+export function streamGigaChat(messages: ChatMessage[], maxTokens: number, signal: AbortSignal): Promise<Response> {
+  return completeGigaChat(messages, maxTokens, true, signal);
+}
+
+/** One completion for support. */
+export async function askGigaChat(messages: ChatMessage[], maxTokens = 512): Promise<string> {
+  const res = await completeGigaChat(messages, maxTokens, false);
+  const json = await res.json() as { choices?: { message?: { content?: unknown } }[] } | null;
+  const answer = json?.choices?.[0]?.message?.content;
+  if (typeof answer !== 'string' || !answer.trim()) throw new Error('Empty GigaChat response');
   return answer.trim();
 }

@@ -1,12 +1,16 @@
 import { transcribe } from '../src/services/transcribe.js';
 import { getUserRow } from '../src/serialize.js';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
+import { askGigaChat } from '../src/gigachat.js';
 import { db, now } from '../src/db.js';
 import { encryptText } from '../src/crypt.js';
 import { setMailSenderForTest, type OutgoingMail } from '../src/mailer.js';
@@ -134,90 +138,149 @@ describe('email second factor', () => {
 });
 
 describe('AI editor', () => {
-  it('uses separate text settings and refunds failed streams without exposing partial text as complete', async () => {
+  const calls: { path: string; authorization?: string; body: string }[] = [];
+  const token = 'fixture-oauth-token';
+  const validStream = 'data: {"choices":[{"delta":{"reasoning_content":"hidden","content":"Привет"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+  const sendStream = (res: http.ServerResponse, body = validStream) =>
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(body);
+  let complete = sendStream;
+  const provider = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    calls.push({ path: req.url!, authorization: req.headers.authorization, body });
+    if (req.url === '/api/v2/oauth') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        access_token: token, expires_at: Date.now() + 600_000,
+      }));
+      return;
+    }
+    complete(res);
+  });
+  const previous = { gigachatKey: config.gigachatKey, aiMaxConcurrent: config.aiMaxConcurrent };
+
+  beforeAll(async () => {
+    config.gigachatKey = 'shared-client:secret';
+    await new Promise<void>(resolve => provider.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+    vi.spyOn(https, 'request').mockImplementation((url, options, callback) =>
+      http.request(new URL(new URL(url).pathname, base), { ...options, agent: undefined }, callback));
+  });
+  afterEach(() => { complete = sendStream; calls.length = 0; });
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    Object.assign(config, previous);
+    await new Promise<void>(resolve => provider.close(() => resolve()));
+  });
+
+  const payload = { text: 'Превет', mode: 'fix' };
+  const edit = (a: Awaited<ReturnType<typeof account>>, body: object = payload) =>
+    app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload: body });
+
+  it('uses the same model and OAuth token as support and refunds unfinished answers', async () => {
     const a = await account();
     db.prepare('UPDATE users SET premium_until=? WHERE id=?').run(now()+86400_000, a.id);
-    const previous = { aiKey: config.aiKey, aiBaseUrl: config.aiBaseUrl, aiModel: config.aiModel };
-    Object.assign(config, { aiKey: 'separate-ai-key', aiBaseUrl: 'https://text.example/v1', aiModel: 'text-editor' });
-    const mock = vi.fn(async () => new Response('data: {"choices":[{"delta":{"content":"Оборвано"}}]}\n\n'));
-    vi.stubGlobal('fetch', mock);
-    const request = () => app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload: { text: 'Превет', mode: 'fix' } });
-    try {
-      const broken = await request();
-      expect(broken.body).toContain('"error":'); expect(broken.body).not.toContain('"done":true');
-      expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(a.id)).toEqual({ count: 0 });
-      const call = mock.mock.calls[0] as unknown as [string, RequestInit];
-      expect(call[0]).toBe('https://text.example/v1/chat/completions');
-      expect(call[1].headers).toMatchObject({ Authorization: 'Bearer separate-ai-key' });
-      expect(JSON.parse(call[1].body as string)).toMatchObject({ model: 'text-editor' });
-      expect(JSON.parse(call[1].body as string)).not.toHaveProperty('reasoning_effort');
-      mock.mockImplementationOnce(async () => new Response('data: {"choices":[{"delta":{"content":"Привет"},"finish_reason":"stop"}]}\n\n'));
-      expect((await request()).body).toContain('"done":true');
-      expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(a.id)).toEqual({ count: 1 });
-      const saved = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
-      const emptyMessage = db.prepare("INSERT INTO messages(chat_id,sender_id,kind,text,created_at) VALUES (?,?,'text','',?)").run(saved.id, a.id, now());
-      expect((await a.req('POST', '/api/ai/edit', { mode: 'summarize', messageId: Number(emptyMessage.lastInsertRowid) })).status).toBe(400);
-      expect(mock).toHaveBeenCalledTimes(2);
-    } finally { Object.assign(config, previous); vi.unstubAllGlobals(); }
+
+    complete = res => res.writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ choices: [{ message: { content: 'Ответ поддержки' } }] }));
+    expect(await askGigaChat([{ role: 'user', content: 'Вопрос' }], 700)).toBe('Ответ поддержки');
+    complete = res => sendStream(res, 'data: {"choices":[{"delta":{"content":"Оборвано"}}]}\n\n');
+    const broken = await edit(a);
+    expect(broken.body).toContain('"error":');
+    expect(broken.body).not.toContain('"done":true');
+    expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(a.id)).toEqual({ count: 0 });
+
+    const [oauth, support, editor] = calls;
+    expect(calls).toHaveLength(3);
+    expect(oauth).toMatchObject({ path: '/api/v2/oauth', authorization: `Basic ${Buffer.from(config.gigachatKey).toString('base64')}` });
+    for (const [call, stream] of [[support, false], [editor, true]] as const) {
+      expect(call).toMatchObject({ path: '/api/v1/chat/completions', authorization: `Bearer ${token}` });
+      expect(JSON.parse(call!.body)).toMatchObject({ model: 'GigaChat', stream });
+    }
+    expect(JSON.parse(editor!.body).messages[1]).toEqual({ role: 'user', content: payload.text });
+
+    complete = sendStream;
+    const success = await edit(a);
+    expect(success.body).toContain('Привет');
+    expect(success.body).toContain('"done":true');
+    expect(success.body).not.toContain('hidden');
+    expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(a.id)).toEqual({ count: 1 });
+
+    const saved = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
+    const empty = db.prepare("INSERT INTO messages(chat_id,sender_id,kind,text,created_at) VALUES (?,?,'text','',?)").run(saved.id, a.id, now());
+    expect((await edit(a, { mode: 'summarize', messageId: Number(empty.lastInsertRowid) })).statusCode).toBe(400);
+    expect(calls).toHaveLength(4);
   });
+
   it('limits total parallel requests without spending quota for rejected requests', async () => {
     const a = await account(), b = await account();
     db.prepare('UPDATE users SET premium_until=? WHERE id IN (?,?)').run(now()+86400_000, a.id, b.id);
-    const previous = { aiKey: config.aiKey, aiMaxConcurrent: config.aiMaxConcurrent };
-    Object.assign(config, { aiKey: 'test-key', aiMaxConcurrent: 1 });
-    let finish: (response: Response) => void = () => {};
-    const mock = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
-    vi.stubGlobal('fetch', mock);
-    const payload = { text: 'Превет', mode: 'fix' };
-    const pending = app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload }).then(r => r);
+    config.aiMaxConcurrent = 1;
+    let pendingResponse: http.ServerResponse | undefined;
+    complete = res => { pendingResponse = res; return res; };
+    const pending = edit(a).then(r => r);
     try {
-      await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(pendingResponse).toBeDefined());
       expect((await b.req('POST', '/api/ai/edit', payload)).body.error).toBe('ai_server_busy');
       expect((await a.req('POST', '/api/ai/edit', payload)).body.error).toBe('ai_busy');
       expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(b.id)).toBeUndefined();
     } finally {
-      finish(new Response('data: {"choices":[{"delta":{"content":"Привет"},"finish_reason":"stop"}]}\n\n'));
+      if (pendingResponse) sendStream(pendingResponse);
       await pending;
-      Object.assign(config, previous); vi.unstubAllGlobals();
+      config.aiMaxConcurrent = previous.aiMaxConcurrent;
     }
   });
-  it('enforces Premium and quotas; streams content only using transcription credentials and the requested model', async () => {
-    const a = await account(); const payload = { text: 'Превет', mode: 'fix' };
+
+  it('enforces Premium, quotas and summary access, and handles provider authentication errors', async () => {
+    const a = await account();
     expect((await a.req('POST', '/api/ai/edit', payload)).status).toBe(403);
     db.prepare('UPDATE users SET premium_until=? WHERE id=?').run(now()+86400_000, a.id);
     expect((await a.req('POST', '/api/ai/edit', { ...payload, text: 'x'.repeat(2001) })).status).toBe(400);
-    const prev = config.transcribeKey, prevBase = config.transcribeBaseUrl; config.transcribeKey = 'test-editor-key';
-    config.transcribeBaseUrl = 'https://provider.example/openai/v1/audio/transcriptions';
-    const mock = vi.fn(async () => new Response('data: {"choices":[{"delta":{"reasoning_content":"hidden","content":"Привет"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { status: 200 }));
-    vi.stubGlobal('fetch', mock);
-    try {
-      const r = await app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload: { ...payload, text: 'x'.repeat(2000) } });
-      expect(r.statusCode).toBe(200); expect(r.body).toContain('Привет'); expect(r.body).toContain('"done":true'); expect(r.body).not.toContain('hidden');
-      const call = mock.mock.calls[0] as unknown as [string, RequestInit];
-      expect(call[0]).toBe('https://provider.example/openai/v1/chat/completions');
-      expect(JSON.parse(call[1].body as string).model).toBe('openai/gpt-oss-20b');
-      mock.mockImplementationOnce(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Исправлено' }, finish_reason: 'stop' }] }), { headers: { 'content-type': 'application/json' } }));
-      const jsonReply = await app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload });
-      expect(jsonReply.body).toContain('Исправлено'); expect(jsonReply.body).toContain('"done":true');
-      const saved = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
-      const original = 'Подробный исходный текст. '.repeat(100);
-      const message = (await a.req('POST', `/api/chats/${saved.id}/messages`, { text: original })).body;
-      const summary = await app.inject({ method: 'POST', url: '/api/ai/edit', headers: { cookie: a.cookie }, payload: { mode: 'summarize', messageId: message.id } });
-      expect(summary.statusCode).toBe(200); expect(summary.body).toContain('Привет');
-      expect((await a.req('GET', `/api/messages/${message.id}`)).body.text).toBe(original.trim());
-      const outsider = await account();
-      db.prepare('UPDATE users SET premium_until=? WHERE id=?').run(now()+86400_000, outsider.id);
-      expect((await outsider.req('POST', '/api/ai/edit', { mode: 'summarize', messageId: message.id })).status).toBe(403);
-      fs.writeFileSync(path.join(tmp, 'uploads', 'endpoint-test.ogg'), 'fixture');
-      db.prepare("INSERT INTO files(id,uploader_id,kind,path,mime,size,name,created_at) VALUES ('endpoint-test',?,'voice','endpoint-test.ogg','audio/ogg',7,'fixture.ogg',?)").run(a.id, now());
-      mock.mockImplementationOnce(async () => new Response(JSON.stringify({ text: 'Голосовой текст' }), { headers: { 'content-type': 'application/json' } }));
-      expect(await transcribe('endpoint-test', getUserRow(a.id)!)).toEqual({ text: 'Голосовой текст' });
-      expect((mock.mock.calls.at(-1) as unknown as [string])[0]).toBe('https://provider.example/openai/v1/audio/transcriptions');
-      mock.mockImplementationOnce(async () => new Response('', { status: 401 }));
-      const authError = await a.req('POST', '/api/ai/edit', payload);
-      expect(authError.status).toBe(503); expect(authError.body.message).toContain('ключ');
-      db.prepare('UPDATE ai_usage SET count=100 WHERE user_id=?').run(a.id);
-      expect((await a.req('POST', '/api/ai/edit', payload)).status).toBe(429);
-    } finally { config.transcribeKey = prev; config.transcribeBaseUrl = prevBase; vi.unstubAllGlobals(); }
+    expect(calls).toHaveLength(0);
+
+    complete = res => res.writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ choices: [{ message: { content: 'Исправлено' }, finish_reason: 'stop' }] }));
+    const jsonReply = await edit(a, { ...payload, text: 'x'.repeat(2000) });
+    expect(jsonReply.body).toContain('Исправлено');
+    expect(jsonReply.body).toContain('"done":true');
+
+    complete = sendStream;
+    const saved = (await a.req('POST', '/api/chats/private', { userId: a.id })).body;
+    const original = 'Подробный исходный текст. '.repeat(100).trim();
+    const message = (await a.req('POST', `/api/chats/${saved.id}/messages`, { text: original })).body;
+    const summaryPayload = { mode: 'summarize', messageId: message.id };
+    const summary = await edit(a, summaryPayload);
+    expect(summary.statusCode).toBe(200);
+    expect(summary.body).toContain('Привет');
+    expect(JSON.parse(calls.at(-1)!.body).messages[1].content).toBe(original);
+    expect((await a.req('GET', `/api/messages/${message.id}`)).body.text).toBe(original);
+    const outsider = await account();
+    db.prepare('UPDATE users SET premium_until=? WHERE id=?').run(now()+86400_000, outsider.id);
+    expect((await outsider.req('POST', '/api/ai/edit', summaryPayload)).status).toBe(403);
+
+    complete = res => res.writeHead(401).end();
+    const authError = await a.req('POST', '/api/ai/edit', payload);
+    expect(authError.status).toBe(503);
+    expect(authError.body.message).toContain('ключ');
+    expect(calls.slice(-3).map(call => call.path)).toEqual([
+      '/api/v1/chat/completions', '/api/v2/oauth', '/api/v1/chat/completions',
+    ]);
+    expect(db.prepare('SELECT count FROM ai_usage WHERE user_id=?').get(a.id)).toEqual({ count: 2 });
+    db.prepare('UPDATE ai_usage SET count=100 WHERE user_id=?').run(a.id);
+    expect((await a.req('POST', '/api/ai/edit', payload)).status).toBe(429);
   });
+});
+
+it('uses the configured full endpoint for voice transcription', async () => {
+  const a = await account();
+  const previous = { transcribeKey: config.transcribeKey, transcribeBaseUrl: config.transcribeBaseUrl };
+  const endpoint = 'https://provider.example/openai/v1/audio/transcriptions';
+  Object.assign(config, { transcribeKey: 'test-transcribe-key', transcribeBaseUrl: endpoint });
+  fs.writeFileSync(path.join(tmp, 'uploads', 'endpoint-test.ogg'), 'fixture');
+  db.prepare("INSERT INTO files(id,uploader_id,kind,path,mime,size,name,created_at) VALUES ('endpoint-test',?,'voice','endpoint-test.ogg','audio/ogg',7,'fixture.ogg',?)").run(a.id, now());
+  const mock = vi.fn(async () => Response.json({ text: 'Голосовой текст' }));
+  vi.stubGlobal('fetch', mock);
+  try {
+    expect(await transcribe('endpoint-test', getUserRow(a.id)!)).toEqual({ text: 'Голосовой текст' });
+    expect(mock).toHaveBeenCalledWith(endpoint, expect.anything());
+  } finally { Object.assign(config, previous); vi.unstubAllGlobals(); }
 });

@@ -1,3 +1,4 @@
+import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -117,9 +118,9 @@ describe('paid message reactions', () => {
   it('denies direct access and AI summaries of hidden or expired messages before calling the provider', async () => {
     const { author, viewer, chat, message } = await pair();
     db.prepare('UPDATE users SET premium_until = ? WHERE id = ?').run(now() + 86400_000, viewer.id);
-    const key = config.aiKey;
-    const provider = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Provider must not receive inaccessible text'));
-    config.aiKey = 'test';
+    const key = config.gigachatKey;
+    const provider = vi.spyOn(https, 'request').mockImplementation(() => { throw new Error('Provider must not receive inaccessible text'); });
+    config.gigachatKey = 'test';
     const assertGone = async () => {
       expect((await viewer.req('GET', `/api/messages/${message.id}`)).status).toBe(404);
       expect((await viewer.req('GET', `/api/messages/${message.id}/reactions`)).status).toBe(404);
@@ -136,7 +137,7 @@ describe('paid message reactions', () => {
       expect((await author.req('GET', `/api/messages/${message.id}`)).status).toBe(200);
       expect(provider).not.toHaveBeenCalled();
       expect(db.prepare('SELECT COUNT(*) c FROM ai_usage WHERE user_id = ?').get(viewer.id)).toEqual({ c: 0 });
-    } finally { config.aiKey = key; provider.mockRestore(); }
+    } finally { config.gigachatKey = key; provider.mockRestore(); }
   });
 
   it('supports channels, pays their owner and preserves disabled reactions and membership rules', async () => {

@@ -33,7 +33,7 @@ if (process.argv.includes('--worker')) {
   config.dataDir = workerDir;
   config.publicDir = path.join(workerDir, 'public');
   config.testData = false;
-  config.smtpPass = config.gigachatKey = config.transcribeKey = config.polzaKey = config.aiKey = '';
+  config.smtpPass = config.gigachatKey = config.transcribeKey = config.polzaKey = '';
   const app = await buildApp({ dbFile: path.join(config.dataDir, 'benchmark.db') });
   const io = attachSocket(app.server);
   await app.listen({ port: 0, host: '127.0.0.1' });
@@ -93,7 +93,7 @@ if (process.argv.includes('--worker')) {
         BENCH_WORKER_DIR: temp, BENCH_WORKER_TOKEN: workerToken,
         MESSAGE_KEY: crypto.randomBytes(32).toString('hex'), ADMIN_PASSWORD: crypto.randomBytes(24).toString('hex'),
         TEST_DATA: '0', TURN_SECRET: 'benchmark-local-only', TURN_SECRET_FILE: '',
-        SMTP_PASS: '', GC_API: '', GIGACHAT_KEY: '', TRANSCRIBE_API_KEY: '', POLZA_API_KEY: '', POLZA_KEY: '', GROQ_API_KEY: '', AI_API_KEY: '' },
+        SMTP_PASS: '', GC_API: '', GIGACHAT_KEY: '', TRANSCRIBE_API_KEY: '', POLZA_API_KEY: '', POLZA_KEY: '', GROQ_API_KEY: '' },
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     });
     const { base } = await waitFor('ready');
