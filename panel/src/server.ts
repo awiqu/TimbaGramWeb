@@ -556,28 +556,11 @@ async function handleAction(req: http.IncomingMessage, res: http.ServerResponse,
     }
     case 'dev.start':
       return startJob(res, 'dev', 'Запуск тестового сервера', async (log) => {
-        if (!(await ops.imageExists('timbagram-dev:latest'))) {
-          log('Тестового образа ещё нет — собираю последний main из GitHub…');
-          const main = await ops.fetchMain(log);
-          const commit = await ops.prepareDev(main.sha, log);
+        const commit = await ops.startDev(log);
+        if (commit) {
           store.setDevTested(commit.sha);
           return `Тест запущен на ${commit.shortSha}`;
         }
-        // Тест должен показывать свежий main: если собранный образ отстал, пересобираем его.
-        let main = null;
-        try {
-          main = await ops.fetchMain(log);
-        } catch (error) {
-          log(`Не удалось проверить GitHub (${(error as Error).message}) — запускаю уже собранный образ`);
-        }
-        const built = await ops.imageCommit('timbagram-dev:latest');
-        if (main && built && !main.sha.startsWith(built) && !built.startsWith(main.sha)) {
-          log(`Собранный тест ${built.slice(0, 7)} отстал от main ${main.shortSha} — собираю свежий…`);
-          const commit = await ops.prepareDev(main.sha, log);
-          store.setDevTested(commit.sha);
-          return `Тест запущен на ${commit.shortSha}`;
-        }
-        await ops.startContainer('dev', log);
       });
     case 'dev.stop':
       return startJob(res, 'dev', 'Остановка тестового сервера', async (log) => {

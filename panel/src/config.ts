@@ -58,6 +58,7 @@ export const config = {
     service: text(env.PANEL_DEV_SERVICE, 'timbagram-dev'),
     url: text(env.PANEL_DEV_URL, 'https://dev.timgram.ru').replace(/\/+$/, ''),
     internal: text(env.PANEL_DEV_INTERNAL, 'http://10.250.87.11:3000').replace(/\/+$/, ''),
+    sourceDir: path.join(dataRoot, 'dev-source'),
     /** отдельная база тестового сервера — её и стирает кнопка сброса */
     dataDir: path.resolve(text(env.PANEL_DEV_DATA, path.join(dataRoot, 'data-dev'))),
   },

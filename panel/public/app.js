@@ -509,7 +509,7 @@ function devCard() {
       </div>
       ${healthLine(container)}
       <div class="actions">
-        <button class="btn primary" data-action="dev.build">${icon('download', 16)} Собрать последний main</button>
+        <button class="btn primary" data-action="dev.build">${icon('download', 16)} Запустить последний main</button>
         ${
           container.running
             ? `<button class="btn outline" data-action="dev.restart">${icon('restart', 16)} Перезапустить</button>
@@ -557,7 +557,7 @@ function gitCard() {
                <div class="gh-foot">
                  <a class="btn ghost small" href="${safeUrl(main.url)}" target="_blank" rel="noopener">${icon('external', 14)} Коммит</a>
                  ${directDeployButton(true)}
-                 <button class="btn outline small" data-action="dev.build">${icon('flask', 15)} Собрать и запустить тест</button>
+                 <button class="btn outline small" data-action="dev.build">${icon('flask', 15)} Запустить тест</button>
                </div>`
             : `<div class="empty" style="padding:18px"><span class="emoji">🕓</span>Ещё не проверяли main — нажмите «Проверить».</div>`
       }

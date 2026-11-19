@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config, type TargetName } from './config.ts';
 import { commandError, runCommand, tail } from './exec.ts';
 
@@ -42,7 +44,7 @@ export interface ContainerStatus {
 
 interface InspectResult {
   State?: { Status?: string; Running?: boolean; StartedAt?: string; RestartCount?: number };
-  Config?: { Image?: string };
+  Config?: { Image?: string; Labels?: Record<string, string> };
   Image?: string;
 }
 
@@ -70,11 +72,9 @@ async function inspect(name: string): Promise<InspectResult | null> {
   return parsed[0] ?? null;
 }
 
-/** Тег вида timbagram:sha-<коммит> — так панель и GitHub Actions подписывают образы. */
-export async function imageCommit(tag: string): Promise<string | null> {
-  const result = await runCommand('docker', ['image', 'inspect', tag, '--format', '{{.Id}}'], { timeoutMs: 20_000 });
-  if (result.code !== 0) return null;
-  return imageSha(result.stdout.trim());
+function devSha(container: InspectResult | null): string | null {
+  const sha = container?.Config?.Labels?.['timbagram.dev-sha'];
+  return sha && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
 }
 
 async function imageSha(imageId: string): Promise<string | null> {
@@ -173,7 +173,7 @@ export async function containerStatus(target: TargetName): Promise<ContainerStat
     status.startedAt = Number.isFinite(startedAt) && startedAt > 0 ? startedAt : null;
     status.uptimeSec =
       status.running && status.startedAt ? Math.max(0, Math.round((Date.now() - status.startedAt) / 1000)) : null;
-    status.sha = await imageSha(status.imageId);
+    status.sha = devSha(data) ?? await imageSha(status.imageId);
     if (status.running) status.health = await probe(t.internal);
   } catch (error) {
     status.error = (error as Error).message;
@@ -181,13 +181,18 @@ export async function containerStatus(target: TargetName): Promise<ContainerStat
   return status;
 }
 
-async function composeUp(service: string, options: { forceRecreate?: boolean; log?: (line: string) => void } = {}) {
+async function composeUp(service: string, options: {
+  forceRecreate?: boolean;
+  env?: Record<string, string>;
+  log?: (line: string) => void;
+} = {}) {
   const args = ['compose', '-f', config.composeFile, 'up', '-d', '--no-deps'];
   if (options.forceRecreate) args.push('--force-recreate');
   args.push(service);
   const result = await runCommand('docker', args, {
     cwd: config.sourceDir,
     timeoutMs: 5 * 60_000,
+    env: options.env,
     onLine: options.log,
   });
   if (result.code !== 0) throw commandError(result, `docker compose up ${service}`);
@@ -246,6 +251,10 @@ export async function stopContainer(target: TargetName, log: (line: string) => v
 export async function restartContainer(target: TargetName, log: (line: string) => void): Promise<void> {
   const t = config[target];
   const data = await inspect(t.name);
+  if (target === 'dev' && !devSha(data)) {
+    await startDev(log);
+    return;
+  }
   if (!data) {
     await startContainer(target, log);
     return;
@@ -448,76 +457,124 @@ export async function cleanupImages(log: (line: string) => void, keep = 2, prote
   return removed ? `Очистка завершена: удалено ${removed} старых тегов` : 'Старых образов для удаления нет';
 }
 
-/**
- * Сборка ровно одного коммита в образы с тегами. Один и тот же образ потом идёт и на тест,
- * и (по кнопке «В прод») в прод — то, что проверили, и то, что развернули, гарантированно совпадает.
- */
-export async function buildImage(sha: string, tags: string[], log: (line: string) => void): Promise<void> {
-  if (!(await dockerAvailable())) throw new Error('Docker недоступен — проверьте /var/run/docker.sock');
+// ---------- тестовый сервер ----------
+
+const DEV_IMAGE = 'timbagram-dev-npm:latest';
+const DEV_RUNTIME = ['Dev.Dockerfile', 'dev-vite.config.mjs'].map(file =>
+  fileURLToPath(new URL(`../${file}`, import.meta.url)));
+const DEV_MANIFESTS = [
+  'package.json', 'package-lock.json', 'shared/package.json', 'server/package.json',
+  'client/package.json', 'docs/package.json', 'panel/package.json',
+];
+
+async function devCheckout(sha: string, log: (line: string) => void): Promise<string> {
+  const checkout = path.join(config.dev.sourceDir, sha);
+  if (fs.existsSync(checkout)) return checkout;
+  fs.mkdirSync(config.dev.sourceDir, { recursive: true });
   fs.mkdirSync(config.buildsDir, { recursive: true });
-  const dir = path.join(config.buildsDir, `build-${sha.slice(0, 12)}`);
+  const staging = fs.mkdtempSync(path.join(config.dev.sourceDir, '.checkout-'));
   try {
-    await exportCommit(sha, dir, log);
-    const args = ['build', ...tags.flatMap((tag) => ['-t', tag]), '--label', `timbagram.sha=${sha}`, dir];
-    log(`Собираю образ ${sha.slice(0, 7)} — типы, тесты и production-сборка внутри Dockerfile…`);
-    const result = await runCommand('docker', args, { timeoutMs: 60 * 60_000, onLine: log });
-    if (result.code !== 0) throw commandError(result, 'Сборка образа');
-    log(`Образ готов: ${tags.join(', ')}`);
-    try { await cleanupImages(log, 8); }
-    catch (error) { log(`Очистка не завершена: ${(error as Error).message}`); }
+    await exportCommit(sha, staging, log);
+    fs.renameSync(staging, checkout);
+    return checkout;
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(staging, { recursive: true, force: true });
   }
 }
 
-// ---------- тестовый сервер ----------
+async function ensureDevDependencies(checkout: string, log: (line: string) => void): Promise<void> {
+  const runtime = DEV_RUNTIME.map(file => fs.readFileSync(file));
+  const manifests = DEV_MANIFESTS.map(file => fs.readFileSync(path.join(checkout, file)));
+  const hash = createHash('sha256');
+  for (const file of [...runtime, ...manifests]) hash.update(file).update('\0');
+  const fingerprint = hash.digest('hex');
+  const label = 'timbagram.dev-deps';
+  const current = await runCommand('docker', ['image', 'inspect', DEV_IMAGE, '--format', `{{index .Config.Labels "${label}"}}`], {
+    timeoutMs: 20_000,
+  });
+  if (current.code === 0 && current.stdout.trim() === fingerprint) {
+    log('Использую ранее установленные npm-зависимости.');
+    return;
+  }
 
-/** Собирает коммит, подменяет им тестовый контейнер и ждёт, пока тест ответит. */
+  log('Готовлю npm-зависимости для тестового сервера…');
+  const context = fs.mkdtempSync(path.join(config.buildsDir, 'npm-'));
+  try {
+    fs.writeFileSync(path.join(context, 'Dockerfile'), runtime[0]!);
+    fs.writeFileSync(path.join(context, 'dev-vite.config.mjs'), runtime[1]!);
+    for (const [index, file] of DEV_MANIFESTS.entries()) {
+      const dest = path.join(context, file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, manifests[index]!);
+    }
+    const result = await runCommand('docker', [
+      'build', '-t', DEV_IMAGE, '--label', `${label}=${fingerprint}`, context,
+    ], { timeoutMs: 15 * 60_000, onLine: log });
+    if (result.code !== 0) throw commandError(result, 'Подготовка npm-зависимостей');
+  } finally {
+    fs.rmSync(context, { recursive: true, force: true });
+  }
+}
+
 export async function prepareDev(sha: string, log: (line: string) => void): Promise<CommitInfo> {
   const full = await ensureCommit(sha);
+  if (!/^[0-9a-f]{40}$/.test(full)) throw new Error('Не удалось определить полный хеш тестового коммита');
   const commit = await commitInfo(full);
-  await buildImage(full, [`timbagram:sha-${full}`, 'timbagram-dev:latest'], log);
-  log('Перезапускаю тестовый сервер на новом образе…');
-  await composeUp(config.dev.service, { forceRecreate: true, log });
-  const health = await waitHealthy(config.dev.internal, 240, log);
+  const active = devSha(await inspect(config.dev.name));
+  const checkout = await devCheckout(full, log);
+  await ensureDevDependencies(checkout, log);
+
+  log(`Запускаю npm dev на ${commit.shortSha}…`);
+  await composeUp(config.dev.service, {
+    env: { PANEL_DEV_SHA: full, PANEL_DEV_CHECKOUT: checkout },
+    log,
+  });
+  const health = await waitHealthy(config.dev.internal, 90, log);
   if (!health.ok) {
-    throw new Error(`Тестовый сервер не ответил: ${health.error ?? 'нет ответа'}. Журнал: docker logs timbagram-dev`);
+    throw new Error(`Тестовый сервер не ответил: ${health.error ?? 'нет ответа'}. Журнал: docker logs ${config.dev.name}`);
   }
   log(`Тест отвечает (${health.ms} мс), версия ${health.version ?? '—'}`);
+  // Оставляем текущий снимок и предшествующий для повторного запуска.
+  for (const entry of fs.readdirSync(config.dev.sourceDir)) {
+    if (/^[0-9a-f]{40}$/.test(entry) && entry !== full && entry !== active) {
+      fs.rmSync(path.join(config.dev.sourceDir, entry), { recursive: true, force: true });
+    }
+  }
   return commit;
 }
 
-/** Кнопка сброса: стирает только отдельную тестовую базу и запускает сервер заново — он создаст данные сам. */
+/** Кнопка сброса: стирает только отдельную тестовую базу и запускает тот же коммит. */
 export async function resetDevData(log: (line: string) => void): Promise<void> {
   const target = path.resolve(config.dev.dataDir);
-  if (!target.startsWith(`${path.resolve(config.dataRoot)}${path.sep}`) || !path.basename(target).startsWith('data')) {
+  const prod = path.join(config.dataRoot, 'data');
+  if (target === prod || target.startsWith(prod + path.sep) ||
+      !target.startsWith(config.dataRoot + path.sep) || !path.basename(target).startsWith('data-')) {
     throw new Error(`Отказ: ${target} не похож на каталог данных тестового сервера`);
   }
-  if (!(await imageExists('timbagram-dev:latest'))) {
-    throw new Error('Тестовый образ ещё не собран. Сначала нажмите «Собрать последний коммит с GitHub».');
+  if (!devSha(await inspect(config.dev.name))) {
+    throw new Error('Сначала запустите npm-тест на выбранном коммите.');
   }
   log('Останавливаю тестовый сервер…');
-  // Только после успешной остановки: удалять SQLite-файлы под работающим контейнером нельзя.
   await stopContainer('dev', log);
   log(`Удаляю тестовую базу: ${target}`);
   fs.rmSync(target, { recursive: true, force: true });
   fs.mkdirSync(target, { recursive: true });
   log('Запускаю тест с чистой базой — тестовые пользователи и чаты создадутся при старте…');
-  await composeUp(config.dev.service, { forceRecreate: true, log });
-  const health = await waitHealthy(config.dev.internal, 240, log);
-  if (!health.ok) throw new Error(`Тест не ответил после сброса базы: ${health.error ?? 'нет ответа'}`);
+  await startContainer('dev', log);
   log('Тестовая база создана заново');
 }
 
-/** Запуск теста: если образа ещё нет — сначала собирает последний main. */
-export async function startDev(log: (line: string) => void): Promise<void> {
-  if (!(await imageExists('timbagram-dev:latest'))) {
-    log('Тестового образа ещё нет — собираю последний main из GitHub…');
-    const main = await fetchMain(log);
-    await prepareDev(main.sha, log);
-    return;
+export async function startDev(log: (line: string) => void): Promise<CommitInfo | null> {
+  let main: CommitInfo;
+  try {
+    main = await fetchMain(log);
+  } catch (error) {
+    if (!devSha(await inspect(config.dev.name))) throw error;
+    log(`Не удалось проверить GitHub (${(error as Error).message}) — запускаю подготовленный коммит.`);
+    await startContainer('dev', log);
+    return null;
   }
-  await startContainer('dev', log);
+  return prepareDev(main.sha, log);
 }
 
 // ---------- откат прода ----------
@@ -540,7 +597,7 @@ export async function rollbackProd(previousSha: string | null, log: (line: strin
   }
   if (!chosen) {
     throw new Error(
-      `Не нашёл предыдущий образ (${candidates.join(' или ')}). Соберите нужный коммит на тесте и разверните его как обычный деплой.`,
+      `Не нашёл предыдущий образ (${candidates.join(' или ')}). Разверните нужный коммит через обычный деплой.`,
     );
   }
   log(`Откатываюсь на ${chosen}…`);
