@@ -34,6 +34,8 @@ if (args[0] === 'inspect') {
   status.builds++;
   status.deps = args[args.indexOf('--label') + 1].split('=')[1];
 } else if (args[0] === 'compose' && args.at(-1) === 'timbagram-dev') {
+  status.composeFiles = args.flatMap((arg, i) => arg === '-f' ? [args[i + 1]] : []);
+  status.override = fs.readFileSync(status.composeFiles[1], 'utf8');
   status.current = process.env.PANEL_DEV_SHA;
   status.checkout = process.env.PANEL_DEV_CHECKOUT;
   status.source = fs.readFileSync(path.join(status.checkout, 'marker'), 'utf8');
@@ -75,6 +77,9 @@ fs.writeFileSync(file, JSON.stringify(status));
     assert.equal((await ops.prepareDev(first.slice(0, 7), () => {})).sha, first);
     assert.equal(read().builds, 1);
     assert.equal(read().source, 'first');
+    assert.equal(read().composeFiles[0], path.join(repo, 'docker-compose.yml'));
+    assert.equal(path.basename(read().composeFiles[1]), 'compose.dev.yml');
+    assert.match(read().override, /image: timbagram-dev-npm:latest/);
     assert.equal((await ops.prepareDev(second, () => {})).sha, second);
     assert.equal(read().builds, 1);
     assert.equal(read().source, 'second');

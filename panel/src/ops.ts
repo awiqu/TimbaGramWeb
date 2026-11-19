@@ -183,16 +183,24 @@ export async function containerStatus(target: TargetName): Promise<ContainerStat
 
 async function composeUp(service: string, options: {
   forceRecreate?: boolean;
-  env?: Record<string, string>;
+  dev?: { sha: string; checkout: string };
   log?: (line: string) => void;
 } = {}) {
-  const args = ['compose', '-f', config.composeFile, 'up', '-d', '--no-deps'];
+  const args = ['compose', '-f', config.composeFile];
+  // Пользовательский сервис со своим именем задаёт параметры npm в PANEL_COMPOSE_FILE.
+  if (options.dev && service === 'timbagram-dev') {
+    args.push('-f', fileURLToPath(new URL('../compose.dev.yml', import.meta.url)));
+  }
+  args.push('up', '-d', '--no-deps');
   if (options.forceRecreate) args.push('--force-recreate');
   args.push(service);
   const result = await runCommand('docker', args, {
     cwd: config.sourceDir,
     timeoutMs: 5 * 60_000,
-    env: options.env,
+    env: options.dev && {
+      PANEL_DEV_SHA: options.dev.sha,
+      PANEL_DEV_CHECKOUT: options.dev.checkout,
+    },
     onLine: options.log,
   });
   if (result.code !== 0) throw commandError(result, `docker compose up ${service}`);
@@ -526,11 +534,13 @@ export async function prepareDev(sha: string, log: (line: string) => void): Prom
 
   log(`Запускаю npm dev на ${commit.shortSha}…`);
   await composeUp(config.dev.service, {
-    env: { PANEL_DEV_SHA: full, PANEL_DEV_CHECKOUT: checkout },
+    dev: { sha: full, checkout },
     log,
   });
   const health = await waitHealthy(config.dev.internal, 90, log);
   if (!health.ok) {
+    const logs = await runCommand('docker', ['logs', '--tail', '80', config.dev.name], { timeoutMs: 20_000, onLine: log });
+    if (logs.code !== 0) log(tail(logs));
     throw new Error(`Тестовый сервер не ответил: ${health.error ?? 'нет ответа'}. Журнал: docker logs ${config.dev.name}`);
   }
   log(`Тест отвечает (${health.ms} мс), версия ${health.version ?? '—'}`);

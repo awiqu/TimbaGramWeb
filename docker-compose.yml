@@ -39,14 +39,10 @@ services:
         ipv4_address: 10.250.87.10
 
   # Тестовый сервер: отдельная база в /opt/TimbaGram/data-dev и отдельный порт.
-  # Панель запускает npm из снимка нужного коммита в готовом образе зависимостей. restart: "no" — после перезагрузки мини-ПК тест
-  # остаётся выключенным, пока его не включат в панели.
+  # Панель npm подключает panel/compose.dev.yml. Базовые настройки также
+  # используются ранее установленными версиями панели.
   timbagram-dev:
-    image: timbagram-dev-npm:latest
-    pull_policy: never
-    init: true
-    labels:
-      timbagram.dev-sha: "${PANEL_DEV_SHA:-}"
+    image: timbagram-dev:latest
     container_name: timbagram-dev
     restart: "no"
     # Не поднимается вместе со всем compose: панель запускает его явно по имени,
@@ -57,13 +53,10 @@ services:
     env_file:
       - /opt/TimbaGram/.env
     environment:
-      PORT: "3001"
-      HOST: "127.0.0.1"
-      API_URL: http://127.0.0.1:3001
-      VITE_API_URL: ""
-      __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: dev.timgram.ru
+      PORT: "3000"
+      HOST: "0.0.0.0"
       TZ: Europe/Moscow
-      DATA_DIR: /data
+      DATA_DIR: /app/data
       # первый запуск с пустой базой создаёт тестовых пользователей и чаты
       TEST_DATA: "1"
       # у теста свой адрес, чтобы приложение не предлагало перейти на прод
@@ -74,13 +67,7 @@ services:
       TURN_SECRET_FILE: ""
       TURN_SECRET: ""
     volumes:
-      - /opt/TimbaGram/data-dev:/data
-      - type: bind
-        source: ${PANEL_DEV_CHECKOUT:-/opt/TimbaGram/dev-source/unprepared}
-        target: /source
-        read_only: true
-        bind:
-          create_host_path: false
+      - /opt/TimbaGram/data-dev:/app/data
     dns: *dns
     logging: *logging
     networks:
