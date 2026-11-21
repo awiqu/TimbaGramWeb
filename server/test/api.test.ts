@@ -600,6 +600,43 @@ describe('polls', () => {
     expect((await b.req('POST', `/api/messages/${q.id}/vote`, { options: [1] })).status).toBe(400);
   });
 
+  it('accepts additions immediately up to ten while retaining vote indices and respecting the vote lock', async () => {
+    const closeAt = Date.now() + 3600_000;
+    const poll = (await a.req('POST', `/api/chats/${groupId}/polls`, {
+      question: 'Что добавить?', options: ['Первый', 'Второй'], allowNewOptions: true, allowVoteChanges: false,
+      shuffleOptions: true, anonymous: false, closeAt,
+    })).body;
+    expect(poll.poll).toMatchObject({ allowNewOptions: true, allowVoteChanges: false, shuffleOptions: true, closeAt });
+    const base = `/api/messages/${poll.id}`;
+    await b.req('POST', base + '/vote', { options: [1] });
+    expect((await b.req('POST', base + '/vote', { options: [] })).status).toBe(400);
+    expect((await b.req('POST', base + '/vote', { options: [0] })).status).toBe(400);
+    expect((await b.req('POST', base + '/poll/options', { text: 'первый' })).status).toBe(400);
+    for (let i = 3; i <= 10; i++) {
+      const r = await b.req('POST', base + '/poll/options', { text: `Вариант ${i}` });
+      expect(r.body.options).toHaveLength(i);
+      expect(r.body.myVotes).toEqual([1]);
+    }
+    expect((await b.req('POST', base + '/poll/options', { text: 'Одиннадцать' })).status).toBe(400);
+    expect((await a.req('GET', base + '/poll/voters')).body[1].users[0].id).toBe(b.id);
+  });
+
+  it('reveals all correct answers only after a quiz vote and keeps channel voters anonymous', async () => {
+    const channel = (await a.req('POST', '/api/chats/channel', { title: 'Quiz', memberIds: [b.id] })).body;
+    const quiz = (await a.req('POST', `/api/chats/${channel.id}/polls`, {
+      question: 'Чётные?', options: ['2', '3', '4'], multiple: true, quiz: true, correctOptions: [0, 2],
+      explanation: 'Кратны двум', anonymous: false, allowVoteChanges: true,
+    })).body;
+    expect(quiz.poll).toMatchObject({ anonymous: true, allowVoteChanges: false });
+    expect(quiz.poll.correctOptions).toBeUndefined();
+    const base = `/api/messages/${quiz.id}`;
+    expect((await b.req('POST', base + '/vote', { options: [0, 1] })).body)
+      .toMatchObject({ correctOptions: [0, 2], myVotes: [0, 1], explanation: 'Кратны двум' });
+    expect((await a.req('GET', base)).body.poll.correctOptions).toBeUndefined();
+    expect((await b.req('POST', base + '/vote', { options: [0, 2] })).status).toBe(400);
+    expect((await a.req('GET', base + '/poll/voters')).status).toBe(403);
+  });
+
   it('forwarded polls share votes; polls close by time', async () => {
     const p = (await a.req('POST', `/api/chats/${groupId}/polls`, { question: 'Shared', options: ['1', '2'] })).body;
     const pm = (await a.req('POST', '/api/chats/private', { userId: b.id })).body;

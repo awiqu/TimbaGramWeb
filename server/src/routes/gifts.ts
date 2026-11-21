@@ -9,7 +9,7 @@ import { db } from '../db.js';
 import { notFound } from '../errors.js';
 import { adminGiftCommand, saveGiftArt } from '../gifts/admin.js';
 import { giftRollout } from '../gifts/data.js';
-import { allGiftReleases, findGiftRecipient, giftCatalog, giftCommand, giftDetails, giftEntry, giftMarket, giftShowcase, publicGift } from '../gifts/service.js';
+import { allGiftReleases, findGiftRecipient, giftCatalog, giftChatRecipients, giftCommand, giftDetails, giftEntry, giftMarket, giftShowcase, publicGift } from '../gifts/service.js';
 import { parse } from '../util.js';
 import type { UserRow } from '../serialize.js';
 
@@ -30,6 +30,10 @@ export default async function giftRoutes(app: FastifyInstance) {
   app.get('/api/gifts/showcase/:type/:id', auth, async req => {
     const { offset, collection, preview } = parse(showcaseQuery, req.query);
     return giftShowcase(parse(paramsOwner, req.params), req.auth.user, offset, collection, preview === '1');
+  });
+  app.get('/api/gifts/chat/:id/recipients', auth, async req => {
+    const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
+    return giftChatRecipients(id, req.auth.user);
   });
   app.get('/api/gifts/recipient', auth, async req => {
     const { username } = parse(z.object({ username: z.string().trim().min(1).max(48) }), req.query);

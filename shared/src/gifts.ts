@@ -3,6 +3,9 @@ import { z } from 'zod';
 export const GIFT_EXCHANGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const GIFT_PAGE_SIZE = 24;
 export const GIFT_MAX_PRICE = 1_000_000_000;
+export const GIFT_MAX_ORDER = 1_000_000;
+export const GIFT_MAX_CHAT_RECIPIENTS = 100;
+const giftTotal = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const GIFT_TRAIT_KINDS = ['model', 'background', 'pattern'] as const;
 
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -26,12 +29,13 @@ export const giftReleaseSchema = z.object({
   title: z.string().trim().min(1).max(80),
   image: asset,
   price,
-  supply: id.max(1_000_000).nullable(),
-  upgradePrice: price.nullable(),
+  supply: id.max(GIFT_MAX_ORDER).nullable(),
+  upgradePrice: z.number().int().min(1).max(GIFT_MAX_PRICE + 1).nullable(),
   buyerLimit: id.max(1_000_000).nullable(),
   traits: z.object({ model: traitSet, background: traitSet, pattern: traitSet }).nullable(),
 }).refine((item) => item.supply === null ? !item.traits && item.upgradePrice === null : !!item.traits && item.upgradePrice !== null,
-  'Для лимитированного выпуска укажите тираж, стоимость улучшения и все признаки');
+  'Для лимитированного выпуска укажите тираж, стоимость улучшения и все признаки')
+  .refine(item => item.upgradePrice === null || item.upgradePrice > item.price, 'Улучшение должно стоить дороже подарка');
 
 export const giftPreferencesSchema = z.object({
   autoShow: z.boolean(),
@@ -43,9 +47,15 @@ export const giftPreferencesSchema = z.object({
 
 const request = z.object({ requestId: uuid });
 export const giftCommandSchema = z.discriminatedUnion('action', [
-  request.extend({ action: z.literal('buy'), release: key, version: id, total: z.number().int().min(1).max(GIFT_MAX_PRICE * 2), recipient: giftOwnerSchema,
+  request.extend({ action: z.literal('buy'), release: key, version: id, total: giftTotal, recipient: giftOwnerSchema,
     prepay: z.boolean(), greeting: z.string().trim().max(500), anonymous: z.boolean() }),
-  request.extend({ action: z.literal('upgrade'), gift: uuid, price: z.number().int().min(0).max(GIFT_MAX_PRICE) }),
+  request.extend({
+    action: z.literal('buyChat'), chatId: id, release: key, version: id, total: giftTotal,
+    recipients: z.array(giftOwnerSchema).min(1).max(GIFT_MAX_CHAT_RECIPIENTS)
+      .refine(items => new Set(items.map(item => `${item.type}:${item.id}`)).size === items.length),
+    upgrade: z.boolean(), greeting: z.string().trim().max(500), anonymous: z.boolean(),
+  }),
+  request.extend({ action: z.literal('upgrade'), gift: uuid, price: z.number().int().min(0).max(GIFT_MAX_PRICE + 1) }),
   request.extend({ action: z.literal('exchange'), gift: uuid }),
   request.extend({ action: z.literal('transfer'), gift: uuid, recipient: giftOwnerSchema }),
   request.extend({ action: z.literal('display'), gift: uuid, visible: z.boolean(), pinned: z.boolean() }),
@@ -55,7 +65,8 @@ export const giftCommandSchema = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('collect'), gift: uuid, collection: uuid, included: z.boolean() }),
   request.extend({ action: z.literal('list'), gift: uuid, price, expectedRevision: id.nullable() }),
   request.extend({ action: z.literal('unlist'), gift: uuid, expectedRevision: id }),
-  request.extend({ action: z.literal('buyLot'), lot: uuid, revision: id, price, recipient: giftOwnerSchema }),
+  request.extend({ action: z.literal('buyLot'), lot: uuid, revision: id, price, recipient: giftOwnerSchema,
+    chatId: id.optional(), greeting: z.string().trim().max(500).optional(), anonymous: z.boolean().optional() }),
 ]);
 export const giftAdminCommandSchema = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('release'), release: key, expectedVersion: id.nullable(), terms: giftReleaseSchema }),
@@ -106,6 +117,7 @@ export interface GiftCardDTO {
   title: string;
   image: string;
   number: number | null;
+  estimatedValue?: number;
   traits: Record<GiftTraitKind, GiftTrait> | null;
 }
 
@@ -115,6 +127,8 @@ export interface GiftMessageDTO {
   recipient: GiftParty;
   sender?: GiftParty;
   debited?: number;
+  purchasePrice?: number;
+  purchasedByViewer?: boolean;
   greeting: string;
   destroyed: boolean;
 }
@@ -163,7 +177,7 @@ export interface GiftShowcaseDTO {
 
 export interface GiftReceipt {
   requestId: string;
-  action: GiftCommand['action'] | GiftAdminCommand['action'] | 'art';
+  action: GiftCommand['action'] | GiftAdminCommand['action'] | 'art' | 'botOrder';
   createdAt: number;
   gift?: string;
   lot?: string;

@@ -1,6 +1,6 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import {
-  EV, GIFT_EXCHANGE_MS, GIFT_PAGE_SIZE as PAGE, GIFT_TRAIT_KINDS,
+  EV, GIFT_EXCHANGE_MS, GIFT_MAX_ORDER, GIFT_PAGE_SIZE as PAGE, GIFT_TRAIT_KINDS,
   type BankOpKind, type GiftAdminRelease, type GiftCatalogItem, type GiftCommand,
   type GiftEntryDTO, type GiftMarketQuery, type GiftOwner, type GiftParty, type GiftPreferences, type GiftReceipt,
   type GiftReleaseTerms, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
@@ -10,11 +10,11 @@ import { decryptText, encryptText } from '../crypt.js';
 import { db, now } from '../db.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../errors.js';
 import { notify } from '../notifications.js';
-import { canView, getChat, isChatBanned } from '../permissions.js';
+import { assertSlowMode, canView, getChat, getMember, isChatBanned, membership, requireView, type ChatRow } from '../permissions.js';
 import { joinChat, toAll, toUser } from '../realtime.js';
 import { displayName, getMessageRow, getUserRow, isBlockedBy, messageDTO, type UserRow } from '../serialize.js';
 import { broadcastChat, getOrCreatePrivate } from '../services/chats.js';
-import { insertMessage, publishMessage } from '../services/messages.js';
+import { assertNotBlocked, insertMessage, publishMessage } from '../services/messages.js';
 import { txt } from '../strings.js';
 import {
   defaultGiftPreferences, giftCard, giftQuery, giftRollout, listingDTO, releaseQuery,
@@ -298,20 +298,25 @@ function accountChange(user: UserRow, amount: number, kind: BankOpKind, title: s
 }
 
 function deliver(id: string, actor: UserRow, to: OwnerInfo & { manager: UserRow },
-  kind: 'buy' | 'buyLot' | 'transfer', greeting: string, after: Effect[], debited: number | null = null) {
+  kind: 'buy' | 'buyLot' | 'transfer', greeting: string, after: Effect[], debited: number | null = null,
+  context?: { chat: ChatRow; sender?: UserRow }) {
   const peer = to.owner.type === 'channel' ? actor : to.manager;
-  const chat = getOrCreatePrivate(actor, peer, false);
+  const chat = context?.chat ?? getOrCreatePrivate(actor, peer, false);
+  const sender = context?.sender ?? actor;
   const title = giftCard(getGift(id)!).title;
-  const row = insertMessage(chat, actor, { kind: 'gift', text: txt.gifts.message(title), files: [] });
-  const participants = [...new Set([actor.id, peer.id])];
+  const row = insertMessage(chat, sender, { kind: 'gift', text: chat.type === 'group' ? txt.gifts.event : txt.gifts.message(title), files: [] });
+  const viewers = [...new Set([actor.id, peer.id])];
   db.prepare('INSERT INTO gift_deliveries(message_id, gift_id, viewers, recipient, kind, greeting, debited) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(row.id, id, JSON.stringify(participants), JSON.stringify(to.party), kind, encryptText(greeting), debited);
+    .run(row.id, id, JSON.stringify(viewers), JSON.stringify(to.party), kind, encryptText(greeting), debited);
   after.push(() => {
-    for (const uid of participants) joinChat(uid, chat.id);
-    broadcastChat(chat.id);
-    publishMessage(chat, actor, row);
-    if (to.owner.type === 'channel') {
-      notify('bank', to.manager.id, txt.gifts.channelReceived(title, to.party.name), null, `/c/${to.owner.id}`);
+    if (chat.type === 'private' && !context) {
+      for (const uid of viewers) joinChat(uid, chat.id);
+      broadcastChat(chat.id);
+    }
+    publishMessage(chat, sender, row);
+    if (to.owner.type === 'channel' || chat.type === 'group') {
+      notify('bank', to.manager.id, to.owner.type === 'channel' ? txt.gifts.channelReceived(title, to.party.name) : txt.gifts.message(title),
+        null, `/c/${to.owner.type === 'channel' ? to.owner.id : chat.id}`);
     }
   });
   return { messages: [row.id], chatId: chat.id };
@@ -332,7 +337,7 @@ function updateDeliveryCards(gift: string, after: Effect[]) {
       const message = getMessageRow(delivery.message_id);
       if (!message || (message.expires_at !== null && message.expires_at <= now())) continue;
       for (const viewer of JSON.parse(delivery.viewers) as number[]) {
-        if (!db.prepare('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?').get(message.chat_id, viewer)) continue;
+        if (!getMember(message.chat_id, viewer) || isChatBanned(message.chat_id, viewer)) continue;
         if (db.prepare('SELECT 1 FROM message_hidden WHERE message_id = ? AND user_id = ?').get(message.id, viewer)) continue;
         toUser(viewer, EV.messageEdit, messageDTO(message, viewer));
       }
@@ -340,44 +345,139 @@ function updateDeliveryCards(gift: string, after: Effect[]) {
   });
 }
 
-function moveGift(gift: GiftRow, to: GiftOwner, sender: number) {
+function moveGift(gift: GiftRow, to: GiftOwner, sender: number, greeting = '', anonymous = true) {
   const target = profileFor(to, true);
-  db.prepare("UPDATE gift_instances SET profile_id = ?, sender_id = ?, anonymous = 1, greeting = '' WHERE id = ?")
-    .run(target.id, sender, gift.id);
+  db.prepare('UPDATE gift_instances SET profile_id = ?, sender_id = ?, anonymous = ?, greeting = ? WHERE id = ?')
+    .run(target.id, sender, Number(anonymous), encryptText(greeting), gift.id);
   const show = prefs(target).autoShow;
   if (show) db.prepare('UPDATE gift_instances SET visible = 1 WHERE id = ?').run(gift.id);
   return show;
 }
 
-function buyGift(user: UserRow, command: Extract<GiftCommand, { action: 'buy' }>, t: number, after: Effect[]) {
-  const row = releaseRow(command.release);
+function requireGiftChat(chatId: number, user: UserRow) {
+  const chat = requireView(chatId, user);
+  const me = membership(chat, user);
+  if (!me.isMember || me.isBanned || (chat.type !== 'channel' && !me.canSend)) throw forbidden(txt.gifts.chatRecipient);
+  return chat;
+}
+
+function privateRecipient(chat: ChatRow, viewer: UserRow): GiftOwner {
+  const peer = db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id <> ? LIMIT 1')
+    .get(chat.id, viewer.id) as { user_id: number } | undefined;
+  return { type: 'user', id: peer?.user_id ?? viewer.id };
+}
+
+function assertChatRecipient(chat: ChatRow, user: UserRow, recipient: GiftOwner) {
+  const allowed = chat.type === 'channel' ? recipient.type === 'channel' && recipient.id === chat.id
+    : chat.type === 'group' ? recipient.type === 'user' && recipient.id !== user.id &&
+      !!getMember(chat.id, recipient.id) && !isChatBanned(chat.id, recipient.id)
+      : recipient.type === 'user' && recipient.id === privateRecipient(chat, user).id;
+  if (!allowed) throw forbidden(txt.gifts.chatRecipient, 'gift_chat_recipient');
+}
+
+export function giftChatRecipients(chatId: number, user: UserRow) {
+  const chat = requireGiftChat(chatId, user);
+  if (!giftSalesEnabled(user)) return [];
+  const owners: GiftOwner[] = chat.type === 'group'
+    ? (db.prepare(`SELECT u.id FROM users u JOIN chat_members m ON m.user_id = u.id
+         WHERE m.chat_id = ? AND u.id <> ? AND u.is_bot = 0 AND u.is_banned = 0
+         ORDER BY u.first_name COLLATE NOCASE, u.id`).all(chat.id, user.id) as { id: number }[])
+      .map(({ id }) => ({ type: 'user', id }))
+    : [chat.type === 'channel' ? { type: 'channel', id: chat.id } : privateRecipient(chat, user)];
+  return owners.flatMap(owner => {
+    const info = ownerInfo(owner);
+    if (!info?.manager || !giftSalesEnabled(info.manager) || !canViewOwner(info, user)) return [];
+    const settings = prefs(profileFor(owner));
+    return (owner.type === 'channel' ? settings.channel : owner.id === user.id || settings.ordinary || settings.limited || settings.collectible)
+      ? [info.party] : [];
+  });
+}
+
+export function quoteCatalogOrder(user: UserRow, release: string, version: number, count: number, upgrade: boolean, t: number) {
+  const row = releaseRow(release);
   if (!row || row.status !== 'published' || row.published_at === null || row.published_at > t) {
     throw conflict(txt.gifts.saleClosed, 'gift_sale_closed');
   }
   const terms = catalogItem(row, user);
-  if (command.prepay && terms.upgradePrice === null) throw badRequest(txt.gifts.upgradeUnavailable);
-  const prepaid = command.prepay ? terms.upgradePrice! : 0;
-  if (terms.version !== command.version || terms.price + prepaid !== command.total) {
-    throw conflict(txt.gifts.changed, 'gift_price_changed');
+  if (terms.version !== version) throw conflict(txt.gifts.changed, 'gift_price_changed');
+  if (upgrade && terms.upgradePrice === null) throw badRequest(txt.gifts.upgradeUnavailable);
+  if ((terms.remaining !== null && terms.remaining < count) || (terms.buyerRemaining !== null && terms.buyerRemaining < count)) {
+    throw conflict(txt.gifts.soldOut, 'gift_sold_out');
   }
-  if (terms.remaining === 0 || terms.buyerRemaining === 0) throw conflict(txt.gifts.soldOut, 'gift_sold_out');
-  const to = receives(command.recipient, user, terms.supply === null ? 'ordinary' : 'limited');
-  const profile = profileFor(to.owner, true);
+  const extra = upgrade ? terms.upgradePrice! : 0;
+  return { terms, total: (terms.price + extra) * count, extra };
+}
+
+function chargeCatalogOrder(user: UserRow, quote: ReturnType<typeof quoteCatalogOrder>, count: number, expected: number, immediate: boolean) {
+  const { terms, total, extra } = quote;
+  if (total !== expected) throw conflict(txt.gifts.changed, 'gift_price_changed');
   const balance = finiteBalance(user);
-  if (balance < command.total) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient,
-    { balance, shortfall: command.total - balance });
-  accountChange(user, -terms.price, 'gift_buy', terms.title);
-  if (prepaid) accountChange(user, -prepaid, 'gift_prepay', terms.title);
-  db.prepare('UPDATE gift_releases SET sold = sold + 1 WHERE id = ?').run(row.id);
-  const gift = randomUUID();
-  const visible = prefs(profile).autoShow;
-  db.prepare(`INSERT INTO gift_instances(id, release_id, version, buyer_id, sender_id, profile_id, bought_at, prepaid, anonymous, greeting, visible)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    gift, row.id, terms.version, user.id, user.id, profile.id, t, prepaid, Number(command.anonymous), encryptText(command.greeting), Number(visible),
-  );
-  const delivery = deliver(gift, user, to, 'buy', command.greeting, after, command.total);
-  invalidate(after, [user.id, to.manager.id], visible, [user.id]);
-  return { gift, ...delivery, debited: command.total };
+  if (balance < total) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient, { balance, shortfall: total - balance });
+  accountChange(user, -terms.price * count, 'gift_buy', terms.title);
+  if (extra) accountChange(user, -extra * count, immediate ? 'gift_upgrade' : 'gift_prepay', terms.title);
+  db.prepare('UPDATE gift_releases SET sold = sold + ? WHERE id = ?').run(count, terms.release);
+}
+
+function giftUpgrader(release: string, attributes: NonNullable<GiftReleaseTerms['traits']>) {
+  const next = db.prepare('UPDATE gift_releases SET numbered = numbered + 1 WHERE id = ? RETURNING numbered');
+  const update = db.prepare('UPDATE gift_instances SET number = ?, traits = ? WHERE id = ?');
+  return (id: string) => {
+    const traits = Object.fromEntries(GIFT_TRAIT_KINDS.map(kind => {
+      let roll = randomInt(100);
+      return [kind, attributes[kind].find(trait => (roll -= trait.weight) < 0)!];
+    }));
+    const sequence = next.get(release) as { numbered: number };
+    update.run(sequence.numbered, JSON.stringify(traits), id);
+  };
+}
+
+function catalogGiftFactory(user: UserRow, terms: GiftCatalogItem, t: number,
+  options: { greeting: string; anonymous: boolean; prepaid: number; upgrade: boolean }) {
+  const greeting = encryptText(options.greeting);
+  const upgrade = options.upgrade && terms.traits ? giftUpgrader(terms.release, terms.traits) : undefined;
+  const insert = db.prepare(`INSERT INTO gift_instances(id, release_id, version, buyer_id, sender_id, profile_id, bought_at, prepaid, anonymous, greeting, visible)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  return (profile: ProfileRow) => {
+    const gift = randomUUID();
+    insert.run(gift, terms.release, terms.version, user.id, user.id, profile.id, t, options.prepaid, Number(options.anonymous),
+      greeting, Number(prefs(profile).autoShow));
+    upgrade?.(gift);
+    return gift;
+  };
+}
+
+function buyGift(user: UserRow, command: Extract<GiftCommand, { action: 'buy' | 'buyChat' }>, t: number, after: Effect[]) {
+  const chat = command.action === 'buyChat' ? requireGiftChat(command.chatId, user) : undefined;
+  const recipients = command.action === 'buyChat' ? command.recipients : [command.recipient];
+  if (chat) {
+    for (const recipient of recipients) assertChatRecipient(chat, user, recipient);
+    assertSlowMode(chat, user);
+  }
+  const immediate = command.action === 'buyChat' && command.upgrade;
+  const withUpgrade = command.action === 'buyChat' ? command.upgrade : command.prepay;
+  const quote = quoteCatalogOrder(user, command.release, command.version, recipients.length, withUpgrade, t);
+  const { terms, extra } = quote;
+  const targets = recipients.map(recipient => receives(recipient, user, immediate ? 'collectible' : terms.supply === null ? 'ordinary' : 'limited'));
+  chargeCatalogOrder(user, quote, recipients.length, command.total, immediate);
+  const create = catalogGiftFactory(user, terms, t, {
+    greeting: command.greeting, anonymous: command.anonymous, upgrade: immediate, prepaid: immediate ? 0 : extra,
+  });
+  const ids: string[] = [];
+  const messages: number[] = [];
+  let chatId: number | undefined;
+  let visible = false;
+  for (const to of targets) {
+    const profile = profileFor(to.owner, true);
+    const gift = create(profile);
+    ids.push(gift);
+    visible ||= prefs(profile).autoShow;
+    const delivery = deliver(gift, user, to, 'buy', command.greeting, after, terms.price + extra,
+      chat && chat.type !== 'channel' ? { chat } : undefined);
+    chatId = delivery.chatId;
+    messages.push(...delivery.messages);
+  }
+  invalidate(after, [user.id, ...targets.map(to => to.manager.id)], visible, [user.id]);
+  return { gift: ids[0], chatId, messages, debited: command.total };
 }
 
 function buyListing(user: UserRow, command: Extract<GiftCommand, { action: 'buyLot' }>, after: Effect[]) {
@@ -391,6 +491,11 @@ function buyListing(user: UserRow, command: Extract<GiftCommand, { action: 'buyL
   if (!seller || seller.id !== lot.seller_id || !giftSalesEnabled(seller) || seller.id === user.id || blocked(user.id, seller.id)) {
     throw forbidden(txt.gifts.tradeUnavailable);
   }
+  const chat = command.chatId ? requireGiftChat(command.chatId, user) : undefined;
+  if (chat) {
+    assertChatRecipient(chat, user, command.recipient);
+    assertSlowMode(chat, user);
+  }
   const to = receives(command.recipient, user, 'collectible');
   if ((from.owner.type === to.owner.type && from.owner.id === to.owner.id) || blocked(seller.id, to.manager.id)) {
     throw forbidden(txt.gifts.tradeUnavailable);
@@ -399,8 +504,9 @@ function buyListing(user: UserRow, command: Extract<GiftCommand, { action: 'buyL
   const { title } = giftCard(gift);
   accountChange(user, -lot.price, 'gift_market_buy', title);
   accountChange(seller, lot.price - fee, 'gift_market_sale', title);
-  moveGift(gift, to.owner, user.id);
-  const delivery = deliver(gift.id, user, to, 'buyLot', '', after, lot.price);
+  const greeting = command.greeting ?? '';
+  moveGift(gift, to.owner, user.id, greeting, command.anonymous);
+  const delivery = deliver(gift.id, user, to, 'buyLot', greeting, after, lot.price, chat && chat.type !== 'channel' ? { chat } : undefined);
   after.push(() => notify('bank', seller.id, txt.gifts.sold(title, lot.price - fee)));
   invalidate(after, [user.id, seller.id, to.manager.id], true, [user.id, seller.id]);
   return { gift: gift.id, lot: lot.id, ...delivery, debited: lot.price, fee };
@@ -428,7 +534,7 @@ function manageShowcase(
 }
 
 function changeOwnedGift(user: UserRow, command: Exclude<GiftCommand,
-  { action: 'buy' | 'buyLot' | 'preferences' | 'collection' | 'removeCollection' }>, t: number, after: Effect[]): ReceiptData {
+  { action: 'buy' | 'buyChat' | 'buyLot' | 'preferences' | 'collection' | 'removeCollection' }>, t: number, after: Effect[]): ReceiptData {
   const { gift, info } = requireOwnedGift(command.gift, user);
   const terms = JSON.parse(gift.terms) as GiftReleaseTerms;
   const receipt: ReceiptData = { gift: gift.id };
@@ -441,16 +547,7 @@ function changeOwnedGift(user: UserRow, command: Exclude<GiftCommand,
       const price = gift.prepaid ? 0 : terms.upgradePrice;
       if (price !== command.price) throw conflict(txt.gifts.changed, 'gift_price_changed');
       if (price) accountChange(user, -price, 'gift_upgrade', terms.title);
-      const attributes = terms.traits;
-      const traits = Object.fromEntries(GIFT_TRAIT_KINDS.map(kind => {
-        let roll = randomInt(100);
-        const selected = attributes[kind].find(trait => (roll -= trait.weight) < 0)!;
-        return [kind, selected];
-      }));
-      const sequence = db.prepare('UPDATE gift_releases SET numbered = numbered + 1 WHERE id = ? RETURNING numbered')
-        .get(gift.release_id) as { numbered: number };
-      db.prepare('UPDATE gift_instances SET number = ?, traits = ? WHERE id = ?')
-        .run(sequence.numbered, JSON.stringify(traits), gift.id);
+      giftUpgrader(gift.release_id, terms.traits)(gift.id);
       receipt.debited = price;
       updateDeliveryCards(gift.id, after);
       break;
@@ -515,13 +612,14 @@ function changeOwnedGift(user: UserRow, command: Exclude<GiftCommand,
   return receipt;
 }
 
-const tradeActions: readonly Action[] = ['buy', 'buyLot', 'upgrade', 'exchange', 'transfer', 'list'];
+const tradeActions: readonly Action[] = ['buy', 'buyChat', 'buyLot', 'upgrade', 'exchange', 'transfer', 'list'];
 
 export function giftCommand(user: UserRow, command: GiftCommand) {
   const { requestId, action } = command;
   return mutateGift(user, requestId, action, command, (t, after) => {
     if (tradeActions.includes(action) && !giftSalesEnabled(user)) throw forbidden(txt.gifts.salesDisabled, 'gift_sales_disabled');
     switch (command.action) {
+      case 'buyChat':
       case 'buy': return buyGift(user, command, t, after);
       case 'buyLot': return buyListing(user, command, after);
       case 'preferences':
@@ -529,5 +627,60 @@ export function giftCommand(user: UserRow, command: GiftCommand) {
       case 'removeCollection': return manageShowcase(user, command, after);
       default: return changeOwnedGift(user, command, t, after);
     }
+  });
+}
+
+
+export interface GiftBotOrder {
+  id: string;
+  user_id: number;
+  chat_id: number;
+  release_id: string;
+  version: number;
+  checkout_id: string;
+  quantity: number;
+  upgrade: number;
+  total: number;
+  created_at: number;
+  summary_id: number | null;
+}
+
+export function purchaseGiftBotOrder(user: UserRow, bot: UserRow, order: GiftBotOrder) {
+  return mutateGift(user, order.id, 'botOrder', order.id, (t, after) => {
+    const chat = requireGiftChat(order.chat_id, user);
+    if (order.user_id !== user.id || !bot.is_bot || chat.type !== 'private' || privateRecipient(chat, user).id !== bot.id) throw forbidden();
+    assertNotBlocked(chat, user);
+    if (!giftSalesEnabled(user)) throw forbidden(txt.gifts.salesDisabled, 'gift_sales_disabled');
+    if (order.created_at + 30 * 60_000 <= t) throw conflict(txt.gifts.botExpired);
+    if (db.prepare(`SELECT 1 FROM gift_bot_orders o JOIN gift_operations done
+        ON done.actor_id = o.user_id AND done.request_id = o.id WHERE o.user_id = ? AND o.checkout_id = ?`)
+      .get(user.id, order.checkout_id)) throw conflict(txt.gifts.botAlreadyPurchased);
+    if (order.quantity < 1 || order.quantity > GIFT_MAX_ORDER) throw badRequest(txt.gifts.botQuantity);
+    const upgrade = !!order.upgrade;
+    const quote = quoteCatalogOrder(user, order.release_id, order.version, order.quantity, upgrade, t);
+    const to = receives({ type: 'user', id: user.id }, user, upgrade ? 'collectible' : quote.terms.supply !== null ? 'limited' : 'ordinary');
+    chargeCatalogOrder(user, quote, order.quantity, order.total, upgrade);
+    const { terms } = quote;
+    const profile = profileFor(to.owner, true);
+    const create = catalogGiftFactory(user, terms, t, { greeting: '', anonymous: false, prepaid: 0, upgrade });
+    const item = db.prepare('INSERT INTO gift_bot_order_items(order_id, position, gift_id) VALUES (?, ?, ?)');
+    const messages: number[] = [];
+    for (let i = 0; i < order.quantity; i++) {
+      const gift = create(profile);
+      item.run(order.id, i, gift);
+      if (order.quantity <= 5) {
+        messages.push(...deliver(gift, user, to, 'buy', '', after, terms.price + quote.extra, { chat, sender: bot }).messages);
+      }
+    }
+
+    const summary = insertMessage(chat, bot, {
+      text: txt.gifts.botDone(terms.title, order.quantity, upgrade, order.total),
+      files: [],
+      replyMarkup: JSON.stringify({ rows: [[{ text: txt.gifts.botShow, callbackData: `items:${order.id}:0` }]] }),
+    });
+    db.prepare('UPDATE gift_bot_orders SET summary_id = ? WHERE id = ?').run(summary.id, order.id);
+    after.push(() => publishMessage(chat, bot, summary));
+    invalidate(after, [user.id], prefs(profile).autoShow, [user.id]);
+    return { chatId: chat.id, messages: [...messages, summary.id], debited: order.total };
   });
 }

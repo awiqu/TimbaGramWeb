@@ -1,14 +1,14 @@
 import type { PollVotersDTO } from '@timba/shared';
-import { EV } from '@timba/shared';
+import { EV, POLL_MAX_OPTIONS } from '@timba/shared';
 import { hasAdminPerm } from '../auth.js';
 import { db, now } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { botHooks } from '../bots/hooks.js';
 import { assertSlowMode, getMember, isChannel, membership, requireView } from '../permissions.js';
 import { toChat, toUser } from '../realtime.js';
-import { type PollRow, type UserRow, getMessageRow, pollsDTO, userDTO, usersByIds } from '../serialize.js';
+import { type PollRow, type UserRow, getMessageRow, pollsDTO, userDTOFor, usersByIds } from '../serialize.js';
 import { txt } from '../strings.js';
-import { assertNotBlocked, insertMessage, publishMessage, replyTarget } from './messages.js';
+import { assertNotBlocked, getMessage, insertMessage, publishMessage, replyTarget } from './messages.js';
 
 export interface CreatePollInput {
   question: string;
@@ -17,6 +17,11 @@ export interface CreatePollInput {
   multiple: boolean;
   quiz: boolean;
   correctOption: number | null;
+  correctOptions?: number[];
+  allowNewOptions?: boolean;
+  allowVoteChanges?: boolean;
+  shuffleOptions?: boolean;
+  closeAt?: number;
   explanation: string;
   closePeriod: number | null;
   replyToId?: number | null;
@@ -54,37 +59,49 @@ export function createPoll(chatId: number, user: UserRow, input: CreatePollInput
   assertSlowMode(chat, user);
   const quiz = input.quiz;
   const t = now();
-  const res = db
-    .prepare(
-      `INSERT INTO polls (creator_id, question, options, anonymous, multiple, quiz, correct_option, explanation, close_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      user.id,
-      input.question,
-      JSON.stringify(input.options),
-      // channel subscribers are anonymous to each other, so are their votes
-      input.anonymous || isChannel(chat) ? 1 : 0,
-      !quiz && input.multiple ? 1 : 0,
-      quiz ? 1 : 0,
-      quiz ? input.correctOption : null,
-      quiz ? input.explanation : '',
-      input.closePeriod ? t + input.closePeriod * 1000 : null,
-      t,
-    );
-  const row = insertMessage(chat, user, {
-    text: '',
-    files: [],
-    replyToId: replyTarget(chat, input.replyToId),
-    pollId: Number(res.lastInsertRowid),
-    replyMarkup: input.replyMarkup,
-  });
+  if (input.closeAt !== undefined && input.closeAt <= t) {
+    throw badRequest(txt.errors.pollCloseDate);
+  }
+  const correct = input.correctOptions ?? (input.correctOption === null ? [] : [input.correctOption]);
+  const row = db.transaction(() => {
+    const res = db
+      .prepare(
+        `INSERT INTO polls (creator_id, question, options, anonymous, multiple, quiz, correct_option, explanation, close_at, created_at,
+           correct_options, allow_new_options, allow_vote_changes, shuffle_options)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        user.id,
+        input.question,
+        JSON.stringify(input.options),
+        // channel subscribers are anonymous to each other, so are their votes
+        input.anonymous || isChannel(chat) ? 1 : 0,
+        input.multiple ? 1 : 0,
+        quiz ? 1 : 0,
+        quiz && correct.length === 1 ? correct[0] : null,
+        quiz ? input.explanation : '',
+        input.closeAt ?? (input.closePeriod ? t + input.closePeriod * 1000 : null),
+        t,
+        quiz ? JSON.stringify(correct) : null,
+        Number(!!input.allowNewOptions),
+        Number(!quiz && input.allowVoteChanges !== false),
+        Number(!!input.shuffleOptions),
+      );
+    return insertMessage(chat, user, {
+      text: '',
+      files: [],
+      replyToId: replyTarget(chat, input.replyToId),
+      pollId: Number(res.lastInsertRowid),
+      replyMarkup: input.replyMarkup,
+    });
+  })();
   return publishMessage(chat, user, row, input.clientId);
 }
 
 function requirePollMessage(messageId: number, user: UserRow) {
   const m = getMessageRow(messageId);
   if (!m || !m.poll_id) throw notFound(txt.errors.pollNotFound);
+  getMessage(messageId, user);
   const chat = requireView(m.chat_id, user);
   const poll = getPoll(m.poll_id);
   if (!poll) throw notFound(txt.errors.pollNotFound);
@@ -96,7 +113,7 @@ const isExpired = (p: PollRow) => !!p.closed || (p.close_at !== null && p.close_
 export function votePoll(messageId: number, user: UserRow, options: number[]) {
   const { chat, poll } = requirePollMessage(messageId, user);
   // members vote (even if they may not write); previewing a public chat is read-only
-  if (!getMember(chat.id, user.id) && !hasAdminPerm(user, 'supergroup')) throw forbidden(txt.errors.notMember);
+  requirePollMember(chat.id, user);
   if (isExpired(poll)) {
     closeExpiredPolls();
     throw badRequest(txt.errors.pollClosed, 'poll_closed');
@@ -107,6 +124,7 @@ export function votePoll(messageId: number, user: UserRow, options: number[]) {
   if (picked.length > 1 && !poll.multiple) throw badRequest(poll.quiz ? txt.errors.quizOneAnswer : txt.errors.pollSingleAnswer);
   const hasVote = !!db.prepare('SELECT 1 FROM poll_votes WHERE poll_id = ? AND user_id = ? LIMIT 1').get(poll.id, user.id);
   if (poll.quiz && hasVote) throw badRequest(txt.errors.quizNoRetract);
+  if (hasVote && !poll.allow_vote_changes) throw badRequest(txt.errors.pollNoChanges);
 
   const t = now();
   db.transaction(() => {
@@ -116,6 +134,25 @@ export function votePoll(messageId: number, user: UserRow, options: number[]) {
   })();
   botHooks.pollAnswer(poll.id, user, picked);
   broadcastPoll(poll.id, user.id);
+  return pollsDTO([poll.id], user.id).get(poll.id)!;
+}
+
+function requirePollMember(chatId: number, user: UserRow) {
+  if (!getMember(chatId, user.id) && !hasAdminPerm(user, 'supergroup')) throw forbidden(txt.errors.notMember);
+}
+
+export function addPollOption(messageId: number, user: UserRow, text: string) {
+  const { chat, poll } = requirePollMessage(messageId, user);
+  requirePollMember(chat.id, user);
+  if (!membership(chat, user).canSend && !isChannel(chat)) throw forbidden(txt.errors.cannotWrite);
+  assertNotBlocked(chat, user);
+  if (!poll.allow_new_options) throw forbidden(txt.errors.pollOptionsDisabled);
+  if (isExpired(poll)) throw badRequest(txt.errors.pollClosed, 'poll_closed');
+  const options = JSON.parse(poll.options) as string[];
+  if (options.length >= POLL_MAX_OPTIONS) throw badRequest(txt.errors.pollOptionLimit);
+  if (options.some(option => option.toLowerCase() === text.toLowerCase())) throw badRequest(txt.errors.pollDuplicate);
+  db.prepare('UPDATE polls SET options = ? WHERE id = ?').run(JSON.stringify([...options, text]), poll.id);
+  broadcastPoll(poll.id);
   return pollsDTO([poll.id], user.id).get(poll.id)!;
 }
 
@@ -136,8 +173,9 @@ export function stopPoll(messageId: number, user: UserRow) {
 }
 
 export function pollVoters(messageId: number, user: UserRow): PollVotersDTO[] {
-  const { poll } = requirePollMessage(messageId, user);
-  if (poll.anonymous) throw forbidden(txt.errors.pollAnonymous);
+  const { poll, chat } = requirePollMessage(messageId, user);
+  requirePollMember(chat.id, user);
+  if (poll.anonymous || isChannel(chat)) throw forbidden(txt.errors.pollAnonymous);
   const votes = db
     .prepare('SELECT user_id, option_idx FROM poll_votes WHERE poll_id = ? ORDER BY created_at')
     .all(poll.id) as { user_id: number; option_idx: number }[];
@@ -147,7 +185,7 @@ export function pollVoters(messageId: number, user: UserRow): PollVotersDTO[] {
     option,
     users: votes
       .filter((v) => v.option_idx === option && users.has(v.user_id))
-      .map((v) => userDTO(users.get(v.user_id)!)),
+      .map((v) => userDTOFor(users.get(v.user_id)!, user.id)),
   }));
 }
 

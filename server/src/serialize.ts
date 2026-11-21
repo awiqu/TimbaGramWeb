@@ -98,6 +98,10 @@ export interface PollRow {
   multiple: number;
   quiz: number;
   correct_option: number | null;
+  correct_options: string | null;
+  allow_new_options: number;
+  allow_vote_changes: number;
+  shuffle_options: number;
   explanation: string;
   closed: number;
   close_at: number | null;
@@ -311,14 +315,18 @@ export function pollsDTO(pollIds: number[], viewerId?: number): Map<number, Poll
       anonymous: !!p.anonymous,
       multiple: !!p.multiple,
       quiz: !!p.quiz,
-      closed: !!p.closed,
+      closed: !!p.closed || (p.close_at !== null && p.close_at <= Date.now()),
       closeAt: p.close_at,
+      allowNewOptions: !!p.allow_new_options,
+      allowVoteChanges: !!p.allow_vote_changes && !p.quiz,
+      shuffleOptions: !!p.shuffle_options,
     };
     if (viewerId !== undefined) {
       dto.myVotes = mine.filter((m) => m.poll_id === p.id).map((m) => m.option_idx).sort((a, b) => a - b);
     }
-    if (p.quiz && (p.closed || (dto.myVotes?.length ?? 0) > 0)) {
+    if (p.quiz && (dto.closed || (dto.myVotes?.length ?? 0) > 0)) {
       dto.correctOption = p.correct_option;
+      dto.correctOptions = p.correct_options ? JSON.parse(p.correct_options) : p.correct_option === null ? [] : [p.correct_option];
       dto.explanation = p.explanation;
     }
     out.set(p.id, dto);

@@ -10,6 +10,7 @@ import {
   BOT_NAME_MAX,
   EV,
   PREMIUMBOT_USERNAME,
+  GIFTBOT_USERNAME,
   WEATHERBOT_USERNAME,
   USERNAME_RE,
   isBotUsername,
@@ -215,6 +216,13 @@ export function parseCommandLines(text: string): { commands: BotCommandDTO[] } |
 // ---------- the built-in bots ----------
 
 const AVATARS: Record<string, string> = {
+  giftbot: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    <rect width="512" height="512" fill="#245e67"/>
+    <rect x="118" y="235" width="276" height="154" rx="20" fill="#d1faf3"/>
+    <rect x="95" y="180" width="322" height="68" rx="16" fill="#fff"/>
+    <path d="M256 389V173m0 7c-43 0-99-10-99-49 0-41 75-43 99 49 24-92 99-90 99-49 0 39-56 49-99 49Z"
+      fill="none" stroke="#edaa6e" stroke-width="20" stroke-linejoin="round"/>
+  </svg>`,
   weatherbot: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
     <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#57b8ff"/><stop offset="1" stop-color="#2b7bd8"/></linearGradient></defs>
     <rect width="512" height="512" fill="url(#g)"/>
@@ -239,7 +247,7 @@ async function makeAvatar(user: UserRow, kind: string) {
 }
 
 interface BuiltinSpec {
-  kind: 'premiumbot' | 'weatherbot';
+  kind: 'premiumbot' | 'weatherbot' | 'giftbot';
   username: string;
   name: () => string;
   about: () => string;
@@ -249,6 +257,15 @@ interface BuiltinSpec {
 }
 
 const BUILTIN: BuiltinSpec[] = [
+  {
+    kind: 'giftbot',
+    username: GIFTBOT_USERNAME,
+    name: () => txt.gifts.botName,
+    about: () => txt.gifts.botAbout,
+    description: () => txt.gifts.botDescription,
+    commands: () => txt.gifts.botCommands,
+    canJoinGroups: false,
+  },
   {
     kind: 'premiumbot',
     username: PREMIUMBOT_USERNAME,
@@ -270,7 +287,7 @@ const BUILTIN: BuiltinSpec[] = [
 ];
 
 /**
- * @PremiumBot and @WeatherBot exist from the first start. Their texts are taken from the server's strings (so the
+ * Built-in bots exist from the first start. Their texts are taken from the server's strings (so the
  * admin's replacements apply after a restart). A person who already registered such a name keeps it: the
  * bot is not made, and the log says why.
  */
@@ -282,7 +299,7 @@ export async function seedBuiltinBots() {
   for (const spec of BUILTIN) {
     let bot = getBuiltinBot(spec.kind);
     if (!bot) {
-      if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(spec.username)) {
+      if (db.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE').get(spec.username)) {
         console.warn(`  ⚠ Имя @${spec.username} занято обычным аккаунтом — встроенный бот не создан. Освободите имя и перезапустите сервер.`);
         continue;
       }

@@ -264,6 +264,10 @@ export interface PollDTO {
   closeAt: number | null;
   /** quiz only: known once the viewer voted or the poll is closed */
   correctOption?: number | null;
+  correctOptions?: number[];
+  allowNewOptions?: boolean;
+  allowVoteChanges?: boolean;
+  shuffleOptions?: boolean;
   explanation?: string;
   /** options the viewer voted for; absent in broadcasts that are not addressed to the viewer */
   myVotes?: number[];
@@ -427,7 +431,7 @@ export interface BotInfoDTO {
   canJoinGroups: boolean;
   /** in groups the bot sees only commands, replies and mentions */
   privacyMode: boolean;
-  /** @PremiumBot and @WeatherBot run inside the server */
+  /** Built-in bots run inside the server */
   builtin: boolean;
 }
 

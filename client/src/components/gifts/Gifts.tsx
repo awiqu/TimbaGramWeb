@@ -1,10 +1,10 @@
 import {
   GIFT_PAGE_SIZE, GIFT_TRAIT_KINDS,
-  type GiftListingDTO, type GiftMessageDTO, type GiftOwner, type GiftParty,
+  type ChatDTO, type GiftCatalogItem, type GiftListingDTO, type GiftMessageDTO, type GiftOwner, type GiftParty,
   type GiftPreferences, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
 } from '@timba/shared';
-import { Coins, Gift as GiftIcon, LayoutGrid, Pin, Store } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Coins, Gift as GiftIcon, LayoutGrid, Paperclip, Pin, Store } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   type GiftInput, type GiftScreen, openGifts, refreshGifts, sendGiftCommand, useGiftCatalog,
@@ -14,7 +14,7 @@ import { fullName } from '../../lib/format';
 import { createRequestId } from '../../lib/requestId';
 import { loadBank, useStore } from '../../store';
 import { t } from '../../strings';
-import { Modal, Spinner } from '../ui';
+import { Avatar, Modal, Spinner } from '../ui';
 import { GiftArt, GiftFacts, GiftHero, GiftPrice, GiftTile } from './GiftArt';
 import { GiftInventory } from './GiftInventory';
 import { type CheckoutItem, GiftPurchase, giftError } from './GiftPurchase';
@@ -58,17 +58,103 @@ export function GiftChatButton({ owner }: { owner?: GiftOwner }) {
   );
 }
 
+export function ChannelGiftAttachment({ chat }: { chat: ChatDTO }) {
+  const viewer = useStore(s => s.me?.id);
+  const { data } = useGiftEntry({ type: 'channel', id: chat.id }, viewer);
+  const [open, setOpen] = useState(false);
+  if (!data?.canSend) return null;
+  return <>
+    <button className="icon-btn channel-gift-attachment" aria-label={t.gifts.send} onClick={() => setOpen(true)}><Paperclip size={21} /></button>
+    {open && <Modal title={t.gifts.title} wide className="gift-dialog" onClose={() => setOpen(false)}>
+      <ChatGiftShop chat={chat} close={() => setOpen(false)} />
+    </Modal>}
+  </>;
+}
+
 export function GiftMessageCard({ gift, sentAt, disabled = false }: { gift: GiftMessageDTO; sentAt: number; disabled?: boolean }) {
+  const viewer = useStore(s => s.me?.id);
+  const collective = gift.card.number !== null;
+  const purchased = gift.purchasedByViewer || gift.debited !== undefined;
+  const recipientIsViewer = gift.recipient.type === 'user' && gift.recipient.id === viewer;
   return (
-    <button className="gift-message" disabled={disabled}
-      onClick={e => { e.stopPropagation(); openGifts({ tab: 'inventory', id: gift.card.id, fallback: gift, sentAt }); }}>
-      <GiftArt gift={gift.card} />
-      <span>
-        <strong>{gift.card.title}{gift.card.number != null ? ` #${gift.card.number}` : ''}</strong>
-        <small>{gift.destroyed ? t.gifts.exchangedLabel : t.gifts.open}</small>
-      </span>
-    </button>
+    <article className={`gift-message-card${collective ? ' collectible' : ''}`}>
+      <div className="gift-message-caption">{purchased
+        ? gift.debited !== undefined && !collective ? t.gifts.boughtFor(gift.debited) : t.gifts.boughtCard
+        : gift.kind === 'transfer' ? t.gifts.transferred : t.gifts.receivedCard}
+      </div>
+      <div className="gift-message-content">
+        <GiftArt gift={gift.card} />
+        <strong>{gift.card.title}{collective && ` #${gift.card.number}`}</strong>
+        {!purchased && !collective && gift.purchasePrice !== undefined && <small>{t.gifts.price} <b>{t.gifts.coins(gift.purchasePrice)}</b></small>}
+        {purchased && !recipientIsViewer && <small>{t.gifts.recipient} <b>{gift.recipient.name}</b></small>}
+        <GiftFacts traits={gift.card.traits} trailing={gift.card.estimatedValue === undefined ? [] : [[t.gifts.estimatedValue, t.gifts.coins(gift.card.estimatedValue)]]} />
+        {gift.greeting && <p className="gift-greeting">{gift.greeting}</p>}
+        <button className="btn" disabled={disabled}
+          onClick={e => { e.stopPropagation(); openGifts({ tab: 'inventory', id: gift.card.id, fallback: gift, sentAt }); }}>
+          {gift.destroyed ? t.gifts.exchangedLabel : t.gifts.open}
+        </button>
+      </div>
+    </article>
   );
+}
+
+export function ChatGiftShop({ chat, close }: { chat: ChatDTO; close: () => void }) {
+  const viewer = useStore(s => s.me);
+  const balance = useStore(s => s.bank?.balance);
+  const [market, setMarket] = useState(false);
+  const [checkout, setCheckout] = useState<CheckoutItem>();
+  const catalog = useGiftCatalog(viewer?.id);
+  const recipients = useGiftResource<GiftParty[]>(viewer ? `/api/gifts/chat/${chat.id}/recipients` : null, viewer?.id);
+  useEffect(() => { void loadBank(); }, []);
+  if (!viewer) return null;
+  const self: GiftParty = { id: viewer.id, type: 'user', name: fullName(viewer), username: viewer.username };
+  const group = chat.type === 'group';
+  const recipient = group ? undefined : recipients.data?.[0];
+  const enabled = !!catalog.data?.enabled && !!recipients.data?.length;
+  return <div className="gift-stack chat-gift-shop">
+    <header className="chat-gift-hero">
+      {balance !== undefined && <small className="chat-gift-balance">{t.gifts.balance} <strong>{balance === -1 ? '∞ ТК' : t.gifts.coins(balance)}</strong></small>}
+      {recipient ? <Avatar id={recipient.id} name={recipient.name} fileId={chat.type === 'channel' ? chat.avatarFileId : chat.peer?.avatarFileId} size={62} />
+        : <span className="chat-gift-icon"><GiftIcon size={30} /></span>}
+      <h3>{recipient?.id === viewer.id && recipient.type === 'user' ? t.gifts.buyTitle : t.gifts.send}</h3>
+      {recipient && <p>{recipient.name}</p>}
+      {group && <p>{t.gifts.groupHint}</p>}
+    </header>
+    <nav className="gift-tabs chat-gift-tabs" aria-label={t.gifts.title}>
+      <button className={`btn ${!market ? 'primary' : 'text'}`} aria-pressed={!market} onClick={() => setMarket(false)}>{t.gifts.all}</button>
+      <button className={`btn ${market ? 'primary' : 'text'}`} aria-pressed={market} onClick={() => setMarket(true)}>{t.gifts.collectibles}</button>
+    </nav>
+    {recipients.error && <GiftLoadError error={recipients.error} reload={recipients.reload} />}
+    {catalog.error && <GiftLoadError error={catalog.error} reload={catalog.reload} />}
+    {(!recipients.data && !recipients.error || !catalog.data && !catalog.error) && <Spinner />}
+    {catalog.data && !catalog.data.enabled && <p className="muted-text">{t.gifts.closed}</p>}
+    {catalog.data?.enabled && recipients.data && !recipients.data.length && <p className="muted-text">{t.gifts.noChatRecipients}</p>}
+    {market ? <GiftMarket me={self} enabled={enabled} pick={lot => setCheckout({ lot })} />
+      : catalog.data && <GiftCatalogGrid items={catalog.data.items} enabled={enabled} forSelf={recipient?.id === viewer.id && recipient.type === 'user'}
+          pick={item => setCheckout({ item })} />}
+    {checkout && <GiftPurchase choice={checkout} target={recipient} me={self} chat={{ id: chat.id, recipients: recipients.data ?? [], group }}
+      close={() => setCheckout(undefined)} closeAll={close} onStale={() => { setCheckout(undefined); refreshGifts(); }} />}
+  </div>;
+}
+
+function GiftCatalogGrid({ items, enabled, forSelf, pick }: {
+  items: GiftCatalogItem[]; enabled: boolean; forSelf: boolean; pick: (item: GiftCatalogItem) => void;
+}) {
+  if (!items.length) return <p className="muted-text">{t.gifts.noReleases}</p>;
+  return <div className="gift-grid">
+    {items.map(item => {
+      const sold = item.remaining === 0 || item.buyerRemaining === 0;
+      return <article className="gift-tile" key={item.release}>
+        <GiftArt gift={item} />
+        <strong>{item.title}</strong>
+        <small>{item.supply === null ? t.gifts.ordinary : t.gifts.supply(item.remaining ?? 0, item.supply)}</small>
+        {item.buyerRemaining !== null && <small>{t.gifts.buyerRemaining(item.buyerRemaining)}</small>}
+        <button className="btn" type="button" disabled={!enabled || sold} onClick={() => pick(item)}>
+          {sold ? t.gifts.sold : forSelf ? t.gifts.buySelf(item.price) : t.gifts.buy(item.price)}
+        </button>
+      </article>;
+    })}
+  </div>;
 }
 
 export function GiftsHost() {
@@ -200,6 +286,7 @@ function GiftPages({ offset, more, setOffset }: { offset: number; more: boolean;
 }
 
 function GiftMarket({ me, enabled, pick }: { me: GiftParty; enabled: boolean; pick: (lot: GiftListingDTO) => void }) {
+  const listId = useId();
   const [filters, setFilters] = useState({ release: '', model: '', background: '', pattern: '', sort: 'recent' });
   const [applied, setApplied] = useState(filters);
   const [offset, setOffset] = useState(0);
@@ -214,20 +301,18 @@ function GiftMarket({ me, enabled, pick }: { me: GiftParty; enabled: boolean; pi
     <>
       <form className="gift-filters" onSubmit={e => { e.preventDefault(); setOffset(0); setApplied({ ...filters }); }}>
         <label className="field"><span>{t.gifts.release}</span>
-          <input list="gift-market-releases" maxLength={48} value={filters.release}
+          <input aria-label={t.gifts.release} list={`${listId}-releases`} maxLength={48} value={filters.release}
             onChange={e => setFilters({ ...filters, release: e.target.value })} />
+          <datalist id={`${listId}-releases`}>{[...releases].map(([key, title]) => <option key={key} value={key}>{title}</option>)}</datalist>
         </label>
-        <datalist id="gift-market-releases">{[...releases].map(([key, title]) => <option key={key} value={key}>{title}</option>)}</datalist>
-        {GIFT_TRAIT_KINDS.map(kind => <Fragment key={kind}>
-          <label className="field"><span>{t.gifts[kind]}</span>
-            <input maxLength={60} list={`gift-filter-${kind}`} value={filters[kind]} onChange={e => setFilters({ ...filters, [kind]: e.target.value })} />
-          </label>
-          <datalist id={`gift-filter-${kind}`}>{[...new Set([
+        {GIFT_TRAIT_KINDS.map(kind => <label className="field" key={kind}><span>{t.gifts[kind]}</span>
+          <input aria-label={t.gifts[kind]} maxLength={60} list={`${listId}-${kind}`} value={filters[kind]} onChange={e => setFilters({ ...filters, [kind]: e.target.value })} />
+          <datalist id={`${listId}-${kind}`}>{[...new Set([
             ...(catalog?.items.flatMap(item => item.traits?.[kind].map(trait => trait.name) ?? []) ?? []),
             ...(data?.items.flatMap(lot => lot.card.traits ? [lot.card.traits[kind].name] : []) ?? []),
           ])].map(name => <option key={name} value={name} />)}</datalist>
-        </Fragment>)}
-        <label className="field"><span>{t.gifts.order}</span><select value={filters.sort}
+        </label>)}
+        <label className="field"><span>{t.gifts.order}</span><select aria-label={t.gifts.order} value={filters.sort}
           onChange={e => setFilters({ ...filters, sort: e.target.value })}>
           <option value="recent">{t.gifts.recent}</option><option value="price">{t.gifts.price}</option><option value="number">{t.gifts.number}</option>
         </select></label>

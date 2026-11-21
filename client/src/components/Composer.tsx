@@ -16,6 +16,7 @@ import {
   EyeOff,
   FileText,
   Image,
+  Gift,
   Italic,
   Keyboard,
   Link2,
@@ -58,12 +59,14 @@ import { ChecklistCreateModal, CoinsModal, FundCreateModal } from './Cards';
 import { LinkEditModal } from './LinkConfirm';
 import { PollCreateModal } from './Poll';
 import { type RecordKind, type Recording, RecordButton, RecordingBar, RoundPreview, useRecorder } from './Voice';
-import { Avatar, ContextMenu, ProgressRing, useLongPress } from './ui';
+import { Avatar, ContextMenu, Modal, ProgressRing, useLongPress } from './ui';
 import { t } from '../strings';
 import { StickerPanel, sendSticker } from './Stickers';
 import { loadStickers } from '../lib/stickers';
 import { lazyNamed } from '../lib/lazy';
 import { UserName } from './UserName';
+import { AttachmentSheet } from './AttachmentSheet';
+import { ChatGiftShop } from './gifts/Gifts';
 
 // the photo editor is loaded when a picture is opened in it
 const PhotoEditor = lazyNamed(() => import('./PhotoEditor'), 'default');
@@ -135,6 +138,8 @@ export default function Composer({
   /** several photos and videos: one message with a collage (true) or one message each */
   const [grouped, setGrouped] = useState(true);
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null);
+  const [attachmentSheet, setAttachmentSheet] = useState(false);
+  const [giftShop, setGiftShop] = useState(false);
   const [editingPhoto, setEditingPhoto] = useState<Attachment | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [recordMode, setRecordModeState] = useState<RecordKind>(() => {
@@ -179,6 +184,7 @@ export default function Composer({
   const canCards = !threadId && chat.type !== 'channel' && chat.me.canSend;
   // a bot has no account to send ТК to
   const peerBot = chat.type === 'private' && chat.peer?.isBot ? chat.peer : null;
+  const canGift = !threadId && !me.isBot && !peerBot && chat.me.isMember && chat.me.canSend;
   const canCoins = canCards && !savedChat && !peerBot;
   const canFund = canCards && chat.type === 'group';
   const [cardModal, setCardModal] = useState<'coins' | 'fund' | 'checklist' | null>(null);
@@ -1072,15 +1078,19 @@ export default function Composer({
       {aiOpen && <AiEditor text={text} onClose={() => setAiOpen(false)} onApply={setText} />}
       {aiVisible && !!me.premiumUntil && me.premiumUntil > Date.now() && <div className="ai-entry"><button className="ai-trigger" onClick={() => setAiOpen(true)} aria-label={t.enhance.ai}>✦ {t.enhance.ai}</button></div>}
       {linkAt && <LinkEditModal label={text.slice(linkAt.a, linkAt.b)} onClose={() => setLinkAt(null)} onSubmit={addLink} />}
-      <div className={`composer${!canMedia && !canPolls && !canCards ? ' text-only' : ''}${canMenu ? ' has-bot-menu' : ''}`}>
+      <div className={`composer${!canMedia && !canPolls && !canCards && !canGift ? ' text-only' : ''}${canMenu ? ' has-bot-menu' : ''}`}>
         {canMenu && !recorder.state && !sendingRec && <BotMenuButton commands={commands} open={menuOpen} onToggle={() => setMenuOpen((v) => !v)} />}
-        {!editing && (canMedia || canPolls || canCards) && (
+        {!editing && (canMedia || canPolls || canCards || canGift) && (
           <button
             className="icon-btn"
             aria-label={t.composer.attach}
             onClick={(e) => {
-              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              const rows = (canMedia ? 2 : 0) + (canPolls ? 1 : 0) + (canCoins ? 1 : 0) + (canFund ? 1 : 0) + (canCards ? 1 : 0);
+              if (window.matchMedia('(max-width: 767px)').matches) {
+                setAttachmentSheet(true);
+                return;
+              }
+              const r = e.currentTarget.getBoundingClientRect();
+              const rows = Number(canGift) + (canMedia ? 2 : 0) + (canPolls ? 1 : 0) + (canCoins ? 1 : 0) + (canFund ? 1 : 0) + (canCards ? 1 : 0);
               setAttachMenu({ x: r.left, y: r.top - 20 - rows * 44 });
             }}
           >
@@ -1224,6 +1234,7 @@ export default function Composer({
                   { label: t.composer.file, icon: <FileText size={18} />, onClick: () => fileInput.current?.click() },
                 ]
               : []),
+            ...(canGift ? [{ label: t.gifts.attachment, icon: <Gift size={18} />, onClick: () => setGiftShop(true) }] : []),
             ...(canPolls
               ? [{ label: t.composer.poll, icon: <BarChart3 size={18} />, onClick: () => setPollOpen(true) }]
               : []),
@@ -1233,6 +1244,14 @@ export default function Composer({
           ]}
         />
       )}
+      {attachmentSheet && <AttachmentSheet chat={chat} close={() => setAttachmentSheet(false)}
+        media={canMedia} gift={canGift} poll={canPolls} checklist={canCards} coins={canCoins} fund={canFund}
+        room={Math.max(0, MAX_ATTACHMENTS - atts.length)} attachMedia={files => addFiles(files)} openFiles={() => fileInput.current?.click()}
+        openChecklist={() => setCardModal('checklist')} openCoins={() => setCardModal('coins')} openFund={() => setCardModal('fund')}
+        replyToId={reply?.id ?? null} onPollCreated={() => { onCancelReply(); onSent(); }} />}
+      {giftShop && <Modal title={t.gifts.title} wide className="gift-dialog" onClose={() => setGiftShop(false)}>
+        <ChatGiftShop chat={chat} close={() => setGiftShop(false)} />
+      </Modal>}
       {cardModal === 'coins' && <CoinsModal chat={chat} onClose={() => setCardModal(null)} onSent={onSent} />}
       {cardModal === 'fund' && <FundCreateModal chat={chat} onClose={() => setCardModal(null)} onSent={onSent} />}
       {cardModal === 'checklist' && <ChecklistCreateModal chat={chat} onClose={() => setCardModal(null)} onSent={onSent} />}

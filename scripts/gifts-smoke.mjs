@@ -56,6 +56,8 @@ async function pageFor(account, width) {
 
 const button = (container, name) => container.getByRole('button', { name, exact: true });
 const dialog = page => page.locator('.gift-dialog').last();
+const giftCard = (page, title) => page.locator('.gift-message-card').filter({ hasText: title });
+const openCard = (page, title) => button(giftCard(page, title), 'Открыть подарок').click();
 const noOptions = async () => {};
 async function escape(page) {
   const current = page.getByRole('dialog').last();
@@ -109,7 +111,7 @@ async function run(width, admin) {
     const topup = buyer.getByRole('dialog', { name: 'Пополнение' });
     await topup.waitFor();
     assert.equal(await topup.locator('input').inputValue(), '10');
-    await topup.locator('input').fill('200');
+    await topup.locator('input').fill('300');
     await button(topup, 'Далее').click();
     await button(topup, 'Проверить перевод').click();
     await topup.waitFor({ state: 'hidden' });
@@ -118,7 +120,7 @@ async function run(width, admin) {
     assert.ok(topupRequest);
     await admin('POST', `/api/admin/bank/topups/${topupRequest.id}/approve`);
     await checkout(buyer, 10);
-    await buyer.locator('.gift-message').getByText('Тёплый огонёк').waitFor();
+    await giftCard(buyer, 'Тёплый огонёк').waitFor();
     const chatId = Number(new URL(buyer.url()).pathname.split('/').at(-1));
     assert.equal((await alice.request('GET', `/api/chats/${chatId}`)).peer.id, alice.id);
 
@@ -131,13 +133,14 @@ async function run(width, admin) {
     await choose(buyer, 80, false, async sheet => {
       await sheet.getByLabel('Поздравление').fill('Личное пожелание');
       await sheet.getByLabel('Скрыть моё имя на витрине').check();
-      await sheet.getByLabel('Предоплатить улучшение за 25 ТК').check();
+      await sheet.getByLabel('Предоплатить улучшение за 81 ТК').check();
     });
-    await dialog(buyer).getByText('105 ТК', { exact: true }).waitFor();
-    await checkout(buyer, 105);
+    await dialog(buyer).getByText('161 ТК', { exact: true }).waitFor();
+    await checkout(buyer, 161);
     // The recipient had this chat open before payment. No reload while waiting for the card.
     if (width < 768) await recipient.locator('html[data-theme="light"]').waitFor();
-    await recipient.locator('.gift-message').getByText('Лисий сон', { exact: true }).click();
+    await giftCard(recipient, 'Лисий сон').getByText('80 ТК', { exact: true }).waitFor();
+    await openCard(recipient, 'Лисий сон');
     await dialog(recipient).getByText('Личное пожелание', { exact: true }).waitFor();
     await button(dialog(recipient), 'Показать на витрине').click();
     await button(dialog(recipient), 'Закрепить').click();
@@ -147,7 +150,9 @@ async function run(width, admin) {
     await button(dialog(recipient), 'Подтвердить').click();
     await dialog(recipient).getByText('Модель', { exact: true }).waitFor();
     assert.notEqual(await button(dialog(recipient), 'Готово').evaluate(btn => getComputedStyle(btn).backgroundColor), 'rgba(0, 0, 0, 0)');
-    if (output) await recipient.screenshot({ path: path.join(output, `collectible-${width}.png`), animations: 'disabled' });
+    await giftCard(buyer, /Лисий сон #/).getByText('Оценка по редкости').waitFor();
+    assert.equal(await giftCard(buyer, /Лисий сон #/).getByText('Вы купили подарок за 161 ТК').count(), 0);
+    if (output) await recipient.screenshot({ path: path.join(output, `collectible-${width}.png`) });
 
     const inbox = await bob.request('GET', `/api/chats/${aliceBob.id}/messages`);
     const gift = inbox.find(row => row.gift).gift.card.id;
@@ -193,18 +198,17 @@ async function run(width, admin) {
     await escape(owner);
 
     await buyer.goto(`${base}/c/${channel.id}`);
-    await buyer.locator('.chat-head-main').click();
-    await button(buyer.locator('.gift-entry'), 'Подарить').click();
-    await choose(buyer, 25);
+    await buyer.locator('.channel-gift-attachment').click();
+    await button(dialog(buyer), 'Купить · 25 ТК').click();
     await checkout(buyer, 25);
-    await buyer.locator('.gift-message').getByText('Северная ягода').click();
+    await openCard(buyer, 'Северная ягода');
     await dialog(buyer).getByText('Списано', { exact: false }).waitFor();
     await dialog(buyer).getByText('25 ТК', { exact: true }).waitFor();
     await escape(buyer);
     assert.ok((await carol.request('GET', '/api/notifications/bank')).some(row => row.text.includes(`Канал ${suffix}`)));
 
     await owner.goto(`${base}/c/${carolBob.id}`);
-    await owner.locator('.gift-message').getByText(/Лисий сон #/).click();
+    await openCard(owner, /Лисий сон #/);
     await button(dialog(owner), 'Выставить на рынок').click();
     await dialog(owner).getByLabel('Цена', { exact: true }).fill('39');
     await button(dialog(owner), 'Подтвердить').click();
@@ -226,7 +230,7 @@ async function run(width, admin) {
     assert.equal(owned.owner.id, bob.id);
     assert.equal(owned.greeting, '');
     assert.equal((await carol.request('GET', '/api/bank')).balance, 1038);
-    assert.equal((await alice.request('GET', '/api/bank')).balance, 21);
+    assert.equal((await alice.request('GET', '/api/bank')).balance, 65);
     assert.equal(await buyer.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     console.log(`Gift smoke passed at ${width}px`);
   } catch (error) {
@@ -238,6 +242,89 @@ async function run(width, admin) {
     throw error;
   } finally {
     for (const page of [buyer, recipient, owner]) await page.context().close();
+  }
+}
+
+async function attachments() {
+  const [sender, recipient, third] = await Promise.all([
+    user('attach_sender', 1200), user('attach_recipient', 200), user('attach_third', 200),
+  ]);
+  const group = await sender.request('POST', '/api/chats/group', { title: 'Проверка вложений', memberIds: [recipient.id, third.id] });
+  const [phone, other] = await Promise.all([pageFor(sender, 390), pageFor(recipient, 1440)]);
+  const url = `${base}/c/${group.id}`;
+  const sheet = phone.locator('.attachment-sheet');
+  const tab = name => button(sheet.locator('.attachment-tabs'), name);
+  try {
+    await Promise.all([phone.goto(url), other.goto(url)]);
+    await button(phone, 'Прикрепить').click();
+    assert.equal(await tab('Галерея').getAttribute('aria-pressed'), 'true');
+    const file = path.resolve('client/public/gifts/lantern.webp');
+    const picker = phone.waitForEvent('filechooser');
+    await button(sheet, 'Выбрать фото и видео').click();
+    await (await picker).setFiles(file);
+    await sheet.locator('.attachment-previews img').waitFor();
+    assert.equal(await button(sheet, 'lantern.webp').getAttribute('aria-pressed'), 'true');
+    await button(sheet, 'Прикрепить · 1').click();
+    await sheet.waitFor({ state: 'hidden' });
+    await phone.locator('.att-remove').click();
+
+    await button(phone, 'Прикрепить').click();
+    await tab('Коины').click();
+    assert.equal(await sheet.locator('.attachment-actions button').count(), 2);
+    await tab('Подарок').click();
+    await button(sheet, 'Коллекционные').click();
+    await sheet.getByText('Лоты не найдены', { exact: true }).waitFor();
+    await button(sheet, 'Все').click();
+    await button(sheet, 'Купить · 80 ТК').click();
+    const confirm = dialog(phone);
+    await confirm.getByRole('checkbox', { name: /attach_recipient/ }).check();
+    await confirm.getByRole('checkbox', { name: /attach_third/ }).check();
+    await confirm.getByLabel('Поздравление').fill('Подарки группе');
+    await confirm.getByLabel(/Улучшить сразу/).check();
+    await button(confirm, 'Оплатить 322 ТК').click();
+    await button(confirm, 'Готово').click();
+    await sheet.waitFor({ state: 'hidden' });
+    const received = giftCard(other, /Лисий сон #/);
+    await received.waitFor();
+    await received.getByText('Оценка по редкости').waitFor();
+    assert.equal(await received.getByText('Подарки группе').count(), 1);
+    const centering = await received.evaluate(card => {
+      const row = card.closest('.msg-row').getBoundingClientRect();
+      const content = card.getBoundingClientRect();
+      return Math.abs((row.left + row.right) / 2 - (content.left + content.right) / 2);
+    });
+    assert.ok(centering < 2, `Gift card centered within ${centering}px`);
+    assert.equal(await phone.locator('.gift-message-caption').filter({ hasText: /за .* ТК/ }).count(), 0);
+
+    await button(phone, 'Прикрепить').click();
+    await tab('Опрос').click();
+    const form = sheet.locator('.poll-inline');
+    await form.getByLabel('Вопрос').fill('Два правильных варианта');
+    for (const [index, answer] of ['Один', 'Два', 'Три'].entries()) await form.locator('.poll-edit-options input').nth(index).fill(answer);
+    await form.getByRole('switch', { name: 'Несколько ответов' }).click();
+    await form.getByRole('switch', { name: 'Режим викторины' }).click();
+    await form.getByRole('switch', { name: 'Случайный порядок' }).click();
+    await form.locator('.poll-radio').nth(0).click();
+    await form.locator('.poll-radio').nth(2).click();
+    await button(form, 'Создать').click();
+    const poll = other.locator('.poll');
+    await poll.getByText('Два правильных варианта').waitFor();
+    const order = await poll.locator('.poll-option .poll-result-text').allTextContents();
+    await other.reload();
+    await poll.getByText('Два правильных варианта').waitFor();
+    assert.deepEqual(await poll.locator('.poll-option .poll-result-text').allTextContents(), order);
+    await button(poll, 'Один').click();
+    await button(poll, 'Два').click();
+    await button(poll, 'Голосовать').click();
+    await poll.getByText('Верных ответов: 1 из 2').waitFor();
+    assert.equal(await poll.locator('.poll-result.correct').count(), 2);
+    assert.equal(await poll.locator('.poll-result.wrong').count(), 1);
+    assert.equal(await poll.getByText('Изменить ответ').count(), 0);
+    assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    console.log('Mobile attachments, group gifting, and quiz smoke passed');
+  } finally {
+    await phone.context().close();
+    await other.context().close();
   }
 }
 
@@ -305,7 +392,7 @@ try {
   const manage = payload => admin('POST', '/api/gifts/admin', { requestId: randomUUID(), ...payload });
   await manage({ action: 'rollout', mode: 'all', testers: [] });
   for (const release of ['lantern', 'jam', 'fox']) {
-    await manage({ action: 'publication', release, expectedVersion: 1, status: 'published', publishedAt: null });
+    await manage({ action: 'publication', release, expectedVersion: release === 'fox' ? 2 : 1, status: 'published', publishedAt: null });
   }
 
   vite = spawn(process.execPath,
@@ -319,6 +406,7 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
   await run(1440, admin);
   await run(390, admin);
+  await attachments();
   await adminUi([{ name: 'tg_session', value: token }], admin);
   assert.deepEqual(errors, []);
 } finally {

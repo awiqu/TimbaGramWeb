@@ -1051,7 +1051,7 @@ describe('admin and rules', () => {
     const list = (await a.req('GET', '/api/admin/bots')).body;
     const mine = list.find((b: any) => b.user.id === id);
     expect(mine).toMatchObject({ builtin: null, owner: { id: owner.id }, commands: 0, webhook: false });
-    expect(list.filter((b: any) => b.builtin).map((b: any) => b.builtin).sort()).toEqual(['premiumbot', 'weatherbot']);
+    expect(list.filter((b: any) => b.builtin).map((b: any) => b.builtin).sort()).toEqual(['giftbot', 'premiumbot', 'weatherbot']);
     expect((await owner.req('GET', '/api/admin/bots')).status).toBe(403);
     expect((await a.req('DELETE', `/api/admin/bots/${id}`)).status).toBe(200);
     expect((await api(token, 'getMe')).status).toBe(401);

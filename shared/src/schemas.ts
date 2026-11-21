@@ -242,16 +242,28 @@ export const createPollSchema = z
     multiple: z.boolean().optional().default(false),
     quiz: z.boolean().optional().default(false),
     correctOption: z.number().int().min(0).nullable().optional().default(null),
+    correctOptions: z.array(z.number().int().min(0)).max(POLL_MAX_OPTIONS).optional(),
+    allowNewOptions: z.boolean().optional().default(false),
+    allowVoteChanges: z.boolean().optional().default(true),
+    shuffleOptions: z.boolean().optional().default(false),
+    closeAt: z.number().int().positive().max(8_640_000_000_000_000).optional(),
     explanation: z.string().trim().max(POLL_EXPLANATION_MAX).optional().default(''),
-    /** seconds until the poll closes automatically (5 min … 30 days) */
+    /** seconds until the poll closes automatically (1 minute to 30 days) */
     closePeriod: z.number().int().min(60).max(30 * 86400).nullable().optional().default(null),
     replyToId: z.number().int().positive().nullable().optional(),
     clientId: z.string().max(64).optional(),
     threadId: z.number().int().positive().nullable().optional(),
   })
   .refine((v) => new Set(v.options.map((o) => o.toLowerCase())).size === v.options.length, 'Варианты не должны повторяться')
-  .refine((v) => !v.quiz || (v.correctOption !== null && v.correctOption < v.options.length), 'Выберите правильный ответ')
-  .refine((v) => !(v.quiz && v.multiple), 'В викторине можно выбрать только один ответ');
+  .refine((v) => {
+    if (!v.quiz) return true;
+    const correct = v.correctOptions ?? (v.correctOption === null ? [] : [v.correctOption]);
+    return correct.length > 0 && correct.every(i => i < v.options.length)
+      && new Set(correct).size === correct.length && (v.multiple || correct.length === 1);
+  }, 'Отметьте правильные ответы')
+  .refine((v) => !v.closeAt || v.closePeriod === null, 'Укажите один способ завершения опроса');
+
+export const pollOptionSchema = z.object({ text: z.string().trim().min(1).max(POLL_OPTION_MAX) });
 
 export const votePollSchema = z.object({
   /** empty = retract the vote */

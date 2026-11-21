@@ -530,6 +530,9 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
       .all(r.id) as FileRow[];
     if ((files.length || r.kind === 'sticker') && !tm.canSendMedia) throw forbidden(txt.errors.mediaForbidden);
     if (r.poll_id && !tm.canSendPolls) throw forbidden(txt.errors.pollsForbidden);
+    if (r.poll_id && isChannel(target) && db.prepare('SELECT 1 FROM polls WHERE id = ? AND anonymous = 0').get(r.poll_id)) {
+      throw forbidden(txt.errors.pollAnonymousChannel);
+    }
     let fwdId = hideSender ? null : r.forwarded_from_id;
     let fwdName = hideSender ? null : r.forwarded_from_name;
     if (!fwdName && !hideSender) {

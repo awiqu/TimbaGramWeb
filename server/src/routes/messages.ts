@@ -1,5 +1,6 @@
 import {
   createPollSchema,
+  pollOptionSchema,
   deleteMessagesSchema,
   editMessageSchema,
   forwardSchema,
@@ -22,7 +23,7 @@ import {
   searchMessages,
   sendMessage,
 } from '../services/messages.js';
-import { createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
+import { addPollOption, createPoll, pollVoters, stopPoll, votePoll } from '../services/polls.js';
 import { deleteScheduled, listScheduled, scheduleMessage, sendScheduledNow } from '../services/scheduled.js';
 import { badRequest } from '../errors.js';
 import { txt } from '../strings.js';
@@ -110,6 +111,11 @@ export default async function messageRoutes(app: FastifyInstance) {
   app.post<IdParams>('/api/messages/:id/vote', async (req) => {
     const { options } = parse(votePollSchema, req.body);
     return votePoll(intParam(req.params.id), req.auth.user, options);
+  });
+
+  app.post<IdParams>('/api/messages/:id/poll/options', async req => {
+    rateLimit(`poll-option:${req.auth.user.id}`, 20, 60_000);
+    return addPollOption(intParam(req.params.id), req.auth.user, parse(pollOptionSchema, req.body).text);
   });
 
   app.post<IdParams>('/api/messages/:id/poll/stop', async (req) => stopPoll(intParam(req.params.id), req.auth.user));

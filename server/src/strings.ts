@@ -284,6 +284,37 @@ export const txt = {
 
   gifts: {
     recipient: 'Получателю сейчас нельзя отправить этот подарок',
+    chatRecipient: 'Выберите получателя из этого чата',
+    event: 'В чате отправили подарок',
+    botName: 'GiftBot',
+    botAbout: 'Покупка подарков партиями',
+    botDescription: 'Выберите выпуск и количество. Лимитированные подарки можно улучшить прямо при покупке.',
+    botCommands: 'buy — Выбрать выпуск',
+    botChoose: 'Выберите один выпуск для покупки себе.',
+    botChooseFirst: 'Сначала выберите выпуск через /buy.',
+    botHelp: 'Напишите /buy, чтобы открыть каталог, или отправьте количество после выбора выпуска.',
+    botEmpty: 'В каталоге пока нет доступных выпусков.',
+    botQuantity: 'Введите допустимое целое количество подарков.',
+    botAlreadyPurchased: 'Этот заказ уже оплачен',
+    botExpired: 'Заказ устарел. Оформите новый через /buy.',
+    botShow: 'Показать все подарки',
+    botPrev: 'Назад',
+    botNext: 'Далее',
+    botRelease: (title: string, price: number) => `${title} · ${price} ТК`,
+    botAskQuantity: (title: string, max: number) => `${title}
+Отправьте количество подарков, от 1 до ${max}.`,
+    botReview: (title: string, quantity: number, total: number, upgraded?: number) =>
+      `${title} × ${quantity}
+Итого: ${total} ТК${upgraded === undefined ? '' : `
+С улучшением всех: ${upgraded} ТК`}`,
+    botPay: (total: number) => `Купить за ${total} ТК`,
+    botUpgrade: (total: number) => `Купить и улучшить всё за ${total} ТК`,
+    botDone: (title: string, quantity: number, upgraded: boolean, total: number) =>
+      `Куплено: ${title} × ${quantity}${upgraded ? '\nВсе экземпляры улучшены' : ''}
+Списано: ${total} ТК`,
+    botItems: (page: number, total: number) => `Подарки из заказа · ${page} / ${total}`,
+    botItem: (position: number, title: string, number: number | null, destroyed: boolean) =>
+      `${position}. ${title}${number === null ? '' : ` #${number}`}${destroyed ? ' · обменян на ТК' : ''}`,
     giftNotFound: 'Подарок не найден',
     collectionNotFound: 'Коллекция не найдена',
     collectionExists: 'Коллекция с таким названием уже существует',
@@ -635,6 +666,12 @@ export const txt = {
     reactionsOff: 'Реакции в этом чате выключены',
     reactionsAnonymous: 'Реакции на посты канала анонимные',
     // опросы
+    pollCloseDate: 'Дата завершения должна быть в будущем',
+    pollNoChanges: 'Автор отключил изменение ответа',
+    pollOptionsDisabled: 'В этом опросе нельзя добавлять варианты',
+    pollOptionLimit: 'В опросе уже 10 вариантов',
+    pollDuplicate: 'Такой вариант уже есть',
+    pollAnonymousChannel: 'В канал можно переслать только анонимный опрос',
     pollsForbidden: 'Отправка опросов в этом чате запрещена',
     pollNotFound: 'Опрос не найден',
     pollClosed: 'Опрос уже завершён',

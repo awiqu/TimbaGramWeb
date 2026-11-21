@@ -1,4 +1,4 @@
-import type { GiftCatalogItem, GiftListingDTO, GiftParty, GiftReceipt } from '@timba/shared';
+import { GIFT_MAX_CHAT_RECIPIENTS, type GiftCatalogItem, type GiftListingDTO, type GiftParty, type GiftReceipt } from '@timba/shared';
 import { ArrowRight } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -59,11 +59,14 @@ export function GiftTarget({ recipient, onChange, me, disabled }: {
 
 export type CheckoutItem = { item: GiftCatalogItem; lot?: never } | { lot: GiftListingDTO; item?: never };
 
-export function GiftPurchase({ choice, target, me, close, closeAll, onStale }: {
-  choice: CheckoutItem; target: GiftParty; me: GiftParty; close: () => void; closeAll: () => void; onStale: () => void;
+export function GiftPurchase({ choice, target, me, close, closeAll, onStale, chat }: {
+  choice: CheckoutItem; target?: GiftParty; me: GiftParty; close: () => void; closeAll: () => void; onStale: () => void;
+  chat?: { id: number; recipients: GiftParty[]; group: boolean };
 }) {
   const { item, lot } = choice;
   const [recipient, setRecipient] = useState<GiftParty | undefined>(target);
+  const [selected, setSelected] = useState<number[]>(target ? [target.id] : []);
+  const [query, setQuery] = useState('');
   const [greeting, setGreeting] = useState('');
   const [prepay, setPrepay] = useState(false);
   const [anonymous, setAnonymous] = useState(false);
@@ -78,14 +81,32 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale }: {
   const navigate = useNavigate();
   const price = lot?.price ?? item!.price;
   const prepaid = prepay ? item?.upgradePrice ?? 0 : 0;
-  const total = price + prepaid;
+  const recipients = chat ? chat.recipients.filter(party => selected.includes(party.id)) : recipient ? [recipient] : [];
+  const total = (price + prepaid) * recipients.length;
+  const recipientLimit = lot ? 1 : Math.min(GIFT_MAX_CHAT_RECIPIENTS, item?.remaining ?? Infinity, item?.buyerRemaining ?? Infinity);
+  const names = recipients.map(party => party.name).join(', ');
+  const visibleRecipients = chat?.recipients.filter(party =>
+    `${party.name} ${party.username ? '@' + party.username : ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const blocked = !recipients.length || recipients.length > recipientLimit;
+
+  function toggleRecipient(id: number) {
+    setSelected(current => {
+      if (current.includes(id)) return current.filter(value => value !== id);
+      if (lot) return [id];
+      return current.length < recipientLimit ? [...current, id] : current;
+    });
+  }
+
 
   async function purchase() {
-    if (!recipient || lock.current) return;
-    const { type, id } = recipient;
-    const owner = { type, id };
-    const command: GiftInput = lot ? { action: 'buyLot', lot: lot.id, revision: lot.revision, price, recipient: owner }
-      : { action: 'buy', release: item!.release, version: item!.version, total, recipient: owner, prepay, anonymous, greeting: greeting.trim() };
+    if (blocked || lock.current) return;
+    const owners = recipients.map(({ type, id }) => ({ type, id }));
+    const command: GiftInput = lot
+      ? { action: 'buyLot', lot: lot.id, revision: lot.revision, price, recipient: owners[0]!, chatId: chat?.id, greeting: chat ? greeting.trim() : undefined, anonymous: chat ? anonymous : undefined }
+      : chat
+        ? { action: 'buyChat', chatId: chat.id, release: item!.release, version: item!.version, total,
+            recipients: owners, upgrade: prepay, anonymous, greeting: greeting.trim() }
+        : { action: 'buy', release: item!.release, version: item!.version, total, recipient: owners[0]!, prepay, anonymous, greeting: greeting.trim() };
     lock.current = true;
     setBusy(true);
     setError('');
@@ -109,11 +130,14 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale }: {
 
   return (
     <>
-      <Modal title={receipt ? t.gifts.purchased : review ? t.gifts.review : t.gifts.purchaseTitle}
+      <Modal title={receipt ? t.gifts.purchased : (chat || review) ? t.gifts.review : lot?.card.title ?? item!.title}
         onClose={close} dismissible={!busy} className="gift-dialog gift-checkout"
         footer={receipt ? (
-          <button className="btn primary" onClick={() => { closeAll(); navigate(`/c/${receipt.chatId}`); }}>
-            {t.gifts.openReceipt} <ArrowRight size={16} />
+          <button className="btn primary" onClick={() => {
+            closeAll();
+            if (receipt.chatId && receipt.chatId !== chat?.id) navigate(`/c/${receipt.chatId}`);
+          }}>
+            {chat?.id === receipt.chatId ? t.common.done : <>{t.gifts.openReceipt} <ArrowRight size={16} /></>}
           </button>
         ) : (
           <>
@@ -122,36 +146,51 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale }: {
               else if (review) { setReview(false); setError(''); }
               else close();
             }}>{stale ? t.gifts.reloadPrices : review ? t.common.back : t.common.cancel}</button>
-            {!stale && <button className="btn primary" disabled={busy || !recipient} onClick={() => review ? void purchase() : setReview(true)}>
-              {review ? t.gifts.pay(total) : t.gifts.continue}
+            {!stale && <button className="btn primary" disabled={busy || blocked} onClick={() => chat || review ? void purchase() : setReview(true)}>
+              {chat || review ? t.gifts.pay(total) : t.gifts.continue}
             </button>}
           </>
         )}>
         <GiftHero gift={lot?.card ?? item!} />
         <div className="gift-stack gift-detail-content">
-          {receipt ? <p role="status">{t.gifts.delivered(recipient!.name)}</p> : (
+          {lot && <GiftFacts traits={lot.card.traits} />}
+          {receipt ? <p role="status">{t.gifts.delivered(names)}</p> : (
             <>
-              <GiftFacts traits={lot?.card.traits} />
-              {!review && <GiftTarget recipient={recipient} onChange={setRecipient} me={me} />}
-              {!review && item && (
+              {chat ? (
+                chat.group ? <fieldset className="gift-recipient-list">
+                  <legend>{t.gifts.recipient} {selected.length > 0 && `· ${selected.length}`}</legend>
+                  {chat.recipients.length > 6 && <input aria-label={t.gifts.findMember} placeholder={t.gifts.findMember}
+                    value={query} disabled={busy} onChange={e => setQuery(e.target.value)} />}
+                  <div className="gift-recipient-options">
+                    {visibleRecipients?.map(party => <label key={party.id} className="gift-check">
+                      <input type={lot ? 'radio' : 'checkbox'} name={lot ? 'gift-recipient' : undefined} checked={selected.includes(party.id)}
+                        disabled={busy || (!lot && selected.length >= recipientLimit && !selected.includes(party.id))}
+                        onChange={() => toggleRecipient(party.id)} />
+                      {party.name}{party.username && <small className="muted-text">@{party.username}</small>}
+                    </label>)}
+                    {!visibleRecipients?.length && <span className="muted-text">{t.common.nobodyFound}</span>}
+                  </div>
+                </fieldset> : <p className="gift-review-recipient"><span className="muted-text">{t.gifts.recipient}</span> <strong>{names}</strong></p>
+              ) : !review && <GiftTarget recipient={recipient} onChange={setRecipient} me={me} disabled={busy} />}
+              {!review && (item || chat) && (
                 <>
                   <label className="field"><span>{t.gifts.greeting}</span>
-                    <textarea rows={2} maxLength={500} value={greeting} onChange={e => setGreeting(e.target.value)} />
+                    <textarea rows={2} maxLength={500} value={greeting} disabled={busy} onChange={e => setGreeting(e.target.value)} />
                   </label>
-                  <label className="gift-check"><input type="checkbox" checked={anonymous} onChange={e => setAnonymous(e.target.checked)} />
+                  <label className="gift-check"><input type="checkbox" checked={anonymous} disabled={busy} onChange={e => setAnonymous(e.target.checked)} />
                     {t.gifts.anonymous}</label>
-                  {item.upgradePrice !== null && (
-                    <label className="gift-check"><input type="checkbox" checked={prepay} onChange={e => setPrepay(e.target.checked)} />
-                      {t.gifts.prepay(item.upgradePrice)}</label>
+                  {item?.upgradePrice != null && (
+                    <label className="gift-check"><input type="checkbox" checked={prepay} disabled={busy} onChange={e => setPrepay(e.target.checked)} />
+                      {chat ? t.gifts.instantUpgrade(item.upgradePrice) : t.gifts.prepay(item.upgradePrice)}</label>
                   )}
                 </>
               )}
               {review && <p className="gift-review-recipient"><span className="muted-text">{t.gifts.recipient}</span> <strong>{recipient?.name}</strong></p>}
-              <GiftFacts rows={[
-                [t.gifts.price, t.gifts.coins(price)],
-                ...(item?.upgradePrice != null ? [[t.gifts.prepayment, t.gifts.coins(prepaid)] as const] : []),
-                [t.gifts.total, <strong>{t.gifts.coins(total)}</strong>],
-              ]} />
+              <dl className="gift-spec">
+                <div><dt>{t.gifts.price}</dt><dd>{t.gifts.coins(price)}{recipients.length > 1 && ` × ${recipients.length}`}</dd></div>
+                {item?.upgradePrice != null && <div><dt>{chat ? t.gifts.upgrade : t.gifts.prepayment}</dt><dd>{t.gifts.coins(prepaid * recipients.length)}</dd></div>}
+                <div><dt>{t.gifts.total}</dt><dd><strong>{t.gifts.coins(total)}</strong></dd></div>
+              </dl>
               {error && <p className="gift-error" role="alert">{error}</p>}
             </>
           )}

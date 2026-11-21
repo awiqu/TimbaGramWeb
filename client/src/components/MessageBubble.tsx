@@ -359,6 +359,7 @@ function MessageBubble({
   const jumbo = msg.kind === 'text' && !msg.forwardedFrom && !msg.replyTo ? emojiCount(msg.text) : 0;
   // a sticker: big, without a bubble; its emoji is only for previews
   const sticker = msg.kind === 'sticker' ? msg.sticker : undefined;
+  const giftMessage = msg.kind === 'gift';
   const text = sticker || msg.gift ? '' : msg.text;
   const pending = msg.id < 0;
   const showName = isGroup && !mine && first;
@@ -452,14 +453,14 @@ function MessageBubble({
 
   return (
     <div
-      className={`msg-row${mine ? ' out' : ' in'}${last ? ' last' : ''}${first ? ' first' : ''}${selected ? ' selected' : ''}${selectionMode ? ' selecting' : ''}`}
+      className={`msg-row${mine ? ' out' : ' in'}${last ? ' last' : ''}${first ? ' first' : ''}${selected ? ' selected' : ''}${selectionMode ? ' selecting' : ''}${giftMessage ? ' gift-row' : ''}`}
       id={`msg-${msg.id}`}
       ref={rowRef}
       onClick={() => selectionMode && onToggleSelect(msg)}
     >
       <div className="msg-shift" ref={shiftRef}>
         {selectionMode && <span className={`select-dot${selected ? ' on' : ''}`}>{selected && <Check size={14} />}</span>}
-        {isGroup && !mine && (
+        {isGroup && !mine && !giftMessage && (
           <div className="msg-avatar">
             {last && sender && (
               <Avatar
@@ -475,7 +476,7 @@ function MessageBubble({
         <div className="swipe-wrap">
           <div className={`bubble-stack${msg.replyMarkup?.rows.length ? ' has-kb' : ''}`}>
           <div
-            className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}`}
+            className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}${giftMessage ? ' gift-bubble' : ''}`}
             onContextMenu={press.onContextMenu}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest('a,button,video,input,.poll,.spoiler')) return;

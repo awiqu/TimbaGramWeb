@@ -1,4 +1,4 @@
-import type { GiftCardDTO, GiftMessageDTO, GiftParty, GiftPreferences, GiftReleaseTerms, GiftRollout, GiftListingDTO } from '@timba/shared';
+import { GIFT_TRAIT_KINDS, type GiftCardDTO, type GiftMessageDTO, type GiftParty, type GiftPreferences, type GiftReleaseTerms, type GiftRollout, type GiftListingDTO } from '@timba/shared';
 import { decryptText } from '../crypt.js';
 import { db } from '../db.js';
 
@@ -50,9 +50,15 @@ export interface ListingRow {
   price: number;
   updated_at: number;
 }
-export function giftCard(row: GiftRow): GiftCardDTO {
-  const { title, image } = JSON.parse(row.terms) as GiftReleaseTerms;
-  return { id: row.id, release: row.release_id, title, image, number: row.number, traits: row.traits ? JSON.parse(row.traits) : null };
+export function giftCard(row: GiftRow, terms = JSON.parse(row.terms) as GiftReleaseTerms): GiftCardDTO {
+  const { title, image, price, upgradePrice } = terms;
+  const traits: GiftCardDTO['traits'] = row.traits ? JSON.parse(row.traits) : null;
+  const card: GiftCardDTO = { id: row.id, release: row.release_id, title, image, number: row.number, traits };
+  if (traits) {
+    const chance = GIFT_TRAIT_KINDS.reduce((p, kind) => p * traits[kind].weight / 100, 1);
+    card.estimatedValue = Math.round((price + (upgradePrice ?? 0)) * (1 + Math.log10(1 / chance)));
+  }
+  return card;
 }
 export function listingDTO(row: ListingRow, card: GiftCardDTO): GiftListingDTO {
   return { id: row.id, card, price: row.price, revision: row.revision, updatedAt: row.updated_at };
@@ -82,9 +88,12 @@ export function giftMessageCards(messageIds: number[], viewerId?: number): Map<n
   for (const row of rows) {
     const viewers = JSON.parse(row.viewers) as number[];
     if (!viewers.includes(viewerId)) continue;
+    const terms = JSON.parse(row.terms) as GiftReleaseTerms;
     cards.set(row.message_id, {
-      ...(viewerId === viewers[0] && row.debited !== null ? { debited: row.debited } : {}),
-      card: giftCard(row), greeting: decryptText(row.delivery_greeting), destroyed: row.destroyed_at !== null,
+      ...(viewerId === viewers[0] && row.debited !== null && row.number === null ? { debited: row.debited } : {}),
+      ...(viewerId === viewers[0] && row.kind !== 'transfer' ? { purchasedByViewer: true } : {}),
+      ...(row.kind === 'buy' && row.number === null ? { purchasePrice: terms.price } : {}),
+      card: giftCard(row, terms), greeting: decryptText(row.delivery_greeting), destroyed: row.destroyed_at !== null,
       kind: row.kind, recipient: JSON.parse(row.recipient) as GiftParty,
     });
   }

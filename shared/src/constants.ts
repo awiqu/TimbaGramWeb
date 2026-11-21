@@ -63,6 +63,7 @@ export const BOT_UPDATES_MAX = 5000;
 export const WEATHERBOT_USERNAME = 'WeatherBot';
 /** встроенный магазин TimbaGram Premium: продаёт Премиум за ТК */
 export const PREMIUMBOT_USERNAME = 'PremiumBot';
+export const GIFTBOT_USERNAME = 'GiftBot';
 /** что продаёт @PremiumBot: на сколько дней и за сколько ТК */
 export const PREMIUM_SHOP: readonly { days: number; price: number }[] = [
   { days: 1, price: 30 },

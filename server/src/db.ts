@@ -870,6 +870,49 @@ const migrations: string[] = [
   `,
   // v35: gifts, inventory, delivery, market and idempotent receipts
   giftsMigration,
+  // v36: extended polls and GiftBot orders
+  `
+  ALTER TABLE polls ADD COLUMN correct_options TEXT;
+  ALTER TABLE polls ADD COLUMN allow_new_options INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE polls ADD COLUMN allow_vote_changes INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE polls ADD COLUMN shuffle_options INTEGER NOT NULL DEFAULT 0;
+  UPDATE polls SET anonymous = 1 WHERE anonymous = 0 AND EXISTS (
+    SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.poll_id = polls.id AND c.type = 'channel'
+  );
+  INSERT INTO gift_release_versions (release_id, version, terms)
+    SELECT r.id, r.active_version + 1, json_set(v.terms, '$.upgradePrice', json_extract(v.terms, '$.price') + 1)
+    FROM gift_releases r JOIN gift_release_versions v ON v.release_id = r.id AND v.version = r.active_version
+    WHERE json_extract(v.terms, '$.upgradePrice') <= json_extract(v.terms, '$.price');
+  UPDATE gift_releases SET active_version = active_version + 1
+    WHERE EXISTS (SELECT 1 FROM gift_release_versions v WHERE v.release_id = gift_releases.id
+      AND v.version = gift_releases.active_version + 1);
+  CREATE TABLE gift_bot_drafts (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    release_id TEXT NOT NULL REFERENCES gift_releases(id),
+    version INTEGER NOT NULL
+  );
+  CREATE TABLE gift_bot_orders (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    release_id TEXT NOT NULL REFERENCES gift_releases(id),
+    version INTEGER NOT NULL,
+    checkout_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK(quantity > 0),
+    upgrade INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    summary_id INTEGER REFERENCES messages(id) ON DELETE SET NULL
+  );
+  CREATE INDEX gift_bot_orders_user ON gift_bot_orders(user_id, created_at);
+  CREATE INDEX gift_bot_orders_checkout ON gift_bot_orders(user_id, checkout_id);
+  CREATE TABLE gift_bot_order_items (
+    order_id TEXT NOT NULL REFERENCES gift_bot_orders(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    gift_id TEXT NOT NULL REFERENCES gift_instances(id),
+    PRIMARY KEY(order_id, position)
+  );
+  `,
 ];
 
 export function initDb(file: string, targetVersion = migrations.length): DB {

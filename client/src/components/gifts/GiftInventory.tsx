@@ -86,7 +86,9 @@ export function GiftInventory({ id, fallback, sentAt, me, close }: {
     rows.push([t.gifts.recipient, fallback.recipient.name]);
   }
   if (sentAt !== undefined) rows.push([t.gifts.sentAt, fullDateTime(sentAt)]);
-  if (fallback?.debited !== undefined) rows.push([t.gifts.debited, t.gifts.coins(fallback.debited)]);
+  if (card?.number === null && fallback?.debited !== undefined) rows.push([t.gifts.debited, t.gifts.coins(fallback.debited)]);
+  else if (card?.number === null && fallback?.purchasePrice !== undefined) rows.push([t.gifts.price, t.gifts.coins(fallback.purchasePrice)]);
+  if (card?.estimatedValue !== undefined) rows.push([t.gifts.estimatedValue, t.gifts.coins(card.estimatedValue)]);
   const greeting = fallback ? fallback.greeting : gift?.greeting;
   const actions = !task && gift && <div className="gift-hero-actions">
     {canTrade && gift.upgradePrice !== null && <button className="btn" disabled={busy} onClick={() => start('upgrade')}><Gem size={19} />{t.gifts.upgrade}</button>}

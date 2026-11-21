@@ -3544,6 +3544,7 @@ a.info-row:hover,
   padding: 3px 0;
   --poll-color: var(--accent);
 }
+.poll-option { --poll-color: var(--accent); }
 .poll-result.correct {
   --poll-color: #2e9d49;
 }
@@ -3574,6 +3575,7 @@ a.info-row:hover,
   flex: none;
 }
 .poll-bar {
+  display: block;
   height: 4px;
   margin-top: 5px;
   border-radius: 2px;
@@ -3602,6 +3604,7 @@ a.info-row:hover,
 }
 .poll-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   margin-top: 6px;
   min-height: 28px;
@@ -3627,6 +3630,11 @@ a.info-row:hover,
 .poll-action:disabled {
   opacity: 0.45;
 }
+
+.poll-result.correct .poll-result-text { color: #269756; }
+.poll-result.wrong .poll-result-text { color: var(--danger); }
+.poll-add { display: flex; align-items: center; gap: 5px; padding-block: 6px; }
+.poll-add input { min-width: 0; flex: 1; }
 
 /* poll editor */
 .poll-edit-options {

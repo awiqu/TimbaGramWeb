@@ -1,4 +1,4 @@
-import { GiftChatButton } from './gifts/Gifts';
+import { ChannelGiftAttachment, GiftChatButton } from './gifts/Gifts';
 import { SavedBar, SavedMetaModal } from './SavedMessages';
 import type { ChatDTO, CoinReactionSummary, CoinReactionsEvent, FileDTO, JoinResult, MessageDTO } from '@timba/shared';
 import { EV, READERS_DAYS, READERS_MAX_MEMBERS, hasAdminPermission } from '@timba/shared';
@@ -453,7 +453,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     if (canEdit && !m.forwardedFrom && !m.poll && !isCard && m.kind !== 'sticker')
       out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
     if (m.poll && !m.poll.closed) {
-      if (pollVoted(m.poll) && !m.poll.quiz)
+      if (pollVoted(m.poll) && (m.poll.allowVoteChanges ?? !m.poll.quiz))
         out.push({ label: t.chat.retractVote, icon: <Undo2 size={18} />, onClick: () => void retractVote(m) });
       const canStop =
         m.senderId === me.id || chat.me.rights.deleteMessages || (isChannel && chat.me.rights.editMessages);
@@ -941,17 +941,20 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
             <div className="foot-note">{isChannel ? t.chat.notSubscriber : t.chat.notMember}</div>
           )
         ) : isChannel ? (
-          <button
-            className="join-btn"
-            onClick={(e) => {
-              if (chat.me.notificationsMuted) return void setNotifications(chatId, false);
-              const r = e.currentTarget.getBoundingClientRect();
-              setMuteAt({ x: r.left + r.width / 2 - 100, y: r.top });
-            }}
-          >
-            {chat.me.notificationsMuted ? <Bell size={18} /> : <BellOff size={18} />}
-            {chat.me.notificationsMuted ? t.chat.unmute : t.chat.mute}
-          </button>
+          <div className="channel-footer-actions">
+            <ChannelGiftAttachment chat={chat} />
+            <button
+              className="join-btn"
+              onClick={(e) => {
+                if (chat.me.notificationsMuted) return void setNotifications(chatId, false);
+                const r = e.currentTarget.getBoundingClientRect();
+                setMuteAt({ x: r.left + r.width / 2 - 100, y: r.top });
+              }}
+            >
+              {chat.me.notificationsMuted ? <Bell size={18} /> : <BellOff size={18} />}
+              {chat.me.notificationsMuted ? t.chat.unmute : t.chat.mute}
+            </button>
+          </div>
         ) : chat.me.mutedUntil ? (
           <div className="foot-note">
             {t.chat.muted}

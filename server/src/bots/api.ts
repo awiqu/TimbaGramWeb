@@ -588,6 +588,10 @@ function copyOne(c: BotCall, from: ChatRow, to: ChatRow, id: number, p: SendFiel
       multiple: number;
       quiz: number;
       correct_option: number | null;
+      correct_options: string | null;
+      allow_new_options: number;
+      allow_vote_changes: number;
+      shuffle_options: number;
       explanation: string;
     };
     dto = createPoll(to.id, c.user, {
@@ -597,6 +601,10 @@ function copyOne(c: BotCall, from: ChatRow, to: ChatRow, id: number, p: SendFiel
       multiple: !!poll.multiple,
       quiz: !!poll.quiz,
       correctOption: poll.correct_option,
+      correctOptions: poll.correct_options ? JSON.parse(poll.correct_options) : undefined,
+      allowNewOptions: !!poll.allow_new_options,
+      allowVoteChanges: !!poll.allow_vote_changes,
+      shuffleOptions: !!poll.shuffle_options,
       explanation: poll.explanation,
       closePeriod: null,
       replyToId: replyTarget(to, p),
