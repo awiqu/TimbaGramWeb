@@ -521,7 +521,7 @@ function MessageBubble({
             {voice && <VoicePlayer f={voice} mine={mine} />}
             {round && <RoundPlayer f={round} />}
             {(voice || round) && <TranscribeButton f={(voice || round)!} />}
-            {msg.gift && <GiftMessageCard gift={msg.gift} disabled={selectionMode} />}
+            {msg.gift && <GiftMessageCard gift={msg.gift} sentAt={msg.createdAt} disabled={selectionMode} />}
             {msg.transfer && <TransferCard msg={msg} mine={mine} />}
             {msg.fund && <FundCard msg={msg} />}
             {msg.checklist && <ChecklistCard msg={msg} />}

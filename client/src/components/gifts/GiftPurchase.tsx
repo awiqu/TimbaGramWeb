@@ -8,7 +8,7 @@ import { loadBank, useStore } from '../../store';
 import { t } from '../../strings';
 import { TopUpModal } from '../PupsoBank';
 import { Modal } from '../ui';
-import { GiftArt, GiftTraits } from './GiftArt';
+import { GiftFacts, GiftHero } from './GiftArt';
 
 export function giftError(error: unknown) {
   return error instanceof Error ? error.message : t.gifts.error;
@@ -109,8 +109,8 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale }: {
 
   return (
     <>
-      <Modal title={receipt ? t.gifts.purchased : review ? t.gifts.review : lot?.card.title ?? item!.title}
-        onClose={close} dismissible={!busy} className="gift-dialog"
+      <Modal title={receipt ? t.gifts.purchased : review ? t.gifts.review : t.gifts.purchaseTitle}
+        onClose={close} dismissible={!busy} className="gift-dialog gift-checkout"
         footer={receipt ? (
           <button className="btn primary" onClick={() => { closeAll(); navigate(`/c/${receipt.chatId}`); }}>
             {t.gifts.openReceipt} <ArrowRight size={16} />
@@ -127,11 +127,11 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale }: {
             </button>}
           </>
         )}>
-        <div className="gift-stack">
-          <GiftArt gift={lot?.card ?? item!} large />
-          {lot && <GiftTraits gift={lot.card} />}
+        <GiftHero gift={lot?.card ?? item!} />
+        <div className="gift-stack gift-detail-content">
           {receipt ? <p role="status">{t.gifts.delivered(recipient!.name)}</p> : (
             <>
+              <GiftFacts traits={lot?.card.traits} />
               {!review && <GiftTarget recipient={recipient} onChange={setRecipient} me={me} />}
               {!review && item && (
                 <>
@@ -147,11 +147,11 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale }: {
                 </>
               )}
               {review && <p className="gift-review-recipient"><span className="muted-text">{t.gifts.recipient}</span> <strong>{recipient?.name}</strong></p>}
-              <dl className="gift-spec">
-                <div><dt>{t.gifts.price}</dt><dd>{t.gifts.coins(price)}</dd></div>
-                {item?.upgradePrice != null && <div><dt>{t.gifts.prepayment}</dt><dd>{t.gifts.coins(prepaid)}</dd></div>}
-                <div><dt>{t.gifts.total}</dt><dd><strong>{t.gifts.coins(total)}</strong></dd></div>
-              </dl>
+              <GiftFacts rows={[
+                [t.gifts.price, t.gifts.coins(price)],
+                ...(item?.upgradePrice != null ? [[t.gifts.prepayment, t.gifts.coins(prepaid)] as const] : []),
+                [t.gifts.total, <strong>{t.gifts.coins(total)}</strong>],
+              ]} />
               {error && <p className="gift-error" role="alert">{error}</p>}
             </>
           )}

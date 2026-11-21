@@ -1,13 +1,42 @@
 import type { UserDTO, UserProfileDTO } from '@timba/shared';
-import { AtSign, Info, Mail, Phone } from 'lucide-react';
+import { Eye, Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { get } from '../lib/api';
-import { formatPhone, fullName, lastSeen } from '../lib/format';
-import { toastError } from '../store';
+import { formatPhone, fullName } from '../lib/format';
+import { toastError, ui, useStore } from '../store';
 import { t } from '../strings';
-import { AwardsList, ProfileTags } from './Awards';
-import { UserName } from './UserName';
-import { Avatar, Modal, Spinner } from './ui';
+import { AwardsList } from './Awards';
+import { GiftEntry } from './gifts/Gifts';
+import { ProfileFact, ProfileIdentity } from './ProfileIdentity';
+import { Modal, Spinner } from './ui';
+
+export function MyProfileModal({ onClose }: { onClose: () => void }) {
+  const me = useStore(s => s.me);
+  const [preview, setPreview] = useState(false);
+  if (!me) return null;
+  return <>
+    <Modal title={t.settings.profile} onClose={onClose} className="my-profile">
+      <ProfileIdentity user={me} tags={me.tags}>
+        <div className="profile-actions">
+          <button onClick={() => { onClose(); ui.setSidebar('profile'); }}><Pencil size={20} /><span>{t.settings.editProfile}</span></button>
+          <button onClick={() => setPreview(true)}><Eye size={20} /><span>{t.settings.previewButton}</span></button>
+        </div>
+      </ProfileIdentity>
+      <div className="profile-facts">
+        {me.phone && <ProfileFact label={t.info.phone} copy={me.phone} copied={t.info.phoneCopied}>{formatPhone(me.phone)}</ProfileFact>}
+        <ProfileFact label={t.info.usernameLabel} copy={`@${me.username}`} copied={t.info.usernameCopied}>@{me.username}</ProfileFact>
+        <ProfileFact label={t.info.profileLink} copy={`${location.origin}/u/${me.username}`}
+          copied={t.info.profileLinkCopied}>{location.host}/u/{me.username}</ProfileFact>
+        <ProfileFact label={t.settings.profileId} copy={String(me.id)}>{me.id}</ProfileFact>
+        {me.email && <ProfileFact label={t.info.email} copy={me.email} copied={t.info.emailCopied}>{me.email}</ProfileFact>}
+        {me.bio && <ProfileFact label={t.info.bio}>{me.bio}</ProfileFact>}
+      </div>
+      {!me.impersonator && <GiftEntry owner={{ type: 'user', id: me.id }} preview />}
+      <AwardsList awards={me.awards} />
+    </Modal>
+    {preview && <ProfilePreviewModal onClose={() => setPreview(false)} />}
+  </>;
+}
 
 /**
  * My own profile the way somebody else sees it: the server applies my privacy settings (photo, last seen, phone),
@@ -37,55 +66,20 @@ export function ProfilePreviewModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal title={t.settings.previewTitle} onClose={onClose} className="profile-preview">
-      <label className="field"><span>{t.enhance.previewAs}</span><input placeholder={t.sidebar.search} value={query} onChange={e => setQuery(e.target.value)} /><select value={viewer} onChange={e => setViewer(e.target.value)}><option value="">{t.enhance.genericViewer}</option>{people.map(u => <option value={u.id} key={u.id}>{fullName(u)} · @{u.username}</option>)}</select></label>
+      <div className="profile-preview-controls">
+        <label className="field"><span>{t.enhance.previewAs}</span><input placeholder={t.sidebar.search} value={query} onChange={e => setQuery(e.target.value)} /><select value={viewer} onChange={e => setViewer(e.target.value)}><option value="">{t.enhance.genericViewer}</option>{people.map(u => <option value={u.id} key={u.id}>{fullName(u)} · @{u.username}</option>)}</select></label>
+        <p className="muted-text profile-preview-hint">{t.settings.previewHint}</p>
+      </div>
       {!p ? (
         <Spinner />
       ) : (
         <>
-          <p className="muted-text profile-preview-hint">{t.settings.previewHint}</p>
-          <div className="profile-hero">
-            <Avatar id={p.id} name={fullName(p)} fileId={p.avatarFileId} size={96} />
-            <h2>
-              <UserName user={p} size="0.95em" />
-            </h2>
-            <ProfileTags tags={p.tags} />
-            <div className={`muted-text${p.online ? ' accent' : ''}`}>{lastSeen(p)}</div>
-          </div>
-          <div className="info-rows">
-            <div className="info-row">
-              <AtSign size={22} />
-              <div>
-                <div>@{p.username}</div>
-                <small>{t.info.usernameLabel}</small>
-              </div>
-            </div>
-            {p.phone && (
-              <div className="info-row">
-                <Phone size={22} />
-                <div>
-                  <div>{formatPhone(p.phone)}</div>
-                  <small>{t.info.phone}</small>
-                </div>
-              </div>
-            )}
-            {p.email && (
-              <div className="info-row">
-                <Mail size={22} />
-                <div>
-                  <div className="break">{p.email}</div>
-                  <small>Почта</small>
-                </div>
-              </div>
-            )}
-            {p.bio && (
-              <div className="info-row">
-                <Info size={22} />
-                <div>
-                  <div className="pre-wrap">{p.bio}</div>
-                  <small>{t.info.bio}</small>
-                </div>
-              </div>
-            )}
+          <ProfileIdentity user={p} tags={p.tags} />
+          <div className="profile-facts">
+            {p.phone && <ProfileFact label={t.info.phone}>{formatPhone(p.phone)}</ProfileFact>}
+            <ProfileFact label={t.info.usernameLabel}>@{p.username}</ProfileFact>
+            {p.email && <ProfileFact label={t.info.email}>{p.email}</ProfileFact>}
+            {p.bio && <ProfileFact label={t.info.bio}>{p.bio}</ProfileFact>}
           </div>
           <AwardsList awards={p.awards} />
         </>

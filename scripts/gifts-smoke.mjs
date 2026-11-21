@@ -65,11 +65,11 @@ async function escape(page) {
   else await page.waitForFunction(expected => document.querySelectorAll('[role="dialog"]').length === expected, count - 1);
 }
 
-async function openSettings(page, width) {
+async function openSettings(page, width, section = 'Подарки') {
   await page.goto(base);
   if (width < 768) await page.locator('.tab-bar button').filter({ hasText: 'Профиль' }).click();
   else await page.locator('.desktop-account-bar .icon-btn').click();
-  await button(page, 'Подарки').click();
+  await button(page, section).click();
 }
 
 async function choose(page, cost, self = false, setup = noOptions) {
@@ -100,6 +100,9 @@ async function run(width, admin) {
       recipient.goto(`${base}/c/${aliceBob.id}`),
       owner.goto(`${base}/c/${channel.id}`),
     ]);
+    await button(dialog(buyer), 'Купить себе · 10 ТК').waitFor();
+    assert.equal(await dialog(buyer).locator('.gift-grid').evaluate(grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length), 3);
+    if (output) await buyer.screenshot({ path: path.join(output, `catalog-${width}.png`), animations: 'disabled' });
 
     await choose(buyer, 10, true);
     await button(dialog(buyer), 'Оплатить 10 ТК').click();
@@ -143,7 +146,8 @@ async function run(width, admin) {
     await dialog(recipient).getByText('Улучшение уже оплачено. Активировать?', { exact: true }).waitFor();
     await button(dialog(recipient), 'Подтвердить').click();
     await dialog(recipient).getByText('Модель', { exact: true }).waitFor();
-    if (output) await recipient.screenshot({ path: path.join(output, `collectible-${width}.png`) });
+    assert.notEqual(await button(dialog(recipient), 'Готово').evaluate(btn => getComputedStyle(btn).backgroundColor), 'rgba(0, 0, 0, 0)');
+    if (output) await recipient.screenshot({ path: path.join(output, `collectible-${width}.png`), animations: 'disabled' });
 
     const inbox = await bob.request('GET', `/api/chats/${aliceBob.id}/messages`);
     const gift = inbox.find(row => row.gift).gift.card.id;
@@ -151,8 +155,20 @@ async function run(width, admin) {
     const shown = await alice.request('GET', publicPath);
     assert.equal(shown.owner.id, bob.id);
     assert.ok(!('greeting' in shown) && !('sender' in shown));
+    const profilePage = await recipient.context().newPage();
+    await openSettings(profilePage, width, 'Мой профиль');
+    const profile = profilePage.getByRole('dialog', { name: 'Мой профиль' });
+    const shelfGift = profile.locator('.profile-gifts').getByRole('button', { name: /Лисий сон/ });
+    await shelfGift.waitFor();
+    if (output) await profilePage.screenshot({ path: path.join(output, `profile-${width}.png`), animations: 'disabled' });
+    await shelfGift.click();
+    await dialog(profilePage).getByText('Модель', { exact: true }).waitFor();
+    await escape(profilePage);
+    await profile.waitFor();
     await button(dialog(recipient), 'Скрыть с витрины').click();
     await button(dialog(recipient), 'Показать на витрине').waitFor();
+    await shelfGift.waitFor({ state: 'hidden' });
+    await profilePage.close();
     const anonymous = await browser.newPage({ viewport: { width, height: 844 } });
     await anonymous.goto(`${base}/gift/${gift}`);
     await anonymous.getByRole('heading', { name: /Лисий сон #/ }).waitFor();

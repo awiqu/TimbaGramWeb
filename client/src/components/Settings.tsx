@@ -72,8 +72,8 @@ import { AccountsGroup } from './Accounts';
 import { FoldersSettings } from './Folders';
 import { BankHistoryView, BankHome, BankTransfer } from './PupsoBank';
 import { PremiumScreen, PremiumStar } from './Premium';
-import { AwardsList, ProfileTags } from './Awards';
-import { ProfilePreviewModal } from './ProfilePreview';
+import { ProfileIdentity } from './ProfileIdentity';
+import { MyProfileModal, ProfilePreviewModal } from './ProfilePreview';
 import { ChangeEmailModal, ConfirmPasswordChangeModal } from './BindEmailGate';
 import { UserName } from './UserName';
 import { useNotificationsUnread } from '../lib/notifications';
@@ -112,7 +112,7 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
   const back = () => ui.setSidebar(PARENT_VIEW[view] ?? 'settings');
   const titles: Record<string, string> = {
     settings: t.settings.title,
-    profile: t.settings.profile,
+    profile: t.settings.editProfile,
     appearance: t.settings.appearance,
     notifications: t.settings.notifications,
     folders: t.folders.title,
@@ -149,7 +149,7 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
             {t.settings.edit}
           </button>
         </div>
-        <div className="side-body scroll grouped">
+        <div className="side-body scroll grouped settings-menu">
           <SettingsHome showProfile={false} />
         </div>
       </>
@@ -166,13 +166,13 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
     <>
       {view === 'settings' ? (
         <div className="side-head settings-top">
-          <span />
+          <span className="side-title">{t.settings.menuTitle}</span>
           <button className="head-pill" onClick={() => ui.setSidebar('profile')}>
             {t.settings.edit}
           </button>
         </div>
       ) : (
-        <div className="side-head centered">
+        <div className="side-head centered settings-section-head">
           {pane && !PARENT_VIEW[view] ? (
             <span className="icon-btn" />
           ) : (
@@ -185,7 +185,7 @@ export default function Settings({ pane }: { pane?: 'menu' | 'content' }) {
         </div>
       )}
       {/* a new element per screen: the scroll position of the previous one must not carry over */}
-      <div key={view} className={`side-body${view === 'supportTicket' ? ' flush' : ' scroll'}${grouped ? ' grouped' : ''}`}>
+      <div key={view} className={`side-body${view === 'supportTicket' ? ' flush' : ' scroll'}${grouped ? ' grouped' : ''}${view === 'settings' ? ' settings-menu' : ''}`}>
         <Suspense fallback={<Spinner />}>
           {view === 'settings' && <SettingsHome />}
           {view === 'profile' && <ProfileEdit />}
@@ -299,7 +299,7 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
   const bonusAt = useStore((s) => s.me?.premiumBonusAt ?? null);
   const bonusReady = premium && bonusAt !== null && bonusAt <= Date.now();
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const [preview, setPreview] = useState(false);
+  const [ownProfile, setOwnProfile] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
     void loadBank();
@@ -317,25 +317,23 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
   };
   return (
     <>
-      {showProfile && (
-        <>
-          <div className="profile-hero ios">
-            <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={96} />
-            <button className="btn small profile-view-btn" onClick={() => setPreview(true)}>
-              <Eye size={15} /> {t.settings.viewProfile}
-            </button>
-            <h2>
-              <UserName user={me} size="0.95em" />
-            </h2>
-            <ProfileTags tags={me.tags} />
-            <div className="muted-text">
-              {me.phone ? `${formatPhone(me.phone)} · ` : ''}@{me.username}
-            </div>
-          </div>
-          <AwardsList awards={me.awards} />
-        </>
-      )}
+      {showProfile && <ProfileIdentity user={me} tags={me.tags} size={78} subtitle={`@${me.username}`} />}
       <AccountsGroup />
+      <Group>
+        <Row icon={<User size={19} />} color="#e35970" label={t.settings.profile} onClick={() => setOwnProfile(true)} />
+      </Group>
+      <Group>
+        <Row icon={<Bookmark size={18} />} color="#2f7cf6" label={t.common.savedMessages} onClick={() => void openSaved()} />
+        <Row icon={<Phone size={18} />} color="#34a975" label={t.settings.recentCalls} onClick={() => ui.setSidebar('calls')} />
+        <Row icon={<MonitorSmartphone size={18} />} color="#cc7623" label={t.settings.sessions} to="sessions" />
+        <Row icon={<FolderOpen size={18} />} color="#258fbc" label={t.folders.title} to="folders" />
+        <Row icon={<Sticker size={18} />} color="#3d6fe0" label={t.stickers.title} to="stickers" />
+      </Group>
+      <Group>
+        <Row icon={<Bell size={18} />} color="#e35951" label={t.settings.notifications} to="notifications" />
+        <Row icon={<Lock size={18} />} color="#74748b" label={t.privacy.title} to="privacy" />
+        <Row icon={<Contrast size={18} />} color="#258fbc" label={t.settings.appearance} to="appearance" />
+      </Group>
       <Group>
         <Row
           icon={<Wallet size={19} />}
@@ -345,7 +343,7 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
           badge={bankUnread}
           to="pupsobank"
         />
-        <Row icon={<GiftIcon size={19} />} color="#3f86a3" label={t.gifts.title}
+        <Row icon={<GiftIcon size={19} />} color="#208c8d" label={t.gifts.title}
           onClick={() => openGifts({ tab: 'catalog' })} />
         <Row
           icon={<PremiumStar size={20} className="on-white" />}
@@ -355,23 +353,6 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
           valueClass={bonusReady ? 'prem-bonus-row' : undefined}
           to="premium"
         />
-      </Group>
-      <Group>
-        <Row icon={<Bookmark size={18} />} color="#2f7cf6" label={t.common.savedMessages} onClick={() => void openSaved()} />
-        <Row icon={<Phone size={18} />} color="#34c759" label={t.settings.recentCalls} onClick={() => ui.setSidebar('calls')} />
-        <Row
-          icon={<MonitorSmartphone size={18} />}
-          color="#ff9500"
-          label={t.settings.sessions}
-          to="sessions"
-        />
-        <Row icon={<FolderOpen size={18} />} color="#32ade6" label={t.folders.title} to="folders" />
-        <Row icon={<Sticker size={18} />} color="#3d6fe0" label={t.stickers.title} to="stickers" />
-      </Group>
-      <Group>
-        <Row icon={<Bell size={18} />} color="#ff3b30" label={t.settings.notifications} to="notifications" />
-        <Row icon={<Lock size={18} />} color="#8e8e93" label={t.privacy.title} to="privacy" />
-        <Row icon={<Contrast size={18} />} color="#32ade6" label={t.settings.appearance} to="appearance" />
       </Group>
       <Group>
         <Row
@@ -405,7 +386,7 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
           onConfirm={() => void logout()}
         />
       )}
-      {preview && <ProfilePreviewModal onClose={() => setPreview(false)} />}
+      {ownProfile && <MyProfileModal onClose={() => setOwnProfile(false)} />}
     </>
   );
 }

@@ -148,29 +148,31 @@ export function giftEntry(owner: GiftOwner, viewer: UserRow): GiftEntryDTO {
 }
 
 export function giftShowcase(
-  owner: GiftOwner, user: UserRow, offset: number, collection?: string,
+  owner: GiftOwner, user: UserRow, offset: number, collection?: string, preview = false,
 ): GiftShowcaseDTO {
   const info = ownerInfo(owner);
   if (!info || !canViewOwner(info, user)) throw notFound(txt.gifts.recipient);
   const profile = profileFor(owner);
   const { mine, canSend } = entryFor(info, user, profile);
+  const includePrivate = mine && !preview;
+  const limit = preview ? 3 : PAGE;
   const preferences = prefs(profile);
   const collections = db.prepare(`SELECT c.id, c.name FROM gift_collections c WHERE c.profile_id = ? AND
     (? OR EXISTS(SELECT 1 FROM gift_collection_items ci JOIN gift_instances i ON i.id = ci.gift_id
                  WHERE ci.collection_id = c.id AND i.visible = 1 AND i.destroyed_at IS NULL)) ORDER BY c.name, c.id`)
-    .all(profile?.id ?? null, Number(mine)) as GiftShowcaseDTO['collections'];
+    .all(profile?.id ?? null, Number(includePrivate)) as GiftShowcaseDTO['collections'];
   const rows = db.prepare(giftQuery + ` WHERE i.profile_id = ? AND i.destroyed_at IS NULL AND (? OR i.visible = 1)
     AND (? IS NULL OR EXISTS(SELECT 1 FROM gift_collection_items ci
       WHERE ci.gift_id = i.id AND ci.collection_id = ? AND EXISTS(
         SELECT 1 FROM gift_collections c WHERE c.id = ci.collection_id AND c.profile_id = i.profile_id)))
     ORDER BY i.pinned DESC, i.bought_at DESC, i.id LIMIT ? OFFSET ?`)
-    .all(profile?.id ?? null, Number(mine), collection ?? null, collection ?? null, PAGE + 1, offset) as GiftRow[];
+    .all(profile?.id ?? null, Number(includePrivate), collection ?? null, collection ?? null, limit + 1, offset) as GiftRow[];
   return {
     mine, owner: info.party, canSend, ...(mine ? { preferences } : {}), collections,
-    items: rows.slice(0, PAGE).map(row => mine ? ownedGift(row, info, user) : {
+    items: rows.slice(0, limit).map(row => includePrivate ? ownedGift(row, info, user) : {
       ...giftCard(row), sender: row.anonymous ? undefined : senderParty(row.sender_id, user),
     }),
-    hasMore: rows.length > PAGE,
+    hasMore: rows.length > limit,
   };
 }
 

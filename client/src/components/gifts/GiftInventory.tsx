@@ -1,19 +1,21 @@
 import { GIFT_MAX_PRICE, type GiftMessageDTO, type GiftParty, type OwnedGiftDTO } from '@timba/shared';
+import { ArrowLeftRight, CircleDollarSign, Gem, Tag } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { copyText } from '../../lib/clipboard';
+import { fullDateTime } from '../../lib/format';
 import { type GiftInput, sendGiftCommand, useGiftCatalog, useGiftResource, useGiftShowcase } from '../../lib/gifts';
 import { loadBank, toast, useStore } from '../../store';
 import { t } from '../../strings';
 import { TopUpModal } from '../PupsoBank';
 import { Modal, Spinner } from '../ui';
-import { GiftArt, GiftTraits } from './GiftArt';
+import { type GiftFact, GiftFacts, GiftHero } from './GiftArt';
 import { giftError, GiftTarget } from './GiftPurchase';
 import { ApiError } from '../../lib/api';
 
 type Task = 'upgrade' | 'exchange' | 'transfer' | 'list' | 'unlist';
 
-export function GiftInventory({ id, fallback, me, close }: {
-  id: string; fallback?: GiftMessageDTO; me: GiftParty; close: () => void;
+export function GiftInventory({ id, fallback, sentAt, me, close }: {
+  id: string; fallback?: GiftMessageDTO; sentAt?: number; me: GiftParty; close: () => void;
 }) {
   const resource = useGiftResource<OwnedGiftDTO>(`/api/gifts/inventory/${id}`, me.id);
   const gift = resource.data;
@@ -77,29 +79,45 @@ export function GiftInventory({ id, fallback, me, close }: {
   }
 
   const canTrade = !!catalog.data?.enabled;
+  const rows: GiftFact[] = [];
+  if (owner) rows.push([t.gifts.owner, owner.name]);
+  if (sender) rows.push([t.gifts.sender, sender.name]);
+  if (fallback && (!owner || owner.id !== fallback.recipient.id || owner.type !== fallback.recipient.type)) {
+    rows.push([t.gifts.recipient, fallback.recipient.name]);
+  }
+  if (sentAt !== undefined) rows.push([t.gifts.sentAt, fullDateTime(sentAt)]);
+  if (fallback?.debited !== undefined) rows.push([t.gifts.debited, t.gifts.coins(fallback.debited)]);
+  const greeting = fallback ? fallback.greeting : gift?.greeting;
+  const actions = !task && gift && <div className="gift-hero-actions">
+    {canTrade && gift.upgradePrice !== null && <button className="btn" disabled={busy} onClick={() => start('upgrade')}><Gem size={19} />{t.gifts.upgrade}</button>}
+    {canTrade && gift.exchangeValue !== null && <button className="btn" disabled={busy} onClick={() => start('exchange')}><CircleDollarSign size={19} />{t.gifts.exchange}</button>}
+    {canTrade && gift.number !== null && <>
+      {!gift.listing && <button className="btn" disabled={busy} onClick={() => start('transfer')}><ArrowLeftRight size={19} />{t.gifts.transfer}</button>}
+      <button className="btn" disabled={busy} onClick={() => start('list')}><Tag size={19} />{gift.listing ? t.gifts.reprice : t.gifts.sell}</button>
+    </>}
+    {gift.listing && <button className="btn" disabled={busy} onClick={() => start('unlist')}>{t.gifts.unlist}</button>}
+  </div>;
   return (
     <>
       <Modal title={card ? `${card.title}${card.number !== null ? ` #${card.number}` : ''}` : t.gifts.title}
-        className="gift-dialog" onClose={close} dismissible={!busy} footer={task ? (
+        className={`gift-dialog${card ? ' gift-detail' : ''}`} onClose={close} dismissible={!busy} footer={task ? (
           <>
             <button className="btn text" disabled={busy} onClick={() => { setTask(undefined); setError(''); }}>{t.common.back}</button>
             <button className="btn primary" disabled={busy || !gift || (task === 'transfer' && !target) || (task === 'list' && !validPrice)}
               onClick={confirm}>{t.gifts.confirm}</button>
           </>
-        ) : undefined}>
-        <div className="gift-stack">
-          {card && <><GiftArt gift={card} large /><GiftTraits gift={card} /></>}
+        ) : <button className="btn primary" disabled={busy} onClick={close}>{t.common.done}</button>}>
+        {card && <GiftHero gift={card}>{actions}</GiftHero>}
+        <div className={`gift-stack${card ? ' gift-detail-content' : ''}`}>
           {!card && !resource.error && <Spinner />}
           {!card && resource.error && <div className="gift-stack"><p role="alert">{giftError(resource.error)}</p>
             <button className="btn" onClick={resource.reload}>{t.gifts.retry}</button></div>}
-          {fallback && <div className="gift-private">
-            <p className="muted-text">{t.gifts.recipient} <strong>{fallback.recipient.name}</strong></p>
-            {fallback.greeting && <p className="gift-greeting">{fallback.greeting}</p>}
-            {fallback.debited !== undefined && <p className="muted-text">{t.gifts.debited} <strong>{t.gifts.coins(fallback.debited)}</strong></p>}
-            {fallback.destroyed && <p className="muted-text">{t.gifts.exchangedLabel}</p>}
-          </div>}
-          {sender && <p className="muted-text">{t.gifts.sender} <strong>{sender.name}</strong></p>}
-          {!fallback && gift?.greeting && <p className="gift-greeting">{gift.greeting}</p>}
+          {!task && <>
+            {greeting && <p className="gift-greeting">{greeting}</p>}
+            {fallback?.destroyed && <p className="gift-notice">{t.gifts.exchangedLabel}</p>}
+            <GiftFacts traits={card?.traits} rows={rows}
+              trailing={canTrade && gift?.exchangeValue != null ? [[t.gifts.exchangeValue, t.gifts.coins(gift.exchangeValue)]] : []} />
+          </>}
           {task && gift && (
             <div className="gift-stack gift-task">
               {task === 'upgrade' && <p>{t.gifts.upgradeReview(gift.upgradePrice ?? 0)}</p>}
@@ -117,24 +135,20 @@ export function GiftInventory({ id, fallback, me, close }: {
               {task === 'unlist' && <p>{t.gifts.unlistReview}</p>}
             </div>
           )}
-          {!task && card?.number != null && <button className="btn" onClick={async () =>
-            toast(await copyText(`${window.location.origin}/gift/${id}`) ? t.gifts.linkCopied : t.common.copyFailed)}>
-            {t.gifts.copyLink}</button>}
           {!task && gift && <>
-            <div className="gift-actions">
-              <button className="btn" disabled={busy} onClick={() => void run({
+            <div className="gift-visibility">
+              <span>{gift.visible ? t.gifts.visibleStatus : t.gifts.hiddenStatus}</span>
+              <button className="btn text" disabled={busy} onClick={() => void run({
                 action: 'display', gift: id, visible: !gift.visible, pinned: false,
               })}>{gift.visible ? t.gifts.hide : t.gifts.show}</button>
+            </div>
+            <div className="gift-actions gift-inventory-tools">
               {gift.visible && <button className="btn" disabled={busy} onClick={() => void run({
                 action: 'display', gift: id, visible: true, pinned: !gift.pinned,
               })}>{gift.pinned ? t.gifts.unpin : t.gifts.pin}</button>}
-              {canTrade && gift.upgradePrice !== null && <button className="btn primary" disabled={busy} onClick={() => start('upgrade')}>{t.gifts.upgrade}</button>}
-              {canTrade && gift.exchangeValue !== null && <button className="btn" disabled={busy} onClick={() => start('exchange')}>{t.gifts.exchange}</button>}
-              {canTrade && gift.number !== null && <>
-                {!gift.listing && <button className="btn" disabled={busy} onClick={() => start('transfer')}>{t.gifts.transfer}</button>}
-                <button className="btn" disabled={busy} onClick={() => start('list')}>{gift.listing ? t.gifts.reprice : t.gifts.sell}</button>
-              </>}
-              {gift.listing && <button className="btn" disabled={busy} onClick={() => start('unlist')}>{t.gifts.unlist}</button>}
+              {gift.number !== null && <button className="btn" disabled={busy} onClick={async () =>
+                toast(await copyText(`${window.location.origin}/gift/${id}`) ? t.gifts.linkCopied : t.common.copyFailed)}>
+                {t.gifts.copyLink}</button>}
             </div>
             {gift.listing && <p className="muted-text">{t.gifts.listed(gift.listing.price)}</p>}
             {!!showcase?.collections.length && <fieldset className="gift-collections">
@@ -146,6 +160,9 @@ export function GiftInventory({ id, fallback, me, close }: {
               </label>)}
             </fieldset>}
           </>}
+          {!task && !gift && card?.number != null && <button className="btn" onClick={async () =>
+            toast(await copyText(`${window.location.origin}/gift/${id}`) ? t.gifts.linkCopied : t.common.copyFailed)}>
+            {t.gifts.copyLink}</button>}
           {error && <p className="gift-error" role="alert">{error}</p>}
         </div>
       </Modal>

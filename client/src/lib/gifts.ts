@@ -6,7 +6,7 @@ import { createRequestId } from './requestId';
 export type GiftInput = GiftCommand extends infer C ? C extends GiftCommand ? Omit<C, 'requestId'> : never : never;
 export type GiftAdminInput = GiftAdminCommand extends infer C ? C extends GiftAdminCommand ? Omit<C, 'requestId'> : never : never;
 export type GiftScreen = { tab: 'catalog' | 'market' | 'showcase'; owner?: GiftOwner }
-  | { tab: 'inventory'; id: string; fallback?: import('@timba/shared').GiftMessageDTO };
+  | { tab: 'inventory'; id: string; fallback?: import('@timba/shared').GiftMessageDTO; sentAt?: number };
 
 let revision = 0;
 const updates = new Set<() => void>();

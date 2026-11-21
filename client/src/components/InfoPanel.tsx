@@ -3,7 +3,6 @@ import type { ChatDTO, FileDTO, MemberDTO, UserProfileDTO } from '@timba/shared'
 import { AUTO_DELETE_OPTIONS, hasAdminPermission } from '@timba/shared';
 import {
   ArrowLeft,
-  AtSign,
   Ban,
   BarChart3,
   Bot,
@@ -14,7 +13,6 @@ import {
   Info,
   Link2,
   LogOut,
-  Mail,
   MessageCircle,
   MicOff,
   Pencil,
@@ -64,7 +62,8 @@ import { RoundPlayer, VoicePlayer } from './Voice';
 import { Avatar, Confirm, ContextMenu, type MenuItem, Spinner, Toggle } from './ui';
 import { t } from '../strings';
 import { useSwipeBack } from '../lib/swipeBack';
-import { AwardsList, ProfileTags } from './Awards';
+import { AwardsList } from './Awards';
+import { ProfileFact, ProfileIdentity } from './ProfileIdentity';
 import { UserName } from './UserName';
 
 // the admin's card of a user is loaded when it is opened
@@ -96,11 +95,11 @@ function PanelHead({ title, back, right }: { title: string; back?: () => void; r
   return (
     <div className="panel-head">
       {back ? (
-        <button className="icon-btn" onClick={back}>
+        <button className="icon-btn" onClick={back} aria-label={t.common.back}>
           <ArrowLeft size={22} />
         </button>
       ) : (
-        <button className="icon-btn" onClick={ui.closeInfo}>
+        <button className="icon-btn" onClick={ui.closeInfo} aria-label={t.common.close}>
           <X size={22} />
         </button>
       )}
@@ -311,73 +310,48 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
       </>
     );
   }
+  const openChat = async () => {
+    if (isPeerOfChat) {
+      ui.closeInfo();
+      return;
+    }
+    try {
+      const c = await post<ChatDTO>('/api/chats/private', { userId: u.id });
+      upsertChat(c);
+      navigate(`/c/${c.id}`);
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  const canCall = !saved && !impersonating && !user?.blockedByMe && !isABot;
   return (
     <>
       <PanelHead title={t.info.title} back={back} />
-      <div className="panel-scroll scroll">
-        <div className="profile-hero">
-          <Avatar id={u.id} name={fullName(u)} fileId={u.avatarFileId} size={120} saved={saved && isPeerOfChat} />
-          <h2>
-            {saved && isPeerOfChat ? t.common.savedMessages : <UserName user={u} size="0.95em" />}
-          </h2>
-          <ProfileTags tags={user?.tags} />
-          {!isABot && !impersonating && <GiftEntry owner={{ type: 'user', id: userId }} />}
-          {!saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>}
-          {!saved && !impersonating && !user?.blockedByMe && !isABot && (
+      <div className="panel-scroll scroll profile-panel">
+        <ProfileIdentity user={u} tags={user?.tags} saved={saved && isPeerOfChat}>
+          {(!saved || !isPeerOfChat) && (
             <div className="profile-actions">
-              <button onClick={() => void startCall(u, false)}>
-                <Phone size={22} />
-                <span>{t.call.call}</span>
+              <button onClick={() => void openChat()} aria-label={t.info.writeMessage}>
+                <MessageCircle size={21} />
+                <span>{t.info.chatAction}</span>
               </button>
-              <button onClick={() => void startCall(u, true)}>
-                <Video size={22} />
-                <span>{t.call.video}</span>
-              </button>
+              {canCall && <>
+                <button onClick={() => void startCall(u, false)}><Phone size={21} /><span>{t.call.call}</span></button>
+                <button onClick={() => void startCall(u, true)}><Video size={21} /><span>{t.call.video}</span></button>
+              </>}
             </div>
           )}
+        </ProfileIdentity>
+        <div className="profile-facts">
+          {user?.phone && <ProfileFact label={t.info.phone} copy={user.phone} copied={t.info.phoneCopied}>{formatPhone(user.phone)}</ProfileFact>}
+          <ProfileFact label={t.info.usernameLabel} copy={`@${u.username}`} copied={t.info.usernameCopied}>@{u.username}</ProfileFact>
+          <ProfileFact label={t.info.profileLink} copy={`${location.origin}/u/${u.username}`}
+            copied={t.info.profileLinkCopied}>{location.host}/u/{u.username}</ProfileFact>
+          {user?.email && <ProfileFact label={t.info.email} copy={user.email} copied={t.info.emailCopied}>{user.email}</ProfileFact>}
+          {u.bio && <ProfileFact label={isABot ? t.bots.about : t.info.bio}>{u.bio}</ProfileFact>}
         </div>
-        <div className="info-rows">
-          <button className="info-row" onClick={async () => toast((await copyText(`@${u.username}`)) ? t.info.usernameCopied : t.common.copyFailed)}>
-            <AtSign size={22} />
-            <div>
-              <div>@{u.username}</div>
-              <small>{t.info.usernameLabel}</small>
-            </div>
-          </button>
-          <button className="info-row" onClick={async () => toast((await copyText(`${location.origin}/u/${u.username}`)) ? t.info.profileLinkCopied : t.common.copyFailed)}>
-            <Link2 size={22} />
-            <div>
-              <div className="break">{`${location.host}/u/${u.username}`}</div>
-              <small>{t.info.profileLink}</small>
-            </div>
-          </button>
-          {user?.phone && (
-            <button className="info-row" onClick={async () => toast((await copyText(user.phone!)) ? t.info.phoneCopied : t.common.copyFailed)}>
-              <Phone size={22} />
-              <div>
-                <div>{formatPhone(user.phone)}</div>
-                <small>{t.info.phone}</small>
-              </div>
-            </button>
-          )}
-          {user?.email && (
-            <button className="info-row" onClick={async () => toast((await copyText(user.email!)) ? 'Почта скопирована' : t.common.copyFailed)}>
-              <Mail size={22} />
-              <div>
-                <div className="break">{user.email}</div>
-                <small>Почта</small>
-              </div>
-            </button>
-          )}
-          {u.bio && (
-            <div className="info-row">
-              <Info size={22} />
-              <div>
-                <div className="pre-wrap">{u.bio}</div>
-                <small>{isABot ? t.bots.about : t.info.bio}</small>
-              </div>
-            </div>
-          )}
+        {!isABot && !impersonating && <GiftEntry owner={{ type: 'user', id: userId }} preview />}
+        <div className="info-rows profile-options">
           {isABot && botInfo?.description && (
             <div className="info-row">
               <MessageCircle size={22} />
@@ -425,25 +399,6 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             <button className="info-row accent-text" onClick={() => setAddToGroup(true)}>
               <UserPlus size={22} />
               <div>{t.bots.addToGroup}</div>
-            </button>
-          )}
-          {!isPeerOfChat && (
-            <button
-              className="info-row"
-              onClick={async () => {
-                try {
-                  const c = await post<ChatDTO>('/api/chats/private', { userId: u.id });
-                  upsertChat(c);
-                  navigate(`/c/${c.id}`);
-                } catch (e) {
-                  toastError(e);
-                }
-              }}
-            >
-              <MessageCircle size={22} />
-              <div>
-                <div>{t.info.writeMessage}</div>
-              </div>
             </button>
           )}
         </div>
