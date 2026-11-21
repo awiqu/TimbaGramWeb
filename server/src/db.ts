@@ -1,5 +1,6 @@
 import { HASHTAG_RE } from '@timba/shared';
 import Database from 'better-sqlite3';
+import { giftsMigration } from './gifts/migration.js';
 import { encryptExisting, installDecryption } from './crypt.js';
 
 export type DB = Database.Database;
@@ -867,9 +868,11 @@ const migrations: string[] = [
   );
   CREATE INDEX IF NOT EXISTS idx_coin_reactions_message ON message_coin_reactions(message_id, user_id);
   `,
+  // v35: gifts, inventory, delivery, market and idempotent receipts
+  giftsMigration,
 ];
 
-export function initDb(file: string): DB {
+export function initDb(file: string, targetVersion = migrations.length): DB {
   db = new Database(file);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
@@ -880,7 +883,7 @@ export function initDb(file: string): DB {
   db.pragma('temp_store = MEMORY');
   db.pragma('mmap_size = 134217728');
   const version = db.pragma('user_version', { simple: true }) as number;
-  for (let v = version; v < migrations.length; v++) {
+  for (let v = version; v < targetVersion; v++) {
     db.transaction(() => {
       db.exec(migrations[v]!);
       db.pragma(`user_version = ${v + 1}`);

@@ -1,3 +1,5 @@
+import { Gift as GiftIcon } from 'lucide-react';
+import { openGifts } from '../lib/gifts';
 import { TwoFactorSettings } from './TwoFactorSettings';
 import { PrivacyExceptions } from './PrivacyExceptions';
 import type { EmailPrivacyValue, MeDTO, Privacy, PrivacyValue, QuietHours, SessionDTO, UserDTO } from '@timba/shared';
@@ -343,6 +345,8 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
           badge={bankUnread}
           to="pupsobank"
         />
+        <Row icon={<GiftIcon size={19} />} color="#3f86a3" label={t.gifts.title}
+          onClick={() => openGifts({ tab: 'catalog' })} />
         <Row
           icon={<PremiumStar size={20} className="on-white" />}
           color="#6f5bd6"
@@ -441,6 +445,8 @@ function ProfileEdit() {
 
   return (
     <div className="form-pad profile-form">
+      <Row icon={<GiftIcon size={19} />} color="#3f86a3" label={t.gifts.title}
+        onClick={() => openGifts({ tab: 'showcase', owner: { type: 'user', id: me.id } })} />
       {preview && <ProfilePreviewModal onClose={() => setPreview(false)} />}
       <div className="avatar-edit">
         <button

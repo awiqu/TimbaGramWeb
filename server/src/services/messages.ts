@@ -178,7 +178,7 @@ export function insertMessage(
     threadId?: number | null;
     silent?: boolean;
     /** cards: transfer / fund / checklist with the id of their row; a sticker with its pack */
-    kind?: 'transfer' | 'fund' | 'checklist' | 'sticker';
+    kind?: 'transfer' | 'fund' | 'checklist' | 'sticker' | 'gift';
     extraId?: number | null;
     /** kind "sticker": "tg:<key>" or the picture's file id */
     sticker?: string;
@@ -431,6 +431,7 @@ export function editMessage(messageId: number, user: UserRow, text: string) {
     m.kind === 'fund' ||
     m.kind === 'checklist' ||
     m.kind === 'sticker' ||
+    m.kind === 'gift' ||
     m.forwarded_from_name
   ) {
     throw forbidden(txt.errors.cannotEditMessage);
@@ -518,7 +519,7 @@ export function forwardMessages(ids: number[], fromChatId: number, toChatId: num
   const rows = db
     .prepare(
       // transfers, fundraisers and checklists belong to their chat
-      `SELECT * FROM messages WHERE chat_id = ? AND kind NOT IN ('service', 'transfer', 'fund', 'checklist')
+      `SELECT * FROM messages WHERE chat_id = ? AND kind NOT IN ('service', 'transfer', 'fund', 'checklist', 'gift')
        AND id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,
     )
     .all(fromChatId, ...ids) as MessageRow[];

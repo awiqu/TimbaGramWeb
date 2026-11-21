@@ -27,6 +27,7 @@ const guide = [
     text: 'Экономика и развлечения',
     items: [
       { text: 'ТимбаКоины', link: '/guide/coins' },
+      { text: 'Подарки', link: '/guide/gifts' },
       { text: 'Премиум', link: '/guide/premium' },
       { text: 'Игры', link: '/guide/games' },
       { text: 'Казино', link: '/guide/casino' },

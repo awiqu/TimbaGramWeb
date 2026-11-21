@@ -13,6 +13,7 @@ import {
   clearChatLocal,
   clearTyping,
   loadChats,
+  loadBank,
   loadMessages,
   markReadLocal,
   patchChat,
@@ -35,6 +36,7 @@ import { bindSupportEvents } from './support';
 import { bindNotificationEvents } from './notifications';
 import { bindStickerEvents } from './stickers';
 import { bindPvpEvents } from './pvp';
+import { refreshGifts } from './gifts';
 import { prefetchLabels } from './labels';
 
 let socket: Socket | null = null;
@@ -83,6 +85,8 @@ export function connectSocket() {
     void syncDrafts();
     if (connectedOnce) {
       // resync after reconnect
+      refreshGifts();
+      if (useStore.getState().bank) void loadBank();
       void loadChats().catch(() => {});
       const id = activeChatId();
       if (id) {
@@ -116,7 +120,15 @@ export function connectSocket() {
   s.on(EV.messageRead, (d: { chatId: number; userId: number; lastReadId: number }) =>
     markReadLocal(d.chatId, d.userId, d.lastReadId),
   );
-  s.on(EV.chatUpdate, (c: ChatDTO) => upsertChat(c));
+  s.on(EV.chatUpdate, (c: ChatDTO) => {
+    const previous = useStore.getState().chats[c.id];
+    upsertChat(c);
+    if (c.type === 'channel' && previous && (previous.me.role !== c.me.role || previous.isPublic !== c.isPublic)) refreshGifts();
+  });
+  s.on(EV.giftsUpdate, (event: { balanceChanged?: boolean }) => {
+    refreshGifts();
+    if (event.balanceChanged) void loadBank();
+  });
   s.on(EV.chatRemoved, (d: { chatId: number }) => {
     const chat = useStore.getState().chats[d.chatId];
     if (chat && !chat.me.isMember && chat.type === 'group') {

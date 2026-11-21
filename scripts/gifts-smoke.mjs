@@ -1,0 +1,314 @@
+// node --import tsx scripts/gifts-smoke.mjs
+// Playwright and Chromium are required. The API and Vite bind only to loopback.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createSession } from '../server/src/auth.ts';
+import { buildApp } from '../server/src/app.ts';
+import { config } from '../server/src/config.ts';
+import { db } from '../server/src/db.ts';
+import { attachSocket } from '../server/src/socket.ts';
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-gifts-ui-'));
+const output = process.env.SMOKE_OUTPUT;
+if (output) fs.mkdirSync(output, { recursive: true });
+const base = 'http://127.0.0.1:5186';
+const errors = [];
+let app, io, vite, browser;
+
+async function response(method, url, cookie, payload) {
+  const res = await app.inject({ method, url, headers: { cookie }, payload });
+  assert.equal(res.statusCode, 200, `${method} ${url}: ${res.body}`);
+  return res;
+}
+
+async function user(suffix, balance) {
+  const username = `gifts_${suffix}`;
+  const res = await app.inject({
+    method: 'POST', url: '/api/auth/register', remoteAddress: `10.37.0.${++user.count}`,
+    payload: { username, firstName: suffix, password: 'fixture-password' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const id = res.json().id;
+  db.prepare('UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?').run(`${username}@example.com`, Date.now(), id);
+  db.prepare('UPDATE bank_accounts SET balance = ? WHERE user_id = ?').run(balance, id);
+  const cookie = res.cookies.map(c => `${c.name}=${c.value}`).join('; ');
+  return {
+    id, username, cookies: res.cookies,
+    request: async (method, url, payload) => (await response(method, url, cookie, payload)).json(),
+  };
+}
+user.count = 0;
+
+async function pageFor(account, width) {
+  const context = await browser.newContext({ viewport: { width, height: width < 768 ? 844 : 950 } });
+  await context.addInitScript(() => { localStorage.setItem('tg_install_hint_hidden', '1'); });
+  await context.addCookies(account.cookies.map(({ name, value }) => ({ name, value, url: base })));
+  const page = await context.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  return page;
+}
+
+const button = (container, name) => container.getByRole('button', { name, exact: true });
+const dialog = page => page.locator('.gift-dialog').last();
+const noOptions = async () => {};
+async function escape(page) {
+  const current = page.getByRole('dialog').last();
+  const count = await page.getByRole('dialog').count();
+  await page.keyboard.press('Escape');
+  if (count === 1) await current.waitFor({ state: 'hidden' });
+  else await page.waitForFunction(expected => document.querySelectorAll('[role="dialog"]').length === expected, count - 1);
+}
+
+async function openSettings(page, width) {
+  await page.goto(base);
+  if (width < 768) await page.locator('.tab-bar button').filter({ hasText: 'Профиль' }).click();
+  else await page.locator('.desktop-account-bar .icon-btn').click();
+  await button(page, 'Подарки').click();
+}
+
+async function choose(page, cost, self = false, setup = noOptions) {
+  await button(dialog(page), `Купить${self ? ' себе' : ''} · ${cost} ТК`).click();
+  await setup(dialog(page));
+  await button(dialog(page), 'Продолжить').click();
+}
+
+async function checkout(page, total) {
+  await button(dialog(page), `Оплатить ${total} ТК`).click();
+  await dialog(page).getByText('Покупка завершена', { exact: true }).waitFor();
+  await button(dialog(page), 'Открыть карточку в чате').click();
+}
+
+async function run(width, admin) {
+  const suffix = width < 768 ? 'mob' : 'desktop';
+  const [alice, bob, carol] = await Promise.all([
+    user(`alice_${suffix}`, 0), user(`bob_${suffix}`, 1000), user(`carol_${suffix}`, 1000),
+  ]);
+  if (width < 768) await bob.request('PUT', '/api/me/prefs', { theme: 'light' });
+  const aliceBob = await alice.request('POST', '/api/chats/private', { userId: bob.id });
+  const carolBob = await carol.request('POST', '/api/chats/private', { userId: bob.id });
+  const channel = await carol.request('POST', '/api/chats/channel', { title: `Канал ${suffix}`, memberIds: [alice.id] });
+  const [buyer, recipient, owner] = await Promise.all([alice, bob, carol].map(actor => pageFor(actor, width)));
+  try {
+    await Promise.all([
+      openSettings(buyer, width),
+      recipient.goto(`${base}/c/${aliceBob.id}`),
+      owner.goto(`${base}/c/${channel.id}`),
+    ]);
+
+    await choose(buyer, 10, true);
+    await button(dialog(buyer), 'Оплатить 10 ТК').click();
+    const topup = buyer.getByRole('dialog', { name: 'Пополнение' });
+    await topup.waitFor();
+    assert.equal(await topup.locator('input').inputValue(), '10');
+    await topup.locator('input').fill('200');
+    await button(topup, 'Далее').click();
+    await button(topup, 'Проверить перевод').click();
+    await topup.waitFor({ state: 'hidden' });
+    const pending = await admin('GET', '/api/admin/bank/topups');
+    const topupRequest = pending.find(row => row.user.id === alice.id);
+    assert.ok(topupRequest);
+    await admin('POST', `/api/admin/bank/topups/${topupRequest.id}/approve`);
+    await checkout(buyer, 10);
+    await buyer.locator('.gift-message').getByText('Тёплый огонёк').waitFor();
+    const chatId = Number(new URL(buyer.url()).pathname.split('/').at(-1));
+    assert.equal((await alice.request('GET', `/api/chats/${chatId}`)).peer.id, alice.id);
+
+    await buyer.goto(`${base}/c/${aliceBob.id}`);
+    await buyer.locator('.chat-head-main').click();
+    const profileGift = button(buyer.locator('.gift-entry'), 'Подарить');
+    await profileGift.waitFor();
+    if (width < 768) await profileGift.click();
+    else await button(buyer.locator('.chat-head'), 'Подарить').click();
+    await choose(buyer, 80, false, async sheet => {
+      await sheet.getByLabel('Поздравление').fill('Личное пожелание');
+      await sheet.getByLabel('Скрыть моё имя на витрине').check();
+      await sheet.getByLabel('Предоплатить улучшение за 25 ТК').check();
+    });
+    await dialog(buyer).getByText('105 ТК', { exact: true }).waitFor();
+    await checkout(buyer, 105);
+    // The recipient had this chat open before payment. No reload while waiting for the card.
+    if (width < 768) await recipient.locator('html[data-theme="light"]').waitFor();
+    await recipient.locator('.gift-message').getByText('Лисий сон', { exact: true }).click();
+    await dialog(recipient).getByText('Личное пожелание', { exact: true }).waitFor();
+    await button(dialog(recipient), 'Показать на витрине').click();
+    await button(dialog(recipient), 'Закрепить').click();
+    await button(dialog(recipient), 'Открепить').waitFor();
+    await button(dialog(recipient), 'Улучшить').click();
+    await dialog(recipient).getByText('Улучшение уже оплачено. Активировать?', { exact: true }).waitFor();
+    await button(dialog(recipient), 'Подтвердить').click();
+    await dialog(recipient).getByText('Модель', { exact: true }).waitFor();
+    if (output) await recipient.screenshot({ path: path.join(output, `collectible-${width}.png`) });
+
+    const inbox = await bob.request('GET', `/api/chats/${aliceBob.id}/messages`);
+    const gift = inbox.find(row => row.gift).gift.card.id;
+    const publicPath = `/api/gifts/public/${gift}`;
+    const shown = await alice.request('GET', publicPath);
+    assert.equal(shown.owner.id, bob.id);
+    assert.ok(!('greeting' in shown) && !('sender' in shown));
+    await button(dialog(recipient), 'Скрыть с витрины').click();
+    await button(dialog(recipient), 'Показать на витрине').waitFor();
+    const anonymous = await browser.newPage({ viewport: { width, height: 844 } });
+    await anonymous.goto(`${base}/gift/${gift}`);
+    await anonymous.getByRole('heading', { name: /Лисий сон #/ }).waitFor();
+    await anonymous.getByText('Узор', { exact: true }).waitFor();
+    assert.equal(await anonymous.getByText('Владелец', { exact: false }).count(), 0);
+    assert.equal(await anonymous.getByText('Личное пожелание').count(), 0);
+    await anonymous.close();
+
+    await button(dialog(recipient), 'Передать бесплатно').click();
+    await dialog(recipient).getByRole('textbox', { name: 'Имя пользователя или канала' }).fill(`@${carol.username}`);
+    await button(dialog(recipient), 'Найти').click();
+    await dialog(recipient).getByText(new RegExp(`@${carol.username}`)).waitFor();
+    await button(dialog(recipient), 'Подтвердить').click();
+    await dialog(recipient).waitFor({ state: 'hidden' });
+
+    await owner.locator('.chat-head-main').click();
+    await button(owner.locator('.gift-entry'), 'Подарки').click();
+    await button(dialog(owner), 'Настройки витрины').click();
+    await dialog(owner).getByLabel('Принимать подарки в канал').check();
+    await button(dialog(owner), 'Сохранить').click();
+    await button(dialog(owner), 'Настройки витрины').waitFor();
+    await escape(owner);
+
+    await buyer.goto(`${base}/c/${channel.id}`);
+    await buyer.locator('.chat-head-main').click();
+    await button(buyer.locator('.gift-entry'), 'Подарить').click();
+    await choose(buyer, 25);
+    await checkout(buyer, 25);
+    await buyer.locator('.gift-message').getByText('Северная ягода').click();
+    await dialog(buyer).getByText('Списано', { exact: false }).waitFor();
+    await dialog(buyer).getByText('25 ТК', { exact: true }).waitFor();
+    await escape(buyer);
+    assert.ok((await carol.request('GET', '/api/notifications/bank')).some(row => row.text.includes(`Канал ${suffix}`)));
+
+    await owner.goto(`${base}/c/${carolBob.id}`);
+    await owner.locator('.gift-message').getByText(/Лисий сон #/).click();
+    await button(dialog(owner), 'Выставить на рынок').click();
+    await dialog(owner).getByLabel('Цена', { exact: true }).fill('39');
+    await button(dialog(owner), 'Подтвердить').click();
+    await dialog(owner).getByText('На рынке за 39 ТК').waitFor();
+
+    await openSettings(buyer, width);
+    await button(dialog(buyer), 'Рынок').click();
+    const market = dialog(buyer);
+    await market.getByLabel('Выпуск', { exact: true }).fill('fox');
+    await market.getByLabel('Сортировка').selectOption('price');
+    await button(market, 'Применить').click();
+    await choose(buyer, 39, false, async sheet => {
+      await sheet.getByRole('textbox', { name: 'Имя пользователя или канала' }).fill(bob.username);
+      await button(sheet, 'Найти').click();
+      await sheet.getByText(new RegExp(`@${bob.username}`)).waitFor();
+    });
+    await checkout(buyer, 39);
+    const owned = await bob.request('GET', `/api/gifts/inventory/${gift}`);
+    assert.equal(owned.owner.id, bob.id);
+    assert.equal(owned.greeting, '');
+    assert.equal((await carol.request('GET', '/api/bank')).balance, 1038);
+    assert.equal((await alice.request('GET', '/api/bank')).balance, 21);
+    assert.equal(await buyer.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    console.log(`Gift smoke passed at ${width}px`);
+  } catch (error) {
+    if (output) {
+      for (const [i, page] of [buyer, recipient, owner].entries()) {
+        await page.screenshot({ path: path.join(output, `failure-${width}-${i}.png`) }).catch(() => {});
+      }
+    }
+    throw error;
+  } finally {
+    for (const page of [buyer, recipient, owner]) await page.context().close();
+  }
+}
+
+async function adminUi(adminCookies, admin) {
+  const page = await pageFor({ cookies: adminCookies }, 1440);
+  try {
+    await page.goto(base);
+    await page.locator('.desktop-account-bar .icon-btn').click();
+    await button(page, 'Админ-панель').click();
+    await page.locator('.admin-tabs').getByRole('button', { name: /^Подарки/ }).click();
+    const editor = page.locator('.gift-admin');
+    await button(editor, 'Новый выпуск').click();
+    await editor.getByLabel('Идентификатор выпуска').fill('browser-draft');
+    await editor.getByLabel('Название', { exact: true }).fill('Новый подарок');
+    await editor.getByLabel('Иллюстрация').setInputFiles(path.resolve('client/public/gifts/lantern.webp'));
+    await editor.locator('.gift-admin-art img').waitFor();
+    await button(editor.locator('.gift-editor').nth(1), 'Сохранить').click();
+    await editor.getByLabel('Дата публикации по местному времени').fill('2031-01-02T12:00');
+    const command = async (label, action) => {
+      const pendingResponse = page.waitForResponse(res => {
+        const request = res.request();
+        return res.url().endsWith('/api/gifts/admin') && request.method() === 'POST' && request.postDataJSON().action === action;
+      });
+      await button(editor, label).click();
+      const mutation = await pendingResponse;
+      assert.equal(mutation.status(), 200, await mutation.text());
+    };
+    await command('Запланировать', 'publication');
+    const scheduled = (await admin('GET', '/api/gifts/admin')).releases.find(item => item.release === 'browser-draft');
+    assert.equal(scheduled.status, 'published');
+    assert.ok(scheduled.publishedAt > Date.now());
+    assert.match(scheduled.image, /^\/api\/gifts\/art\//);
+    await command('Приостановить продажи', 'publication');
+    const paused = (await admin('GET', '/api/gifts/admin')).releases.find(item => item.release === 'browser-draft');
+    assert.equal(paused.status, 'paused');
+    await editor.getByLabel('Доступ к сделкам').selectOption('test');
+    await editor.getByLabel('ID участников через запятую').fill('100, 200');
+    await Promise.all([
+      page.waitForResponse(res => res.url().endsWith('/api/gifts/admin') && res.request().method() === 'GET'),
+      button(editor.locator('.gift-editor').first(), 'Сохранить').click(),
+    ]);
+    assert.deepEqual((await admin('GET', '/api/gifts/admin')).rollout, { mode: 'test', testers: [100, 200] });
+    console.log('Gift admin smoke passed');
+  } catch (error) {
+    if (output) await page.screenshot({ path: path.join(output, 'failure-admin.png') }).catch(() => {});
+    throw error;
+  } finally {
+    await page.context().close();
+  }
+}
+
+try {
+  config.dataDir = temp;
+  config.adminPassword = 'isolated-gifts-admin';
+  config.smtpPass = '';
+  config.testData = false;
+  app = await buildApp({ dbFile: path.join(temp, 'test.db') });
+  io = attachSocket(app.server);
+  const api = await app.listen({ port: 0, host: '127.0.0.1' });
+  const { user_id } = db.prepare('SELECT user_id FROM site_admins WHERE is_owner = 1').get();
+  const token = createSession(user_id, 'gifts smoke', '127.0.0.1');
+  const adminCookie = `tg_session=${token}`;
+  db.prepare('UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?').run('admin@example.com', Date.now(), user_id);
+  const admin = async (method, url, payload) => (await response(method, url, adminCookie, payload)).json();
+  const manage = payload => admin('POST', '/api/gifts/admin', { requestId: randomUUID(), ...payload });
+  await manage({ action: 'rollout', mode: 'all', testers: [] });
+  for (const release of ['lantern', 'jam', 'fox']) {
+    await manage({ action: 'publication', release, expectedVersion: 1, status: 'published', publishedAt: null });
+  }
+
+  vite = spawn(process.execPath,
+    [path.resolve('node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '5186', '--strictPort'],
+    { cwd: path.resolve('client'), env: { ...process.env, API_URL: api }, stdio: 'ignore' });
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(base)).ok) break; } catch { /* Vite is starting */ }
+    if (vite.exitCode !== null || i >= 100) throw new Error('Vite did not start on 5186');
+    await delay(100);
+  }
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
+  await run(1440, admin);
+  await run(390, admin);
+  await adminUi([{ name: 'tg_session', value: token }], admin);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  vite?.kill();
+  io?.close();
+  await app?.close();
+  fs.rmSync(temp, { recursive: true, force: true });
+}

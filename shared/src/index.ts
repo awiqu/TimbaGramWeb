@@ -10,3 +10,4 @@ export * from './pvp.js';
 export * from './clicker.js';
 export * from './quiet.js';
 export * from './vcard.js';
+export * from './gifts.js';

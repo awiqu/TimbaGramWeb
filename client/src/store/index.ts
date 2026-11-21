@@ -1,4 +1,5 @@
 import { queueDraft, startDraftSync, stopDraftSync } from '../lib/drafts';
+import { mergeCoinReactionSummary } from '../lib/coinReactions';
 import type {
   AccountDTO,
   AppStatus,
@@ -66,6 +67,7 @@ export type AdminTab =
   | 'chats'
   | 'groups'
   | 'bank'
+  | 'gifts'
   | 'premium'
   | 'badges'
   | 'payments'
@@ -538,7 +540,12 @@ async function loadFeed(
     rememberUsers(list.map((m) => m.sender));
     set((s) => {
       const prev = s.messages[key] ?? emptyMessages();
-      return { messages: { ...s.messages, [key]: { ...prev, ...apply(list, prev), loading: false, loaded: true } } };
+      const requestedCoins = new Map(cur.items.filter(m => m.coinReactions).map(m => [m.id, m.coinReactions]));
+      const updatedCoins = new Map(prev.items.filter(m => m.coinReactions && m.coinReactions !== requestedCoins.get(m.id))
+        .map(m => [m.id, m.coinReactions]));
+      const incoming = updatedCoins.size ? list.map(m => m.coinReactions && updatedCoins.has(m.id)
+        ? { ...m, coinReactions: mergeCoinReactionSummary(updatedCoins.get(m.id), m.coinReactions) } : m) : list;
+      return { messages: { ...s.messages, [key]: { ...prev, ...apply(incoming, prev), loading: false, loaded: true } } };
     });
   } catch (e) {
     set((s) => ({ messages: { ...s.messages, [key]: { ...(s.messages[key] ?? cur), loading: false } } }));
@@ -614,13 +621,7 @@ function mergeMessage(old: MessageDTO, m: MessageDTO): MessageDTO {
     sender: m.sender ?? old.sender,
     poll: mergePoll(old.poll, m.poll),
     reactions: keepMine(m.reactions, old.reactions),
-    coinReactions: m.coinReactions ? {
-      ...m.coinReactions,
-      total: Math.max(m.coinReactions.total, old.coinReactions?.total ?? 0),
-      contributors: Math.max(m.coinReactions.contributors, old.coinReactions?.contributors ?? 0),
-      mine: m.coinReactions.mine === undefined ? old.coinReactions?.mine : Math.max(m.coinReactions.mine, old.coinReactions?.mine ?? 0),
-      canSend: m.coinReactions.canSend ?? old.coinReactions?.canSend,
-    } : old.coinReactions,
+    coinReactions: m.coinReactions && mergeCoinReactionSummary(old.coinReactions, m.coinReactions),
     clientId: m.clientId ?? old.clientId,
   };
 }
@@ -663,13 +664,11 @@ export function applyReactionsEvent(ev: ReactionsEvent) {
 /** Public totals never discard this viewer's own contribution or payment permission. */
 export function applyCoinReactionsEvent(ev: CoinReactionsEvent) {
   const meId = st().me?.id;
-  mapMessage(ev.messageId, (m) => ({ ...m, coinReactions: {
+  const update = {
     ...ev.coinReactions,
-    total: Math.max(ev.coinReactions.total, m.coinReactions?.total ?? 0),
-    contributors: Math.max(ev.coinReactions.contributors, m.coinReactions?.contributors ?? 0),
-    mine: ev.userId === meId ? Math.max(ev.userTotal, m.coinReactions?.mine ?? 0) : m.coinReactions?.mine,
-    canSend: m.coinReactions?.canSend,
-  } }));
+    mine: ev.userId === meId ? ev.userTotal : undefined,
+  };
+  mapMessage(ev.messageId, m => m.coinReactions ? { ...m, coinReactions: mergeCoinReactionSummary(m.coinReactions, update) } : m);
 }
 
 /** Toggle a reaction: the same emoji again removes it. */

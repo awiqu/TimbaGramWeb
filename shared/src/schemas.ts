@@ -837,6 +837,7 @@ export const adminPermissionsSchema = z.object({
   support: z.boolean(),
   notifications: z.boolean(),
   bank: z.boolean(),
+  gifts: z.boolean().default(false),
   bots: z.boolean(),
   games: z.boolean(),
   settings: z.boolean(),

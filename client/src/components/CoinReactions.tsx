@@ -1,9 +1,9 @@
-import type { CoinReactionsDTO, MessageDTO } from '@timba/shared';
+import type { CoinReactionSummary, CoinReactionsDTO, MessageDTO } from '@timba/shared';
 import { EV } from '@timba/shared';
 import { Coins, Trophy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { get } from '../lib/api';
-import { pendingCoinReaction, sendCoinReaction } from '../lib/coinReactions';
+import { mergeCoinReactionSummary, pendingCoinReaction, sendCoinReaction } from '../lib/coinReactions';
 import { fullName } from '../lib/format';
 import { getSocket } from '../lib/socket';
 import { mapMessage, setBankBalance, toast, useStore } from '../store';
@@ -23,7 +23,9 @@ function saveConsent(userId: number, value: boolean) {
 }
 
 /** A financial reaction has its own gesture: it never starts the message's menu/swipe. */
-export function CoinReactionButton({ msg, canSend }: { msg: MessageDTO; canSend: boolean }) {
+export function CoinReactionButton({ msg, reactionsEnabled, onChange }: {
+  msg: MessageDTO; reactionsEnabled: boolean; onChange?: (summary: CoinReactionSummary) => void;
+}) {
   const userId = useStore(s => s.me?.id ?? 0);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -32,24 +34,26 @@ export function CoinReactionButton({ msg, canSend }: { msg: MessageDTO; canSend:
   const gesture = useRef<{ x: number; y: number; pointer: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
-  const clear = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
-  useEffect(() => clear, []);
-  const available = msg.coinReactions?.canSend ?? canSend;
-  const total = msg.coinReactions?.total ?? 0;
-  const apply = (result: CoinReactionsDTO) => {
-    mapMessage(msg.id, m => ({ ...m, coinReactions: {
-      total: Math.max(result.total, m.coinReactions?.total ?? 0), contributors: Math.max(result.contributors, m.coinReactions?.contributors ?? 0),
-      mine: Math.max(result.mine, m.coinReactions?.mine ?? 0), canSend: result.canSend,
-    } }));
-    setBankBalance(result.balance);
+  const clear = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    gesture.current = null;
   };
+  useEffect(() => clear, []);
+  const total = msg.coinReactions?.total ?? 0;
+  const canQuickSend = reactionsEnabled && msg.coinReactions?.canSend === true;
+  const quickMode = canQuickSend && hasConsent(userId) && !pendingCoinReaction(userId, msg.id);
   const send = async (amount: number) => {
     if (pending.current) return null;
     pending.current = true;
     setBusy(true); setError('');
     try {
       const result = await sendCoinReaction(userId, msg.id, amount);
-      apply(result);
+      if (useStore.getState().me?.id !== userId) return null;
+      const summary = mergeCoinReactionSummary(undefined, result);
+      mapMessage(msg.id, m => ({ ...m, coinReactions: mergeCoinReactionSummary(m.coinReactions, summary) }));
+      onChange?.(summary);
+      setBankBalance(result.balance);
       toast(t.coinReactions.sent);
       return result;
     } catch (e) {
@@ -58,16 +62,17 @@ export function CoinReactionButton({ msg, canSend }: { msg: MessageDTO; canSend:
       return null;
     } finally { pending.current = false; setBusy(false); }
   };
-  if (!userId || msg.id <= 0 || (!available && total <= 0)) return null;
+  if (!userId || msg.id <= 0 || (!reactionsEnabled && total <= 0)) return null;
+  const action = quickMode ? t.coinReactions.quick : canQuickSend ? t.coinReactions.show : t.coinReactions.view;
   return (
     <span className="coin-reaction-control" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
       onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()} onTouchMove={e => e.stopPropagation()}>
-      <button className={`reaction-chip coin-reaction-chip${msg.coinReactions?.mine ? ' mine' : ''}`}
-        aria-label={available ? t.coinReactions.quick : t.coinReactions.show} title={t.coinReactions.hint}
-        aria-haspopup="dialog" aria-busy={busy} disabled={busy}
+      <button type="button" className={`reaction-chip coin-reaction-chip${total === 0 ? ' is-empty' : ''}${msg.coinReactions?.mine ? ' mine' : ''}`}
+        aria-label={`${action}. ${t.coinReactions.total(total)}`} title={quickMode ? t.coinReactions.hint : action}
+        aria-haspopup="dialog" aria-busy={busy} aria-disabled={busy}
         onPointerDown={e => {
           e.stopPropagation();
-          if (e.button !== 0) return;
+          if (pending.current || !e.isPrimary || e.button !== 0) return;
           clear(); suppressClick.current = false;
           gesture.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer ended before capture */ }
@@ -82,32 +87,40 @@ export function CoinReactionButton({ msg, canSend }: { msg: MessageDTO; canSend:
             clear(); suppressClick.current = true;
           }
         }}
-        onPointerUp={e => { e.stopPropagation(); clear(); gesture.current = null; }}
-        onPointerCancel={() => { clear(); gesture.current = null; suppressClick.current = true; }}
+        onPointerUp={e => {
+          e.stopPropagation();
+          const bounds = e.currentTarget.getBoundingClientRect();
+          if (e.clientX < bounds.left || e.clientX > bounds.right || e.clientY < bounds.top || e.clientY > bounds.bottom) {
+            suppressClick.current = true;
+          }
+          clear();
+        }}
+        onPointerCancel={() => { clear(); suppressClick.current = true; }}
         onLostPointerCapture={clear}
-        onContextMenu={e => { e.preventDefault(); e.stopPropagation(); clear(); suppressClick.current = true; setOpen(true); }}
+        onContextMenu={e => { e.preventDefault(); e.stopPropagation(); clear(); suppressClick.current = true; if (!pending.current) setOpen(true); }}
         onKeyDown={e => {
           if (e.key === 'ArrowDown' || (e.key === 'Enter' && e.shiftKey)) {
-            e.preventDefault(); setOpen(true);
+            e.preventDefault(); e.stopPropagation(); if (!pending.current) setOpen(true);
           }
         }}
         onClick={e => {
           e.stopPropagation();
-          if (suppressClick.current) { suppressClick.current = false; return; }
-          if (!available || !hasConsent(userId) || pendingCoinReaction(userId, msg.id)) setOpen(true);
+          if (pending.current || open) return;
+          if (e.detail > 0 && suppressClick.current) { suppressClick.current = false; return; }
+          if (!quickMode) setOpen(true);
           else void send(1);
         }}>
         <Coins size={15} aria-hidden="true" />
-        <span>{busy ? '…' : total ? number(total) : '+1'} <small>ТК</small></span>
+        <span>{number(total)} <small>ТК</small></span>
       </button>
-      {open && <CoinReactionModal msg={msg} userId={userId} busy={busy} initialError={error}
+      {open && <CoinReactionModal msg={msg} userId={userId} busy={busy} reactionsEnabled={reactionsEnabled} paymentError={error}
         onSend={send} onClose={() => { if (!pending.current) { setOpen(false); setError(''); } }} />}
     </span>
   );
 }
 
-function CoinReactionModal({ msg, userId, busy, initialError, onSend, onClose }: {
-  msg: MessageDTO; userId: number; busy: boolean; initialError: string;
+function CoinReactionModal({ msg, userId, busy, reactionsEnabled, paymentError, onSend, onClose }: {
+  msg: MessageDTO; userId: number; busy: boolean; reactionsEnabled: boolean; paymentError: string;
   onSend: (amount: number) => Promise<CoinReactionsDTO | null>; onClose: () => void;
 }) {
   const uncertain = pendingCoinReaction(userId, msg.id);
@@ -115,51 +128,53 @@ function CoinReactionModal({ msg, userId, busy, initialError, onSend, onClose }:
   const [quick, setQuick] = useState(() => hasConsent(userId));
   const [data, setData] = useState<CoinReactionsDTO | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(initialError);
+  const [loadError, setLoadError] = useState('');
   const [revision, setRevision] = useState(0);
-  useEffect(() => setError(initialError), [initialError]);
   useEffect(() => {
     let active = true;
     setLoading(true);
     get<CoinReactionsDTO>(`/api/messages/${msg.id}/coin-reactions`).then(result => {
-      if (active) setData(result);
-    }).catch(e => { if (active) setError(e instanceof Error ? e.message : t.coinReactions.loadingFailed); })
+      if (active) { setData(result); setLoadError(''); }
+    }).catch(e => { if (active) setLoadError(e instanceof Error ? e.message : t.coinReactions.loadingFailed); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [msg.id, revision]);
+  }, [msg.id, reactionsEnabled, revision]);
   useEffect(() => {
     const socket = getSocket();
     const refresh = (event: { messageId: number }) => { if (event.messageId === msg.id) setRevision(v => v + 1); };
+    const onConnect = () => setRevision(v => v + 1);
     socket?.on(EV.coinReactions, refresh);
-    return () => { socket?.off(EV.coinReactions, refresh); };
+    socket?.on('connect', onConnect);
+    return () => { socket?.off(EV.coinReactions, refresh); socket?.off('connect', onConnect); };
   }, [msg.id]);
-  const value = Number(amount);
-  const valid = /^\d+$/.test(amount) && Number.isSafeInteger(value) && value >= 1 && value <= MAX_AMOUNT;
+  const enteredAmount = uncertain ? String(uncertain.amount) : amount;
+  const value = Number(enteredAmount);
+  const valid = /^\d+$/.test(enteredAmount) && Number.isSafeInteger(value) && value >= 1 && value <= MAX_AMOUNT;
   const infinite = data?.balance === -1;
   const sliderMax = Math.max(1, Math.min(1000, infinite ? 1000 : data?.balance ?? 0));
   const noFunds = !!data && !infinite && valid && data.balance < value && !uncertain;
-  const canSend = !!data?.canSend || !!uncertain;
+  const canPay = reactionsEnabled && !!data?.canSend;
   return (
     <Modal title={<><Coins size={21} /> {t.coinReactions.title}</>} onClose={onClose} className="coin-reaction-modal" dismissible={!busy}
-      footer={<button className="btn primary" disabled={busy || loading || !data || !canSend || !valid || noFunds}
+      footer={(uncertain || canPay) && <button className="btn primary" disabled={busy || (!uncertain && (loading || !!loadError || !valid || noFunds))}
         onClick={async () => {
-          setError('');
           const result = await onSend(value);
-          if (result) { setData(result); saveConsent(userId, quick); onClose(); }
+          if (result) { saveConsent(userId, quick); onClose(); }
         }}>{busy ? <Spinner /> : uncertain ? t.coinReactions.retry : t.coinReactions.send(valid ? value : 0)}</button>}>
       <div className="coin-reaction-body">
-        <p className="coin-reaction-explain">{t.coinReactions.explain}</p>
-        {loading && !data ? <Spinner /> : !data ? <button className="btn" onClick={() => { setError(''); setRevision(v => v + 1); }}>{t.coinReactions.reload}</button> : <>
+        {(canPay || uncertain) && <p className="coin-reaction-explain">{t.coinReactions.explain}</p>}
+        {loading && !data && <Spinner />}
+        {data && <>
           <div className="coin-reaction-totals"><strong>{t.coinReactions.total(data.total)}</strong><span>{t.coinReactions.balance(data.balance)}</span></div>
           {!!data.mine && <p className="muted">{t.coinReactions.mine(data.mine)}</p>}
-          {canSend ? <>
+          {(canPay || uncertain) ? <>
             <label className="coin-reaction-amount">{t.coinReactions.amount}
-              <input type="text" inputMode="numeric" value={amount} maxLength={7} disabled={busy || !!uncertain}
+              <input type="text" inputMode="numeric" value={enteredAmount} maxLength={7} disabled={busy || !!uncertain}
                 aria-invalid={!valid} onChange={e => setAmount(e.target.value)} />
             </label>
             <div className="coin-reaction-presets">
               {[1, 10, 50, 100, 500].map(preset => <button key={preset} className={value === preset ? 'on' : ''}
-                disabled={busy || !!uncertain} onClick={() => setAmount(String(preset))}>{number(preset)}</button>)}
+                disabled={busy || !!uncertain || (!infinite && preset > data.balance)} onClick={() => setAmount(String(preset))}>{number(preset)}</button>)}
             </div>
             <input className="coin-reaction-slider" type="range" min={1} max={sliderMax}
               value={valid ? Math.min(value, sliderMax) : 1} aria-label={t.coinReactions.amount}
@@ -171,12 +186,16 @@ function CoinReactionModal({ msg, userId, busy, initialError, onSend, onClose }:
           </> : <p className="muted">{t.coinReactions.unavailable}</p>}
           <h3 className="coin-reaction-leaderboard-title"><Trophy size={17} />{t.coinReactions.leaderboard}</h3>
           {data.top.length ? <ol className="coin-reaction-leaderboard">{data.top.map((entry, index) => <li key={entry.user.id}>
-            <span className="coin-reaction-rank">{index + 1}</span><Avatar id={entry.user.id} name={fullName(entry.user)} fileId={entry.user.avatarFileId} size={32} />
+            <span className="coin-reaction-rank" aria-hidden="true">{index + 1}</span><Avatar id={entry.user.id} name={fullName(entry.user)} fileId={entry.user.avatarFileId} size={32} />
             <span className="coin-reaction-user"><UserName user={entry.user} /></span><strong>{number(entry.amount)} ТК</strong>
-          </li>)}</ol> : <p className="muted">{t.coinReactions.empty}</p>}
+          </li>)}</ol> : <p className="muted">{canPay ? t.coinReactions.empty : t.coinReactions.noReactions}</p>}
         </>}
-        {!!uncertain && <p className="coin-reaction-explain" role="status">{t.coinReactions.uncertain}</p>}
-        {!!error && <p className="error-text" role="alert">{error}</p>}
+        {!!uncertain && !busy && <p className="coin-reaction-explain" role="status">{t.coinReactions.uncertain}</p>}
+        {!!loadError && <>
+          <p className="error-text" role="alert">{loadError}</p>
+          <button className="btn" disabled={loading || busy} onClick={() => setRevision(v => v + 1)}>{t.coinReactions.reload}</button>
+        </>}
+        {!!paymentError && <p className="error-text" role="alert">{paymentError}</p>}
       </div>
     </Modal>
   );

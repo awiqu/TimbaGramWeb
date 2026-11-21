@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import Database from 'better-sqlite3';
 import { expect, it } from 'vitest';
 import { initDb } from '../src/db.js';
 import { getOrCreatePrivate } from '../src/services/chats.js';
@@ -9,7 +8,7 @@ import { getOrCreatePrivate } from '../src/services/chats.js';
 it('people a user already writes to stay in the contacts after the update', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-contacts-mig-'));
   const file = path.join(dir, 'x.db');
-  const db = initDb(file);
+  const db = initDb(file, 27);
   const mk = (name: string) =>
     Number(db.prepare(`INSERT INTO users (username, password_hash, created_at) VALUES (?, 'x', 1)`).run(name).lastInsertRowid);
   const [a, b] = [mk('mig_a'), mk('mig_b')];
@@ -18,15 +17,6 @@ it('people a user already writes to stay in the contacts after the update', () =
   getOrCreatePrivate(row(a), row(b));
   getOrCreatePrivate(row(a), row(a)); // "Избранное" is a chat with oneself
   db.close();
-
-  // the database as it was before the contacts table
-  const old = new Database(file);
-  old.exec(`DROP TABLE user_contacts;
-    DROP TABLE drafts; DROP TABLE saved_meta; DROP TABLE trusted_browsers;
-    DROP TABLE login_challenges; DROP TABLE ai_usage;
-    ALTER TABLE users DROP COLUMN email_2fa;`);
-  old.pragma('user_version = 27');
-  old.close();
 
   const migrated = initDb(file);
   expect(migrated.prepare('SELECT user_id, contact_id FROM user_contacts ORDER BY user_id, contact_id').all()).toEqual([

@@ -1,5 +1,6 @@
+import { GiftMessageCard } from './gifts/Gifts';
 import { SummaryText } from './SummaryText';
-import type { FileDTO, MessageDTO } from '@timba/shared';
+import type { CoinReactionSummary, FileDTO, MessageDTO } from '@timba/shared';
 import { FORMAT_RE, HASHTAG_RE, unquote } from '@timba/shared';
 import { BellOff, Check, CheckCheck, ChevronRight, Clock, Download, Eye, FileText, Play, Reply, Timer } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useRef, useState } from 'react';
@@ -296,6 +297,7 @@ interface Props {
   highlight?: string;
   /** channel posts: open the comments */
   onOpenComments?: (m: MessageDTO) => void;
+  onCoinReactionChange?: (summary: CoinReactionSummary) => void;
 }
 
 function MessageBubble({
@@ -319,6 +321,7 @@ function MessageBubble({
   onShowReactors,
   highlight,
   onOpenComments,
+  onCoinReactionChange,
 }: Props) {
   const press = useLongPress((x, y) => onMenu(x, y, msg));
   // the row (it keeps still and holds the reply button) and what slides over it
@@ -356,12 +359,12 @@ function MessageBubble({
   const jumbo = msg.kind === 'text' && !msg.forwardedFrom && !msg.replyTo ? emojiCount(msg.text) : 0;
   // a sticker: big, without a bubble; its emoji is only for previews
   const sticker = msg.kind === 'sticker' ? msg.sticker : undefined;
-  const text = sticker ? '' : msg.text;
+  const text = sticker || msg.gift ? '' : msg.text;
   const pending = msg.id < 0;
   const showName = isGroup && !mine && first;
   const sender = msg.sender;
-  const canSendCoins = canReact && !mine && !sender?.isBot;
-  const hasCoinReaction = msg.id > 0 && !selectionMode && ((msg.coinReactions?.canSend ?? canSendCoins) || (msg.coinReactions?.total ?? 0) > 0);
+  const hasCoinReaction = isChannel && msg.threadId === null && msg.id > 0 && !selectionMode &&
+    msg.coinReactions && (canReact || msg.coinReactions.total > 0);
 
   const touchHandlers = {
     onTouchStart: (e: React.TouchEvent) => {
@@ -518,6 +521,7 @@ function MessageBubble({
             {voice && <VoicePlayer f={voice} mine={mine} />}
             {round && <RoundPlayer f={round} />}
             {(voice || round) && <TranscribeButton f={(voice || round)!} />}
+            {msg.gift && <GiftMessageCard gift={msg.gift} disabled={selectionMode} />}
             {msg.transfer && <TransferCard msg={msg} mine={mine} />}
             {msg.fund && <FundCard msg={msg} />}
             {msg.checklist && <ChecklistCard msg={msg} />}
@@ -548,7 +552,7 @@ function MessageBubble({
               <div className="msg-foot">
                 <div className="reactions-with-coins">
                   <ReactionChips msg={msg} canReact={canReact && !selectionMode} onReact={onReact} onList={onShowReactors} />
-                  {hasCoinReaction && <CoinReactionButton msg={msg} canSend={canSendCoins} />}
+                  {hasCoinReaction && <CoinReactionButton msg={msg} reactionsEnabled={canReact} onChange={onCoinReactionChange} />}
                 </div>
                 {time}
               </div>

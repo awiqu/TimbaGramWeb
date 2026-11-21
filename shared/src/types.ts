@@ -1,3 +1,4 @@
+import type { GiftMessageDTO } from './gifts.js';
 import type { QuietHours } from './quiet.js';
 
 /** what the person in a chat is doing besides typing a text (shown as «записывает голосовое…») */
@@ -6,7 +7,7 @@ export type TypingAction = 'voice' | 'round';
 export type Role = 'owner' | 'admin' | 'member';
 export type ChatType = 'private' | 'group' | 'channel';
 export type FileKind = 'photo' | 'video' | 'file' | 'voice' | 'round';
-export type MessageKind = 'text' | 'media' | 'service' | 'poll' | 'transfer' | 'fund' | 'checklist' | 'sticker';
+export type MessageKind = 'text' | 'media' | 'service' | 'poll' | 'transfer' | 'fund' | 'checklist' | 'sticker' | 'gift';
 
 export interface UserDTO {
   id: number;
@@ -97,6 +98,7 @@ export const ADMIN_PERMISSION_KEYS = [
   'support',
   'notifications',
   'bank',
+  'gifts',
   'bots',
   'games',
   'settings',
@@ -117,6 +119,7 @@ export const ALL_ADMIN_PERMISSIONS: AdminPermissions = {
   support: true,
   notifications: true,
   bank: true,
+  gifts: true,
   bots: true,
   games: true,
   settings: true,
@@ -134,6 +137,7 @@ export const NO_ADMIN_PERMISSIONS: AdminPermissions = {
   support: false,
   notifications: false,
   bank: false,
+  gifts: false,
   bots: false,
   games: false,
   settings: false,
@@ -328,6 +332,7 @@ export interface PollVotersDTO {
 }
 
 export interface MessageDTO {
+  gift?: GiftMessageDTO;
   id: number;
   chatId: number;
   /** In channels the author is hidden (null) for everybody except the author themself */
@@ -344,6 +349,7 @@ export interface MessageDTO {
   /** channel posts: view count */
   views: number | null;
   reactions: ReactionDTO[];
+  /** Paid reactions are available on channel posts. */
   coinReactions?: CoinReactionSummary;
   /** comments: id of the channel post */
   threadId: number | null;
@@ -1222,7 +1228,13 @@ export type BankOpKind =
   | 'refund_out'
   /** a bot paid coins to a user */
   | 'payout_in'
-  | 'payout_out';
+  | 'payout_out'
+  | 'gift_buy'
+  | 'gift_prepay'
+  | 'gift_upgrade'
+  | 'gift_exchange'
+  | 'gift_market_buy'
+  | 'gift_market_sale';
 
 export type RouletteBet =
   | { type: 'number'; value: number; amount: number }

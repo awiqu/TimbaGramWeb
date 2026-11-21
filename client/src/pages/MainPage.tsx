@@ -1,3 +1,4 @@
+import { GiftsHost } from '../components/gifts/Gifts';
 import type { ChatDTO, InvitePreview, JoinResult, UserDTO } from '@timba/shared';
 import { APP_NAME, hasAdminPermission } from '@timba/shared';
 import { Bell, LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
@@ -288,6 +289,7 @@ export default function MainPage() {
       <NotificationPopup />
       <NotificationCenter />
       <BindEmailGate />
+      <GiftsHost />
     </div>
   );
 }

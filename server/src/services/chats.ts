@@ -218,7 +218,7 @@ function logMember(chatId: number, userId: number, delta: 1 | -1) {
   ).run(userId, delta, now(), chatId);
 }
 
-export function addMember(chatId: number, userId: number, role: MemberRow['role'] = 'member', rights = {}) {
+export function addMember(chatId: number, userId: number, role: MemberRow['role'] = 'member', rights = {}, joinRealtime = true) {
   const res = db
     .prepare(
       `INSERT OR IGNORE INTO chat_members (chat_id, user_id, role, admin_rights, joined_at, last_read_id)
@@ -229,7 +229,7 @@ export function addMember(chatId: number, userId: number, role: MemberRow['role'
     logMember(chatId, userId, 1);
     db.prepare('DELETE FROM join_requests WHERE chat_id = ? AND user_id = ?').run(chatId, userId);
   }
-  joinChat(userId, chatId);
+  if (joinRealtime) joinChat(userId, chatId);
 }
 
 export function removeMember(chatId: number, userId: number) {
@@ -255,12 +255,12 @@ export function serviceMessage(chatId: number, actorId: number | null, text: str
   return row;
 }
 
-export function getOrCreatePrivate(a: UserRow, b: UserRow): ChatRow {
+export function getOrCreatePrivate(a: UserRow, b: UserRow, joinRealtime = true): ChatRow {
   const key = [a.id, b.id].sort((x, y) => x - y).join(':');
   const existing = db.prepare('SELECT * FROM chats WHERE private_key = ?').get(key) as ChatRow | undefined;
   if (existing) {
     // re-add members if someone somehow left
-    for (const u of [a, b]) if (!getMember(existing.id, u.id)) addMember(existing.id, u.id);
+    for (const u of [a, b]) if (!getMember(existing.id, u.id)) addMember(existing.id, u.id, 'member', {}, joinRealtime);
     return existing;
   }
   const t = now();
@@ -268,8 +268,8 @@ export function getOrCreatePrivate(a: UserRow, b: UserRow): ChatRow {
     .prepare(`INSERT INTO chats (type, private_key, created_at, last_activity_at) VALUES ('private', ?, ?, ?)`)
     .run(key, t, t);
   const id = Number(res.lastInsertRowid);
-  addMember(id, a.id);
-  if (b.id !== a.id) addMember(id, b.id);
+  addMember(id, a.id, 'member', {}, joinRealtime);
+  if (b.id !== a.id) addMember(id, b.id, 'member', {}, joinRealtime);
   return getChat(id)!;
 }
 

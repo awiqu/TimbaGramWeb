@@ -29,9 +29,11 @@ async function account() {
   db.prepare('UPDATE bank_accounts SET balance = 100 WHERE user_id = ?').run(id);
   return { id, username, cookie, req };
 }
-async function pair() {
+async function pair(type: 'channel' | 'private' = 'channel') {
   const author = await account(), viewer = await account();
-  const chat = (await author.req('POST', '/api/chats/private', { userId: viewer.id })).body;
+  const chat = (await author.req('POST', `/api/chats/${type}`, type === 'channel'
+    ? { title: 'Поддержка канала', memberIds: [viewer.id] }
+    : { userId: viewer.id })).body;
   const message = (await author.req('POST', `/api/chats/${chat.id}/messages`, { text: 'Спасибо за поддержку' })).body;
   return { author, viewer, chat, message, endpoint: `/api/messages/${message.id}/coin-reactions` };
 }
@@ -116,7 +118,7 @@ describe('paid message reactions', () => {
   });
 
   it('denies direct access and AI summaries of hidden or expired messages before calling the provider', async () => {
-    const { author, viewer, chat, message } = await pair();
+    const { author, viewer, chat, message } = await pair('private');
     db.prepare('UPDATE users SET premium_until = ? WHERE id = ?').run(now() + 86400_000, viewer.id);
     const key = config.gigachatKey;
     const provider = vi.spyOn(https, 'request').mockImplementation(() => { throw new Error('Provider must not receive inaccessible text'); });
@@ -141,12 +143,19 @@ describe('paid message reactions', () => {
   });
 
   it('supports channels, pays their owner and preserves disabled reactions and membership rules', async () => {
-    const owner = await account(), supporter = await account(), stranger = await account();
-    const chat = (await owner.req('POST', '/api/chats/channel', { title: 'Поддержка канала', memberIds: [supporter.id] })).body;
-    const post = (await owner.req('POST', `/api/chats/${chat.id}/messages`, { text: 'Новый выпуск' })).body;
+    const owner = await account(), author = await account(), supporter = await account(), stranger = await account();
+    const chat = (await owner.req('POST', '/api/chats/channel', { title: 'Поддержка канала', memberIds: [author.id, supporter.id] })).body;
+    expect((await owner.req('PATCH', `/api/chats/${chat.id}/members/${author.id}`, {
+      role: 'admin', rights: { changeInfo: false, deleteMessages: false, banUsers: false, inviteUsers: false,
+        pinMessages: false, addAdmins: false, postMessages: true, editMessages: false },
+    })).status).toBe(200);
+    const post = (await author.req('POST', `/api/chats/${chat.id}/messages`, { text: 'Новый выпуск' })).body;
     const endpoint = `/api/messages/${post.id}/coin-reactions`;
-    expect((await supporter.req('POST', endpoint, { amount: 5, requestId: randomUUID() })).status).toBe(200);
+    const payment = { amount: 5, requestId: randomUUID() };
+    expect((await supporter.req('POST', endpoint, payment)).status).toBe(200);
     expect(balance(owner.id)).toBe(105);
+    expect(balance(author.id)).toBe(100);
+    expect((await author.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
     const history = (await supporter.req('GET', '/api/bank/history')).body.items[0];
     expect(history.peer).toBe('Поддержка канала');
     expect(history).not.toHaveProperty('peer_id');
@@ -154,14 +163,43 @@ describe('paid message reactions', () => {
     expect((await supporter.req('GET', `/api/messages/${post.id}`)).body.coinReactions.canSend).toBe(true);
     db.prepare('UPDATE chats SET reactions_enabled = 0 WHERE id = ?').run(chat.id);
     expect((await supporter.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
+    expect((await supporter.req('POST', endpoint, payment)).body).toMatchObject({ total: 5, canSend: false });
+    expect(balance(owner.id)).toBe(105);
     db.prepare('UPDATE chats SET reactions_enabled = 1, is_public = 1 WHERE id = ?').run(chat.id);
     expect((await stranger.req('GET', endpoint)).body.canSend).toBe(false);
     expect((await stranger.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
   });
 
+  it('rejects private messages, group messages, channel comments and service messages without charging', async () => {
+    const { author, viewer, chat: channel, message: post } = await pair();
+    const privateChat = (await author.req('POST', '/api/chats/private', { userId: viewer.id })).body;
+    const group = (await author.req('POST', '/api/chats/group', { title: 'Клуб', memberIds: [viewer.id] })).body;
+    db.prepare('UPDATE chats SET comments_enabled = 1 WHERE id = ?').run(channel.id);
+    const send = (chatId: number, threadId?: number) => author.req('POST', `/api/chats/${chatId}/messages`, { text: 'Проверка', threadId });
+    const results = await Promise.all([send(privateChat.id), send(group.id), send(channel.id, post.id)]);
+    expect(results.every(r => r.status === 200)).toBe(true);
+    const service = db.prepare("INSERT INTO messages(chat_id, kind, created_at) VALUES (?, 'service', ?)").run(channel.id, now());
+    const [privateMessage] = results;
+    const legacyId = randomUUID();
+    db.prepare('INSERT INTO message_coin_reactions(message_id,user_id,request_id,amount,created_at) VALUES (?, ?, ?, 7, ?)')
+      .run(privateMessage!.body.id, viewer.id, legacyId, now());
+    for (const id of [...results.map(r => r.body.id), Number(service.lastInsertRowid)]) {
+      const message = await viewer.req('GET', `/api/messages/${id}`);
+      expect(message.status).toBe(200);
+      expect(message.body).not.toHaveProperty('coinReactions');
+      const endpoint = `/api/messages/${id}/coin-reactions`;
+      expect((await viewer.req('GET', endpoint)).status).toBe(404);
+      expect((await viewer.req('POST', endpoint, { amount: 7, requestId: legacyId })).status).toBe(404);
+    }
+    expect((await viewer.req('POST', `/api/messages/${privateMessage!.body.id}/reaction`, { emoji: '❤️' })).status).toBe(200);
+    expect(balance(viewer.id)).toBe(100);
+    expect(balance(author.id)).toBe(100);
+    expect(db.prepare('SELECT amount FROM message_coin_reactions WHERE user_id = ? AND request_id = ?').get(viewer.id, legacyId)).toEqual({ amount: 7 });
+  });
+
   it('ranks aggregated contributions and keeps the server and message UI eligibility in sync for blocks', async () => {
     const author = await account(), a = await account(), b = await account();
-    const chat = (await author.req('POST', '/api/chats/group', { title: 'Клуб', memberIds: [a.id, b.id] })).body;
+    const chat = (await author.req('POST', '/api/chats/channel', { title: 'Клуб', memberIds: [a.id, b.id] })).body;
     const message = (await author.req('POST', `/api/chats/${chat.id}/messages`, { text: 'Пост' })).body;
     const endpoint = `/api/messages/${message.id}/coin-reactions`;
     for (const [sender, amount] of [[a, 2], [b, 5], [a, 4]] as const) {

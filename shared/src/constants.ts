@@ -158,6 +158,7 @@ export const EV = {
   pollUpdate: 'poll:update',
   reactions: 'message:reactions',
   coinReactions: 'message:coin-reactions',
+  giftsUpdate: 'gifts:update',
   foldersUpdate: 'folders:update',
   typing: 'typing',
   presence: 'presence',

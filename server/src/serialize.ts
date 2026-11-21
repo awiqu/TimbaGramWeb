@@ -1,3 +1,4 @@
+import { giftMessageCards } from './gifts/data.js';
 import type {
   ChatTransferDTO,
   ChecklistDTO,
@@ -20,7 +21,7 @@ import { db } from './db.js';
 import { badgeOf } from './profile.js';
 import { isOnline } from './realtime.js';
 import { txt } from './strings.js';
-import { coinReactionSummaries } from './services/coinReactionData.js';
+import { coinReactionSummaries, isCoinReactionPost } from './services/coinReactionData.js';
 
 export interface UserRow {
   id: number;
@@ -340,6 +341,7 @@ function replyQuote(text: string): string {
 export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[] {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
+  const gifts = giftMessageCards(rows.filter(r => r.kind === 'gift').map(r => r.id), viewerId);
 
   const attRows = db
     .prepare(
@@ -480,32 +482,37 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       .map(({ first: _f, ...rest }) => (viewerId === undefined ? rest : { ...rest, mine: !!rest.mine }));
   };
 
-  const paid = coinReactionSummaries(ids, viewerId);
-  const memberChats = viewerId === undefined ? new Set<number>() : new Set(
-    (db.prepare(`SELECT chat_id FROM chat_members WHERE user_id = ? AND chat_id IN (${ph(chats.size)})`)
-      .all(viewerId, ...chats.keys()) as { chat_id: number }[]).map(r => r.chat_id),
+  const coinPosts = rows.filter(r => isCoinReactionPost(chats.get(r.chat_id)?.type, r));
+  const coinPostIds = new Set(coinPosts.map(r => r.id));
+  const coinChatIds = new Set(coinPosts.map(r => r.chat_id));
+  const paid = coinReactionSummaries([...coinPostIds], viewerId);
+  const personalizeCoins = viewerId !== undefined && coinChatIds.size > 0;
+  const memberChats = new Set(personalizeCoins ?
+    (db.prepare(`SELECT chat_id FROM chat_members WHERE user_id = ? AND chat_id IN (${ph(coinChatIds.size)})`)
+      .all(viewerId, ...coinChatIds) as { chat_id: number }[]).map(r => r.chat_id) : [],
   );
-  const blockedPeers = new Set(viewerId === undefined ? [] :
+  const blockedPeers = new Set(!personalizeCoins ? [] :
     (db.prepare('SELECT user_id, blocked_id FROM user_blocks WHERE user_id = ? OR blocked_id = ?')
       .all(viewerId, viewerId) as { user_id: number; blocked_id: number }[])
       .map(r => r.user_id === viewerId ? r.blocked_id : r.user_id));
-  const bannedChats = new Set(viewerId === undefined ? [] :
+  const bannedChats = new Set(!personalizeCoins ? [] :
     (db.prepare('SELECT chat_id FROM chat_bans WHERE user_id = ? AND (until IS NULL OR until > ?)')
       .all(viewerId, Date.now()) as { chat_id: number }[]).map(r => r.chat_id));
-  const bannedAccounts = new Set(viewerId === undefined ? [] :
+  const bannedAccounts = new Set(!personalizeCoins ? [] :
     (db.prepare(`SELECT user_id FROM bank_accounts WHERE banned = 1 AND user_id IN (${ph(users.size + 1)})`)
       .all(viewerId ?? null, ...users.keys()) as { user_id: number }[]).map(r => r.user_id),
   );
+  const serializedAt = Date.now();
   const coinSummary = (r: MessageRow) => {
     const summary = paid.get(r.id) ?? { total: 0, contributors: 0, ...(viewerId === undefined ? {} : { mine: 0 }) };
     if (viewerId === undefined) return summary;
     const chat = chats.get(r.chat_id)!;
-    const recipientId = isPost(r) ? chat.owner_id : r.sender_id;
+    const recipientId = chat.owner_id;
     const recipient = recipientId ? users.get(recipientId) : undefined;
-    return { ...summary, canSend: r.kind !== 'service' && r.sender_id !== viewerId && memberChats.has(r.chat_id) && !!recipient &&
+    return { ...summary, canSend: r.sender_id !== viewerId && memberChats.has(r.chat_id) && !!recipient &&
       !recipient.is_bot && recipientId !== viewerId && !blockedPeers.has(recipient.id) && !bannedChats.has(r.chat_id) &&
       !bannedAccounts.has(viewerId) && !bannedAccounts.has(recipient.id) &&
-      (!r.expires_at || r.expires_at > Date.now()) && (chat.type === 'private' || !!chat.reactions_enabled) };
+      (r.expires_at === null || r.expires_at > serializedAt) && !!chat.reactions_enabled };
   };
 
   // cards: ТК transfers, fundraisers, checklists
@@ -552,12 +559,15 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
     const post = hidden && r.kind !== 'service';
     const showSender = !hidden || (viewerId !== undefined && r.sender_id === viewerId);
     const sender = showSender && r.sender_id ? users.get(r.sender_id) : undefined;
+    const gift = gifts.get(r.id);
+    const giftSender = gift && sender ? { type: 'user' as const, id: sender.id, name: displayName(sender), username: sender.username } : undefined;
     return {
       id: r.id,
       chatId: r.chat_id,
       senderId: showSender ? r.sender_id : null,
       sender: sender ? userDTO(sender, { viewerId }) : null,
       kind: r.kind,
+      ...(gift ? { gift: { ...gift, sender: giftSender } } : {}),
       text: r.text,
       replyTo,
       forwardedFrom: r.forwarded_from_name ? { id: r.forwarded_from_id, name: r.forwarded_from_name } : null,
@@ -566,7 +576,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
       signature: post ? r.signature : null,
       views: post ? (views.get(r.id) ?? 1) : null,
       reactions: reactionsOf(r),
-      coinReactions: coinSummary(r),
+      ...(coinPostIds.has(r.id) ? { coinReactions: coinSummary(r) } : {}),
       threadId: r.thread_id,
       commentCount: postIds.includes(r.id) ? (commentCounts.get(r.id) ?? 0) : null,
       commenters: (commenterIds.get(r.id) ?? []).filter((id) => users.has(id)).map((id) => userDTO(users.get(id)!, { viewerId })),

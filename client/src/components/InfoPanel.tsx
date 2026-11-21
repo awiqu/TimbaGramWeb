@@ -1,3 +1,4 @@
+import { GiftEntry } from './gifts/Gifts';
 import type { ChatDTO, FileDTO, MemberDTO, UserProfileDTO } from '@timba/shared';
 import { AUTO_DELETE_OPTIONS, hasAdminPermission } from '@timba/shared';
 import {
@@ -320,6 +321,7 @@ function UserInfo({ userId, chat, back }: { userId: number; chat: ChatDTO; back?
             {saved && isPeerOfChat ? t.common.savedMessages : <UserName user={u} size="0.95em" />}
           </h2>
           <ProfileTags tags={user?.tags} />
+          {!isABot && !impersonating && <GiftEntry owner={{ type: 'user', id: userId }} />}
           {!saved && <div className={`muted-text${u.online ? ' accent' : ''}`}>{lastSeen(u)}</div>}
           {!saved && !impersonating && !user?.blockedByMe && !isABot && (
             <div className="profile-actions">
@@ -745,6 +747,7 @@ function GroupInfo({ chat }: { chat: ChatDTO }) {
         <div className="profile-hero">
           <Avatar id={chat.id} name={chat.title} fileId={chat.avatarFileId} size={120} />
           <h2>{chat.title}</h2>
+          {isChannel && <GiftEntry owner={{ type: 'channel', id: chat.id }} />}
           <div className="muted-text">
             {chatMembersLabel(chat)}
             {!isChannel && chat.onlineCount > 0 ? t.info.online(chat.onlineCount) : ''}

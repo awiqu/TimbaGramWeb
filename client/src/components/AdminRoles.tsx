@@ -123,6 +123,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         hint: 'Балансы пользователей, проверка чеков пополнения, промокоды и реквизиты оплаты',
       },
       {
+        key: 'gifts',
+        label: t.gifts.admin.permission,
+        hint: t.gifts.admin.hint,
+      },
+      {
         key: 'bots',
         label: 'Управление ботами',
         hint: 'Каталог ботов мессенджера, заморозка, платежи и отзыв токенов',

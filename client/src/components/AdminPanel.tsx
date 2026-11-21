@@ -37,6 +37,7 @@ import {
   X,
   HardDrive,
   Gamepad2,
+  Gift,
   Medal,
   Type,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../s
 import { refreshSupportBadge, useSupport } from '../lib/support';
 import AdminBadges from './AdminBadges';
 import AdminBank from './AdminBank';
+import AdminGifts from './gifts/AdminGifts';
 import AdminBots from './AdminBots';
 import AdminGames from './AdminGames';
 import AdminLabels from './AdminLabels';
@@ -205,6 +207,15 @@ const sections = (): Section[] => [
       { label: t.adminGames.reset },
       { label: t.adminGames.backups },
     ],
+  },
+  {
+    id: 'gifts',
+    group: 'money',
+    label: t.gifts.title,
+    hint: t.gifts.admin.hint,
+    icon: <Gift size={18} />,
+    color: '#3f86a3',
+    items: [{ label: t.gifts.admin.newRelease }, { label: t.gifts.admin.rollout }, { label: t.gifts.admin.moderation }],
   },
   {
     id: 'bank',
@@ -421,6 +432,8 @@ function canSeeAdminSection(me: MeDTO | null, id: AdminTab): boolean {
       return hasAdminPermission(me, 'games');
     case 'bank':
       return hasAdminPermission(me, 'bank');
+    case 'gifts':
+      return hasAdminPermission(me, 'gifts');
     case 'premium':
       return hasAdminPermission(me, 'users') || hasAdminPermission(me, 'bank');
     case 'payments':
@@ -573,6 +586,7 @@ export default function AdminPanel() {
               )}
               {shown === 'groups' && <GroupsTab />}
               {shown === 'bank' && <AdminBank />}
+              {shown === 'gifts' && <AdminGifts />}
               {shown === 'premium' && <AdminPremium />}
               {shown === 'badges' && <AdminBadges />}
               {shown === 'labels' && <AdminLabels />}

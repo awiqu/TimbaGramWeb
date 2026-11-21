@@ -1,6 +1,10 @@
 import type { CoinReactionSummary } from '@timba/shared';
 import { db } from '../db.js';
 
+export function isCoinReactionPost(chatType: string | undefined, message: { kind: string; thread_id: number | null }): boolean {
+  return chatType === 'channel' && message.thread_id === null && message.kind !== 'service';
+}
+
 /** Aggregate a page at once; keep this module independent of serialization and bank services. */
 export function coinReactionSummaries(messageIds: number[], viewerId?: number): Map<number, CoinReactionSummary> {
   const result = new Map<number, CoinReactionSummary>();

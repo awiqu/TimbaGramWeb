@@ -1,0 +1,320 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { EV, GIFT_EXCHANGE_MS, type GiftAdminRelease, type GiftOwner, type GiftPreferences } from '@timba/shared';
+import sharp from 'sharp';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { createSession } from '../src/auth.js';
+import { config } from '../src/config.js';
+import { db, now } from '../src/db.js';
+import { defaultGiftPreferences } from '../src/gifts/data.js';
+import * as realtime from '../src/realtime.js';
+import { getMessageRow, messageDTO } from '../src/serialize.js';
+
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-gifts-api-'));
+let app: FastifyInstance;
+let admin: ReturnType<typeof session>;
+let seq = 0;
+
+function session(id: number) {
+  const token = createSession(id, 'gifts test', '127.0.0.1');
+  const req = async (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) => {
+    const res = await app.inject({ method, url, headers: { cookie: `tg_session=${token}` }, payload });
+    return { status: res.statusCode, body: res.json() };
+  };
+  const owner: GiftOwner = { type: 'user', id };
+  const operation = (payload: object, requestId = randomUUID()) =>
+    req('POST', '/api/gifts/operations', { ...payload, requestId });
+  return { id, owner, req, operation };
+}
+
+function account(initial = 2000) {
+  const username = `gift_test_${++seq}`;
+  const id = Number(db.prepare("INSERT INTO users(username, first_name, password_hash, created_at) VALUES (?, ?, 'x', ?)")
+    .run(username, username, now()).lastInsertRowid);
+  db.prepare('INSERT INTO bank_accounts(user_id,balance,created_at) VALUES (?,?,?)').run(id, initial, now());
+  return { ...session(id), username };
+}
+
+const balance = (id: number) =>
+  (db.prepare('SELECT balance FROM bank_accounts WHERE user_id = ?').get(id) as { balance: number }).balance;
+const adminOp = (payload: object) => admin.req('POST', '/api/gifts/admin', { ...payload, requestId: randomUUID() });
+const buy = (release: string, version: number, total: number, recipient: GiftOwner, prepay = false, greeting = '', anonymous = false) =>
+  ({ action: 'buy', release, version, total, recipient, prepay, greeting, anonymous });
+const settings = (owner: GiftOwner, update: Partial<GiftPreferences>) =>
+  ({ action: 'preferences', owner, preferences: { ...defaultGiftPreferences, ...update } });
+
+async function enableSales() {
+  expect((await adminOp({ action: 'rollout', mode: 'all', testers: [] })).status).toBe(200);
+}
+
+async function publish(release: string, version = 1, publishedAt: number | null = null) {
+  const result = await adminOp({ action: 'publication', release, expectedVersion: version, status: 'published', publishedAt });
+  expect(result.status).toBe(200);
+}
+
+async function newRelease(release: string, source: string, override: Partial<GiftAdminRelease> = {}) {
+  const catalog = (await admin.req('GET', '/api/gifts/admin')).body.releases as GiftAdminRelease[];
+  const terms = { ...catalog.find(item => item.release === source)!, ...override };
+  expect((await adminOp({ action: 'release', release, expectedVersion: null, terms })).status).toBe(200);
+}
+
+beforeEach(async () => {
+  config.dataDir = temp;
+  config.adminPassword = 'gift-test-admin';
+  app = await buildApp({ dbFile: ':memory:' });
+  const { user_id } = db.prepare('SELECT user_id FROM site_admins WHERE is_owner = 1').get() as { user_id: number };
+  admin = session(user_id);
+});
+afterEach(async () => { await app.close(); });
+afterAll(() => { fs.rmSync(temp, { recursive: true, force: true }); });
+
+it('ships drafts and restricts rollout, timed publication, administration, and finite wallets', async () => {
+  const tester = account();
+  const other = account(-1);
+  const initial = await tester.req('GET', '/api/gifts');
+  expect(initial.body).toEqual({ enabled: false, items: [] });
+  expect((await tester.req('GET', '/api/gifts/admin')).status).toBe(403);
+  expect((await tester.operation(buy('lantern', 1, 10, tester.owner))).body.error).toBe('gift_sales_disabled');
+  expect((await adminOp({ action: 'rollout', mode: 'test', testers: [tester.id] })).status).toBe(200);
+  await publish('lantern', 1, now() + 60_000);
+  expect((await tester.req('GET', '/api/gifts')).body).toEqual({ enabled: true, items: [] });
+  await publish('lantern');
+  expect((await tester.req('GET', '/api/gifts')).body.items).toHaveLength(1);
+  expect((await tester.operation(buy('lantern', 1, 10, other.owner))).body.error).toBe('gift_recipient');
+  expect((await other.req('GET', '/api/gifts')).body.enabled).toBe(false);
+  expect((await adminOp({ action: 'rollout', mode: 'all', testers: [] })).status).toBe(200);
+  expect((await other.operation(buy('lantern', 1, 10, other.owner))).body.error).toBe('gift_finite_balance');
+  expect(balance(other.id)).toBe(-1);
+  db.prepare('UPDATE bank_accounts SET balance = 5 WHERE user_id = ?').run(other.id);
+  expect((await other.operation(buy('lantern', 1, 10, other.owner))).body).toMatchObject({ error: 'insufficient_funds', balance: 5, shortfall: 5 });
+  expect(balance(other.id)).toBe(5);
+});
+
+it('sells the last copy once, replays the original receipt and rolls back a failed delivery', async () => {
+  await enableSales();
+  await newRelease('last-copy', 'fox', { supply: 1, buyerLimit: 1 });
+  await publish('last-copy');
+  const a = account(), b = account();
+  const commands = [a, b].map(actor => buy('last-copy', 1, 105, actor.owner, true));
+  db.exec("CREATE TEMP TRIGGER fail_gift_card BEFORE INSERT ON gift_deliveries BEGIN SELECT RAISE(ABORT, 'delivery failure'); END");
+  try {
+    expect((await a.operation(commands[0]!)).status).toBe(500);
+    expect(balance(a.id)).toBe(2000);
+    expect(db.prepare("SELECT sold FROM gift_releases WHERE id = 'last-copy'").get()).toEqual({ sold: 0 });
+    expect(db.prepare("SELECT 1 FROM bank_ops WHERE user_id = ? AND kind LIKE 'gift_%'").get(a.id)).toBeUndefined();
+  } finally {
+    db.exec('DROP TRIGGER fail_gift_card');
+  }
+  const ids = [randomUUID(), randomUUID()];
+  const results = await Promise.all([a, b].map((actor, i) => actor.operation(commands[i]!, ids[i]!)));
+  expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+  const winner = results.findIndex(result => result.status === 200);
+  const actor = [a, b][winner]!;
+  const receipt = results[winner]!.body;
+  expect(receipt).toMatchObject({ requestId: ids[winner], debited: 105, messages: [expect.any(Number)] });
+  expect(await actor.operation(commands[winner]!, ids[winner])).toEqual({ status: 200, body: receipt });
+  expect((await actor.operation({ ...commands[winner]!, greeting: 'different' }, ids[winner])).body.error).toBe('gift_request_conflict');
+  expect(balance(actor.id)).toBe(1895);
+  expect((await actor.req('GET', `/api/messages/${receipt.messages[0]}`)).body.gift.card.id).toBe(receipt.gift);
+  expect((await actor.req('GET', '/api/bank/history')).body.items.map((x: { kind: string }) => x.kind)).toEqual(['gift_prepay', 'gift_buy']);
+});
+
+it('preserves purchased terms and handles the exact exchange boundary and irreversible supply', async () => {
+  await enableSales();
+  const a = account();
+  await newRelease('timed-exchange', 'fox', { supply: 3, price: 81 });
+  await publish('timed-exchange');
+  const first = (await a.operation(buy('timed-exchange', 1, 106, a.owner, true))).body;
+  const second = (await a.operation(buy('timed-exchange', 1, 106, a.owner, true))).body;
+  const releases = (await admin.req('GET', '/api/gifts/admin')).body.releases as GiftAdminRelease[];
+  const old = releases.find(x => x.release === 'timed-exchange')!;
+  expect((await adminOp({ action: 'release', release: old.release, expectedVersion: 1,
+    terms: { ...old, price: 111, upgradePrice: 76 } })).status).toBe(200);
+  expect((await a.operation(buy(old.release, 1, 81, a.owner))).body.error).toBe('gift_price_changed');
+  const time = now();
+  db.prepare('UPDATE gift_instances SET bought_at = ? WHERE id = ?').run(time - GIFT_EXCHANGE_MS + 1, first.gift);
+  db.prepare('UPDATE gift_instances SET bought_at = ? WHERE id = ?').run(time - GIFT_EXCHANGE_MS, second.gift);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(time);
+  try {
+    expect((await a.operation({ action: 'exchange', gift: first.gift })).body.credited).toBe(64);
+    expect((await a.operation({ action: 'exchange', gift: second.gift })).status).toBe(409);
+  } finally {
+    clock.mockRestore();
+  }
+  expect((await a.req('GET', `/api/gifts/inventory/${first.gift}`)).status).toBe(404);
+  expect((await a.operation({ action: 'upgrade', gift: second.gift, price: 0 })).body.debited).toBe(0);
+  expect((await a.operation({ action: 'exchange', gift: second.gift })).status).toBe(409);
+  const third = (await a.operation(buy(old.release, 2, 111, a.owner))).body;
+  expect((await a.operation({ action: 'upgrade', gift: third.gift, price: 76 })).status).toBe(200);
+  const numbers = db.prepare("SELECT number FROM gift_instances WHERE release_id = 'timed-exchange' AND number IS NOT NULL ORDER BY number").all();
+  expect(numbers).toEqual([{ number: 1 }, { number: 2 }]);
+  expect((await a.operation(buy(old.release, 2, 111, a.owner))).body.error).toBe('gift_sold_out');
+});
+
+it('scopes private data to receipt participants, respects blocks and preferences, and moves the showcase entry', async () => {
+  await enableSales();
+  await publish('fox');
+  const a = account(), b = account(), c = account();
+  await b.operation(settings(b.owner, { limited: false }));
+  expect((await a.operation(buy('fox', 1, 105, b.owner, true))).body.error).toBe('gift_recipient');
+  await b.operation(settings(b.owner, {}));
+  await b.req('POST', `/api/users/${a.id}/block`);
+  expect((await a.operation(buy('fox', 1, 105, b.owner, true))).body.error).toBe('gift_recipient');
+  await b.req('DELETE', `/api/users/${a.id}/block`);
+  const spy = vi.spyOn(realtime, 'toChatByViewer');
+  const sent = (await a.operation(buy('fox', 1, 105, b.owner, true, 'Личное поздравление', true))).body;
+  const mid = sent.messages[0];
+  const delivered = (await b.req('GET', `/api/messages/${mid}`)).body.gift;
+  expect(delivered).toMatchObject({ sender: { id: a.id }, greeting: 'Личное поздравление' });
+  expect(delivered).not.toHaveProperty('debited');
+  expect((await a.req('GET', `/api/messages/${mid}`)).body.gift.debited).toBe(105);
+  expect((await c.req('GET', `/api/messages/${mid}`)).status).toBe(403);
+  expect(messageDTO(getMessageRow(mid)!).gift).toBeUndefined();
+  const serializer = spy.mock.calls.find(call => call[2] === EV.messageNew)?.[3];
+  expect(serializer?.(c.id)).not.toHaveProperty('gift');
+  expect(serializer?.(b.id)).toHaveProperty('gift.greeting', 'Личное поздравление');
+  expect(serializer?.(b.id)).not.toHaveProperty('gift.debited');
+  spy.mockRestore();
+
+  await b.operation({ action: 'upgrade', gift: sent.gift, price: 0 });
+  const publicPath = `/api/gifts/public/${sent.gift}`;
+  const hidden = (await c.req('GET', publicPath)).body;
+  expect(hidden).toMatchObject({ number: expect.any(Number), traits: { model: {}, background: {}, pattern: {} } });
+  expect(hidden).not.toHaveProperty('owner');
+  expect(hidden).not.toHaveProperty('greeting');
+  expect(hidden).not.toHaveProperty('sender');
+  expect((await b.req('GET', `/api/gifts/inventory/${sent.gift}`)).body.sender.id).toBe(a.id);
+  await b.operation({ action: 'display', gift: sent.gift, visible: true, pinned: true });
+  expect((await c.req('GET', publicPath)).body.owner.id).toBe(b.id);
+  await b.req('POST', `/api/users/${c.id}/block`);
+  expect((await c.req('GET', publicPath)).body).not.toHaveProperty('owner');
+  expect((await c.req('GET', `/api/gifts/showcase/user/${b.id}`)).status).toBe(404);
+  await b.req('DELETE', `/api/users/${c.id}/block`);
+  expect((await app.inject(publicPath)).json()).not.toHaveProperty('owner');
+  const collection = randomUUID();
+  await b.operation({ action: 'collection', owner: b.owner, collection, name: 'Север' });
+  await b.operation({ action: 'collect', gift: sent.gift, collection, included: true });
+  const shown = (await c.req('GET', `/api/gifts/showcase/user/${b.id}`)).body;
+  expect(shown.items[0]).not.toHaveProperty('sender');
+  expect(shown.collections).toEqual([{ id: collection, name: 'Север' }]);
+  await c.operation(settings(c.owner, { collectible: false }));
+  expect((await b.operation({ action: 'transfer', gift: sent.gift, recipient: c.owner })).body.error).toBe('gift_recipient');
+  await c.operation(settings(c.owner, {}));
+  await c.req('POST', `/api/users/${b.id}/block`);
+  expect((await b.operation({ action: 'transfer', gift: sent.gift, recipient: c.owner })).body.error).toBe('gift_recipient');
+  await c.req('DELETE', `/api/users/${b.id}/block`);
+  expect((await b.operation({ action: 'transfer', gift: sent.gift, recipient: c.owner })).status).toBe(200);
+  expect((await c.req('GET', publicPath)).body).toEqual(hidden);
+  expect((await c.req('GET', `/api/gifts/inventory/${sent.gift}`)).body).toMatchObject({
+    owner: { id: c.id }, collectionIds: [], visible: false, pinned: false, greeting: '',
+  });
+  expect((await b.req('GET', `/api/gifts/inventory/${sent.gift}`)).status).toBe(404);
+  expect((await b.req('POST', '/api/messages/delete', { ids: [mid], forAll: true })).status).toBe(200);
+  expect((await c.req('GET', publicPath)).body).toEqual(hidden);
+});
+
+it('rolls back settlement after a receipt failure and sells a repriced lot once to a third party', async () => {
+  await enableSales();
+  await publish('fox');
+  const seller = account(), a = account(), b = account(), recipient = account();
+  const item = (await seller.operation(buy('fox', 1, 105, seller.owner, true))).body;
+  await seller.operation({ action: 'upgrade', gift: item.gift, price: 0 });
+  const list = { action: 'list', gift: item.gift, price: 38, expectedRevision: null };
+  const listing = (await seller.operation(list)).body.lot;
+  expect((await seller.operation({ action: 'transfer', gift: item.gift, recipient: a.owner })).status).toBe(409);
+  await seller.operation({ ...list, price: 39, expectedRevision: 1 });
+  const checkout = { action: 'buyLot', lot: listing, revision: 2, price: 39, recipient: recipient.owner };
+  expect((await a.operation({ ...checkout, revision: 1, price: 38 })).body.error).toBe('gift_lot_changed');
+  const card = (await seller.req('GET', `/api/gifts/inventory/${item.gift}`)).body;
+  expect((await a.req('GET', `/api/gifts/market?release=fox&model=${encodeURIComponent(card.traits.model.name)}&sort=number`)).body.items
+    .some((lot: { id: string }) => lot.id === listing)).toBe(true);
+  db.exec("CREATE TEMP TRIGGER fail_gift_market BEFORE INSERT ON gift_operations BEGIN SELECT RAISE(ABORT, 'receipt failure'); END");
+  try {
+    expect((await a.operation(checkout)).status).toBe(500);
+    expect(balance(a.id)).toBe(2000);
+    expect(balance(seller.id)).toBe(1895);
+    expect((await seller.req('GET', `/api/gifts/inventory/${item.gift}`)).body.listing.id).toBe(listing);
+  } finally { db.exec('DROP TRIGGER fail_gift_market'); }
+
+  const actors = [a, b];
+  const ids = [randomUUID(), randomUUID()];
+  const results = await Promise.all(actors.map((actor, i) => actor.operation(checkout, ids[i])));
+  expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+  const i = results.findIndex(r => r.status === 200);
+  expect(results[i]!.body).toMatchObject({ gift: item.gift, fee: 1, debited: 39 });
+  expect(await actors[i]!.operation(checkout, ids[i])).toEqual(results[i]);
+  expect(balance(actors[i]!.id)).toBe(1961);
+  expect(balance(seller.id)).toBe(1933);
+  expect((await recipient.req('GET', `/api/gifts/inventory/${item.gift}`)).body.owner.id).toBe(recipient.id);
+});
+
+it('uses the channel inventory and current owner wallet, removes listings on owner changes and keeps reads during a halt', async () => {
+  await enableSales();
+  await publish('fox');
+  const buyer = account(), owner = account(), successor = account();
+  const response = await owner.req('POST', '/api/chats/channel', { title: 'Витрина канала', memberIds: [buyer.id, successor.id] });
+  expect(response.status).toBe(200);
+  const channel: GiftOwner = { type: 'channel', id: response.body.id };
+  expect((await buyer.operation(buy('fox', 1, 80, channel))).body.error).toBe('gift_recipient');
+  expect((await owner.operation(settings(channel, { channel: true, autoShow: true }))).status).toBe(200);
+  const receipt = (await buyer.operation(buy('fox', 1, 80, channel))).body;
+  expect((await buyer.req('GET', `/api/messages/${receipt.messages[0]}`)).body.gift).toMatchObject({ recipient: channel, debited: 80 });
+  expect((await owner.req('GET', `/api/chats/${channel.id}/messages`)).body.map((row: { kind: string }) => row.kind)).toEqual(['service']);
+  expect((await owner.req('GET', '/api/notifications/bank')).body).toEqual([
+    expect.objectContaining({ text: expect.stringContaining('Витрина канала') }),
+  ]);
+  expect((await owner.operation({ action: 'upgrade', gift: receipt.gift, price: 25 })).status).toBe(200);
+  expect(balance(owner.id)).toBe(1975);
+  const listing = (await owner.operation({ action: 'list', gift: receipt.gift, price: 500, expectedRevision: null })).body.lot;
+  expect((await owner.req('POST', `/api/chats/${channel.id}/transfer`, { userId: successor.id })).status).toBe(200);
+  expect((await owner.req('GET', `/api/gifts/inventory/${receipt.gift}`)).status).toBe(404);
+  expect((await successor.req('GET', `/api/gifts/inventory/${receipt.gift}`)).body).toMatchObject({
+    owner: channel, visible: true, listing: null,
+  });
+  expect((await buyer.operation({ action: 'buyLot', lot: listing, revision: 1, price: 500, recipient: buyer.owner })).status).toBe(409);
+  expect((await adminOp({ action: 'rollout', mode: 'off', testers: [] })).status).toBe(200);
+  expect((await successor.operation({ action: 'list', gift: receipt.gift, price: 500, expectedRevision: null })).body.error).toBe('gift_sales_disabled');
+  expect((await successor.req('GET', `/api/gifts/inventory/${receipt.gift}`)).status).toBe(200);
+  expect((await buyer.req('GET', '/api/bank/history')).body.items[0].kind).toBe('gift_buy');
+});
+
+it('stores admin artwork by content hash and removes a moderated listing', async () => {
+  await enableSales();
+  await publish('fox');
+  const seller = account();
+  const data = (await sharp({
+    create: { width: 10, height: 10, channels: 4, background: { r: 0, g: 120, b: 220, alpha: 0.5 } },
+  }).png().toBuffer()).toString('base64');
+  const requestId = randomUUID();
+  const upload = '/api/gifts/admin/art';
+  expect((await seller.req('POST', upload, { data, requestId })).status).toBe(403);
+  const first = await admin.req('POST', upload, { data, requestId });
+  expect(first.status).toBe(200);
+  expect(first.body.image).toMatch(/^\/api\/gifts\/art\/[0-9a-f]{64}$/);
+  expect(await admin.req('POST', upload, { data, requestId })).toEqual(first);
+  expect((await admin.req('POST', upload, { data: 'AAAA', requestId })).body.error).toBe('gift_request_conflict');
+  expect((await admin.req('POST', upload, { data: 'AAAA', requestId: randomUUID() })).status).toBe(400);
+  const served = await app.inject(first.body.image);
+  expect(served.statusCode).toBe(200);
+  expect(served.headers['content-type']).toBe('image/webp');
+  expect((await sharp(served.rawPayload).metadata()).hasAlpha).toBe(true);
+  await newRelease('uploaded-art', 'lantern', { image: first.body.image });
+  await publish('uploaded-art');
+  const copy = (await seller.operation(buy('uploaded-art', 1, 10, seller.owner))).body;
+  expect((await seller.req('GET', `/api/gifts/inventory/${copy.gift}`)).body.image).toBe(first.body.image);
+
+  const item = (await seller.operation(buy('fox', 1, 105, seller.owner, true))).body;
+  expect((await seller.operation({ action: 'upgrade', gift: item.gift, price: 0 })).status).toBe(200);
+  const list = { action: 'list', gift: item.gift, price: 25, expectedRevision: null };
+  const lot = (await seller.operation(list)).body.lot;
+  expect((await adminOp({ action: 'moderate', lot })).status).toBe(200);
+  expect((await seller.req('GET', '/api/gifts/market')).body.items).toEqual([]);
+  const replacement = (await seller.operation(list)).body.lot;
+  expect(replacement).not.toBe(lot);
+  expect((await seller.operation({ action: 'unlist', gift: item.gift, expectedRevision: 1 })).body.error).toBe('gift_lot_changed');
+  expect((await seller.operation({ action: 'unlist', gift: item.gift, expectedRevision: 2 })).status).toBe(200);
+});

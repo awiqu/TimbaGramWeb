@@ -1,6 +1,7 @@
+import { GiftChatButton } from './gifts/Gifts';
 import { SavedBar, SavedMetaModal } from './SavedMessages';
-import type { ChatDTO, FileDTO, JoinResult, MessageDTO } from '@timba/shared';
-import { READERS_DAYS, READERS_MAX_MEMBERS, hasAdminPermission } from '@timba/shared';
+import type { ChatDTO, CoinReactionSummary, CoinReactionsEvent, FileDTO, JoinResult, MessageDTO } from '@timba/shared';
+import { EV, READERS_DAYS, READERS_MAX_MEMBERS, hasAdminPermission } from '@timba/shared';
 import {
   ArrowDown,
   ArrowLeft,
@@ -34,10 +35,11 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
 import { copyText } from '../lib/clipboard';
+import { mergeCoinReactionSummary } from '../lib/coinReactions';
 import { chatMembersLabel, dayLabel, fullName, isSameDay, lastSeen, messagePreview, timeHM } from '../lib/format';
 import { startCall } from '../lib/call';
 import { joinGroupCall } from '../lib/groupCall';
-import { watchChat } from '../lib/socket';
+import { getSocket, watchChat } from '../lib/socket';
 import { useSwipeBack } from '../lib/swipeBack';
 import {
   addMessage,
@@ -180,13 +182,43 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   // the post the comments belong to
   const [fetchedPost, setFetchedPost] = useState<MessageDTO | null>(null);
+  const liveThreadCoins = useRef<CoinReactionSummary | undefined>(undefined);
   const storedPost = useStore((s) =>
     threadId ? s.messages[chatId]?.items.find((m) => m.id === threadId) ?? (s.chats[chatId]?.lastMessage?.id === threadId ? s.chats[chatId]!.lastMessage : null) : null,
   );
+  const updateThreadCoinReactions = useCallback((update: CoinReactionSummary) => {
+    liveThreadCoins.current = mergeCoinReactionSummary(liveThreadCoins.current, update);
+    setFetchedPost(post => post?.coinReactions
+      ? { ...post, coinReactions: mergeCoinReactionSummary(post.coinReactions, update) }
+      : post);
+  }, []);
   useEffect(() => {
     if (!threadId) return;
-    get<MessageDTO>(`/api/messages/${threadId}`).then(setFetchedPost).catch(toastError);
-  }, [threadId]);
+    let request = 0;
+    const loadPost = () => {
+      const current = ++request;
+      liveThreadCoins.current = undefined;
+      get<MessageDTO>(`/api/messages/${threadId}`).then(post => {
+        if (current !== request) return;
+        setFetchedPost({ ...post, coinReactions: post.coinReactions && mergeCoinReactionSummary(liveThreadCoins.current, post.coinReactions) });
+      }).catch(error => { if (current === 1 && current === request) toastError(error); });
+    };
+    const onReaction = (event: CoinReactionsEvent) => {
+      if (event.messageId !== threadId) return;
+      updateThreadCoinReactions({
+        ...event.coinReactions, mine: event.userId === me.id ? event.userTotal : undefined,
+      });
+    };
+    const socket = getSocket();
+    socket?.on('connect', loadPost);
+    socket?.on(EV.coinReactions, onReaction);
+    loadPost();
+    return () => {
+      request++;
+      socket?.off('connect', loadPost);
+      socket?.off(EV.coinReactions, onReaction);
+    };
+  }, [threadId, me.id, updateThreadCoinReactions]);
   const threadPost = storedPost ?? fetchedPost;
 
   // initial load
@@ -417,7 +449,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       : m.senderId === me.id
         ? chat.me.canSend
         : isChannel && chat.me.rights.editMessages;
-    const isCard = m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist';
+    const isCard = m.kind === 'transfer' || m.kind === 'fund' || m.kind === 'checklist' || m.kind === 'gift';
     if (canEdit && !m.forwardedFrom && !m.poll && !isCard && m.kind !== 'sticker')
       out.push({ label: t.chat.edit, icon: <Pencil size={18} />, onClick: () => startEdit(m) });
     if (m.poll && !m.poll.closed) {
@@ -739,6 +771,9 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               <div className="chat-head-sub">{subtitle}</div>
             </div>
           </div>
+          {chat.type === 'private' && peer && !saved && !peer.isBot && !impersonating && (
+            <GiftChatButton owner={{ type: 'user', id: peer.id }} />
+          )}
           <button className="icon-btn" onClick={() => setSearchOpen(true)} aria-label={t.search.inChat}>
             <Search size={21} />
           </button>
@@ -814,7 +849,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
                 first
                 last
                 selected={false}
-                selectionMode={false}
+                selectionMode={selectionMode}
                 onMenu={() => {}}
                 onToggleSelect={() => {}}
                 onReplyClick={() => {}}
@@ -824,6 +859,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
                 canReact={canReact}
                 onReact={onReact}
                 onShowReactors={onShowReactors}
+                onCoinReactionChange={updateThreadCoinReactions}
               />
               <div className="unread-sep thread-start">{t.comments.start}</div>
             </>

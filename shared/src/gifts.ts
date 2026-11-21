@@ -1,0 +1,177 @@
+import { z } from 'zod';
+
+export const GIFT_EXCHANGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const GIFT_PAGE_SIZE = 24;
+export const GIFT_MAX_PRICE = 1_000_000_000;
+export const GIFT_TRAIT_KINDS = ['model', 'background', 'pattern'] as const;
+
+const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const key = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(48);
+const uuid = z.string().uuid();
+const price = z.number().int().min(1).max(GIFT_MAX_PRICE);
+const asset = z.string().regex(/^\/(?:gifts\/[a-z0-9-]+\.webp|api\/gifts\/art\/[a-f0-9]{64})$/);
+
+export const giftOwnerSchema = z.object({ type: z.enum(['user', 'channel']), id });
+export const giftTraitSchema = z.object({
+  key,
+  name: z.string().trim().min(1).max(60),
+  weight: z.number().int().min(1).max(100),
+  image: asset,
+});
+const traitSet = z.array(giftTraitSchema).length(3).refine(
+  (items) => new Set(items.map(t => t.key)).size === items.length && items.reduce((sum, t) => sum + t.weight, 0) === 100,
+  'Укажите разные идентификаторы и веса с суммой 100%',
+);
+export const giftReleaseSchema = z.object({
+  title: z.string().trim().min(1).max(80),
+  image: asset,
+  price,
+  supply: id.max(1_000_000).nullable(),
+  upgradePrice: price.nullable(),
+  buyerLimit: id.max(1_000_000).nullable(),
+  traits: z.object({ model: traitSet, background: traitSet, pattern: traitSet }).nullable(),
+}).refine((item) => item.supply === null ? !item.traits && item.upgradePrice === null : !!item.traits && item.upgradePrice !== null,
+  'Для лимитированного выпуска укажите тираж, стоимость улучшения и все признаки');
+
+export const giftPreferencesSchema = z.object({
+  autoShow: z.boolean(),
+  ordinary: z.boolean(),
+  limited: z.boolean(),
+  collectible: z.boolean(),
+  channel: z.boolean(),
+});
+
+const request = z.object({ requestId: uuid });
+export const giftCommandSchema = z.discriminatedUnion('action', [
+  request.extend({ action: z.literal('buy'), release: key, version: id, total: z.number().int().min(1).max(GIFT_MAX_PRICE * 2), recipient: giftOwnerSchema,
+    prepay: z.boolean(), greeting: z.string().trim().max(500), anonymous: z.boolean() }),
+  request.extend({ action: z.literal('upgrade'), gift: uuid, price: z.number().int().min(0).max(GIFT_MAX_PRICE) }),
+  request.extend({ action: z.literal('exchange'), gift: uuid }),
+  request.extend({ action: z.literal('transfer'), gift: uuid, recipient: giftOwnerSchema }),
+  request.extend({ action: z.literal('display'), gift: uuid, visible: z.boolean(), pinned: z.boolean() }),
+  request.extend({ action: z.literal('preferences'), owner: giftOwnerSchema, preferences: giftPreferencesSchema }),
+  request.extend({ action: z.literal('collection'), owner: giftOwnerSchema, collection: uuid, name: z.string().trim().min(1).max(60) }),
+  request.extend({ action: z.literal('removeCollection'), owner: giftOwnerSchema, collection: uuid }),
+  request.extend({ action: z.literal('collect'), gift: uuid, collection: uuid, included: z.boolean() }),
+  request.extend({ action: z.literal('list'), gift: uuid, price, expectedRevision: id.nullable() }),
+  request.extend({ action: z.literal('unlist'), gift: uuid, expectedRevision: id }),
+  request.extend({ action: z.literal('buyLot'), lot: uuid, revision: id, price, recipient: giftOwnerSchema }),
+]);
+export const giftAdminCommandSchema = z.discriminatedUnion('action', [
+  request.extend({ action: z.literal('release'), release: key, expectedVersion: id.nullable(), terms: giftReleaseSchema }),
+  request.extend({ action: z.literal('publication'), release: key, expectedVersion: id, status: z.enum(['draft', 'published', 'paused']),
+    publishedAt: id.max(8_640_000_000_000_000).nullable() }),
+  request.extend({ action: z.literal('moderate'), lot: uuid }),
+  request.extend({ action: z.literal('rollout'), mode: z.enum(['off', 'test', 'all']), testers: z.array(id).max(500) }),
+]);
+export const giftMarketQuerySchema = z.object({
+  release: key.optional(), model: z.string().trim().min(1).max(60).optional(), background: z.string().trim().min(1).max(60).optional(), pattern: z.string().trim().min(1).max(60).optional(),
+  sort: z.enum(['price', 'number', 'recent']).default('recent'),
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+});
+export const giftAssetSchema = request.extend({ data: z.string().min(4).max(4_200_000).regex(/^[A-Za-z0-9+/]+={0,2}$/) });
+
+export type GiftOwner = z.infer<typeof giftOwnerSchema>;
+export type GiftTrait = z.infer<typeof giftTraitSchema>;
+export type GiftTraitKind = (typeof GIFT_TRAIT_KINDS)[number];
+export type GiftReleaseTerms = z.infer<typeof giftReleaseSchema>;
+export type GiftPreferences = z.infer<typeof giftPreferencesSchema>;
+export type GiftCommand = z.infer<typeof giftCommandSchema>;
+export type GiftAdminCommand = z.infer<typeof giftAdminCommandSchema>;
+export type GiftMarketQuery = z.infer<typeof giftMarketQuerySchema>;
+export type GiftAssetRequest = z.infer<typeof giftAssetSchema>;
+export type GiftRollout = { mode: 'off' | 'test' | 'all'; testers: number[] };
+
+export interface GiftCatalogItem extends GiftReleaseTerms {
+  release: string;
+  version: number;
+  remaining: number | null;
+  buyerRemaining: number | null;
+}
+
+export interface GiftAdminRelease extends GiftCatalogItem {
+  status: 'draft' | 'published' | 'paused';
+  publishedAt: number | null;
+  sold: number;
+}
+
+export interface GiftParty extends GiftOwner {
+  name: string;
+  username: string | null;
+}
+
+export interface GiftCardDTO {
+  id: string;
+  release: string;
+  title: string;
+  image: string;
+  number: number | null;
+  traits: Record<GiftTraitKind, GiftTrait> | null;
+}
+
+export interface GiftMessageDTO {
+  card: GiftCardDTO;
+  kind: 'buy' | 'transfer' | 'buyLot';
+  recipient: GiftParty;
+  sender?: GiftParty;
+  debited?: number;
+  greeting: string;
+  destroyed: boolean;
+}
+
+export interface PublicGiftDTO extends GiftCardDTO {
+  owner?: GiftParty;
+  sender?: GiftParty;
+}
+
+export interface GiftListingDTO {
+  id: string;
+  card: GiftCardDTO;
+  price: number;
+  revision: number;
+  updatedAt: number;
+}
+
+export interface OwnedGiftDTO extends PublicGiftDTO {
+  visible: boolean;
+  pinned: boolean;
+  collectionIds: string[];
+  greeting: string;
+  anonymous: boolean;
+  upgradePrice: number | null;
+  exchangeValue: number | null;
+  exchangeUntil: number;
+  listing: GiftListingDTO | null;
+}
+
+export interface GiftEntryDTO {
+  owner: GiftParty;
+  mine: boolean;
+  canSend: boolean;
+  hasVisible: boolean;
+}
+
+export interface GiftShowcaseDTO {
+  owner: GiftParty;
+  mine: boolean;
+  canSend: boolean;
+  preferences?: GiftPreferences;
+  collections: { id: string; name: string }[];
+  items: (PublicGiftDTO | OwnedGiftDTO)[];
+  hasMore: boolean;
+}
+
+export interface GiftReceipt {
+  requestId: string;
+  action: GiftCommand['action'] | GiftAdminCommand['action'] | 'art';
+  createdAt: number;
+  gift?: string;
+  lot?: string;
+  version?: number;
+  messages?: number[];
+  chatId?: number;
+  debited?: number;
+  credited?: number;
+  fee?: number;
+  image?: string;
+}

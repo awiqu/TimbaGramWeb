@@ -3,6 +3,11 @@
 .coin-reaction-control { display: inline-flex; min-width: 0; }
 .reaction-chip.coin-reaction-chip { color: #8a5900; background: #fff1c9; gap: 5px; min-height: 30px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 :root[data-theme='dark'] .reaction-chip.coin-reaction-chip { color: #ffd36e; background: #59431c; }
+.reaction-chip.coin-reaction-chip.is-empty { color: #5b5b5b; background: #e9e9e9; box-shadow: inset 0 0 0 1px #d0d0d0; }
+:root[data-theme='dark'] .reaction-chip.coin-reaction-chip.is-empty { color: #bfbfbf; background: #333; box-shadow: inset 0 0 0 1px #4d4d4d; }
+.reaction-chip.coin-reaction-chip:hover:not([aria-disabled='true']) { filter: brightness(.95); }
+:root[data-theme='dark'] .reaction-chip.coin-reaction-chip:hover:not([aria-disabled='true']) { filter: brightness(1.15); }
+.reaction-chip.coin-reaction-chip[aria-busy='true'] { cursor: progress; opacity: .65; }
 .reaction-chip.coin-reaction-chip.mine { box-shadow: inset 0 0 0 1px currentColor; }
 .coin-reaction-chip small { font-size: 9px; }
 .coin-reaction-modal { max-width: 430px; }
@@ -17,6 +22,7 @@
 .coin-reaction-presets { display: flex; gap: 6px; }
 .coin-reaction-presets button { flex: 1; min-width: 0; padding: 9px 3px; display: inline-flex; align-items: center; justify-content: center; text-align: center; background: var(--fill); border-radius: 10px; font-size: 12px; }
 .coin-reaction-presets button.on { background: var(--accent); color: white; }
+.coin-reaction-presets button:disabled { opacity: .5; cursor: default; }
 .coin-reaction-slider { width: 100%; accent-color: var(--accent); margin-block: 18px; }
 .coin-reaction-consent { display: flex; align-items: flex-start; gap: 9px; font-size: 12px; line-height: 1.5; cursor: pointer; }
 .coin-reaction-consent input { flex-shrink: 0; margin-top: 3px; accent-color: var(--accent); }

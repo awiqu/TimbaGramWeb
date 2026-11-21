@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { matchPath, useLocation } from 'react-router-dom';
+import { PublicGiftPage } from './components/gifts/Gifts';
 import InstallHint from './components/InstallHint';
 import { themedLogoUrl } from './lib/branding';
 import { Toasts } from './components/ui';
@@ -9,10 +11,13 @@ import { bootstrap, useStore } from './store';
 
 export default function App() {
   const phase = useStore((s) => s.phase);
+  const publicGift = matchPath('/gift/:id', useLocation().pathname);
 
   useEffect(() => {
     void bootstrap();
   }, []);
+
+  if (publicGift?.params.id) return <PublicGiftPage id={publicGift.params.id} />;
 
   return (
     <>

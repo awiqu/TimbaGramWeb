@@ -129,8 +129,8 @@ function PromoModal({ onClose }: { onClose: () => void }) {
 const phoneLabel = (p: string) => `+${p[0]} ${p.slice(1, 4)} ${p.slice(4, 7)}-${p.slice(7, 9)}-${p.slice(9)}`;
 
 /** Top-up: pick an amount, send that many ₽ to the phone number, ask the admin to check. */
-function TopUpModal({ onClose }: { onClose: () => void }) {
-  const [amount, setAmount] = useState('');
+export function TopUpModal({ onClose, initialAmount }: { onClose: () => void; initialAmount?: number }) {
+  const [amount, setAmount] = useState(initialAmount ? String(Math.min(initialAmount, BANK_TOPUP_MAX)) : '');
   const [step, setStep] = useState<'amount' | 'pay'>('amount');
   const [busy, setBusy] = useState(false);
   const [paid, setPaid] = useState(false);
@@ -264,7 +264,7 @@ const opIcon = (op: BankOperation) =>
     <Laugh size={20} />
   ) : op.kind === 'ai' ? (
     <Bot size={20} />
-  ) : op.kind === 'promo' ? (
+  ) : op.kind === 'promo' || op.kind.startsWith('gift_') ? (
     <Gift size={20} />
   ) : op.kind === 'premium_bonus' || op.kind === 'rating_prize' ? (
     <Coins size={20} />
