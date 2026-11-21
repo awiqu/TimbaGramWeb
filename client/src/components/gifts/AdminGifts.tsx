@@ -155,13 +155,13 @@ function ReleaseEditor({ viewer, release, onCreate }: {
     </div>
     <ArtInput title={a.art} path={terms.image} setPath={image => update({ image })} viewer={viewer} disabled={busy} />
     <label className="gift-check"><input type="checkbox" checked={terms.supply !== null} disabled={busy || !!release?.sold}
-      onChange={e => update(e.target.checked ? { supply: 100, upgradePrice: 25, traits: defaultTraits() }
+      onChange={e => update(e.target.checked ? { supply: 100, upgradePrice: terms.price + 1, traits: defaultTraits() }
         : { supply: null, upgradePrice: null, traits: null })} />{a.limited}</label>
     {terms.supply !== null && terms.traits && <>
       <div className="gift-editor-fields">
         <label className="field"><span>{a.supply}</span><input type="number" min={1} step={1}
           value={terms.supply || ''} disabled={busy} onChange={e => update({ supply: Number(e.target.value) })} /></label>
-        <label className="field"><span>{a.upgradePrice}</span><input type="number" min={1} step={1}
+        <label className="field"><span>{a.upgradePrice}</span><input type="number" min={terms.price + 1} step={1}
           value={terms.upgradePrice || ''} disabled={busy} onChange={e => update({ upgradePrice: Number(e.target.value) })} /></label>
       </div>
       {GIFT_TRAIT_KINDS.map(kind => <details className="gift-editor" key={kind}>

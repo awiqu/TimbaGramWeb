@@ -196,7 +196,7 @@
 .gift-backdrop { position: absolute; z-index: -2; inset: 0; pointer-events: none; }
 .gift-background, .gift-pattern { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .gift-art .gift-model { position: absolute; inset: 7%; width: 86%; height: 86%; object-fit: contain; }
-.gift-message .gift-art, .gift-moderate .gift-art { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.gift-moderate .gift-art { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
 .gift-detail .modal-head {
   position: absolute;
@@ -367,44 +367,104 @@
   color: var(--text-2);
 }
 .gift-row .gift-bubble > .msg-sender { text-align: center; }
-.gift-message-card { display: grid; justify-items: center; gap: 8px; }
+.gift-message-card {
+  display: grid;
+  width: min(300px, 78vw);
+  max-width: 100%;
+  justify-items: center;
+  gap: 7px;
+}
 .gift-message-caption {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--feature-surface);
+  border: 1px solid var(--feature-line);
+  color: var(--feature-ink);
+  font-size: .8125rem;
   text-align: center;
-  padding: 4px 12px;
-  background: var(--bg-2);
-  color: var(--text-2);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  font-size: .8rem;
 }
 .gift-message-content {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--feature-line);
+  border-radius: 21px;
+  overflow: hidden;
+  background: var(--feature-surface);
+  color: var(--feature-ink);
+}
+.gift-message-content .gift-hero {
+  min-height: 0;
+  gap: 5px;
+  padding: 8px 8px 7px;
+  border-radius: 0;
+}
+.gift-message-content .gift-hero .gift-art { width: min(96px, 38%); }
+.gift-message-content .gift-hero h2 { font-size: 1rem; margin: 0; }
+.gift-message-summary {
   display: grid;
-  gap: 8px;
-  padding: 11px;
-  min-width: min(244px, 76vw);
-  text-align: center;
-  border: 1px solid var(--border);
-  border-radius: 23px;
-  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--accent) 24%, var(--bg-2)), var(--bg-2) 70%);
+  gap: 6px;
+  padding: 8px;
   overflow-wrap: anywhere;
 }
-.gift-message-card.collectible .gift-message-content {
-  background: radial-gradient(ellipse at top, color-mix(in srgb, #d99856 25%, var(--bg-2)), var(--bg-2) 74%);
+.gift-message-summary p { margin: 0; }
+.gift-message-summary .gift-greeting { padding: 6px 10px; font-size: .875rem; }
+.gift-message-recipient { color: var(--feature-muted); text-align: center; font-size: .8125rem; }
+.gift-message-summary .gift-spec {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: .75rem;
+  text-align: center;
 }
-.gift-message-content .gift-art { max-width: 164px; border-radius: 15px; }
-.gift-message-content .gift-spec { font-size: .79rem; padding: 8px; }
-.gift-message-content .gift-greeting { margin: 0; }
-.gift-message-content > .btn { width: 100%; }
-.chat-gift-shop .gift-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.chat-gift-shop .gift-tile { text-align: center; }
-.chat-gift-shop .gift-tile small { justify-content: center; }
-.chat-gift-shop .gift-tile .btn { font-size: .83rem; }
-.chat-gift-hero {
+.gift-message-summary .gift-spec > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 3px;
+  background: var(--feature-raised);
+  border: 0;
+  border-radius: 8px;
+}
+.gift-message-summary .gift-spec dt,
+.gift-message-summary .gift-spec dd { padding: 0; background: transparent; border: 0; }
+.gift-message-summary .gift-rarity { display: table; margin: 3px auto 0; }
+.gift-message-estimate {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 2px 4px;
+  color: var(--feature-muted);
+  font-size: .8125rem;
+}
+.gift-message-estimate strong { color: var(--feature-ink); }
+.gift-message-summary > .btn { width: 100%; min-height: 42px; padding: 8px 10px; font-size: .875rem; }
+.gift-availability {
   display: grid;
-  position: relative;
   justify-items: center;
   gap: 8px;
-  padding: 30px 12px 16px;
+  padding: 10px;
+  border: 1px solid var(--feature-line);
+  border-radius: 14px;
+  background: var(--feature-surface);
+  color: var(--feature-ink);
+  text-align: center;
+}
+.gift-availability .btn { white-space: normal; }
+.gift-tile.unavailable:disabled { opacity: 1; }
+.gift-tile.unavailable .gift-model { opacity: .6; }
+.gift-tile-caption .gift-stock-label { color: var(--feature-ink); font-weight: 600; }
+.gift-recipient-unavailable { display: block; color: var(--feature-muted); }
+
+.chat-gift-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  gap: 8px;
+  padding: 14px 12px;
   text-align: center;
   border-radius: 20px;
   background: radial-gradient(ellipse at 50% 0, color-mix(in srgb, #d99856 22%, var(--bg-2)), transparent 74%);
@@ -412,11 +472,10 @@
 .chat-gift-hero h3 { font-size: 1.25rem; }
 .chat-gift-hero p { color: var(--text-2); }
 .chat-gift-balance {
-  position: absolute;
-  inset-inline-end: 10px;
-  top: 6px;
-  display: grid;
-  text-align: end;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
   color: var(--text-2);
 }
 .chat-gift-icon {

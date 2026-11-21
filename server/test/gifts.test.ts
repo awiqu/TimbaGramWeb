@@ -255,6 +255,8 @@ it('rolls back settlement after a receipt failure and sells a repriced lot once 
   const listing = (await seller.operation(list)).body.lot;
   expect((await seller.operation({ action: 'transfer', gift: item.gift, recipient: a.owner })).status).toBe(409);
   await seller.operation({ ...list, price: 39, expectedRevision: 1 });
+  expect((await seller.req('GET', '/api/gifts/market')).body.items[0].mine).toBe(true);
+  expect((await a.req('GET', '/api/gifts/market')).body.items[0]).not.toHaveProperty('mine');
   const checkout = { action: 'buyLot', lot: listing, revision: 2, price: 39, recipient: recipient.owner };
   expect((await a.operation({ ...checkout, revision: 1, price: 38 })).body.error).toBe('gift_lot_changed');
   const card = (await seller.req('GET', `/api/gifts/inventory/${item.gift}`)).body;
@@ -357,6 +359,10 @@ it('confines attachment orders to the chat and delivers an atomic upgraded batch
   const command = { action: 'buyChat', chatId: group.id, release: 'fox', version: 2, total: 322,
     recipients: [a.owner, b.owner], upgrade: true, greeting: 'Личное для каждого', anonymous: false };
   expect((await payer.operation({ ...command, recipients: [a.owner, stranger.owner] })).body.error).toBe('gift_chat_recipient');
+  await b.operation(settings(b.owner, { limited: false, ordinary: false }));
+  const selectable = await payer.req('GET', `/api/gifts/chat/${group.id}/recipients`);
+  expect(selectable.body.find((party: GiftOwner) => party.id === b.id).accepts).toEqual(['collectible']);
+  expect((await payer.req('GET', `/api/gifts/entry/user/${b.id}`)).body.accepts).toEqual(['collectible']);
   await b.operation(settings(b.owner, { collectible: false }));
   expect((await payer.operation(command)).body.error).toBe('gift_recipient');
   expect(balance(payer.id)).toBe(2000);

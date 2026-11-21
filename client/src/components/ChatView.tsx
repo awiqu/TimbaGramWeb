@@ -645,7 +645,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const pin = pins[Math.min(pinIndex, pins.length - 1)];
 
   const rendered = useMemo(() => {
-    const out: React.ReactNode[] = [];
+    const days: { key: string; rows: React.ReactNode[] }[] = [];
     let unreadShown = false;
     items.forEach((m, i) => {
       const prev = items[i - 1];
@@ -653,20 +653,22 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       const newDay = !prev || !isSameDay(prev.createdAt, m.createdAt);
       // channel posts are separate bubbles, never grouped
       const groupBreak = (a: MessageDTO | undefined, b: MessageDTO | undefined) =>
-        channelView || !a || !b || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
+        channelView || !a || !b || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || a.kind === 'gift' || b.kind === 'gift' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
       if (newDay) {
-        out.push(
-          <div key={`d${m.id}`} className="day-sep">
-            {inThread ? (
-              <span>{dayLabel(m.createdAt)}</span>
-            ) : (
-              <button type="button" title={t.search.toDate} onClick={() => openCalendar(m.createdAt)}>
-                {dayLabel(m.createdAt)}
-              </button>
-            )}
-          </div>,
-        );
+        days.push({
+          key: new Date(m.createdAt).toDateString(),
+          rows: [
+            <div key="date" className="day-sep">
+              {inThread ? <span>{dayLabel(m.createdAt)}</span> : (
+                <button type="button" title={t.search.toDate} onClick={() => openCalendar(m.createdAt)}>
+                  {dayLabel(m.createdAt)}
+                </button>
+              )}
+            </div>,
+          ],
+        });
       }
+      const out = days.at(-1)!.rows;
       if (!unreadShown && m.id > firstUnreadRef.current && m.senderId !== me.id && m.id > 0) {
         unreadShown = true;
         out.push(
@@ -703,7 +705,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         />,
       );
     });
-    return out;
+    return days.map(({ key, rows }) => <div className="message-day" key={key}>{rows}</div>);
   }, [items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
 
   return (

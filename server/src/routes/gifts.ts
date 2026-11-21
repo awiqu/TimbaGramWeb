@@ -61,7 +61,7 @@ export default async function giftRoutes(app: FastifyInstance) {
     if (!asset) throw notFound();
     return reply.header('Cache-Control', 'private, max-age=31536000, immutable').type('image/webp').send(asset.content);
   });
-  app.get('/api/gifts/market', auth, async req => giftMarket(parse(giftMarketQuerySchema, req.query)));
+  app.get('/api/gifts/market', auth, async req => giftMarket(parse(giftMarketQuerySchema, req.query), req.auth.user));
   app.post('/api/gifts/operations', auth, async req => {
     rateLimit(`gifts:${req.auth.user.id}`, 60, 60_000);
     return giftCommand(req.auth.user, parse(giftCommandSchema, req.body));

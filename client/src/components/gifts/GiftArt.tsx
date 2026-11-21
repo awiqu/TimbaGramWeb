@@ -26,14 +26,14 @@ export function GiftArt({ gift, layered = true }: { gift: Illustration; layered?
   );
 }
 
-export function GiftHero({ gift, children, heading: Heading = 'h2' }: { gift: Illustration; children?: ReactNode; heading?: 'h1' | 'h2' }) {
+export function GiftHero({ gift, children, heading: Heading = 'h2', showModel = true }: { gift: Illustration; children?: ReactNode; heading?: 'h1' | 'h2'; showModel?: boolean }) {
   const traits = 'number' in gift ? gift.traits : null;
   return (
     <div className={`gift-hero${traits ? ' collectible' : ''}`}>
       <GiftBackdrop traits={traits} />
       <GiftArt gift={gift} layered={false} />
       <Heading>{gift.title}{'number' in gift && gift.number !== null && <small> #{gift.number.toLocaleString('ru-RU')}</small>}</Heading>
-      {traits && <p>{traits.model.name}</p>}
+      {showModel && traits && <p>{traits.model.name}</p>}
       {children}
     </div>
   );
@@ -43,14 +43,14 @@ export function GiftPrice({ value }: { value: number }) {
   return <span className="gift-price"><Coins size={15} aria-hidden="true" />{t.gifts.coins(value)}</span>;
 }
 
-export function GiftTile({ gift, label, onClick, disabled, price, children }: {
-  gift: Illustration; label?: string; onClick: () => void; disabled?: boolean; price?: number; children?: ReactNode;
+export function GiftTile({ gift, label, onClick, disabled, price, children, unavailable }: {
+  gift: Illustration; label?: string; onClick: () => void; disabled?: boolean; unavailable?: boolean; price?: number; children?: ReactNode;
 }) {
   const number = 'number' in gift ? gift.number : null;
   const traits = 'number' in gift ? gift.traits : null;
   const descriptionId = useId();
   return (
-    <button type="button" className={`gift-tile${traits ? ' collectible' : ''}`} onClick={onClick} disabled={disabled}
+    <button type="button" className={`gift-tile${traits ? ' collectible' : ''}${unavailable ? ' unavailable' : ''}`} onClick={onClick} disabled={disabled}
       aria-label={label} aria-describedby={label ? descriptionId : undefined}>
       <GiftBackdrop traits={traits} />
       {number !== null && <span className="gift-number">#{number.toLocaleString('ru-RU')}</span>}

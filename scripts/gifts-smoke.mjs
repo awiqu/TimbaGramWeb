@@ -288,12 +288,23 @@ async function attachments() {
     await received.waitFor();
     await received.getByText('Оценка по редкости').waitFor();
     assert.equal(await received.getByText('Подарки группе').count(), 1);
-    const centering = await received.evaluate(card => {
-      const row = card.closest('.msg-row').getBoundingClientRect();
-      const content = card.getBoundingClientRect();
-      return Math.abs((row.left + row.right) / 2 - (content.left + content.right) / 2);
-    });
-    assert.ok(centering < 2, `Gift card centered within ${centering}px`);
+    const outgoing = giftCard(phone, /Лисий сон #/).first();
+    await outgoing.waitFor();
+    for (const card of [received, outgoing]) {
+      const layout = await card.evaluate(el => {
+        const row = el.closest('.msg-row').getBoundingClientRect();
+        const content = el.getBoundingClientRect();
+        const bubble = getComputedStyle(el.closest('.gift-bubble'));
+        return {
+          centering: Math.abs((row.left + row.right) / 2 - (content.left + content.right) / 2),
+          background: bubble.backgroundColor, image: bubble.backgroundImage, height: content.height,
+        };
+      });
+      assert.ok(layout.centering < 2, `Gift card centered within ${layout.centering}px`);
+      assert.equal(layout.background, 'rgba(0, 0, 0, 0)');
+      assert.equal(layout.image, 'none');
+      assert.ok(layout.height < 420, `Collectible card height is ${layout.height}px`);
+    }
     assert.equal(await phone.locator('.gift-message-caption').filter({ hasText: /за .* ТК/ }).count(), 0);
 
     await button(phone, 'Прикрепить').click();
@@ -325,6 +336,71 @@ async function attachments() {
   } finally {
     await phone.context().close();
     await other.context().close();
+  }
+}
+
+async function availability(admin, manage) {
+  const [buyer, receiver, other] = await Promise.all([
+    user('stock_buyer', 1000), user('stock_receiver', 500), user('stock_other', 500),
+  ]);
+  const fixture = (await admin('GET', '/api/gifts/admin')).releases.find(item => item.release === 'fox');
+  const buy = (actor, release, version, total) => actor.request('POST', '/api/gifts/operations', {
+    requestId: randomUUID(), action: 'buy', release, version, total, recipient: { type: 'user', id: actor.id },
+    greeting: '', prepay: false, anonymous: false,
+  });
+  for (const [release, title, supply, buyerLimit] of [
+    ['test-sold', 'Выпуск закончился', 1, null], ['test-limit', 'Покупка по лимиту', 12, 1],
+  ]) {
+    await manage({ action: 'release', release, expectedVersion: null, terms: { ...fixture, title, supply, buyerLimit } });
+    await manage({ action: 'publication', release, expectedVersion: 1, status: 'published', publishedAt: null });
+    await buy(release === 'test-sold' ? other : buyer, release, 1, 80);
+  }
+  await receiver.request('POST', '/api/gifts/operations', {
+    requestId: randomUUID(), action: 'preferences', owner: { type: 'user', id: receiver.id },
+    preferences: { autoShow: false, ordinary: false, limited: false, collectible: true, channel: false },
+  });
+  const chat = await buyer.request('POST', '/api/chats/private', { userId: receiver.id });
+  const previous = await buyer.request('POST', `/api/chats/${chat.id}/messages`, { text: 'Сообщение за прошлый день' });
+  db.prepare('UPDATE messages SET created_at = ? WHERE id = ?').run(Date.now() - 86_400_000, previous.id);
+  const phone = await pageFor(buyer, 320);
+  await phone.emulateMedia({ reducedMotion: 'reduce' });
+  await buyer.request('PUT', '/api/me/prefs', { theme: 'light' });
+  try {
+    await phone.goto(`${base}/c/${chat.id}`);
+    await phone.locator('html[data-theme="light"]').waitFor();
+    await button(phone.locator('.chat-head'), 'Подарить').click();
+    const browser = dialog(phone);
+    for (const label of [/Выпуск закончился · Тираж распродан/, /Покупка по лимиту · Ваш лимит исчерпан/,
+      /Тёплый огонёк · Получатель не принимает такие подарки/]) {
+      const tile = browser.getByRole('button', { name: label });
+      await tile.waitFor();
+      assert.equal(await tile.isDisabled(), true);
+    }
+    await button(browser, 'Смотреть коллекционные на рынке').click();
+    await browser.getByText('Лоты не найдены', { exact: true }).waitFor();
+    await escape(phone);
+
+    await button(phone, 'Прикрепить').click();
+    const sheet = phone.locator('.attachment-sheet');
+    await button(sheet.locator('.attachment-tabs'), 'Подарок').click();
+    await button(sheet, 'Купить · 161 ТК').click();
+    const confirm = dialog(phone);
+    const upgrade = confirm.getByLabel(/Улучшить сразу/);
+    assert.equal(await upgrade.isChecked(), true);
+    assert.equal(await upgrade.isDisabled(), true);
+    await button(confirm, 'Оплатить 161 ТК').click();
+    await button(confirm, 'Готово').click();
+    const gift = giftCard(phone, /Лисий сон #/);
+    await gift.waitFor();
+    assert.equal(await gift.evaluate(el => getComputedStyle(el.closest('.gift-bubble')).backgroundColor), 'rgba(0, 0, 0, 0)');
+    const days = phone.locator('.message-day');
+    assert.equal(await days.count(), 2);
+    assert.equal(await days.nth(0).locator('.day-sep').count(), 1);
+    assert.equal(await days.nth(1).locator('.gift-message-card').count(), 1);
+    assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    console.log('Stock reasons, market fallback, and upgrade-only checkout passed at 320px');
+  } finally {
+    await phone.context().close();
   }
 }
 
@@ -407,6 +483,7 @@ try {
   await run(1440, admin);
   await run(390, admin);
   await attachments();
+  await availability(admin, manage);
   await adminUi([{ name: 'tg_session', value: token }], admin);
   assert.deepEqual(errors, []);
 } finally {

@@ -1015,6 +1015,7 @@ a.btn.primary {
   justify-content: center;
   padding: 40px 0;
 }
+.message-day { display: flow-root; }
 .day-sep {
   display: flex;
   justify-content: center;
@@ -1173,10 +1174,10 @@ a.btn.primary {
 .msg-row.out .bubble {
   background: var(--bubble-out);
 }
-.msg-row.in.last .bubble {
+.msg-row.in.last .bubble:not(.gift-bubble) {
   border-bottom-left-radius: 4px;
 }
-.msg-row.out.last .bubble {
+.msg-row.out.last .bubble:not(.gift-bubble) {
   border-bottom-right-radius: 4px;
 }
 .bubble.has-media {
@@ -10845,16 +10846,16 @@ button.sticker-cell:active:not(:disabled) {
   border-radius: 20px;
   padding: 7px 12px 6px;
 }
-.msg-row.in.last .bubble {
+.msg-row.in.last .bubble:not(.gift-bubble) {
   border-bottom-left-radius: 6px;
 }
-.msg-row.out.last .bubble {
+.msg-row.out.last .bubble:not(.gift-bubble) {
   border-bottom-right-radius: 6px;
 }
 .media-grid {
   border-radius: 16px;
 }
-:root[data-theme='dark'] .msg-row.out .bubble:not(.media-only):not(.sticker-msg):not(.jumbo) {
+:root[data-theme='dark'] .msg-row.out .bubble:not(.media-only):not(.sticker-msg):not(.jumbo):not(.gift-bubble) {
   background: var(--bubble-out);
 }
 .service-pill {
@@ -12225,7 +12226,7 @@ button.sticker-cell:active:not(:disabled) {
 .chat-list .chat-item:nth-child(n + 6) {
   animation-delay: 150ms;
 }
-.msg-row:nth-last-child(-n + 3) {
+.msg-row:nth-last-child(-n + 3):not(.message-day:not(:last-child) > .msg-row) {
   animation: msg-in 0.3s var(--ease) both;
 }
 .badge,

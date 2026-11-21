@@ -1,13 +1,13 @@
 import {
-  GIFT_PAGE_SIZE, GIFT_TRAIT_KINDS,
+  GIFT_KINDS, GIFT_PAGE_SIZE, GIFT_TRAIT_KINDS,
   type ChatDTO, type GiftCatalogItem, type GiftListingDTO, type GiftMessageDTO, type GiftOwner, type GiftParty,
-  type GiftPreferences, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
+  type GiftKind, type GiftPreferences, type GiftRecipient, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
 } from '@timba/shared';
 import { Coins, Gift as GiftIcon, LayoutGrid, Paperclip, Pin, Store } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  type GiftInput, type GiftScreen, openGifts, refreshGifts, sendGiftCommand, useGiftCatalog,
+  type GiftInput, type GiftScreen, giftKind, openGifts, refreshGifts, sendGiftCommand, useGiftCatalog,
   useGiftEntry, useGiftResource, useGiftScreen, useGiftShowcase,
 } from '../../lib/gifts';
 import { fullName } from '../../lib/format';
@@ -15,7 +15,7 @@ import { createRequestId } from '../../lib/requestId';
 import { loadBank, useStore } from '../../store';
 import { t } from '../../strings';
 import { Avatar, Modal, Spinner } from '../ui';
-import { GiftArt, GiftFacts, GiftHero, GiftPrice, GiftTile } from './GiftArt';
+import { GiftFacts, GiftHero, GiftPrice, GiftTile } from './GiftArt';
 import { GiftInventory } from './GiftInventory';
 import { type CheckoutItem, GiftPurchase, giftError } from './GiftPurchase';
 import './gifts.css';
@@ -76,23 +76,29 @@ export function GiftMessageCard({ gift, sentAt, disabled = false }: { gift: Gift
   const collective = gift.card.number !== null;
   const purchased = gift.purchasedByViewer || gift.debited !== undefined;
   const recipientIsViewer = gift.recipient.type === 'user' && gift.recipient.id === viewer;
+  const caption = purchased
+    ? gift.debited !== undefined && !collective ? t.gifts.boughtFor(gift.debited) : t.gifts.boughtCard
+    : gift.kind === 'transfer' && !recipientIsViewer ? t.gifts.transferred : t.gifts.receivedCard;
   return (
     <article className={`gift-message-card${collective ? ' collectible' : ''}`}>
-      <div className="gift-message-caption">{purchased
-        ? gift.debited !== undefined && !collective ? t.gifts.boughtFor(gift.debited) : t.gifts.boughtCard
-        : gift.kind === 'transfer' ? t.gifts.transferred : t.gifts.receivedCard}
-      </div>
+      <div className="gift-message-caption">{caption}</div>
       <div className="gift-message-content">
-        <GiftArt gift={gift.card} />
-        <strong>{gift.card.title}{collective && ` #${gift.card.number}`}</strong>
-        {!purchased && !collective && gift.purchasePrice !== undefined && <small>{t.gifts.price} <b>{t.gifts.coins(gift.purchasePrice)}</b></small>}
-        {purchased && !recipientIsViewer && <small>{t.gifts.recipient} <b>{gift.recipient.name}</b></small>}
-        <GiftFacts traits={gift.card.traits} trailing={gift.card.estimatedValue === undefined ? [] : [[t.gifts.estimatedValue, t.gifts.coins(gift.card.estimatedValue)]]} />
-        {gift.greeting && <p className="gift-greeting">{gift.greeting}</p>}
-        <button className="btn" disabled={disabled}
-          onClick={e => { e.stopPropagation(); openGifts({ tab: 'inventory', id: gift.card.id, fallback: gift, sentAt }); }}>
-          {gift.destroyed ? t.gifts.exchangedLabel : t.gifts.open}
-        </button>
+        <GiftHero gift={gift.card} showModel={false} />
+        <div className="gift-message-summary">
+          {(purchased || gift.kind === 'transfer') && !recipientIsViewer &&
+            <p className="gift-message-recipient">{t.gifts.noteRecipient(gift.recipient.name)}</p>}
+          {!purchased && !collective && gift.purchasePrice !== undefined &&
+            <p className="gift-message-recipient">{t.gifts.price} <b>{t.gifts.coins(gift.purchasePrice)}</b></p>}
+          <GiftFacts traits={gift.card.traits} />
+          {gift.card.estimatedValue !== undefined && <div className="gift-message-estimate">
+            <span>{t.gifts.estimatedValue}</span><strong>{t.gifts.coins(gift.card.estimatedValue)}</strong>
+          </div>}
+          {gift.greeting && <p className="gift-greeting">{gift.greeting}</p>}
+          <button type="button" className="btn" disabled={disabled}
+            onClick={e => { e.stopPropagation(); openGifts({ tab: 'inventory', id: gift.card.id, fallback: gift, sentAt }); }}>
+            {gift.destroyed ? t.gifts.exchangedLabel : t.gifts.open}
+          </button>
+        </div>
       </div>
     </article>
   );
@@ -104,21 +110,22 @@ export function ChatGiftShop({ chat, close }: { chat: ChatDTO; close: () => void
   const [market, setMarket] = useState(false);
   const [checkout, setCheckout] = useState<CheckoutItem>();
   const catalog = useGiftCatalog(viewer?.id);
-  const recipients = useGiftResource<GiftParty[]>(viewer ? `/api/gifts/chat/${chat.id}/recipients` : null, viewer?.id);
+  const recipients = useGiftResource<GiftRecipient[]>(viewer ? `/api/gifts/chat/${chat.id}/recipients` : null, viewer?.id);
   useEffect(() => { void loadBank(); }, []);
   if (!viewer) return null;
   const self: GiftParty = { id: viewer.id, type: 'user', name: fullName(viewer), username: viewer.username };
   const group = chat.type === 'group';
   const recipient = group ? undefined : recipients.data?.[0];
   const enabled = !!catalog.data?.enabled && !!recipients.data?.length;
+  const accepts = new Set(recipients.data?.flatMap(party => party.accepts ?? GIFT_KINDS));
   return <div className="gift-stack chat-gift-shop">
     <header className="chat-gift-hero">
-      {balance !== undefined && <small className="chat-gift-balance">{t.gifts.balance} <strong>{balance === -1 ? '∞ ТК' : t.gifts.coins(balance)}</strong></small>}
       {recipient ? <Avatar id={recipient.id} name={recipient.name} fileId={chat.type === 'channel' ? chat.avatarFileId : chat.peer?.avatarFileId} size={62} />
         : <span className="chat-gift-icon"><GiftIcon size={30} /></span>}
-      <h3>{recipient?.id === viewer.id && recipient.type === 'user' ? t.gifts.buyTitle : t.gifts.send}</h3>
+      <h3>{recipient?.id === viewer.id && recipient.type === 'user' ? t.gifts.buyTitle : t.gifts.sendTitle}</h3>
       {recipient && <p>{recipient.name}</p>}
       {group && <p>{t.gifts.groupHint}</p>}
+      {balance !== undefined && <small className="chat-gift-balance">{t.gifts.balance} <strong>{balance === -1 ? t.gifts.unlimitedBalance : t.gifts.coins(balance)}</strong></small>}
     </header>
     <nav className="gift-tabs chat-gift-tabs" aria-label={t.gifts.title}>
       <button className={`btn ${!market ? 'primary' : 'text'}`} aria-pressed={!market} onClick={() => setMarket(false)}>{t.gifts.all}</button>
@@ -129,32 +136,58 @@ export function ChatGiftShop({ chat, close }: { chat: ChatDTO; close: () => void
     {(!recipients.data && !recipients.error || !catalog.data && !catalog.error) && <Spinner />}
     {catalog.data && !catalog.data.enabled && <p className="muted-text">{t.gifts.closed}</p>}
     {catalog.data?.enabled && recipients.data && !recipients.data.length && <p className="muted-text">{t.gifts.noChatRecipients}</p>}
-    {market ? <GiftMarket me={self} enabled={enabled} pick={lot => setCheckout({ lot })} />
-      : catalog.data && <GiftCatalogGrid items={catalog.data.items} enabled={enabled} forSelf={recipient?.id === viewer.id && recipient.type === 'user'}
-          pick={item => setCheckout({ item })} />}
+    {market ? <GiftMarket me={self} enabled={catalog.data?.enabled}
+        recipientBlocked={!!recipients.data && !accepts.has('collectible')} ready={enabled} pick={lot => setCheckout({ lot })} />
+      : catalog.data && <GiftCatalogGrid items={catalog.data.items} enabled={enabled}
+          accepts={recipients.data ? accepts : undefined} allowInstantUpgrade
+          forSelf={recipient?.id === viewer.id && recipient.type === 'user'}
+          onMarket={accepts.has('collectible') ? () => setMarket(true) : undefined}
+          pick={(item, upgrade) => setCheckout({ item, upgrade })} />}
     {checkout && <GiftPurchase choice={checkout} target={recipient} me={self} chat={{ id: chat.id, recipients: recipients.data ?? [], group }}
       close={() => setCheckout(undefined)} closeAll={close} onStale={() => { setCheckout(undefined); refreshGifts(); }} />}
   </div>;
 }
 
-function GiftCatalogGrid({ items, enabled, forSelf, pick }: {
-  items: GiftCatalogItem[]; enabled: boolean; forSelf: boolean; pick: (item: GiftCatalogItem) => void;
+function GiftCatalogGrid({ items, enabled, accepts, forSelf, allowInstantUpgrade, onMarket, pick }: {
+  items: GiftCatalogItem[];
+  enabled: boolean;
+  accepts?: ReadonlySet<GiftKind>;
+  forSelf: boolean;
+  allowInstantUpgrade?: boolean;
+  onMarket?: () => void;
+  pick: (item: GiftCatalogItem, upgrade: boolean) => void;
 }) {
-  if (!items.length) return <p className="muted-text">{t.gifts.noReleases}</p>;
-  return <div className="gift-grid">
-    {items.map(item => {
-      const sold = item.remaining === 0 || item.buyerRemaining === 0;
-      return <article className="gift-tile" key={item.release}>
-        <GiftArt gift={item} />
-        <strong>{item.title}</strong>
-        <small>{item.supply === null ? t.gifts.ordinary : t.gifts.supply(item.remaining ?? 0, item.supply)}</small>
-        {item.buyerRemaining !== null && <small>{t.gifts.buyerRemaining(item.buyerRemaining)}</small>}
-        <button className="btn" type="button" disabled={!enabled || sold} onClick={() => pick(item)}>
-          {sold ? t.gifts.sold : forSelf ? t.gifts.buySelf(item.price) : t.gifts.buy(item.price)}
-        </button>
-      </article>;
-    })}
-  </div>;
+  const entries = items.map(item => {
+    const kindBlocked = !!accepts && !accepts.has(giftKind(item));
+    const upgrade = kindBlocked && !!allowInstantUpgrade && item.upgradePrice !== null && !!accepts?.has('collectible');
+    const reason = item.remaining === 0 ? t.gifts.soldOut
+      : item.buyerRemaining === 0 ? t.gifts.buyerLimitReached
+      : kindBlocked && !upgrade ? t.gifts.recipientUnavailable : undefined;
+    return { item, upgrade, reason };
+  });
+  const available = entries.filter(entry => !entry.reason);
+  const unavailable = entries.filter(entry => entry.reason);
+  return <>
+    {!items.length && <p className="gift-notice">{t.gifts.noReleases}</p>}
+    {!!onMarket && !available.length && <div className="gift-availability">
+      {!!items.length && <p>{t.gifts.noAvailableReleases}</p>}
+      <button className="btn" type="button" onClick={onMarket}>{t.gifts.browseCollectibles}</button>
+    </div>}
+    {!!items.length && <div className="gift-grid">
+      {[...available, ...unavailable].map(({ item, upgrade, reason }) => {
+        const price = item.price + (upgrade ? item.upgradePrice ?? 0 : 0);
+        return <GiftTile key={item.release} gift={item} price={reason ? undefined : price}
+          label={reason ? `${item.title} · ${reason}` : forSelf ? t.gifts.buySelf(price) : t.gifts.buy(price)}
+          disabled={!enabled || !!reason} unavailable={!!reason} onClick={() => pick(item, upgrade)}>
+          {reason ? <small className="gift-stock-label">{reason}</small> : <>
+            {upgrade && <small>{t.gifts.withUpgrade}</small>}
+            {item.supply !== null && <small>{t.gifts.supply(item.remaining ?? 0, item.supply)}</small>}
+            {item.buyerRemaining !== null && <small>{t.gifts.buyerRemaining(item.buyerRemaining)}</small>}
+          </>}
+        </GiftTile>;
+      })}
+    </div>}
+  </>;
 }
 
 export function GiftsHost() {
@@ -183,13 +216,15 @@ function GiftBrowser({ initial, me }: { initial: Exclude<GiftScreen, { tab: 'inv
   const [inventory, setInventory] = useState<string>();
   const [publicCard, setPublicCard] = useState<PublicGiftDTO>();
   const owner = initial.owner ?? me;
-  const recipient = useGiftEntry(initial.owner, me.id).data?.owner;
+  const entry = useGiftEntry(initial.owner, me.id);
+  const recipient = entry.data?.owner;
+  const accepts = new Set(initial.owner ? entry.data?.accepts ?? (entry.data?.canSend ? GIFT_KINDS : []) : GIFT_KINDS);
   const catalog = useGiftCatalog(me.id);
   const balance = useStore(s => s.bank?.balance);
   useEffect(() => { void loadBank(); }, [me.id]);
   const close = () => openGifts(null);
   const pick = (choice: CheckoutItem) => {
-    const target = choice.lot ? me : initial.owner ? recipient : me;
+    const target = initial.owner ? recipient : me;
     if (target) setCheckout({ choice, target });
   };
 
@@ -214,32 +249,26 @@ function GiftBrowser({ initial, me }: { initial: Exclude<GiftScreen, { tab: 'inv
                 onClick={() => setTab(value)}>{t.gifts[value]}</button>
             ))}
           </nav>
+          {tab !== 'showcase' && <>
+            {catalog.error && <GiftLoadError error={catalog.error} reload={catalog.reload} />}
+            {entry.error && <GiftLoadError error={entry.error} reload={entry.reload} />}
+            {(!catalog.data && !catalog.error || initial.owner && !entry.data && !entry.error) && <Spinner />}
+          </>}
           {tab === 'catalog' && (
             <>
-              {catalog.error && <GiftLoadError error={catalog.error} reload={catalog.reload} />}
-              {!catalog.data && !catalog.error && <Spinner />}
               {catalog.data && <>
                 {!catalog.data.enabled && <p className="gift-notice">{t.gifts.closed}</p>}
-                {!catalog.data.items.length && <p className="gift-notice">{t.gifts.noReleases}</p>}
-                <div className="gift-grid">
-                  {catalog.data.items.map(item => {
-                    const sold = item.remaining === 0 || item.buyerRemaining === 0;
-                    const forSelf = !initial.owner || (owner.type === 'user' && owner.id === me.id);
-                    return (
-                      <GiftTile key={item.release} gift={item} price={sold ? undefined : item.price}
-                        label={sold ? t.gifts.sold : forSelf ? t.gifts.buySelf(item.price) : t.gifts.buy(item.price)}
-                        disabled={!catalog.data?.enabled || sold || (!!initial.owner && !recipient)} onClick={() => pick({ item })}>
-                        {sold && <small>{t.gifts.sold}</small>}
-                        {!sold && item.supply !== null && <small>{t.gifts.supply(item.remaining ?? 0, item.supply)}</small>}
-                        {item.buyerRemaining !== null && <small>{t.gifts.buyerRemaining(item.buyerRemaining)}</small>}
-                      </GiftTile>
-                    );
-                  })}
-                </div>
+                <GiftCatalogGrid items={catalog.data.items} enabled={!!catalog.data.enabled && (!initial.owner || !!recipient)}
+                  accepts={catalog.data.enabled && (!initial.owner || entry.data) ? accepts : undefined}
+                  forSelf={!initial.owner || (owner.type === 'user' && owner.id === me.id)}
+                  onMarket={catalog.data.enabled && accepts.has('collectible') ? () => setTab('market') : undefined}
+                  pick={item => pick({ item })} />
               </>}
             </>
           )}
-          {tab === 'market' && <GiftMarket me={me} enabled={!!catalog.data?.enabled} pick={lot => pick({ lot })} />}
+          {tab === 'market' && <GiftMarket me={me} enabled={catalog.data?.enabled}
+            ready={!initial.owner || !!recipient} recipientBlocked={!!entry.data && !accepts.has('collectible')}
+            pick={lot => pick({ lot })} />}
           {tab === 'showcase' && <Showcase owner={owner} me={me} open={(gift, mine) =>
             mine ? setInventory(gift.id) : setPublicCard(gift)} />}
         </div>
@@ -257,7 +286,7 @@ function GiftBrowser({ initial, me }: { initial: Exclude<GiftScreen, { tab: 'inv
 function PublicGiftFacts({ gift, linkOwner = false }: { gift: PublicGiftDTO; linkOwner?: boolean }) {
   const { owner, sender } = gift;
   const ownerLink = owner?.type === 'channel' ? `/c/${owner.id}` : owner?.username ? `/u/${owner.username}` : undefined;
-  return <GiftFacts traits={gift.traits} rows={[
+  return <GiftFacts traits={gift.traits} trailing={gift.estimatedValue === undefined ? [] : [[t.gifts.estimatedValue, t.gifts.coins(gift.estimatedValue)]]} rows={[
     ...(owner ? [[t.gifts.owner, linkOwner && ownerLink ? <a href={ownerLink}>{owner.name}</a> : owner.name] as const] : []),
     ...(sender ? [[t.gifts.sender, sender.name] as const] : []),
   ]} />;
@@ -280,12 +309,15 @@ function GiftLoadError({ error, reload }: { error: unknown; reload: () => void }
 function GiftPages({ offset, more, setOffset }: { offset: number; more: boolean; setOffset: (offset: number) => void }) {
   if (!offset && !more) return null;
   return <div className="gift-actions">
-    <button className="btn" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - GIFT_PAGE_SIZE))}>{t.common.back}</button>
+    <button className="btn" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - GIFT_PAGE_SIZE))}>{t.gifts.previousPage}</button>
+    <span className="muted-text">{t.gifts.page(Math.floor(offset / GIFT_PAGE_SIZE) + 1)}</span>
     <button className="btn" disabled={!more} onClick={() => setOffset(offset + GIFT_PAGE_SIZE)}>{t.gifts.next}</button>
   </div>;
 }
 
-function GiftMarket({ me, enabled, pick }: { me: GiftParty; enabled: boolean; pick: (lot: GiftListingDTO) => void }) {
+function GiftMarket({ me, enabled, recipientBlocked, ready, pick }: {
+  me: GiftParty; enabled?: boolean; recipientBlocked: boolean; ready: boolean; pick: (lot: GiftListingDTO) => void;
+}) {
   const listId = useId();
   const [filters, setFilters] = useState({ release: '', model: '', background: '', pattern: '', sort: 'recent' });
   const [applied, setApplied] = useState(filters);
@@ -318,15 +350,27 @@ function GiftMarket({ me, enabled, pick }: { me: GiftParty; enabled: boolean; pi
         </select></label>
         <button className="btn" type="submit">{t.gifts.filter}</button>
       </form>
-      {!enabled && <p className="gift-notice">{t.gifts.closed}</p>}
+      {enabled === false && <p className="gift-notice">{t.gifts.closed}</p>}
+      {enabled && recipientBlocked && <p className="gift-notice">{t.gifts.recipientUnavailable}</p>}
       {error && <GiftLoadError error={error} reload={reload} />}
       {!data && !error && <Spinner />}
       {data && <>
-        {!data.items.length && <p className="gift-notice">{t.gifts.noLots}</p>}
+        {!data.items.length && <div className="gift-availability">
+          <p>{t.gifts.noLots}</p>
+          {Object.entries(applied).some(([key, value]) => key !== 'sort' && value) &&
+            <button className="btn" type="button" onClick={() => {
+              const reset = { release: '', model: '', background: '', pattern: '', sort: applied.sort };
+              setFilters(reset);
+              setApplied(reset);
+              setOffset(0);
+            }}>{t.gifts.clearFilters}</button>}
+        </div>}
         <div className="gift-grid">
           {data.items.map(lot => (
-            <GiftTile key={lot.id} gift={lot.card} label={t.gifts.buy(lot.price)} price={lot.price}
-              disabled={!enabled} onClick={() => pick(lot)} />
+            <GiftTile key={lot.id} gift={lot.card} label={lot.mine ? `${lot.card.title} · ${t.gifts.ownLot}` : t.gifts.buy(lot.price)} price={lot.price}
+              disabled={!enabled || !ready || recipientBlocked || lot.mine} onClick={() => pick(lot)}>
+              {lot.mine && <small>{t.gifts.ownLot}</small>}
+            </GiftTile>
           ))}
         </div>
         <GiftPages offset={offset} more={data.hasMore} setOffset={setOffset} />

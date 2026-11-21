@@ -106,9 +106,16 @@ export interface GiftAdminRelease extends GiftCatalogItem {
   sold: number;
 }
 
+export const GIFT_KINDS = ['ordinary', 'limited', 'collectible'] as const;
+export type GiftKind = (typeof GIFT_KINDS)[number];
+
 export interface GiftParty extends GiftOwner {
   name: string;
   username: string | null;
+}
+
+export interface GiftRecipient extends GiftParty {
+  accepts: GiftKind[];
 }
 
 export interface GiftCardDTO {
@@ -144,6 +151,7 @@ export interface GiftListingDTO {
   price: number;
   revision: number;
   updatedAt: number;
+  mine?: boolean;
 }
 
 export interface OwnedGiftDTO extends PublicGiftDTO {
@@ -162,6 +170,7 @@ export interface GiftEntryDTO {
   owner: GiftParty;
   mine: boolean;
   canSend: boolean;
+  accepts: GiftKind[];
   hasVisible: boolean;
 }
 

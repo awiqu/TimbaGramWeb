@@ -1,4 +1,4 @@
-import type { GiftAdminCommand, GiftCatalogItem, GiftCommand, GiftEntryDTO, GiftOwner, GiftReceipt, GiftShowcaseDTO } from '@timba/shared';
+import type { GiftAdminCommand, GiftCatalogItem, GiftCommand, GiftEntryDTO, GiftKind, GiftOwner, GiftReceipt, GiftShowcaseDTO } from '@timba/shared';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError, get, post } from './api';
 import { createRequestId } from './requestId';
@@ -7,6 +7,10 @@ export type GiftInput = GiftCommand extends infer C ? C extends GiftCommand ? Om
 export type GiftAdminInput = GiftAdminCommand extends infer C ? C extends GiftAdminCommand ? Omit<C, 'requestId'> : never : never;
 export type GiftScreen = { tab: 'catalog' | 'market' | 'showcase'; owner?: GiftOwner }
   | { tab: 'inventory'; id: string; fallback?: import('@timba/shared').GiftMessageDTO; sentAt?: number };
+
+export function giftKind(item: GiftCatalogItem): GiftKind {
+  return item.supply === null ? 'ordinary' : 'limited';
+}
 
 let revision = 0;
 const updates = new Set<() => void>();

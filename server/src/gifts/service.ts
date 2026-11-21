@@ -1,9 +1,9 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import {
-  EV, GIFT_EXCHANGE_MS, GIFT_MAX_ORDER, GIFT_PAGE_SIZE as PAGE, GIFT_TRAIT_KINDS,
+  EV, GIFT_EXCHANGE_MS, GIFT_KINDS, GIFT_MAX_ORDER, GIFT_PAGE_SIZE as PAGE, GIFT_TRAIT_KINDS,
   type BankOpKind, type GiftAdminRelease, type GiftCatalogItem, type GiftCommand,
-  type GiftEntryDTO, type GiftMarketQuery, type GiftOwner, type GiftParty, type GiftPreferences, type GiftReceipt,
-  type GiftReleaseTerms, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
+  type GiftEntryDTO, type GiftKind, type GiftMarketQuery, type GiftOwner, type GiftParty, type GiftPreferences, type GiftReceipt,
+  type GiftRecipient, type GiftReleaseTerms, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
 } from '@timba/shared';
 import { addOp, move, requireActive } from '../bank/bank.js';
 import { decryptText, encryptText } from '../crypt.js';
@@ -105,14 +105,18 @@ function infoFromProfile(profileId: number | null) {
   return ownerInfo(owner);
 }
 
-function receives(owner: GiftOwner, actor: UserRow, kind: 'ordinary' | 'limited' | 'collectible') {
+function acceptedGiftKinds(owner: GiftOwner, viewerId: number, preferences: GiftPreferences): GiftKind[] {
+  if (owner.type === 'channel') return preferences.channel ? [...GIFT_KINDS] : [];
+  return GIFT_KINDS.filter(kind => owner.id === viewerId || preferences[kind]);
+}
+
+function receives(owner: GiftOwner, actor: UserRow, kind: GiftKind) {
   const info = ownerInfo(owner);
   if (!info?.manager || !canViewOwner(info, actor) || !giftSalesEnabled(info.manager)) {
     throw forbidden(txt.gifts.recipient, 'gift_recipient');
   }
   const preferences = prefs(profileFor(owner));
-  const allowed = owner.type === 'channel' ? preferences.channel : owner.id === actor.id || preferences[kind];
-  if (!allowed) throw forbidden(txt.gifts.recipient, 'gift_recipient');
+  if (!acceptedGiftKinds(owner, actor.id, preferences).includes(kind)) throw forbidden(txt.gifts.recipient, 'gift_recipient');
   return info as OwnerInfo & { manager: UserRow };
 }
 
@@ -132,11 +136,10 @@ function senderParty(id: number | null, viewer: UserRow) {
 }
 
 function entryFor(info: OwnerInfo, viewer: UserRow, profile: ProfileRow | undefined): GiftEntryDTO {
-  const preferences = prefs(profile);
-  const canSend = giftSalesEnabled(viewer) && !!info.manager && giftSalesEnabled(info.manager) &&
-    (info.owner.type === 'channel' ? preferences.channel : preferences.ordinary || preferences.limited || preferences.collectible);
+  const accepts = giftSalesEnabled(viewer) && info.manager && giftSalesEnabled(info.manager)
+    ? acceptedGiftKinds(info.owner, viewer.id, prefs(profile)) : [];
   return {
-    owner: info.party, mine: info.manager?.id === viewer.id, canSend,
+    owner: info.party, mine: info.manager?.id === viewer.id, canSend: !!accepts.length, accepts,
     hasVisible: !!profile && !!db.prepare('SELECT 1 FROM gift_instances WHERE profile_id = ? AND visible = 1 AND destroyed_at IS NULL LIMIT 1').get(profile.id),
   };
 }
@@ -216,7 +219,7 @@ export function publicGift(id: string, viewer?: UserRow): PublicGiftDTO {
 const listingFor = (gift: string) =>
   db.prepare('SELECT * FROM gift_listings WHERE gift_id = ?').get(gift) as ListingRow | undefined;
 
-export function giftMarket(query: GiftMarketQuery) {
+export function giftMarket(query: GiftMarketQuery, viewer: UserRow) {
   const orders = { price: 'l.price, l.id', number: 'i.number, l.id', recent: 'l.updated_at DESC, l.id' };
   const sql = `SELECT i.*, v.terms, l.id AS lot, l.price, l.revision, l.updated_at, l.seller_id
     FROM gift_listings l JOIN gift_instances i ON i.id = l.gift_id
@@ -230,7 +233,10 @@ export function giftMarket(query: GiftMarketQuery) {
   const rows = db.prepare(sql).all(...filters, PAGE + 1, query.offset) as
     (GiftRow & Omit<ListingRow, 'id' | 'gift_id'> & { lot: string })[];
   return {
-    items: rows.slice(0, PAGE).map(row => listingDTO({ ...row, id: row.lot, gift_id: row.id }, giftCard(row))),
+    items: rows.slice(0, PAGE).map(row => ({
+      ...listingDTO({ ...row, id: row.lot, gift_id: row.id }, giftCard(row)),
+      ...(row.seller_id === viewer.id ? { mine: true } : {}),
+    })),
     hasMore: rows.length > PAGE,
   };
 }
@@ -375,7 +381,7 @@ function assertChatRecipient(chat: ChatRow, user: UserRow, recipient: GiftOwner)
   if (!allowed) throw forbidden(txt.gifts.chatRecipient, 'gift_chat_recipient');
 }
 
-export function giftChatRecipients(chatId: number, user: UserRow) {
+export function giftChatRecipients(chatId: number, user: UserRow): GiftRecipient[] {
   const chat = requireGiftChat(chatId, user);
   if (!giftSalesEnabled(user)) return [];
   const owners: GiftOwner[] = chat.type === 'group'
@@ -387,9 +393,9 @@ export function giftChatRecipients(chatId: number, user: UserRow) {
   return owners.flatMap(owner => {
     const info = ownerInfo(owner);
     if (!info?.manager || !giftSalesEnabled(info.manager) || !canViewOwner(info, user)) return [];
-    const settings = prefs(profileFor(owner));
-    return (owner.type === 'channel' ? settings.channel : owner.id === user.id || settings.ordinary || settings.limited || settings.collectible)
-      ? [info.party] : [];
+    if (chat.type === 'group' && isChatBanned(chatId, owner.id)) return [];
+    const accepts = acceptedGiftKinds(owner, user.id, prefs(profileFor(owner)));
+    return accepts.length ? [{ ...info.party, accepts }] : [];
   });
 }
 
