@@ -118,11 +118,29 @@ function ReleaseEditor({ viewer, release, onCreate }: {
   const [error, setError] = useState('');
   const lock = useRef(false);
   const update = (patch: Partial<GiftReleaseTerms>) => setTerms(current => ({ ...current, ...patch }));
+  const limitedDraft = useRef<Pick<GiftReleaseTerms, 'supply' | 'upgradePrice' | 'traits'> | undefined>(undefined);
+  function setLimited(limited: boolean) {
+    if (!limited) {
+      limitedDraft.current = { supply: terms.supply, upgradePrice: terms.upgradePrice, traits: terms.traits };
+      update({ supply: null, upgradePrice: null, traits: null });
+      return;
+    }
+    const previous = limitedDraft.current;
+    update({
+      supply: previous?.supply ?? 100,
+      upgradePrice: Math.max(previous?.upgradePrice ?? 0, terms.price + 1),
+      traits: previous?.traits ?? release?.presetTraits ?? defaultTraits(),
+    });
+  }
   async function run(command: GiftAdminInput) {
     if (lock.current) return;
     const parsed = giftAdminCommandSchema.safeParse({ ...command, requestId: '00000000-0000-0000-0000-000000000000' });
     if (!parsed.success) {
-      setError(parsed.error.issues.map(issue => issue.message).filter(message => !message.startsWith('Invalid')).join(' · ') || a.invalidInput);
+      const missing = GIFT_TRAIT_KINDS.filter(kind =>
+        terms.traits?.[kind].some(trait => !trait.name.trim() || !trait.image));
+      setError(command.action === 'release' && missing.length
+        ? a.incompleteTraits(missing.map(kind => t.gifts[kind]).join(', '))
+        : [...new Set(parsed.error.issues.filter(issue => issue.code === 'custom').map(issue => issue.message))].join(' · ') || a.invalidInput);
       return;
     }
     lock.current = true;
@@ -155,8 +173,7 @@ function ReleaseEditor({ viewer, release, onCreate }: {
     </div>
     <ArtInput title={a.art} path={terms.image} setPath={image => update({ image })} viewer={viewer} disabled={busy} />
     <label className="gift-check"><input type="checkbox" checked={terms.supply !== null} disabled={busy || !!release?.sold}
-      onChange={e => update(e.target.checked ? { supply: 100, upgradePrice: terms.price + 1, traits: defaultTraits() }
-        : { supply: null, upgradePrice: null, traits: null })} />{a.limited}</label>
+      onChange={e => setLimited(e.target.checked)} />{a.limited}</label>
     {terms.supply !== null && terms.traits && <>
       <div className="gift-editor-fields">
         <label className="field"><span>{a.supply}</span><input type="number" min={1} step={1}

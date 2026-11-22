@@ -1,3 +1,4 @@
+import { timbaDrafts } from './timbaDrafts.js';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import {
   EV, GIFT_EXCHANGE_MS, GIFT_KINDS, GIFT_MAX_ORDER, GIFT_MAX_PRICE, GIFT_PAGE_SIZE as PAGE, GIFT_TRAIT_KINDS,
@@ -59,7 +60,13 @@ export function giftCatalog(user: UserRow) {
 
 export function allGiftReleases(user: UserRow): GiftAdminRelease[] {
   const rows = db.prepare(releaseQuery + ' ORDER BY r.rowid').all() as ReleaseRow[];
-  return rows.map(r => ({ ...catalogItem(r, user), status: r.status, publishedAt: r.published_at, sold: r.sold }));
+  return rows.map(r => {
+    const item = catalogItem(r, user);
+    const presetTraits = r.status === 'draft' && !item.traits
+      ? timbaDrafts.find(draft => draft.id === item.release)?.terms.traits
+      : undefined;
+    return { ...item, status: r.status, publishedAt: r.published_at, sold: r.sold, ...(presetTraits && { presetTraits }) };
+  });
 }
 
 function ownerInfo(owner: GiftOwner): OwnerInfo | undefined {

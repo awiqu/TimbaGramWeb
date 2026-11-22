@@ -104,6 +104,7 @@ export interface GiftCatalogItem extends GiftReleaseTerms {
 }
 
 export interface GiftAdminRelease extends GiftCatalogItem {
+  presetTraits?: NonNullable<GiftReleaseTerms['traits']>;
   status: 'draft' | 'published' | 'paused';
   publishedAt: number | null;
   sold: number;

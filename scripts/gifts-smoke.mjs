@@ -422,8 +422,11 @@ async function adminUi(adminCookies, admin) {
     await page.locator('.admin-tabs').getByRole('button', { name: /^Подарки/ }).click();
     const editor = page.locator('.gift-admin');
     const selectRelease = editor.getByLabel(/^Выпуск/);
-    await selectRelease.selectOption('timba-medal');
+    await selectRelease.selectOption('timba-cup');
     assert.equal(await selectRelease.locator('option[value^="timba-"]').count(), 6);
+    const limited = editor.getByLabel('Лимитированный выпуск');
+    await limited.uncheck();
+    await limited.check();
     for (const kind of ['Модель', 'Фон', 'Узор']) {
       const traits = editor.locator('details').filter({ has: page.locator('summary', { hasText: kind }) });
       await traits.locator('summary').click();
@@ -434,7 +437,7 @@ async function adminUi(adminCookies, admin) {
     const savedDraft = page.waitForResponse(res => res.url().endsWith('/api/gifts/admin') && res.request().method() === 'POST');
     await button(editor.locator('section.gift-editor').nth(1), 'Сохранить').click();
     assert.equal((await savedDraft).status(), 200);
-    assert.equal((await admin('GET', '/api/gifts/admin')).releases.find(item => item.release === 'timba-medal').status, 'draft');
+    assert.equal((await admin('GET', '/api/gifts/admin')).releases.find(item => item.release === 'timba-cup').status, 'draft');
     await selectRelease.selectOption('');
     await button(editor, 'Новый выпуск').click();
     await editor.getByLabel('Идентификатор выпуска').fill('browser-draft');

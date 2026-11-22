@@ -1689,6 +1689,7 @@ export const t = {
       moderation: 'Лоты на рынке',
       saved: 'Изменения сохранены',
       invalidInput: 'Проверьте поля выпуска',
+      incompleteTraits: (groups: string) => `Заполните названия и загрузите изображения для всех вариантов. Проверьте разделы «${groups}».`,
       invalidArt: 'Изображение должно быть размером до 3 МБ',
       soldCount: (n: number) => `Куплено · ${n}`,
     },

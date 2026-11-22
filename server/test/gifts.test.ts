@@ -74,6 +74,19 @@ beforeEach(async () => {
 afterEach(async () => { await app.close(); });
 afterAll(() => { fs.rmSync(temp, { recursive: true, force: true }); });
 
+it('offers all twelve stock variants when a branded draft was saved as ordinary', async () => {
+  const list = async () => (await admin.req('GET', '/api/gifts/admin')).body.releases as GiftAdminRelease[];
+  const cup = (await list()).find(item => item.release === 'timba-cup')!;
+  expect((await adminOp({
+    action: 'release', release: cup.release, expectedVersion: cup.version,
+    terms: { ...cup, supply: null, upgradePrice: null, traits: null },
+  })).status).toBe(200);
+  const ordinary = (await list()).find(item => item.release === cup.release)!;
+  expect(ordinary.traits).toBeNull();
+  expect(ordinary.presetTraits).toEqual(cup.traits);
+  expect(Object.values(ordinary.presetTraits!).flat()).toHaveLength(12);
+});
+
 it('ships drafts and restricts rollout, timed publication, administration, and finite wallets', async () => {
   const tester = account();
   const other = account(-1);
