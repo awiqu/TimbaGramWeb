@@ -11,6 +11,7 @@ import { createSession } from '../server/src/auth.ts';
 import { buildApp } from '../server/src/app.ts';
 import { config } from '../server/src/config.ts';
 import { db } from '../server/src/db.ts';
+import { seedLegacyGiftFixtures } from '../server/test/giftFixtures.ts';
 import { attachSocket } from '../server/src/socket.ts';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -217,7 +218,12 @@ async function run(width, admin) {
     await openSettings(buyer, width);
     await button(dialog(buyer), 'Рынок').click();
     const market = dialog(buyer);
-    await market.getByLabel('Выпуск', { exact: true }).fill('fox');
+    await market.getByRole('combobox', { name: 'Выпуск', exact: true }).selectOption('fox');
+    await market.getByLabel('Цена от, ТК').fill('40');
+    await button(market, 'Применить').click();
+    await market.getByText('Лоты не найдены', { exact: true }).waitFor();
+    await button(market, 'Сбросить').click();
+    await market.getByRole('combobox', { name: 'Выпуск', exact: true }).selectOption('fox');
     await market.getByLabel('Сортировка').selectOption('price');
     await button(market, 'Применить').click();
     await choose(buyer, 39, false, async sheet => {
@@ -376,6 +382,9 @@ async function availability(admin, manage) {
       await tile.waitFor();
       assert.equal(await tile.isDisabled(), true);
     }
+    await browser.getByLabel('Поиск подарков').fill('Несуществующий выпуск');
+    await browser.getByText('По этим фильтрам подарков нет.').waitFor();
+    await browser.getByLabel('Поиск подарков').clear();
     await button(browser, 'Смотреть коллекционные на рынке').click();
     await browser.getByText('Лоты не найдены', { exact: true }).waitFor();
     await escape(phone);
@@ -412,6 +421,21 @@ async function adminUi(adminCookies, admin) {
     await button(page, 'Админ-панель').click();
     await page.locator('.admin-tabs').getByRole('button', { name: /^Подарки/ }).click();
     const editor = page.locator('.gift-admin');
+    const selectRelease = editor.getByLabel(/^Выпуск/);
+    await selectRelease.selectOption('timba-medal');
+    assert.equal(await selectRelease.locator('option[value^="timba-"]').count(), 6);
+    for (const kind of ['Модель', 'Фон', 'Узор']) {
+      const traits = editor.locator('details').filter({ has: page.locator('summary', { hasText: kind }) });
+      await traits.locator('summary').click();
+      const images = traits.locator('img');
+      assert.equal(await images.count(), 4);
+      await traits.evaluate(section => Promise.all([...section.querySelectorAll('img')].map(image => image.decode())));
+    }
+    const savedDraft = page.waitForResponse(res => res.url().endsWith('/api/gifts/admin') && res.request().method() === 'POST');
+    await button(editor.locator('section.gift-editor').nth(1), 'Сохранить').click();
+    assert.equal((await savedDraft).status(), 200);
+    assert.equal((await admin('GET', '/api/gifts/admin')).releases.find(item => item.release === 'timba-medal').status, 'draft');
+    await selectRelease.selectOption('');
     await button(editor, 'Новый выпуск').click();
     await editor.getByLabel('Идентификатор выпуска').fill('browser-draft');
     await editor.getByLabel('Название', { exact: true }).fill('Новый подарок');
@@ -458,6 +482,7 @@ try {
   config.smtpPass = '';
   config.testData = false;
   app = await buildApp({ dbFile: path.join(temp, 'test.db') });
+  seedLegacyGiftFixtures();
   io = attachSocket(app.server);
   const api = await app.listen({ port: 0, host: '127.0.0.1' });
   const { user_id } = db.prepare('SELECT user_id FROM site_admins WHERE is_owner = 1').get();

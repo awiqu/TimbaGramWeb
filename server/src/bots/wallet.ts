@@ -67,12 +67,12 @@ export function updateBotSettings(patch: Partial<BotSettingsDTO>): BotSettingsDT
  * A built-in bot may finish a payment itself: the hook runs inside the transaction of the payment, so the
  * goods (a month of Премиум) and the money move together or not at all.
  */
-export type PaidHook = (user: UserRow, invoice: InvoiceRow) => void;
+export type PaidHook = (user: UserRow, invoice: InvoiceRow) => void | (() => void);
 const paidHooks = new Map<string, PaidHook>();
 export const registerPaidHook = (kind: string, hook: PaidHook) => void paidHooks.set(kind, hook);
 
-/** The shop of Премиум sells for the messenger itself: its money goes to the cash (@admin), with no fee. */
-const sellsForMessenger = (bot: Pick<BotRow, 'builtin'>) => bot.builtin === 'premiumbot';
+/** The built-in Premium and GiftBot shops sell for the messenger itself: its money goes to the cash (@admin), with no fee. */
+const sellsForMessenger = (bot: Pick<BotRow, 'builtin'>) => bot.builtin === 'premiumbot' || bot.builtin === 'giftbot';
 
 export const walletOf = (bot: Pick<BotRow, 'wallet_owner' | 'owner_id'>): BotWallet => (bot.wallet_owner && bot.owner_id ? 'owner' : 'bot');
 
@@ -331,7 +331,7 @@ export function payInvoice(user: UserRow, invoiceId: number): InvoicePayResult {
   const cash = cashUser();
   ensureAccount(cash);
   const fee = sellsForMessenger(bot) ? 0 : Math.floor((inv.amount * botSettings().feePercent) / 100);
-  db.transaction(() => {
+  const finish = db.transaction(() => {
     if (spendable(user.id) < inv!.amount) throw new HttpError(400, 'insufficient_funds', txt.bank.insufficient);
     move(user.id, -inv!.amount);
     move(wallet.id, inv!.amount - fee);
@@ -343,10 +343,11 @@ export function payInvoice(user: UserRow, invoiceId: number): InvoicePayResult {
     }
     db.prepare(`UPDATE bot_invoices SET status = 'paid', fee = ?, wallet_user_id = ?, paid_at = ? WHERE id = ?`).run(fee, wallet.id, now(), inv!.id);
     ledger(bot.user_id, 'payment', inv!.amount - fee, user.id, inv!.id, txt.bots.ledgerPayment(inv!.title));
-    if (bot.builtin) paidHooks.get(bot.builtin)?.(user, getInvoice(inv!.id)!);
+    return bot.builtin ? paidHooks.get(bot.builtin)?.(user, getInvoice(inv!.id)!) : undefined;
   })();
   const paid = getInvoice(inv.id)!;
   refreshMessage(paid);
+  finish?.();
   announcePayment(bot, user, paid);
   return { invoice: invoiceDTO(paid), balance: accountBalance(user.id) };
 }
@@ -375,6 +376,7 @@ function announcePayment(bot: BotRow, payer: UserRow, inv: InvoiceRow) {
 
 /** The bot gives the money of a paid invoice back. */
 export function refundInvoice(bot: BotRow, invoiceId: number) {
+  if (bot.builtin === 'giftbot') throw forbidden(txt.gifts.botRefundUnavailable);
   assertPayments(bot);
   const inv = getInvoice(invoiceId);
   if (!inv || inv.bot_id !== bot.user_id) throw notFound(txt.bots.invoiceNotFound);

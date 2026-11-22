@@ -1,6 +1,7 @@
 import { HASHTAG_RE } from '@timba/shared';
 import Database from 'better-sqlite3';
 import { giftsMigration } from './gifts/migration.js';
+import { retireStockGiftDrafts, timbaDraftsMigration } from './gifts/timbaDrafts.js';
 import { encryptExisting, installDecryption } from './crypt.js';
 
 export type DB = Database.Database;
@@ -912,6 +913,13 @@ const migrations: string[] = [
     gift_id TEXT NOT NULL REFERENCES gift_instances(id),
     PRIMARY KEY(order_id, position)
   );
+  `,
+  // v37: unpublished TimbaGram gift collection
+  `
+  ${timbaDraftsMigration}
+  ${retireStockGiftDrafts}
+  ALTER TABLE gift_bot_orders ADD COLUMN invoice_id INTEGER REFERENCES bot_invoices(id) ON DELETE SET NULL;
+  CREATE UNIQUE INDEX gift_bot_order_invoice ON gift_bot_orders(invoice_id) WHERE invoice_id IS NOT NULL;
   `,
 ];
 

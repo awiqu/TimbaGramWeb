@@ -34,7 +34,7 @@ function traits(release: string, kind: string, names: string[]): GiftTrait[] {
 
 const sqlString = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 
-const seed = STOCK_GIFTS.map((item, i) => {
+export const stockGiftSeed = STOCK_GIFTS.map((item, i) => {
   const terms: GiftReleaseTerms = {
     title: item.title, image: `/gifts/${item.key}.webp`, price: item.price, supply: item.supply,
     upgradePrice: item.upgrade, buyerLimit: null,
@@ -131,5 +131,5 @@ export const giftsMigration = `
     UPDATE gift_instances SET visible = 0, pinned = 0 WHERE id = NEW.id;
   END;
   INSERT INTO app_settings(key, value) VALUES ('gifts', '{"mode":"off","testers":[]}');
-  ${seed}
+  ${stockGiftSeed}
 `;

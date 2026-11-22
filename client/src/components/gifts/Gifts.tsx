@@ -1,10 +1,10 @@
 import {
-  GIFT_KINDS, GIFT_PAGE_SIZE, GIFT_TRAIT_KINDS,
-  type ChatDTO, type GiftCatalogItem, type GiftListingDTO, type GiftMessageDTO, type GiftOwner, type GiftParty,
+  GIFT_KINDS, GIFT_MAX_PRICE, GIFT_PAGE_SIZE, GIFT_TRAIT_KINDS,
+  type ChatDTO, type GiftCatalogItem, type GiftListingDTO, type GiftMarketFiltersDTO, type GiftMessageDTO, type GiftOwner, type GiftParty,
   type GiftKind, type GiftPreferences, type GiftRecipient, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
 } from '@timba/shared';
 import { Coins, Gift as GiftIcon, LayoutGrid, Paperclip, Pin, Store } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   type GiftInput, type GiftScreen, giftKind, openGifts, refreshGifts, sendGiftCommand, useGiftCatalog,
@@ -157,6 +157,9 @@ function GiftCatalogGrid({ items, enabled, accepts, forSelf, allowInstantUpgrade
   onMarket?: () => void;
   pick: (item: GiftCatalogItem, upgrade: boolean) => void;
 }) {
+  const [search, setSearch] = useState('');
+  const [kind, setKind] = useState('');
+  const [availableOnly, setAvailableOnly] = useState(false);
   const entries = items.map(item => {
     const kindBlocked = !!accepts && !accepts.has(giftKind(item));
     const upgrade = kindBlocked && !!allowInstantUpgrade && item.upgradePrice !== null && !!accepts?.has('collectible');
@@ -165,15 +168,35 @@ function GiftCatalogGrid({ items, enabled, accepts, forSelf, allowInstantUpgrade
       : kindBlocked && !upgrade ? t.gifts.recipientUnavailable : undefined;
     return { item, upgrade, reason };
   });
-  const available = entries.filter(entry => !entry.reason);
-  const unavailable = entries.filter(entry => entry.reason);
+  const shown = entries.filter(({ item, reason }) => item.title.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru'))
+    && (!kind || kind === giftKind(item)) && (!availableOnly || !reason));
+  const available = shown.filter(entry => !entry.reason);
+  const unavailable = shown.filter(entry => entry.reason);
   return <>
+    {!!items.length && <>
+      <div className="gift-filters">
+        <label className="field"><span>{t.gifts.searchReleases}</span>
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)} />
+        </label>
+        <label className="field"><span>{t.gifts.releaseKind}</span>
+          <select value={kind} onChange={e => setKind(e.target.value)}>
+            <option value="">{t.gifts.all}</option><option value="ordinary">{t.gifts.ordinary}</option>
+            <option value="limited">{t.gifts.admin.limited}</option>
+          </select>
+        </label>
+      </div>
+      <label className="gift-check">
+        <input type="checkbox" checked={availableOnly} onChange={e => setAvailableOnly(e.target.checked)} />
+        {t.gifts.availableOnly}
+      </label>
+    </>}
+    {!!items.length && !shown.length && <p className="gift-notice">{t.gifts.noMatchingReleases}</p>}
     {!items.length && <p className="gift-notice">{t.gifts.noReleases}</p>}
-    {!!onMarket && !available.length && <div className="gift-availability">
+    {!!onMarket && !entries.some(entry => !entry.reason) && <div className="gift-availability">
       {!!items.length && <p>{t.gifts.noAvailableReleases}</p>}
       <button className="btn" type="button" onClick={onMarket}>{t.gifts.browseCollectibles}</button>
     </div>}
-    {!!items.length && <div className="gift-grid">
+    {!!shown.length && <div className="gift-grid">
       {[...available, ...unavailable].map(({ item, upgrade, reason }) => {
         const price = item.price + (upgrade ? item.upgradePrice ?? 0 : 0);
         return <GiftTile key={item.release} gift={item} price={reason ? undefined : price}
@@ -315,56 +338,76 @@ function GiftPages({ offset, more, setOffset }: { offset: number; more: boolean;
   </div>;
 }
 
+const emptyMarketFilters = { release: '', model: '', background: '', pattern: '', priceMin: '', priceMax: '', sort: 'recent' };
+
 function GiftMarket({ me, enabled, recipientBlocked, ready, pick }: {
   me: GiftParty; enabled?: boolean; recipientBlocked: boolean; ready: boolean; pick: (lot: GiftListingDTO) => void;
 }) {
-  const listId = useId();
-  const [filters, setFilters] = useState({ release: '', model: '', background: '', pattern: '', sort: 'recent' });
+  const [filters, setFilters] = useState(emptyMarketFilters);
   const [applied, setApplied] = useState(filters);
   const [offset, setOffset] = useState(0);
   const query = new URLSearchParams({ offset: String(offset) });
-  for (const [key, value] of Object.entries(applied)) if (value.trim()) query.set(key, value.trim());
+  for (const [key, value] of Object.entries(applied)) if (value) query.set(key, value);
   const { data, error, reload } = useGiftResource<{ items: GiftListingDTO[]; hasMore: boolean }>(`/api/gifts/market?${query}`, me.id);
-  const { data: catalog } = useGiftCatalog(me.id);
-  const releases = new Map(catalog?.items.map(item => [item.release, item.title]));
-  for (const lot of data?.items ?? []) releases.set(lot.card.release, lot.card.title);
+  const facets = useGiftResource<GiftMarketFiltersDTO>(
+    `/api/gifts/market/filters?${new URLSearchParams(filters.release ? { release: filters.release } : {})}`, me.id,
+  );
+  const isFiltered = (values: typeof filters) => Object.entries(values)
+    .some(([key, value]) => value !== (key === 'sort' ? 'recent' : ''));
+  const hasFilters = isFiltered(filters) || isFiltered(applied);
+  const reset = () => { setFilters(emptyMarketFilters); setApplied(emptyMarketFilters); setOffset(0); };
+  const validRange = !filters.priceMin || !filters.priceMax || Number(filters.priceMin) <= Number(filters.priceMax);
 
   return (
     <>
-      <form className="gift-filters" onSubmit={e => { e.preventDefault(); setOffset(0); setApplied({ ...filters }); }}>
+      <form className="gift-filters" onSubmit={e => { e.preventDefault(); if (validRange) { setOffset(0); setApplied(filters); } }}>
         <label className="field"><span>{t.gifts.release}</span>
-          <input aria-label={t.gifts.release} list={`${listId}-releases`} maxLength={48} value={filters.release}
-            onChange={e => setFilters({ ...filters, release: e.target.value })} />
-          <datalist id={`${listId}-releases`}>{[...releases].map(([key, title]) => <option key={key} value={key}>{title}</option>)}</datalist>
+          <select value={filters.release} onChange={e => setFilters({
+            ...filters, release: e.target.value, model: '', background: '', pattern: '',
+          })}>
+            <option value="">{t.gifts.all}</option>
+            {filters.release && !facets.data?.releases.some(item => item.id === filters.release) &&
+              <option value={filters.release}>{data?.items.find(lot => lot.card.release === filters.release)?.card.title ?? filters.release}</option>}
+            {facets.data?.releases.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
         </label>
-        {GIFT_TRAIT_KINDS.map(kind => <label className="field" key={kind}><span>{t.gifts[kind]}</span>
-          <input aria-label={t.gifts[kind]} maxLength={60} list={`${listId}-${kind}`} value={filters[kind]} onChange={e => setFilters({ ...filters, [kind]: e.target.value })} />
-          <datalist id={`${listId}-${kind}`}>{[...new Set([
-            ...(catalog?.items.flatMap(item => item.traits?.[kind].map(trait => trait.name) ?? []) ?? []),
-            ...(data?.items.flatMap(lot => lot.card.traits ? [lot.card.traits[kind].name] : []) ?? []),
-          ])].map(name => <option key={name} value={name} />)}</datalist>
-        </label>)}
-        <label className="field"><span>{t.gifts.order}</span><select aria-label={t.gifts.order} value={filters.sort}
+        {GIFT_TRAIT_KINDS.map(kind => {
+          const values = facets.data?.traits[kind] ?? [];
+          return <label className="field" key={kind}><span>{t.gifts[kind]}</span>
+            <select value={filters[kind]} disabled={!values.length && !filters[kind]}
+              onChange={e => setFilters({ ...filters, [kind]: e.target.value })}>
+              <option value="">{t.gifts.all}</option>
+              {filters[kind] && !values.includes(filters[kind]) && <option value={filters[kind]}>{filters[kind]}</option>}
+              {values.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>;
+        })}
+        <label className="field"><span>{t.gifts.priceMin}</span>
+          <input type="number" min={1} max={GIFT_MAX_PRICE} value={filters.priceMin}
+            onChange={e => setFilters({ ...filters, priceMin: e.target.value })} />
+        </label>
+        <label className="field"><span>{t.gifts.priceMax}</span>
+          <input type="number" min={1} max={GIFT_MAX_PRICE} value={filters.priceMax}
+            onChange={e => setFilters({ ...filters, priceMax: e.target.value })} />
+        </label>
+        <label className="field"><span>{t.gifts.order}</span><select value={filters.sort}
           onChange={e => setFilters({ ...filters, sort: e.target.value })}>
-          <option value="recent">{t.gifts.recent}</option><option value="price">{t.gifts.price}</option><option value="number">{t.gifts.number}</option>
+          <option value="recent">{t.gifts.recent}</option><option value="price">{t.gifts.priceAsc}</option>
+          <option value="priceDesc">{t.gifts.priceDesc}</option><option value="number">{t.gifts.number}</option>
         </select></label>
-        <button className="btn" type="submit">{t.gifts.filter}</button>
+        <div className="gift-actions">
+          <button className="btn" type="submit" disabled={!validRange}>{t.gifts.filter}</button>
+          {hasFilters && <button className="btn" type="button" onClick={reset}>{t.gifts.clearMarketFilters}</button>}
+        </div>
       </form>
+      {!validRange && <p className="gift-error" role="alert">{t.gifts.invalidPriceRange}</p>}
+      {facets.error && <GiftLoadError error={facets.error} reload={facets.reload} />}
       {enabled === false && <p className="gift-notice">{t.gifts.closed}</p>}
       {enabled && recipientBlocked && <p className="gift-notice">{t.gifts.recipientUnavailable}</p>}
       {error && <GiftLoadError error={error} reload={reload} />}
       {!data && !error && <Spinner />}
       {data && <>
-        {!data.items.length && <div className="gift-availability">
-          <p>{t.gifts.noLots}</p>
-          {Object.entries(applied).some(([key, value]) => key !== 'sort' && value) &&
-            <button className="btn" type="button" onClick={() => {
-              const reset = { release: '', model: '', background: '', pattern: '', sort: applied.sort };
-              setFilters(reset);
-              setApplied(reset);
-              setOffset(0);
-            }}>{t.gifts.clearFilters}</button>}
-        </div>}
+        {!data.items.length && <p className="gift-notice">{t.gifts.noLots}</p>}
         <div className="gift-grid">
           {data.items.map(lot => (
             <GiftTile key={lot.id} gift={lot.card} label={lot.mine ? `${lot.card.title} · ${t.gifts.ownLot}` : t.gifts.buy(lot.price)} price={lot.price}

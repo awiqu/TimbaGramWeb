@@ -1,5 +1,5 @@
 import {
-  giftAdminCommandSchema, giftAssetSchema, giftCommandSchema, giftMarketQuerySchema, giftOwnerSchema,
+  giftAdminCommandSchema, giftAssetSchema, giftCommandSchema, giftMarketFiltersQuerySchema, giftMarketQuerySchema, giftOwnerSchema,
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ import { db } from '../db.js';
 import { notFound } from '../errors.js';
 import { adminGiftCommand, saveGiftArt } from '../gifts/admin.js';
 import { giftRollout } from '../gifts/data.js';
-import { allGiftReleases, findGiftRecipient, giftCatalog, giftChatRecipients, giftCommand, giftDetails, giftEntry, giftMarket, giftShowcase, publicGift } from '../gifts/service.js';
+import { allGiftReleases, findGiftRecipient, giftCatalog, giftChatRecipients, giftCommand, giftDetails, giftEntry, giftMarket, giftMarketFilters, giftShowcase, publicGift } from '../gifts/service.js';
 import { parse } from '../util.js';
 import type { UserRow } from '../serialize.js';
 
@@ -61,6 +61,8 @@ export default async function giftRoutes(app: FastifyInstance) {
     if (!asset) throw notFound();
     return reply.header('Cache-Control', 'private, max-age=31536000, immutable').type('image/webp').send(asset.content);
   });
+  app.get('/api/gifts/market/filters', auth, async req =>
+    giftMarketFilters(parse(giftMarketFiltersQuerySchema, req.query).release));
   app.get('/api/gifts/market', auth, async req => giftMarket(parse(giftMarketQuerySchema, req.query), req.auth.user));
   app.post('/api/gifts/operations', auth, async req => {
     rateLimit(`gifts:${req.auth.user.id}`, 60, 60_000);

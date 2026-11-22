@@ -7,6 +7,7 @@ export const GIFT_MAX_ORDER = 1_000_000;
 export const GIFT_MAX_CHAT_RECIPIENTS = 100;
 const giftTotal = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const GIFT_TRAIT_KINDS = ['model', 'background', 'pattern'] as const;
+export const GIFT_DEFAULT_TRAIT_WEIGHTS = [60, 25, 10, 5] as const;
 
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const key = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(48);
@@ -21,7 +22,7 @@ export const giftTraitSchema = z.object({
   weight: z.number().int().min(1).max(100),
   image: asset,
 });
-const traitSet = z.array(giftTraitSchema).length(3).refine(
+const traitSet = z.array(giftTraitSchema).min(3).max(4).refine(
   (items) => new Set(items.map(t => t.key)).size === items.length && items.reduce((sum, t) => sum + t.weight, 0) === 100,
   'Укажите разные идентификаторы и веса с суммой 100%',
 );
@@ -75,11 +76,13 @@ export const giftAdminCommandSchema = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('moderate'), lot: uuid }),
   request.extend({ action: z.literal('rollout'), mode: z.enum(['off', 'test', 'all']), testers: z.array(id).max(500) }),
 ]);
-export const giftMarketQuerySchema = z.object({
-  release: key.optional(), model: z.string().trim().min(1).max(60).optional(), background: z.string().trim().min(1).max(60).optional(), pattern: z.string().trim().min(1).max(60).optional(),
-  sort: z.enum(['price', 'number', 'recent']).default('recent'),
+export const giftMarketFiltersQuerySchema = z.object({ release: key.optional() });
+export const giftMarketQuerySchema = giftMarketFiltersQuerySchema.extend({ model: z.string().trim().min(1).max(60).optional(), background: z.string().trim().min(1).max(60).optional(), pattern: z.string().trim().min(1).max(60).optional(),
+  sort: z.enum(['price', 'priceDesc', 'number', 'recent']).default('recent'),
+  priceMin: z.coerce.number().int().min(1).max(GIFT_MAX_PRICE).optional(),
+  priceMax: z.coerce.number().int().min(1).max(GIFT_MAX_PRICE).optional(),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
-});
+}).refine(query => query.priceMin === undefined || query.priceMax === undefined || query.priceMin <= query.priceMax);
 export const giftAssetSchema = request.extend({ data: z.string().min(4).max(4_200_000).regex(/^[A-Za-z0-9+/]+={0,2}$/) });
 
 export type GiftOwner = z.infer<typeof giftOwnerSchema>;
@@ -143,6 +146,11 @@ export interface GiftMessageDTO {
 export interface PublicGiftDTO extends GiftCardDTO {
   owner?: GiftParty;
   sender?: GiftParty;
+}
+
+export interface GiftMarketFiltersDTO {
+  releases: { id: string; title: string }[];
+  traits: Record<GiftTraitKind, string[]>;
 }
 
 export interface GiftListingDTO {

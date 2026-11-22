@@ -289,10 +289,20 @@ export const txt = {
     botName: 'GiftBot',
     botAbout: 'Покупка подарков партиями',
     botDescription: 'Выберите выпуск и количество. Лимитированные подарки можно улучшить прямо при покупке.',
-    botCommands: 'buy — Выбрать выпуск',
+    botCommands: 'buy — Выбрать выпуск\norders — Мои заказы',
     botChoose: 'Выберите один выпуск для покупки себе.',
     botChooseFirst: 'Сначала выберите выпуск через /buy.',
-    botHelp: 'Напишите /buy, чтобы открыть каталог, или отправьте количество после выбора выпуска.',
+    botHelp: 'Откройте каталог через /buy или историю покупок через /orders.',
+    botCatalog: 'Каталог',
+    botOrders: 'Мои заказы',
+    botNoOrders: 'Оплаченных заказов пока нет.',
+    botOrderLabel: (title: string, quantity: number) => `${title} × ${quantity}`,
+    botInvoiceLimit: 'Сумма превышает лимит счёта. Выберите меньше подарков.',
+    botInvoiceOpen: 'Для этого заказа уже выставлен счёт. Оплатите или отмените его в чате.',
+    botCancelInvoice: 'Отменить счёт',
+    botInvoiceDescription: (quantity: number, upgrade: boolean) =>
+      `Подарков: ${quantity}. ${upgrade ? 'Все экземпляры будут улучшены.' : 'Подарки поступят без улучшения.'}`,
+    botRefundUnavailable: 'Оплаченный подарок можно обменять в его карточке.',
     botEmpty: 'В каталоге пока нет доступных выпусков.',
     botQuantity: 'Введите допустимое целое количество подарков.',
     botAlreadyPurchased: 'Этот заказ уже оплачен',
@@ -307,8 +317,8 @@ export const txt = {
       `${title} × ${quantity}
 Итого: ${total} ТК${upgraded === undefined ? '' : `
 С улучшением всех: ${upgraded} ТК`}`,
-    botPay: (total: number) => `Купить за ${total} ТК`,
-    botUpgrade: (total: number) => `Купить и улучшить всё за ${total} ТК`,
+    botPay: (total: number) => `Выставить счёт на ${total} ТК`,
+    botUpgrade: (total: number) => `Счёт с улучшением · ${total} ТК`,
     botDone: (title: string, quantity: number, upgraded: boolean, total: number) =>
       `Куплено: ${title} × ${quantity}${upgraded ? '\nВсе экземпляры улучшены' : ''}
 Списано: ${total} ТК`,

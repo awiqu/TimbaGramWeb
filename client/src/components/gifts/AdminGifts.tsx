@@ -1,5 +1,5 @@
 import {
-  GIFT_PAGE_SIZE, GIFT_TRAIT_KINDS, giftAdminCommandSchema,
+  GIFT_DEFAULT_TRAIT_WEIGHTS, GIFT_PAGE_SIZE, GIFT_TRAIT_KINDS, giftAdminCommandSchema,
   type GiftAdminRelease, type GiftListingDTO, type GiftReleaseTerms, type GiftRollout, type GiftTrait,
 } from '@timba/shared';
 import { useRef, useState } from 'react';
@@ -15,7 +15,7 @@ const emptyTerms: GiftReleaseTerms = {
   title: '', image: '', price: 10, supply: null, buyerLimit: null, upgradePrice: null, traits: null,
 };
 function defaultTraits(): NonNullable<GiftReleaseTerms['traits']> {
-  const variants = (kind: string) => [70, 25, 5].map((weight, i) => ({ key: `${kind}-${i + 1}`, name: '', weight, image: '' }));
+  const variants = (kind: string) => GIFT_DEFAULT_TRAIT_WEIGHTS.map((weight, i) => ({ key: `${kind}-${i + 1}`, name: '', weight, image: '' }));
   return { model: variants('model'), background: variants('background'), pattern: variants('pattern') };
 }
 

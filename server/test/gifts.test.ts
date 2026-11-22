@@ -10,6 +10,7 @@ import { buildApp } from '../src/app.js';
 import { createSession } from '../src/auth.js';
 import { config } from '../src/config.js';
 import { db, now } from '../src/db.js';
+import { seedLegacyGiftFixtures } from './giftFixtures.js';
 import { defaultGiftPreferences } from '../src/gifts/data.js';
 import * as realtime from '../src/realtime.js';
 import { getMessageRow, messageDTO } from '../src/serialize.js';
@@ -66,6 +67,7 @@ beforeEach(async () => {
   config.dataDir = temp;
   config.adminPassword = 'gift-test-admin';
   app = await buildApp({ dbFile: ':memory:' });
+  seedLegacyGiftFixtures();
   const { user_id } = db.prepare('SELECT user_id FROM site_admins WHERE is_owner = 1').get() as { user_id: number };
   admin = session(user_id);
 });
@@ -262,6 +264,13 @@ it('rolls back settlement after a receipt failure and sells a repriced lot once 
   const card = (await seller.req('GET', `/api/gifts/inventory/${item.gift}`)).body;
   expect((await a.req('GET', `/api/gifts/market?release=fox&model=${encodeURIComponent(card.traits.model.name)}&sort=number`)).body.items
     .some((lot: { id: string }) => lot.id === listing)).toBe(true);
+  expect((await a.req('GET', '/api/gifts/market/filters?release=fox')).body).toMatchObject({
+    releases: [{ id: 'fox', title: 'Лисий сон' }],
+    traits: { model: [card.traits.model.name], background: [card.traits.background.name], pattern: [card.traits.pattern.name] },
+  });
+  expect((await a.req('GET', '/api/gifts/market?priceMin=40&sort=priceDesc')).body.items).toEqual([]);
+  expect((await a.req('GET', '/api/gifts/market?priceMin=39&priceMax=39')).body.items).toHaveLength(1);
+  expect((await a.req('GET', '/api/gifts/market?priceMin=40&priceMax=39')).status).toBe(400);
   db.exec("CREATE TEMP TRIGGER fail_gift_market BEFORE INSERT ON gift_operations BEGIN SELECT RAISE(ABORT, 'receipt failure'); END");
   try {
     expect((await a.operation(checkout)).status).toBe(500);
@@ -388,7 +397,7 @@ it('confines attachment orders to the chat and delivers an atomic upgraded batch
     .toBe(privateChat.id);
 });
 
-it('fulfills GiftBot orders atomically, guards both confirmation choices and paginates delivery', async () => {
+it('issues GiftBot invoices before charging, fulfills atomically and paginates delivery', async () => {
   await enableSales();
   await publish('fox', 2);
   const buyer = account();
@@ -417,20 +426,33 @@ it('fulfills GiftBot orders atomically, guards both confirmation choices and pag
   await send('9');
   const quote = await findMessage('Лисий сон × 9');
   expect(quote.text).toContain('1449 ТК');
+  await press(quote, 'Счёт с улучшением');
+  const invoice = await findMessage('Подарков: 9.');
+  const invoiceId = invoice.replyMarkup?.rows[0]?.[0]?.invoiceId;
+  expect(invoiceId).toBeDefined();
+  const pay = () => buyer.req('POST', `/api/invoices/${invoiceId}/pay`);
+  expect(balance(buyer.id)).toBe(2000);
+  await press(quote, 'Выставить счёт');
+  await press(quote, 'Счёт с улучшением');
   db.prepare('UPDATE bank_accounts SET balance = 100 WHERE user_id = ?').run(buyer.id);
-  const answers = vi.spyOn(realtime, 'toUser');
-  try {
-    await press(quote, 'Купить и улучшить');
-    await vi.waitFor(() => expect(answers.mock.calls.some(([, event, data]) => event === EV.botCallbackAnswer
-      && (data as { text?: string }).text?.includes('Недостаточно'))).toBe(true));
-    expect(balance(buyer.id)).toBe(100);
-    expect(db.prepare("SELECT sold FROM gift_releases WHERE id = 'fox'").get()).toEqual({ sold: 0 });
-  } finally { answers.mockRestore(); }
+  expect((await pay()).body.error).toBe('insufficient_funds');
+  expect(balance(buyer.id)).toBe(100);
+  expect(db.prepare("SELECT sold FROM gift_releases WHERE id = 'fox'").get()).toEqual({ sold: 0 });
   db.prepare('UPDATE bank_accounts SET balance = 2000 WHERE user_id = ?').run(buyer.id);
-  await press(quote, 'Купить и улучшить');
+  expect((await adminOp({ action: 'publication', release: 'fox', expectedVersion: 2, status: 'paused', publishedAt: null })).status).toBe(200);
+  expect((await pay()).body.error).toBe('gift_sale_closed');
+  expect(balance(buyer.id)).toBe(2000);
+  await publish('fox', 2);
+  expect((await pay()).status).toBe(200);
+  expect((await pay()).status).toBe(409);
   const summary = await findMessage('Все экземпляры улучшены');
-  await press(quote, 'Купить за');
-  await press(quote, 'Купить и улучшить');
+  // Orders paid before the invoice migration have a receipt but no invoice link.
+  db.prepare('UPDATE gift_bot_orders SET invoice_id = NULL WHERE invoice_id = ?').run(invoiceId);
+  await press(quote, 'Счёт с улучшением');
+  await press(quote, 'Выставить счёт');
+  await send('/orders');
+  expect((await findMessage('Мои заказы')).replyMarkup?.rows.flat().some(button => button.text === 'Лисий сон × 9')).toBe(true);
+  expect(db.prepare('SELECT COUNT(*) n FROM bot_invoices WHERE bot_id = ?').get(bot.user_id)).toEqual({ n: 1 });
   await press(summary, 'Показать все подарки');
   await press(await findMessage('1 / 2'), 'Далее');
   expect((await findMessage('2 / 2')).text).toContain('Лисий сон #9');
@@ -441,8 +463,11 @@ it('fulfills GiftBot orders atomically, guards both confirmation choices and pag
 
   await send('92');
   await findMessage('Тираж распродан');
-  await send('1');
-  await press(await findMessage('Лисий сон × 1'), 'Купить за');
+  await press(await findMessage('от 1 до 100'), '1');
+  const smallQuote = await findMessage('Лисий сон × 1');
+  await press(smallQuote, 'Выставить счёт');
+  const smallInvoice = await findMessage('Подарков: 1.');
+  expect((await buyer.req('POST', `/api/invoices/${smallInvoice.replyMarkup?.rows[0]?.[0]?.invoiceId}/pay`)).status).toBe(200);
   await findMessage('Куплено: Лисий сон × 1');
   const smallOrder = (await buyer.req('GET', `/api/chats/${chat.id}/messages`)).body as MessageDTO[];
   expect(smallOrder.filter(message => message.kind === 'gift')).toMatchObject([

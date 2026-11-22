@@ -8,6 +8,7 @@ import type { UserRow } from '../serialize.js';
 import { txt } from '../strings.js';
 import { STOCK_GIFTS } from './migration.js';
 import { mutateGift, releaseRow, replayGiftReceipt } from './service.js';
+import { timbaDrafts } from './timbaDrafts.js';
 
 const stockImages = new Set<string>();
 for (const gift of STOCK_GIFTS) {
@@ -16,6 +17,12 @@ for (const gift of STOCK_GIFTS) {
     for (const kind of GIFT_TRAIT_KINDS) {
       for (const index of [1, 2, 3]) stockImages.add(`/gifts/${gift.key}-${kind}-${index}.webp`);
     }
+  }
+}
+for (const { terms } of timbaDrafts) {
+  stockImages.add(terms.image);
+  for (const kind of GIFT_TRAIT_KINDS) {
+    for (const trait of terms.traits[kind]) stockImages.add(trait.image);
   }
 }
 

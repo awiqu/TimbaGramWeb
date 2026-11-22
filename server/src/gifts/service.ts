@@ -1,8 +1,8 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import {
-  EV, GIFT_EXCHANGE_MS, GIFT_KINDS, GIFT_MAX_ORDER, GIFT_PAGE_SIZE as PAGE, GIFT_TRAIT_KINDS,
+  EV, GIFT_EXCHANGE_MS, GIFT_KINDS, GIFT_MAX_ORDER, GIFT_MAX_PRICE, GIFT_PAGE_SIZE as PAGE, GIFT_TRAIT_KINDS,
   type BankOpKind, type GiftAdminRelease, type GiftCatalogItem, type GiftCommand,
-  type GiftEntryDTO, type GiftKind, type GiftMarketQuery, type GiftOwner, type GiftParty, type GiftPreferences, type GiftReceipt,
+  type GiftEntryDTO, type GiftKind, type GiftMarketFiltersDTO, type GiftMarketQuery, type GiftOwner, type GiftParty, type GiftPreferences, type GiftReceipt,
   type GiftRecipient, type GiftReleaseTerms, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
 } from '@timba/shared';
 import { addOp, move, requireActive } from '../bank/bank.js';
@@ -220,7 +220,7 @@ const listingFor = (gift: string) =>
   db.prepare('SELECT * FROM gift_listings WHERE gift_id = ?').get(gift) as ListingRow | undefined;
 
 export function giftMarket(query: GiftMarketQuery, viewer: UserRow) {
-  const orders = { price: 'l.price, l.id', number: 'i.number, l.id', recent: 'l.updated_at DESC, l.id' };
+  const orders = { price: 'l.price, l.id', priceDesc: 'l.price DESC, l.id', number: 'i.number, l.id', recent: 'l.updated_at DESC, l.id' };
   const sql = `SELECT i.*, v.terms, l.id AS lot, l.price, l.revision, l.updated_at, l.seller_id
     FROM gift_listings l JOIN gift_instances i ON i.id = l.gift_id
     JOIN gift_release_versions v ON v.release_id = i.release_id AND v.version = i.version
@@ -228,9 +228,10 @@ export function giftMarket(query: GiftMarketQuery, viewer: UserRow) {
       AND (? IS NULL OR json_extract(i.traits, '$.model.name') = ? COLLATE NOCASE)
       AND (? IS NULL OR json_extract(i.traits, '$.background.name') = ? COLLATE NOCASE)
       AND (? IS NULL OR json_extract(i.traits, '$.pattern.name') = ? COLLATE NOCASE)
+      AND l.price >= ? AND l.price <= ?
     ORDER BY ${orders[query.sort]} LIMIT ? OFFSET ?`;
   const filters = [query.release, query.model, query.background, query.pattern].flatMap(value => [value ?? null, value ?? null]);
-  const rows = db.prepare(sql).all(...filters, PAGE + 1, query.offset) as
+  const rows = db.prepare(sql).all(...filters, query.priceMin ?? 1, query.priceMax ?? GIFT_MAX_PRICE, PAGE + 1, query.offset) as
     (GiftRow & Omit<ListingRow, 'id' | 'gift_id'> & { lot: string })[];
   return {
     items: rows.slice(0, PAGE).map(row => ({
@@ -239,6 +240,25 @@ export function giftMarket(query: GiftMarketQuery, viewer: UserRow) {
     })),
     hasMore: rows.length > PAGE,
   };
+}
+
+export function giftMarketFilters(release?: string): GiftMarketFiltersDTO {
+  const releases = db.prepare(`
+    SELECT DISTINCT i.release_id AS id, json_extract(active.terms, '$.title') AS title
+    FROM gift_listings l JOIN gift_instances i ON i.id = l.gift_id
+    JOIN gift_releases r ON r.id = i.release_id
+    JOIN gift_release_versions active ON active.release_id = r.id AND active.version = r.active_version
+    ORDER BY title, id
+  `).all() as GiftMarketFiltersDTO['releases'];
+  const rows = db.prepare(`
+    SELECT DISTINCT json_extract(i.traits, '$.model.name') AS model,
+      json_extract(i.traits, '$.background.name') AS background, json_extract(i.traits, '$.pattern.name') AS pattern
+    FROM gift_listings l JOIN gift_instances i ON i.id = l.gift_id
+    WHERE (? IS NULL OR i.release_id = ?)
+  `).all(release ?? null, release ?? null) as Record<(typeof GIFT_TRAIT_KINDS)[number], string | null>[];
+  const names = (kind: (typeof GIFT_TRAIT_KINDS)[number]) =>
+    [...new Set(rows.flatMap(row => row[kind] ? [row[kind]] : []))].sort((a, b) => a.localeCompare(b, 'ru'));
+  return { releases, traits: { model: names('model'), background: names('background'), pattern: names('pattern') } };
 }
 
 const fingerprintOf = (action: Action, payload: unknown) =>
@@ -259,6 +279,7 @@ export function replayGiftReceipt(user: UserRow, requestId: string, action: Acti
 export function mutateGift(
   user: UserRow, requestId: string, action: Action, payload: unknown,
   apply: (createdAt: number, after: Effect[]) => ReceiptData,
+  afterCommit?: Effect[],
 ): GiftReceipt {
   const fingerprint = fingerprintOf(action, payload);
   const effects: Effect[] = [];
@@ -271,7 +292,8 @@ export function mutateGift(
       .run(user.id, requestId, fingerprint, JSON.stringify(result));
     return result;
   }).immediate();
-  for (const effect of effects) effect();
+  if (afterCommit) afterCommit.push(...effects);
+  else for (const effect of effects) effect();
   return receipt;
 }
 
@@ -649,23 +671,31 @@ export interface GiftBotOrder {
   total: number;
   created_at: number;
   summary_id: number | null;
+  invoice_id: number | null;
 }
 
-export function purchaseGiftBotOrder(user: UserRow, bot: UserRow, order: GiftBotOrder) {
-  return mutateGift(user, order.id, 'botOrder', order.id, (t, after) => {
+export function giftBotCheckoutPaid(order: GiftBotOrder) {
+  return !!db.prepare(`SELECT 1 FROM gift_bot_orders o JOIN gift_operations done
+    ON done.actor_id = o.user_id AND done.request_id = o.id WHERE o.user_id = ? AND o.checkout_id = ?`)
+    .get(order.user_id, order.checkout_id);
+}
+
+export function fulfillGiftBotOrder(user: UserRow, bot: UserRow, order: GiftBotOrder, paid: number) {
+  if (giftBotCheckoutPaid(order)) throw conflict(txt.gifts.botAlreadyPurchased);
+  const effects: Effect[] = [];
+  mutateGift(user, order.id, 'botOrder', order.id, (t, after) => {
     const chat = requireGiftChat(order.chat_id, user);
     if (order.user_id !== user.id || !bot.is_bot || chat.type !== 'private' || privateRecipient(chat, user).id !== bot.id) throw forbidden();
     assertNotBlocked(chat, user);
     if (!giftSalesEnabled(user)) throw forbidden(txt.gifts.salesDisabled, 'gift_sales_disabled');
     if (order.created_at + 30 * 60_000 <= t) throw conflict(txt.gifts.botExpired);
-    if (db.prepare(`SELECT 1 FROM gift_bot_orders o JOIN gift_operations done
-        ON done.actor_id = o.user_id AND done.request_id = o.id WHERE o.user_id = ? AND o.checkout_id = ?`)
-      .get(user.id, order.checkout_id)) throw conflict(txt.gifts.botAlreadyPurchased);
     if (order.quantity < 1 || order.quantity > GIFT_MAX_ORDER) throw badRequest(txt.gifts.botQuantity);
     const upgrade = !!order.upgrade;
     const quote = quoteCatalogOrder(user, order.release_id, order.version, order.quantity, upgrade, t);
     const to = receives({ type: 'user', id: user.id }, user, upgrade ? 'collectible' : quote.terms.supply !== null ? 'limited' : 'ordinary');
-    chargeCatalogOrder(user, quote, order.quantity, order.total, upgrade);
+    if (quote.total !== paid || order.total !== paid) throw conflict(txt.gifts.changed, 'gift_price_changed');
+    finiteBalance(user);
+    db.prepare('UPDATE gift_releases SET sold = sold + ? WHERE id = ?').run(order.quantity, order.release_id);
     const { terms } = quote;
     const profile = profileFor(to.owner, true);
     const create = catalogGiftFactory(user, terms, t, { greeting: '', anonymous: false, prepaid: 0, upgrade });
@@ -688,5 +718,6 @@ export function purchaseGiftBotOrder(user: UserRow, bot: UserRow, order: GiftBot
     after.push(() => publishMessage(chat, bot, summary));
     invalidate(after, [user.id], prefs(profile).autoShow, [user.id]);
     return { chatId: chat.id, messages: [...messages, summary.id], debited: order.total };
-  });
+  }, effects);
+  return () => { for (const effect of effects) effect(); };
 }
