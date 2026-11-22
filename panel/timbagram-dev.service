@@ -1,0 +1,17 @@
+[Unit]
+Description=TimbaGram npm dev controller
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/TimbaGram-source
+Environment=PATH=%h/.local/node24/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/opt/TimbaGram/dev.env
+ExecStart=/usr/bin/env node panel/src/devHost.ts
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

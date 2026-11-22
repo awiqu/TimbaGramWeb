@@ -282,7 +282,7 @@ export interface ReactionDTO {
   recent: UserDTO[];
 }
 
-/** Paid reactions transfer ТК to a message author (channel posts: channel owner). */
+/** Paid reactions on channel posts transfer ТК to the channel owner. */
 export interface CoinReactionSummary {
   total: number;
   contributors: number;
@@ -296,9 +296,12 @@ export interface CoinReactorDTO {
   amount: number;
 }
 
+export type CoinReactionUnavailableReason = 'reactions_disabled' | 'own_channel' | 'not_member' | 'bank_banned' | 'unavailable';
+
 export interface CoinReactionsDTO extends CoinReactionSummary {
   mine: number;
   canSend: boolean;
+  unavailableReason?: CoinReactionUnavailableReason;
   balance: number;
   top: CoinReactorDTO[];
 }

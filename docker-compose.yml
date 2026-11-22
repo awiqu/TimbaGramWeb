@@ -38,42 +38,6 @@ services:
       default:
         ipv4_address: 10.250.87.10
 
-  # Тестовый сервер: отдельная база в /opt/TimbaGram/data-dev и отдельный порт.
-  # Панель npm подключает panel/compose.dev.yml. Базовые настройки также
-  # используются ранее установленными версиями панели.
-  timbagram-dev:
-    image: timbagram-dev:latest
-    container_name: timbagram-dev
-    restart: "no"
-    # Не поднимается вместе со всем compose: панель запускает его явно по имени,
-    # а обычный `docker compose up -d` тест не включает.
-    profiles: ["dev"]
-    ports:
-      - "127.0.0.1:8081:3000"
-    env_file:
-      - /opt/TimbaGram/.env
-    environment:
-      PORT: "3000"
-      HOST: "0.0.0.0"
-      TZ: Europe/Moscow
-      DATA_DIR: /app/data
-      # первый запуск с пустой базой создаёт тестовых пользователей и чаты
-      TEST_DATA: "1"
-      # у теста свой адрес, чтобы приложение не предлагало перейти на прод
-      PUBLIC_URL: https://dev.timgram.ru
-      # своя копия (а точнее — свой ключ в data-dev/message.key), не ключ прода
-      MESSAGE_KEY: ""
-      # TURN нужен только проду: у теста нет доступа к общему секрету coturn
-      TURN_SECRET_FILE: ""
-      TURN_SECRET: ""
-    volumes:
-      - /opt/TimbaGram/data-dev:/app/data
-    dns: *dns
-    logging: *logging
-    networks:
-      default:
-        ipv4_address: 10.250.87.11
-
   # Панель деплоя: отдельный сайт на panel.timgram.ru (и 127.0.0.1:8082).
   # Она живёт отдельно от прода, поэтому может поднять прод, даже когда тот остановлен.
   # docker.sock и каталоги хоста проброшены с теми же путями, что и снаружи, — команды
@@ -104,9 +68,8 @@ services:
       PANEL_PROD_URL: https://timgram.ru
       PANEL_DEV_URL: https://dev.timgram.ru
       PANEL_PROD_INTERNAL: http://10.250.87.10:3000
-      PANEL_DEV_INTERNAL: http://10.250.87.11:3000
-      PANEL_DEV_DATA: /opt/TimbaGram/data-dev
-      # профили хоста к запуску прода/теста из панели не относятся
+      PANEL_DEV_INTERNAL: http://10.250.87.1:5180
+      # Профили хоста не влияют на операции панели.
       COMPOSE_PROFILES: ""
       TZ: Europe/Moscow
     volumes:

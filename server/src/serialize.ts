@@ -517,7 +517,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
     const chat = chats.get(r.chat_id)!;
     const recipientId = chat.owner_id;
     const recipient = recipientId ? users.get(recipientId) : undefined;
-    return { ...summary, canSend: r.sender_id !== viewerId && memberChats.has(r.chat_id) && !!recipient &&
+    return { ...summary, canSend: memberChats.has(r.chat_id) && !!recipient &&
       !recipient.is_bot && recipientId !== viewerId && !blockedPeers.has(recipient.id) && !bannedChats.has(r.chat_id) &&
       !bannedAccounts.has(viewerId) && !bannedAccounts.has(recipient.id) &&
       (r.expires_at === null || r.expires_at > serializedAt) && !!chat.reactions_enabled };

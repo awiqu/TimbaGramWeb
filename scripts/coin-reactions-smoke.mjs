@@ -9,6 +9,8 @@ const user={id:2,username:'anna',firstName:'Анна',lastName:'Соколова
 const me={...user,id:1,username:'kirill',firstName:'Кирилл',lastName:'Орлов',email:'test@example.test',prefs:{theme:'dark',colorTheme:'slate'},privacy:{},phone:'+7 999 245-18-90',isAdmin:false,isSuperAdmin:false,adminPermissions:null};
 let total = 0, mine = 0, balance = 1000;
 let operations = [], charges = new Map(), failOnce = false, throttleOnce = false, failLoadOnce = false, hold = null;
+let unavailableReason;
+let otherLeaders = [];
 const summary = () => ({total, mine, canSend:true, contributors:total ? 1 : 0});
 const messages=['Новая публикация канала','На этой неделе','Смотрите подборку 😊','Следующая встреча в 16:30'].map((text,i)=>({id:i+1,chatId:1,threadId:null,commentCount:i===0?1:0,views:2,senderId:null,sender:null,kind:'text',text,attachments:[],reactions:[],commenters:[],createdAt:Date.now()-600000+i*60000,replyTo:null,forwardedFrom:null,poll:null,coinReactions:{total:0,mine:0,contributors:0,canSend:true}}));
 const firstPost = () => ({...messages[0],coinReactions:summary()});
@@ -40,7 +42,8 @@ await page.route('**/api/**',async r=>{
 });
 
 // Financial operations below are intercepted fixtures; no real balance is touched.
-const dto = () => ({...summary(),balance,top:mine ? [{user:me,amount:mine}] : []});
+const dto = () => ({...summary(),canSend:!unavailableReason,unavailableReason,balance,
+ top:[...otherLeaders,...(mine ? [{user:me,amount:mine}] : [])].sort((a,b)=>b.amount-a.amount)});
 await page.route('**/api/messages/1/coin-reactions', async route => {
  if(route.request().method()==='GET') {
   if(failLoadOnce){failLoadOnce=false;return route.fulfill({status:503,json:{error:'unavailable',message:'Реакции временно недоступны'}});}
@@ -120,18 +123,52 @@ assert.equal(operations.at(-1).amount,lost.amount);
 assert.equal(charges.size,4,'replayed request never charges twice');
 // Infinite bank balance remains usable.
 balance=-1;
+otherLeaders = [577, 374, 166].map((amount,i)=>({user:{...user,id:2+i,firstName:['Анна','Алексей','Дмитрий'][i],lastName:''},amount}));
 await chip.focus();await page.keyboard.press('ArrowDown');await modal.waitFor();
 await modal.getByText('Ваш баланс: ∞ ТК',{exact:true}).waitFor();
-await modal.locator('.coin-reaction-amount input').fill('1000000');
+await modal.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
+const amountInput=modal.locator('.coin-reaction-amount input');
+const slider=modal.getByRole('slider');
+const thumb=modal.locator('.coin-reaction-thumb');
+const badge=modal.locator('.coin-reaction-amount');
+const sparks=modal.locator('.coin-reaction-sparks i').first();
+await slider.focus();await slider.press('ArrowRight');
+assert.equal(await amountInput.inputValue(),'2','keyboard can choose small amounts one coin at a time');
+assert.equal(await slider.getAttribute('aria-valuetext'),'2 ТК');
+await slider.press('Home');
+const firstThumb=await thumb.boundingBox(), firstBadge=await badge.boundingBox(), track=await slider.boundingBox();
+await page.mouse.move(firstThumb.x+firstThumb.width/2,firstThumb.y+firstThumb.height/2);
+await page.mouse.down();
+await page.mouse.move(track.x+track.width*.7,track.y+track.height/2,{steps:10});
+assert.equal(await sparks.evaluate(el=>getComputedStyle(el).animationName),'coin-reaction-spark-drag');
+assert.ok(Number(await amountInput.inputValue())>100,'drag changes the amount');
+assert.ok((await thumb.boundingBox()).x>firstThumb.x+70,'thumb follows the drag');
+assert.ok((await badge.boundingBox()).x>firstBadge.x+70,'amount badge follows the drag');
+await page.mouse.up();
+await slider.press('End');
+assert.equal(await amountInput.inputValue(),'10000','slider reaches 10,000 TK');
+assert.equal(await modal.locator('.coin-reaction-leaderboard li').count(),3);
+await modal.getByText('С этой суммой вы выйдете на первое место',{exact:true}).waitFor();
+const more=modal.getByText('Другие участники',{exact:true});
+await more.click();
+await modal.getByText('Кирилл Орлов',{exact:true}).waitFor();
+await more.click();
+await page.emulateMedia({reducedMotion:'reduce'});
+await slider.focus();
+assert.equal(await sparks.evaluate(el=>getComputedStyle(el).animationName),'none');
+await page.emulateMedia({reducedMotion:'no-preference'});
+await amountInput.fill('1000000');
 assert.equal(await modal.locator('.modal-foot button').isDisabled(),false);
-assert.equal(await modal.locator('.coin-reaction-slider').getAttribute('max'),'1000');
 // Modal and buttons fit narrow phones and desktop, both themes.
 for(const width of [320,390,768,1568]) {
  await page.setViewportSize({width,height:700});
+ await modal.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
  for(const theme of ['light','dark']){
   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
   assert.ok(await modal.evaluate(el=>{const b=el.getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1}),`modal fits ${width}px ${theme}`);
   assert.ok(await modal.locator('.coin-reaction-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  const cardBox=await modal.locator('.coin-reaction-picker').boundingBox(), badgeBox=await badge.boundingBox();
+  assert.ok(badgeBox.x>=cardBox.x && badgeBox.x+badgeBox.width<=cardBox.x+cardBox.width,'amount stays inside the card at maximum');
  }
 }
 await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
@@ -160,8 +197,31 @@ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
 await modal.waitFor();await page.waitForTimeout(350);
 assert.equal(operations.length,prior,'touch hold never charges on release');
 assert.equal(await page.locator('.ctx-menu').count(),0,'touch hold cannot open parent message menu');
+await modal.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
+const touchThumb=await thumb.boundingBox(), touchTrack=await slider.boundingBox();
+const touchY=touchTrack.y+touchTrack.height/2;
+await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:touchThumb.x+touchThumb.width/2,y:touchY}]});
+for(const position of [.2,.35,.5]){
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:touchTrack.x+touchTrack.width*position,y:touchY}]});
+}
+await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+assert.ok(Number(await amountInput.inputValue())>100,'touch drag changes the amount without closing the sheet');
+assert.equal(operations.length,prior,'adjusting the slider never sends a payment');
+await amountInput.fill('640');
+await page.locator('.coin-reaction-balance').click();
+await page.getByText('ТК-реакция отправлена',{exact:true}).waitFor({state:'hidden'});
 await page.screenshot({path:process.env.SMOKE_OUTPUT || '/tmp/timbagram-coin-reactions.png'});
+otherLeaders=[];
 await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
+// A denied payment explains the restriction and keeps the leaderboard accessible.
+unavailableReason='own_channel';
+await chip.focus();await page.keyboard.press('ArrowDown');await modal.waitFor();
+await modal.getByText('ТК получает владелец канала. В своём канале можно ставить обычные реакции.',{exact:true}).waitFor();
+await modal.getByText('Лидеры реакций',{exact:true}).waitFor();
+assert.equal(await modal.locator('.coin-reaction-amount').count(),0);
+assert.equal(operations.length,prior);
+await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
+unavailableReason=undefined;
 // Personalized contribution survives broadcast/edit races.
 await page.evaluate(async()=>{
  const storeUrl=performance.getEntriesByType('resource').find(r=>new URL(r.name).pathname==='/src/store/index.ts').name;
@@ -223,5 +283,5 @@ await page.evaluate(async()=>{
 await page.locator('#coin-null-me-check .coin-reaction-chip').waitFor({state:'detached'});
 await page.evaluate(()=>window.disposeCoinNullCheck());
 assert.deepEqual(errors,[]);
-console.log('PASS channel-only TK reactions, gray empty state, consent, leaderboard, balance, duplicate guards, lost-response replay with throttling, load retry, touch, keyboard, layout and thread header updates');
+console.log('PASS channel-only TK reactions, consent, animated slider, reduced motion, ranked cards, balance, duplicate guards, lost-response replay, load retry, touch, keyboard, layout and thread header updates');
 await browser.close();

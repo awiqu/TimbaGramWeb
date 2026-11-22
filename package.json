@@ -17,7 +17,8 @@
     "test": "npm run test -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w client && npm run typecheck -w panel",
     "docs:dev": "npm run dev -w docs",
-    "panel": "node panel/src/server.ts"
+    "panel": "node panel/src/server.ts",
+    "dev:host": "node panel/src/devHost.ts"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

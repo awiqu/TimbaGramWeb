@@ -49,7 +49,9 @@ describe('paid message reactions', () => {
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({ total: 7, mine: 7, contributors: 1, balance: 93, canSend: true, top: [{ user: { id: viewer.id }, amount: 7 }] });
     expect(balance(author.id)).toBe(107); expect(balance(viewer.id)).toBe(93);
-    expect((await author.req('GET', endpoint)).body).toMatchObject({ total: 7, mine: 0, canSend: false, balance: 107 });
+    expect((await author.req('GET', endpoint)).body).toMatchObject({
+      total: 7, mine: 0, canSend: false, balance: 107, unavailableReason: 'own_channel',
+    });
     expect((await viewer.req('GET', `/api/chats/${chat.id}/messages`)).body.find((x: { id: number }) => x.id === message.id).coinReactions.mine).toBe(7);
     expect(spy).toHaveBeenCalledWith(chat.id, EV.coinReactions, {
       chatId: chat.id, messageId: message.id, userId: viewer.id, amount: 7, userTotal: 7,
@@ -105,7 +107,7 @@ describe('paid message reactions', () => {
   it('checks hidden/expired messages and frozen bank accounts', async () => {
     const { author, viewer, message, endpoint } = await pair();
     db.prepare('UPDATE bank_accounts SET banned = 1 WHERE user_id = ?').run(viewer.id);
-    expect((await viewer.req('GET', endpoint)).body.canSend).toBe(false);
+    expect((await viewer.req('GET', endpoint)).body).toMatchObject({ canSend: false, unavailableReason: 'bank_banned' });
     expect((await viewer.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
     db.prepare('UPDATE bank_accounts SET banned = 0 WHERE user_id = ?').run(viewer.id);
     db.prepare('UPDATE messages SET expires_at = ? WHERE id = ?').run(now() - 1, message.id);
@@ -155,7 +157,12 @@ describe('paid message reactions', () => {
     expect((await supporter.req('POST', endpoint, payment)).status).toBe(200);
     expect(balance(owner.id)).toBe(105);
     expect(balance(author.id)).toBe(100);
-    expect((await author.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
+    expect((await author.req('GET', `/api/messages/${post.id}`)).body.coinReactions.canSend).toBe(true);
+    expect((await author.req('GET', endpoint)).body.canSend).toBe(true);
+    expect((await author.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).body)
+      .toMatchObject({ total: 6, mine: 1, balance: 99 });
+    expect(balance(owner.id)).toBe(106);
+    expect((await owner.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
     const history = (await supporter.req('GET', '/api/bank/history')).body.items[0];
     expect(history.peer).toBe('Поддержка канала');
     expect(history).not.toHaveProperty('peer_id');
@@ -163,11 +170,16 @@ describe('paid message reactions', () => {
     expect((await supporter.req('GET', `/api/messages/${post.id}`)).body.coinReactions.canSend).toBe(true);
     db.prepare('UPDATE chats SET reactions_enabled = 0 WHERE id = ?').run(chat.id);
     expect((await supporter.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
-    expect((await supporter.req('POST', endpoint, payment)).body).toMatchObject({ total: 5, canSend: false });
-    expect(balance(owner.id)).toBe(105);
+    expect((await supporter.req('POST', endpoint, payment)).body)
+      .toMatchObject({ total: 6, canSend: false, unavailableReason: 'reactions_disabled' });
+    expect(balance(owner.id)).toBe(106);
     db.prepare('UPDATE chats SET reactions_enabled = 1, is_public = 1 WHERE id = ?').run(chat.id);
-    expect((await stranger.req('GET', endpoint)).body.canSend).toBe(false);
+    expect((await stranger.req('GET', endpoint)).body).toMatchObject({ canSend: false, unavailableReason: 'not_member' });
     expect((await stranger.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
+    expect((await stranger.req('POST', `/api/chats/${chat.id}/join`)).status).toBe(200);
+    expect((await stranger.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).body)
+      .toMatchObject({ total: 7, mine: 1, balance: 99 });
+    expect(balance(owner.id)).toBe(107);
   });
 
   it('rejects private messages, group messages, channel comments and service messages without charging', async () => {
@@ -209,7 +221,7 @@ describe('paid message reactions', () => {
     expect(leaderboard).toMatchObject({ total: 11, mine: 5, contributors: 2 });
     expect(leaderboard.top.map((r: { user: { id: number }; amount: number }) => [r.user.id, r.amount])).toEqual([[a.id, 6], [b.id, 5]]);
     db.prepare('INSERT INTO user_blocks(user_id, blocked_id, created_at) VALUES (?, ?, ?)').run(author.id, a.id, now());
-    expect((await a.req('GET', endpoint)).body.canSend).toBe(false);
+    expect((await a.req('GET', endpoint)).body).toMatchObject({ canSend: false, unavailableReason: 'unavailable' });
     expect((await a.req('GET', `/api/messages/${message.id}`)).body.coinReactions.canSend).toBe(false);
     expect((await a.req('POST', endpoint, { amount: 1, requestId: randomUUID() })).status).toBe(403);
     expect(balance(a.id)).toBe(94);

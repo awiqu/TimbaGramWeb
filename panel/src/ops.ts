@@ -1,15 +1,12 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { config, type TargetName } from './config.ts';
+import { devRequest } from './devClient.ts';
 import { commandError, runCommand, tail } from './exec.ts';
 
 /**
- * Всё, что панель делает с сервером: контейнеры (docker), исходники (git) и проверка
- * «жив ли сайт» (HTTP). Команды выполняются в контейнере панели, которому проброшены
- * docker.sock, каталог исходников и каталог данных — поэтому пути внутри панели совпадают
- * с путями на хосте и docker compose работает точно так же, как из ssh.
+ * Панель управляет production-контейнером через Docker и host dev через Unix-сокет.
+ * Git и проверка готовности HTTP общие для обоих окружений.
  */
 
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
@@ -70,11 +67,6 @@ async function inspect(name: string): Promise<InspectResult | null> {
   }
   const parsed = JSON.parse(result.stdout) as InspectResult[];
   return parsed[0] ?? null;
-}
-
-function devSha(container: InspectResult | null): string | null {
-  const sha = container?.Config?.Labels?.['timbagram.dev-sha'];
-  return sha && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
 }
 
 async function imageSha(imageId: string): Promise<string | null> {
@@ -158,6 +150,17 @@ export async function containerStatus(target: TargetName): Promise<ContainerStat
     error: null,
   };
   try {
+    if (target === 'dev') {
+      const { status: dev } = await devRequest('status');
+      status.exists = !!dev.sha;
+      status.running = dev.running;
+      status.status = dev.running ? 'running' : dev.sha ? 'exited' : 'missing';
+      status.sha = dev.sha;
+      status.startedAt = dev.startedAt;
+      status.uptimeSec = dev.startedAt ? Math.max(0, Math.floor((Date.now() - dev.startedAt) / 1000)) : null;
+      if (dev.running) status.health = await probe(t.internal);
+      return status;
+    }
     const data = await inspect(t.name);
     if (!data) {
       status.error = null;
@@ -173,7 +176,7 @@ export async function containerStatus(target: TargetName): Promise<ContainerStat
     status.startedAt = Number.isFinite(startedAt) && startedAt > 0 ? startedAt : null;
     status.uptimeSec =
       status.running && status.startedAt ? Math.max(0, Math.round((Date.now() - status.startedAt) / 1000)) : null;
-    status.sha = devSha(data) ?? await imageSha(status.imageId);
+    status.sha = await imageSha(status.imageId);
     if (status.running) status.health = await probe(t.internal);
   } catch (error) {
     status.error = (error as Error).message;
@@ -181,27 +184,12 @@ export async function containerStatus(target: TargetName): Promise<ContainerStat
   return status;
 }
 
-async function composeUp(service: string, options: {
-  forceRecreate?: boolean;
-  dev?: { sha: string; checkout: string };
-  log?: (line: string) => void;
-} = {}) {
-  const args = ['compose', '-f', config.composeFile];
-  // Пользовательский сервис со своим именем задаёт параметры npm в PANEL_COMPOSE_FILE.
-  if (options.dev && service === 'timbagram-dev') {
-    args.push('-f', fileURLToPath(new URL('../compose.dev.yml', import.meta.url)));
-  }
-  args.push('up', '-d', '--no-deps');
+async function composeUp(service: string, options: { forceRecreate?: boolean; log?: (line: string) => void } = {}) {
+  const args = ['compose', '-f', config.composeFile, 'up', '-d', '--no-deps'];
   if (options.forceRecreate) args.push('--force-recreate');
   args.push(service);
   const result = await runCommand('docker', args, {
-    cwd: config.sourceDir,
-    timeoutMs: 5 * 60_000,
-    env: options.dev && {
-      PANEL_DEV_SHA: options.dev.sha,
-      PANEL_DEV_CHECKOUT: options.dev.checkout,
-    },
-    onLine: options.log,
+    cwd: config.sourceDir, timeoutMs: 5 * 60_000, onLine: options.log,
   });
   if (result.code !== 0) throw commandError(result, `docker compose up ${service}`);
 }
@@ -225,7 +213,11 @@ export async function waitHealthy(
 }
 
 export async function startContainer(target: TargetName, log: (line: string) => void): Promise<void> {
-  const t = config[target];
+  if (target === 'dev') {
+    await devRequest('start', {}, log);
+    return;
+  }
+  const t = config.prod;
   const data = await inspect(t.name);
   if (data) {
     log(`Запускаю существующий контейнер ${t.name}…`);
@@ -241,7 +233,11 @@ export async function startContainer(target: TargetName, log: (line: string) => 
 }
 
 export async function stopContainer(target: TargetName, log: (line: string) => void): Promise<void> {
-  const t = config[target];
+  if (target === 'dev') {
+    await devRequest('stop', {}, log);
+    return;
+  }
+  const t = config.prod;
   const data = await inspect(t.name);
   if (!data) {
     log(`Контейнера ${t.name} нет — останавливать нечего`);
@@ -257,12 +253,12 @@ export async function stopContainer(target: TargetName, log: (line: string) => v
 }
 
 export async function restartContainer(target: TargetName, log: (line: string) => void): Promise<void> {
-  const t = config[target];
-  const data = await inspect(t.name);
-  if (target === 'dev' && !devSha(data)) {
-    await startDev(log);
+  if (target === 'dev') {
+    await devRequest('restart', {}, log);
     return;
   }
+  const t = config.prod;
+  const data = await inspect(t.name);
   if (!data) {
     await startContainer(target, log);
     return;
@@ -275,6 +271,7 @@ export async function restartContainer(target: TargetName, log: (line: string) =
 }
 
 export async function containerLogs(target: TargetName, lines = 250): Promise<string> {
+  if (target === 'dev') return (await devRequest('logs', { lines })).logs || '(журнал пуст)';
   const result = await runCommand('docker', ['logs', '--tail', String(lines), '--timestamps', config[target].name], {
     timeoutMs: 30_000,
   });
@@ -385,24 +382,6 @@ export async function commitsBetween(fromSha: string, toSha: string): Promise<nu
   return Number.isFinite(count) ? count : null;
 }
 
-/** Распаковывает ровно тот коммит в чистый каталог: сборка не зависит от того, что сейчас в рабочей копии. */
-async function exportCommit(sha: string, dir: string, log: (line: string) => void): Promise<void> {
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
-  const tar = path.join(config.buildsDir, `src-${process.pid}-${Date.now()}.tar`);
-  log(`Распаковываю исходники ${sha.slice(0, 7)}…`);
-  const archive = await runCommand('git', ['-C', config.sourceDir, 'archive', '--format=tar', `--output=${tar}`, sha], {
-    timeoutMs: 180_000,
-  });
-  if (archive.code !== 0) throw commandError(archive, 'git archive');
-  try {
-    const extract = await runCommand('tar', ['-xf', tar, '-C', dir], { timeoutMs: 180_000 });
-    if (extract.code !== 0) throw commandError(extract, 'tar');
-  } finally {
-    fs.rmSync(tar, { force: true });
-  }
-}
-
 export async function imageExists(tag: string): Promise<boolean> {
   const result = await runCommand('docker', ['image', 'inspect', tag], { timeoutMs: 20_000 });
   return result.code === 0;
@@ -467,110 +446,16 @@ export async function cleanupImages(log: (line: string) => void, keep = 2, prote
 
 // ---------- тестовый сервер ----------
 
-const DEV_IMAGE = 'timbagram-dev-npm:latest';
-const DEV_RUNTIME = ['Dev.Dockerfile', 'dev-vite.config.mjs'].map(file =>
-  fileURLToPath(new URL(`../${file}`, import.meta.url)));
-const DEV_MANIFESTS = [
-  'package.json', 'package-lock.json', 'shared/package.json', 'server/package.json',
-  'client/package.json', 'docs/package.json', 'panel/package.json',
-];
-
-async function devCheckout(sha: string, log: (line: string) => void): Promise<string> {
-  const checkout = path.join(config.dev.sourceDir, sha);
-  if (fs.existsSync(checkout)) return checkout;
-  fs.mkdirSync(config.dev.sourceDir, { recursive: true });
-  fs.mkdirSync(config.buildsDir, { recursive: true });
-  const staging = fs.mkdtempSync(path.join(config.dev.sourceDir, '.checkout-'));
-  try {
-    await exportCommit(sha, staging, log);
-    fs.renameSync(staging, checkout);
-    return checkout;
-  } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
-  }
-}
-
-async function ensureDevDependencies(checkout: string, log: (line: string) => void): Promise<void> {
-  const runtime = DEV_RUNTIME.map(file => fs.readFileSync(file));
-  const manifests = DEV_MANIFESTS.map(file => fs.readFileSync(path.join(checkout, file)));
-  const hash = createHash('sha256');
-  for (const file of [...runtime, ...manifests]) hash.update(file).update('\0');
-  const fingerprint = hash.digest('hex');
-  const label = 'timbagram.dev-deps';
-  const current = await runCommand('docker', ['image', 'inspect', DEV_IMAGE, '--format', `{{index .Config.Labels "${label}"}}`], {
-    timeoutMs: 20_000,
-  });
-  if (current.code === 0 && current.stdout.trim() === fingerprint) {
-    log('Использую ранее установленные npm-зависимости.');
-    return;
-  }
-
-  log('Готовлю npm-зависимости для тестового сервера…');
-  const context = fs.mkdtempSync(path.join(config.buildsDir, 'npm-'));
-  try {
-    fs.writeFileSync(path.join(context, 'Dockerfile'), runtime[0]!);
-    fs.writeFileSync(path.join(context, 'dev-vite.config.mjs'), runtime[1]!);
-    for (const [index, file] of DEV_MANIFESTS.entries()) {
-      const dest = path.join(context, file);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, manifests[index]!);
-    }
-    const result = await runCommand('docker', [
-      'build', '-t', DEV_IMAGE, '--label', `${label}=${fingerprint}`, context,
-    ], { timeoutMs: 15 * 60_000, onLine: log });
-    if (result.code !== 0) throw commandError(result, 'Подготовка npm-зависимостей');
-  } finally {
-    fs.rmSync(context, { recursive: true, force: true });
-  }
-}
-
 export async function prepareDev(sha: string, log: (line: string) => void): Promise<CommitInfo> {
   const full = await ensureCommit(sha);
-  if (!/^[0-9a-f]{40}$/.test(full)) throw new Error('Не удалось определить полный хеш тестового коммита');
   const commit = await commitInfo(full);
-  const active = devSha(await inspect(config.dev.name));
-  const checkout = await devCheckout(full, log);
-  await ensureDevDependencies(checkout, log);
-
-  log(`Запускаю npm dev на ${commit.shortSha}…`);
-  await composeUp(config.dev.service, {
-    dev: { sha: full, checkout },
-    log,
-  });
-  const health = await waitHealthy(config.dev.internal, 90, log);
-  if (!health.ok) {
-    const logs = await runCommand('docker', ['logs', '--tail', '80', config.dev.name], { timeoutMs: 20_000, onLine: log });
-    if (logs.code !== 0) log(tail(logs));
-    throw new Error(`Тестовый сервер не ответил: ${health.error ?? 'нет ответа'}. Журнал: docker logs ${config.dev.name}`);
-  }
-  log(`Тест отвечает (${health.ms} мс), версия ${health.version ?? '—'}`);
-  // Оставляем текущий снимок и предшествующий для повторного запуска.
-  for (const entry of fs.readdirSync(config.dev.sourceDir)) {
-    if (/^[0-9a-f]{40}$/.test(entry) && entry !== full && entry !== active) {
-      fs.rmSync(path.join(config.dev.sourceDir, entry), { recursive: true, force: true });
-    }
-  }
+  const { status } = await devRequest('build', { sha: full }, log);
+  if (!status.running || status.sha !== full) throw new Error('npm dev не подтвердил запуск выбранного коммита');
   return commit;
 }
 
-/** Кнопка сброса: стирает только отдельную тестовую базу и запускает тот же коммит. */
 export async function resetDevData(log: (line: string) => void): Promise<void> {
-  const target = path.resolve(config.dev.dataDir);
-  const prod = path.join(config.dataRoot, 'data');
-  if (target === prod || target.startsWith(prod + path.sep) ||
-      !target.startsWith(config.dataRoot + path.sep) || !path.basename(target).startsWith('data-')) {
-    throw new Error(`Отказ: ${target} не похож на каталог данных тестового сервера`);
-  }
-  if (!devSha(await inspect(config.dev.name))) {
-    throw new Error('Сначала запустите npm-тест на выбранном коммите.');
-  }
-  log('Останавливаю тестовый сервер…');
-  await stopContainer('dev', log);
-  log(`Удаляю тестовую базу: ${target}`);
-  fs.rmSync(target, { recursive: true, force: true });
-  fs.mkdirSync(target, { recursive: true });
-  log('Запускаю тест с чистой базой — тестовые пользователи и чаты создадутся при старте…');
-  await startContainer('dev', log);
+  await devRequest('reset', {}, log);
   log('Тестовая база создана заново');
 }
 
@@ -579,7 +464,8 @@ export async function startDev(log: (line: string) => void): Promise<CommitInfo 
   try {
     main = await fetchMain(log);
   } catch (error) {
-    if (!devSha(await inspect(config.dev.name))) throw error;
+    const { status } = await devRequest('status');
+    if (!status.sha) throw error;
     log(`Не удалось проверить GitHub (${(error as Error).message}) — запускаю подготовленный коммит.`);
     await startContainer('dev', log);
     return null;

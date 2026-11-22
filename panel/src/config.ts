@@ -54,13 +54,17 @@ export const config = {
     internal: text(env.PANEL_PROD_INTERNAL, 'http://10.250.87.10:3000').replace(/\/+$/, ''),
   },
   dev: {
-    name: text(env.PANEL_DEV_CONTAINER, 'timbagram-dev'),
-    service: text(env.PANEL_DEV_SERVICE, 'timbagram-dev'),
+    name: 'timbagram-dev',
     url: text(env.PANEL_DEV_URL, 'https://dev.timgram.ru').replace(/\/+$/, ''),
-    internal: text(env.PANEL_DEV_INTERNAL, 'http://10.250.87.11:3000').replace(/\/+$/, ''),
-    sourceDir: path.join(dataRoot, 'dev-source'),
+    internal: text(env.PANEL_DEV_INTERNAL, 'http://127.0.0.1:5180').replace(/\/+$/, ''),
+    runtimeDir: path.join(dataRoot, 'dev-runtime'),
+    socketPath: path.join(dataRoot, 'dev-runtime', 'control.sock'),
+    webHost: text(env.PANEL_DEV_WEB_HOST, '127.0.0.1'),
+    webPort: positive(env.PANEL_DEV_WEB_PORT, 5180),
+    apiPort: positive(env.PANEL_DEV_API_PORT, 5181),
+    docsPort: positive(env.PANEL_DEV_DOCS_PORT, 5182),
     /** отдельная база тестового сервера — её и стирает кнопка сброса */
-    dataDir: path.resolve(text(env.PANEL_DEV_DATA, path.join(dataRoot, 'data-dev'))),
+    dataDir: path.resolve(text(env.PANEL_DEV_DATA, path.join(dataRoot, 'data-dev-npm'))),
   },
 } as const;
 

@@ -1,99 +1,115 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 
-test('npm test switches exact snapshots and installs dependencies only when they change', async () => {
+async function freePort() {
+  const server = createServer();
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  return address.port;
+}
+
+test('panel controls the host npm process and switches snapshots without Docker', { timeout: 30_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'timba-panel-dev-'));
-  const fixture = path.join(dir, 'docker.json');
   const repo = path.join(dir, 'repo');
+  const data = path.join(dir, 'data-dev-npm');
+  const installs = path.join(dir, 'installs');
   fs.mkdirSync(repo);
   const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
-  const commit = () => {
+  function commit(value: string) {
+    fs.writeFileSync(path.join(repo, 'marker'), value);
     git('add', '.');
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Fixture');
     return git('rev-parse', 'HEAD');
-  };
-  fs.writeFileSync(fixture, JSON.stringify({ builds: 0, current: null }));
-  fs.writeFileSync(path.join(dir, 'docker'), `#!${process.execPath}
-const fs = require('node:fs');
-const path = require('node:path');
-const file = ${JSON.stringify(fixture)};
-const status = JSON.parse(fs.readFileSync(file));
-const args = process.argv.slice(2);
-if (args[0] === 'inspect') {
-  if (!status.current) { console.error('No such container'); process.exit(1); }
-  console.log(JSON.stringify([{ Config: { Image: 'timbagram-dev-npm:latest', Labels: { 'timbagram.dev-sha': status.current } }, State: { Running: status.running } }]));
-} else if (args[0] === 'image' && args[1] === 'inspect') {
-  if (!status.deps) process.exit(1);
-  console.log(status.deps);
-} else if (args[0] === 'build') {
-  status.builds++;
-  status.deps = args[args.indexOf('--label') + 1].split('=')[1];
-} else if (args[0] === 'compose' && args.at(-1) === 'timbagram-dev') {
-  status.composeFiles = args.flatMap((arg, i) => arg === '-f' ? [args[i + 1]] : []);
-  status.override = fs.readFileSync(status.composeFiles[1], 'utf8');
-  status.current = process.env.PANEL_DEV_SHA;
-  status.checkout = process.env.PANEL_DEV_CHECKOUT;
-  status.source = fs.readFileSync(path.join(status.checkout, 'marker'), 'utf8');
-  status.running = true;
-} else { process.exit(99); }
-fs.writeFileSync(file, JSON.stringify(status));
-`, { mode: 0o755 });
-  git('init', '-q');
-  for (const file of ['package.json', 'package-lock.json', 'shared/package.json', 'server/package.json',
-    'client/package.json', 'docs/package.json', 'panel/package.json']) {
-    fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
-    fs.writeFileSync(path.join(repo, file), '{}');
   }
-  const marker = path.join(repo, 'marker');
-  fs.writeFileSync(marker, 'first');
-  const first = commit();
-  fs.writeFileSync(marker, 'second');
-  const second = commit();
-  fs.writeFileSync(path.join(repo, 'package-lock.json'), '{"lockfileVersion":3}');
-  const third = commit();
-  fs.writeFileSync(marker, 'uncommitted');
+  git('init', '-q');
+  const first = commit('first');
+  const second = commit('second');
+  fs.writeFileSync(path.join(repo, 'marker'), 'uncommitted');
 
-  const app = createServer((_req, res) => res.end('{"version":"fixture"}'));
-  await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve));
-  const address = app.address();
-  assert.ok(address && typeof address !== 'string');
-  const overrides = {
-    PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+  const npm = `#!${process.execPath}
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+assert.deepEqual(process.argv.slice(2), ['ci', '--include=dev']);
+fs.appendFileSync(${JSON.stringify(installs)}, 'npm ci\\n');
+fs.mkdirSync('node_modules/.bin', {recursive:true});
+fs.copyFileSync(${JSON.stringify(path.join(dir, 'runner'))}, 'node_modules/.bin/concurrently');
+fs.chmodSync('node_modules/.bin/concurrently', 0o755);
+`;
+  const runner = `#!${process.execPath}
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+assert.equal(process.env.TEST_DATA, '1');
+assert.equal(process.env.DATA_DIR, ${JSON.stringify(data)});
+assert.equal(process.env.MESSAGE_KEY, '');
+assert.equal(process.env.TURN_SECRET_FILE, '');
+const command = process.argv.find(value => value.includes('vite --port'));
+const port = Number(/--port (\\d+)/.exec(command)[1]);
+const marker = fs.readFileSync('marker', 'utf8');
+console.log('running ' + marker);
+require('node:http').createServer((_req, res) => res.end(JSON.stringify({version: marker})))
+  .listen(port, process.env.TIMBA_DEV_WEB_HOST);
+`;
+  fs.writeFileSync(path.join(dir, 'npm'), npm, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'runner'), runner, { mode: 0o755 });
+  // Any Docker usage is an error even on hosts that happen to have it installed.
+  fs.writeFileSync(path.join(dir, 'docker'), '#!/bin/sh\nexit 99\n', { mode: 0o755 });
+  const [web, api, docs] = await Promise.all([freePort(), freePort(), freePort()]);
+  const vars = {
+    PATH: dir + path.delimiter + process.env.PATH,
     PANEL_SOURCE_DIR: repo,
-    PANEL_DATA_ROOT: path.join(dir, 'data'),
-    PANEL_DATA_DIR: path.join(dir, 'state'),
-    PANEL_DEV_INTERNAL: `http://127.0.0.1:${address.port}`,
+    PANEL_DATA_ROOT: dir,
+    PANEL_DEV_INTERNAL: `http://127.0.0.1:${web}`,
+    PANEL_DEV_WEB_PORT: String(web),
+    PANEL_DEV_API_PORT: String(api),
+    PANEL_DEV_DOCS_PORT: String(docs),
   };
-  const previous = Object.fromEntries(Object.keys(overrides).map(key => [key, process.env[key]]));
-  Object.assign(process.env, overrides);
+  const previous = Object.fromEntries(Object.keys(vars).map(key => [key, process.env[key]]));
+  Object.assign(process.env, vars);
+  const controller = spawn(process.execPath, [path.resolve('panel/src/devHost.ts')], { env: process.env, stdio: ['ignore', 'ignore', 'pipe'] });
+  const exited = new Promise<void>(resolve => controller.once('exit', () => resolve()));
+  let error = '';
+  controller.stderr.on('data', chunk => { error += chunk; });
   try {
+    for (let i = 0; !fs.existsSync(path.join(dir, 'dev-runtime/control.sock')); i++) {
+      assert.ok(i < 100 && controller.exitCode === null, error);
+      await delay(25);
+    }
     const ops = await import('../src/ops.ts');
-    const read = () => JSON.parse(fs.readFileSync(fixture, 'utf8'));
-    assert.equal((await ops.prepareDev(first.slice(0, 7), () => {})).sha, first);
-    assert.equal(read().builds, 1);
-    assert.equal(read().source, 'first');
-    assert.equal(read().composeFiles[0], path.join(repo, 'docker-compose.yml'));
-    assert.equal(path.basename(read().composeFiles[1]), 'compose.dev.yml');
-    assert.match(read().override, /image: timbagram-dev-npm:latest/);
-    assert.equal((await ops.prepareDev(second, () => {})).sha, second);
-    assert.equal(read().builds, 1);
-    assert.equal(read().source, 'second');
+    const job: string[] = [];
+    const log = (line: string) => job.push(line);
+    assert.equal((await ops.prepareDev(first.slice(0, 7), log)).sha, first);
+    assert.ok(job.some(line => line.includes('npm ci')));
+    assert.equal((await ops.containerStatus('dev')).health?.version, 'first');
+    assert.match(await ops.containerLogs('dev'), /running first/);
+    assert.equal((await ops.prepareDev(second, log)).sha, second);
     assert.equal((await ops.containerStatus('dev')).sha, second);
-    assert.equal((await ops.prepareDev(third, () => {})).sha, third);
-    assert.equal(read().builds, 2);
-    assert.equal(read().source, 'second');
-    assert.equal(fs.readFileSync(marker, 'utf8'), 'uncommitted');
+    assert.equal((await ops.containerStatus('dev')).health?.version, 'second');
+    await ops.restartContainer('dev', log);
+    assert.equal(fs.readFileSync(installs, 'utf8'), 'npm ci\nnpm ci\n');
+    fs.writeFileSync(path.join(data, 'sentinel'), 'dev data');
+    await ops.resetDevData(log);
+    assert.equal(fs.existsSync(path.join(data, 'sentinel')), false);
+    assert.equal((await ops.containerStatus('dev')).sha, second);
+    await ops.stopContainer('dev', log);
+    assert.equal((await ops.containerStatus('dev')).running, false);
+    await ops.startContainer('dev', log);
+    assert.equal((await ops.containerStatus('dev')).health?.version, 'second');
+    assert.equal(fs.readFileSync(path.join(repo, 'marker'), 'utf8'), 'uncommitted');
   } finally {
+    controller.kill('SIGTERM');
+    await exited;
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await new Promise<void>(resolve => app.close(() => resolve()));
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

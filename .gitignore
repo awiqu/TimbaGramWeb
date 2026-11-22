@@ -16,3 +16,6 @@ panel/.env
 
 matrix.env
 matrix/.env
+
+# Local standalone npm dev runtime
+/.local-dev/
