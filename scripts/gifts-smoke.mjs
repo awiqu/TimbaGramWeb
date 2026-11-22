@@ -72,7 +72,8 @@ async function openSettings(page, width, section = 'Подарки') {
   await page.goto(base);
   if (width < 768) await page.locator('.tab-bar button').filter({ hasText: 'Профиль' }).click();
   else await page.locator('.desktop-account-bar .icon-btn').click();
-  await button(page, section).click();
+  if (section === 'Подарки') await page.getByRole('button', { name: /^Подарки(?: \d+)?$/ }).click();
+  else  await button(page, section).click();
 }
 
 async function choose(page, cost, self = false, setup = noOptions) {
@@ -129,6 +130,7 @@ async function run(width, admin) {
     await buyer.locator('.chat-head-main').click();
     const profileGift = button(buyer.locator('.gift-entry'), 'Подарить');
     await profileGift.waitFor();
+    await buyer.locator('.gift-entry .muted-text').getByText('0', { exact: true }).waitFor();
     if (width < 768) await profileGift.click();
     else await button(buyer.locator('.chat-head'), 'Подарить').click();
     await choose(buyer, 80, false, async sheet => {
@@ -191,7 +193,7 @@ async function run(width, admin) {
     await dialog(recipient).waitFor({ state: 'hidden' });
 
     await owner.locator('.chat-head-main').click();
-    await button(owner.locator('.gift-entry'), 'Подарки').click();
+    await owner.locator('.gift-entry').getByRole('button', { name: /^Подарки \d+$/ }).click();
     await button(dialog(owner), 'Настройки витрины').click();
     await dialog(owner).getByLabel('Принимать подарки в канал').check();
     await button(dialog(owner), 'Сохранить').click();
@@ -470,6 +472,34 @@ async function adminUi(adminCookies, admin) {
       button(editor.locator('.gift-editor').first(), 'Сохранить').click(),
     ]);
     assert.deepEqual((await admin('GET', '/api/gifts/admin')).rollout, { mode: 'test', testers: [100, 200] });
+    const owner = await user('inventory_admin', 100);
+    await page.locator('.admin-tabs').getByRole('button', { name: /^Пользователи/ }).click();
+    await page.getByPlaceholder('Поиск пользователей').fill(owner.username);
+    await page.locator('.admin-row').filter({ hasText: `@${owner.username}` }).click();
+    await button(page.locator('.admin-user-modal'), 'Подарки').click();
+    const inventory = page.getByRole('dialog', { name: `Подарки @${owner.username}` });
+    await button(inventory, 'Выдать подарки').click();
+    const grant = page.getByRole('dialog', { name: 'Выдать подарки' });
+    await grant.getByLabel(/^Выпуск/).selectOption('fox');
+    await grant.getByLabel('Количество').fill('2');
+    await button(grant, 'Выдать подарки').click();
+    await inventory.getByText('В инвентаре: 2').waitFor();
+    await inventory.getByLabel('Выбрать весь инвентарь').check();
+    await button(inventory, 'Применить').click();
+    await button(page.getByRole('dialog', { name: 'Улучшить · 2' }), 'Подтвердить').click();
+    await inventory.getByText(/Лисий сон #/).first().waitFor();
+    await button(inventory, 'Изменить подарок').first().click();
+    const item = page.getByRole('dialog', { name: 'Изменить подарок' });
+    await item.getByLabel('Поздравление').fill('Подарок от команды');
+    await item.getByLabel('Показать на витрине').check();
+    await button(item, 'Сохранить').click();
+    await item.waitFor({ state: 'hidden' });
+    assert.equal((await admin('GET', `/api/admin/users/${owner.id}/gifts`)).items.filter(g => g.visible).length, 1);
+    await inventory.getByLabel('Выбрать весь инвентарь').check();
+    await inventory.getByLabel('Массовая операция', { exact: true }).selectOption('delete');
+    await button(inventory, 'Применить').click();
+    await button(page.getByRole('dialog', { name: 'Удалить · 2' }), 'Подтвердить').click();
+    await inventory.getByText('В инвентаре: 0').waitFor();
     console.log('Gift admin smoke passed');
   } catch (error) {
     if (output) await page.screenshot({ path: path.join(output, 'failure-admin.png') }).catch(() => {});

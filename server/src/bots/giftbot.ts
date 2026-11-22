@@ -135,7 +135,7 @@ async function showItems(bot: BotRow, order: GiftBotOrder, message: BotMessage, 
     txt.gifts.botItems(page + 1, count),
     ...rows.map((row, index) => {
       const gift = giftCard(row);
-      return txt.gifts.botItem(page * PAGE + index + 1, gift.title, gift.number, row.destroyed_at !== null);
+      return txt.gifts.botItem(page * PAGE + index + 1, gift.title, gift.number, row.destroyed_at !== null, !!row.removed_by_admin);
     }),
   ].join('\n');
   const buttons = navigation(page, page + 1 < count, next => `items:${order.id}:${next}`);

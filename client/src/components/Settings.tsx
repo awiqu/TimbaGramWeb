@@ -1,5 +1,5 @@
 import { Gift as GiftIcon } from 'lucide-react';
-import { openGifts } from '../lib/gifts';
+import { openGifts, useGiftEntry } from '../lib/gifts';
 import { TwoFactorSettings } from './TwoFactorSettings';
 import { PrivacyExceptions } from './PrivacyExceptions';
 import type { EmailPrivacyValue, MeDTO, Privacy, PrivacyValue, QuietHours, SessionDTO, UserDTO } from '@timba/shared';
@@ -285,6 +285,7 @@ function BotPageView() {
 
 function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
   const me = useStore((s) => s.me)!;
+  const giftCount = useGiftEntry({ type: 'user', id: me.id }, me.id).data?.count;
   const balance = useStore((s) => s.bank?.balance);
   // support-privileged admins keep tickets in the «Поддержка» chat folder; the admin panel keeps payments to check
   const ownTickets = useSupport((s) => s.unread) + useNotificationsUnread('support');
@@ -344,6 +345,7 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
           to="pupsobank"
         />
         <Row icon={<GiftIcon size={19} />} color="#208c8d" label={t.gifts.title}
+          value={giftCount?.toLocaleString(t.locale)}
           onClick={() => openGifts({ tab: 'catalog' })} />
         <Row
           icon={<PremiumStar size={20} className="on-white" />}
@@ -394,6 +396,7 @@ function SettingsHome({ showProfile = true }: { showProfile?: boolean }) {
 function ProfileEdit() {
   const [preview, setPreview] = useState(false);
   const me = useStore((s) => s.me)!;
+  const giftCount = useGiftEntry({ type: 'user', id: me.id }, me.id).data?.count;
   const emailEnabled = useStore((s) => s.status?.emailEnabled !== false);
   const [firstName, setFirstName] = useState(me.firstName);
   const [lastName, setLastName] = useState(me.lastName);
@@ -427,6 +430,7 @@ function ProfileEdit() {
   return (
     <div className="form-pad profile-form">
       <Row icon={<GiftIcon size={19} />} color="#3f86a3" label={t.gifts.title}
+        value={giftCount?.toLocaleString(t.locale)}
         onClick={() => openGifts({ tab: 'showcase', owner: { type: 'user', id: me.id } })} />
       {preview && <ProfilePreviewModal onClose={() => setPreview(false)} />}
       <div className="avatar-edit">

@@ -77,6 +77,7 @@ export type AdminTab =
   | 'messages'
   | 'labels'
   | 'uploads'
+  | 'database'
   | 'bots'
   | 'games';
 /** where the admin panel opens: a section (none = the section list), optionally the chats or the game saves of one user */

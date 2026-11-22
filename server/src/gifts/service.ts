@@ -69,7 +69,7 @@ export function allGiftReleases(user: UserRow): GiftAdminRelease[] {
   });
 }
 
-function ownerInfo(owner: GiftOwner): OwnerInfo | undefined {
+export function ownerInfo(owner: GiftOwner): OwnerInfo | undefined {
   if (owner.type === 'channel') {
     const chat = getChat(owner.id);
     if (!chat || chat.type !== 'channel') return;
@@ -92,16 +92,16 @@ function canViewOwner(info: OwnerInfo, viewer?: UserRow) {
   return !isChatBanned(chat.id, viewer.id) && canView(chat, viewer);
 }
 
-function profileFor(owner: GiftOwner, create: true): ProfileRow;
-function profileFor(owner: GiftOwner, create?: false): ProfileRow | undefined;
-function profileFor(owner: GiftOwner, create = false): ProfileRow | undefined {
+export function profileFor(owner: GiftOwner, create: true): ProfileRow;
+export function profileFor(owner: GiftOwner, create?: false): ProfileRow | undefined;
+export function profileFor(owner: GiftOwner, create = false): ProfileRow | undefined {
   const column = owner.type === 'user' ? 'user_id' : 'chat_id';
   if (create) db.prepare(`INSERT OR IGNORE INTO gift_profiles (${column}, preferences) VALUES (?, ?)`)
     .run(owner.id, JSON.stringify(defaultGiftPreferences));
   return db.prepare(`SELECT * FROM gift_profiles WHERE ${column} = ?`).get(owner.id) as ProfileRow | undefined;
 }
 
-const prefs = (profile: ProfileRow | undefined): GiftPreferences =>
+export const prefs = (profile: ProfileRow | undefined): GiftPreferences =>
   profile ? JSON.parse(profile.preferences) as GiftPreferences : defaultGiftPreferences;
 
 function infoFromProfile(profileId: number | null) {
@@ -142,19 +142,22 @@ function senderParty(id: number | null, viewer: UserRow) {
   if (sender && canViewOwner(sender, viewer)) return sender.party;
 }
 
-function entryFor(info: OwnerInfo, viewer: UserRow, profile: ProfileRow | undefined): GiftEntryDTO {
+function entryFor(info: OwnerInfo, viewer: UserRow, profile: ProfileRow | undefined) {
   const accepts = giftSalesEnabled(viewer) && info.manager && giftSalesEnabled(info.manager)
     ? acceptedGiftKinds(info.owner, viewer.id, prefs(profile)) : [];
   return {
     owner: info.party, mine: info.manager?.id === viewer.id, canSend: !!accepts.length, accepts,
-    hasVisible: !!profile && !!db.prepare('SELECT 1 FROM gift_instances WHERE profile_id = ? AND visible = 1 AND destroyed_at IS NULL LIMIT 1').get(profile.id),
   };
 }
 
 export function giftEntry(owner: GiftOwner, viewer: UserRow): GiftEntryDTO {
   const info = ownerInfo(owner);
   if (!info || !canViewOwner(info, viewer)) throw notFound(txt.gifts.recipient);
-  return entryFor(info, viewer, profileFor(owner));
+  const profile = profileFor(owner);
+  const entry = entryFor(info, viewer, profile);
+  const counts = profile && db.prepare(`SELECT count(*) AS total, count(*) FILTER (WHERE visible = 1) AS visible
+    FROM gift_instances WHERE profile_id = ? AND destroyed_at IS NULL`).get(profile.id) as { total: number; visible: number } | undefined;
+  return { ...entry, hasVisible: !!counts?.visible, count: (entry.mine ? counts?.total : counts?.visible) ?? 0 };
 }
 
 export function giftShowcase(
@@ -179,14 +182,14 @@ export function giftShowcase(
     .all(profile?.id ?? null, Number(includePrivate), collection ?? null, collection ?? null, limit + 1, offset) as GiftRow[];
   return {
     mine, owner: info.party, canSend, ...(mine ? { preferences } : {}), collections,
-    items: rows.slice(0, limit).map(row => includePrivate ? ownedGift(row, info, user) : {
+    items: rows.slice(0, limit).map(row => includePrivate ? ownedGift(row, info.party, user.id) : {
       ...giftCard(row), sender: row.anonymous ? undefined : senderParty(row.sender_id, user),
     }),
     hasMore: rows.length > limit,
   };
 }
 
-function ownedGift(gift: GiftRow, owner: OwnerInfo, viewer: UserRow): OwnedGiftDTO {
+export function ownedGift(gift: GiftRow, owner: GiftParty, sellerId: number): OwnedGiftDTO {
   const terms = JSON.parse(gift.terms) as GiftReleaseTerms;
   const collectible = gift.number !== null;
   const card = giftCard(gift);
@@ -195,7 +198,7 @@ function ownedGift(gift: GiftRow, owner: OwnerInfo, viewer: UserRow): OwnedGiftD
     .all(gift.id) as { collection_id: string }[]).map(row => row.collection_id);
   const sender = gift.sender_id === null ? undefined : getUserRow(gift.sender_id);
   return {
-    ...card, owner: owner.party, sender: sender ? {
+    ...card, owner, sender: sender ? {
       type: 'user', id: sender.id, name: displayName(sender), username: sender.username,
     } : undefined,
     visible: !!gift.visible, pinned: !!gift.pinned, anonymous: !!gift.anonymous, collectionIds,
@@ -203,7 +206,7 @@ function ownedGift(gift: GiftRow, owner: OwnerInfo, viewer: UserRow): OwnedGiftD
     upgradePrice: collectible ? null : gift.prepaid ? 0 : terms.upgradePrice,
     exchangeValue: collectible || now() >= gift.bought_at + GIFT_EXCHANGE_MS ? null : Math.floor(terms.price * 4 / 5),
     exchangeUntil: gift.bought_at + GIFT_EXCHANGE_MS,
-    listing: listing && listing.seller_id === viewer.id ? listingDTO(listing, card) : null,
+    listing: listing && listing.seller_id === sellerId ? listingDTO(listing, card) : null,
   };
 }
 
@@ -213,7 +216,7 @@ function getGift(id: string) {
 
 export function giftDetails(id: string, viewer: UserRow) {
   const { gift, info } = requireOwnedGift(id, viewer);
-  return ownedGift(gift, info, viewer);
+  return ownedGift(gift, info.party, viewer.id);
 }
 
 export function publicGift(id: string, viewer?: UserRow): PublicGiftDTO {
@@ -223,7 +226,7 @@ export function publicGift(id: string, viewer?: UserRow): PublicGiftDTO {
   return { ...giftCard(gift), ...(owner && canViewOwner(owner, viewer) ? { owner: owner.party } : {}) };
 }
 
-const listingFor = (gift: string) =>
+export const listingFor = (gift: string) =>
   db.prepare('SELECT * FROM gift_listings WHERE gift_id = ?').get(gift) as ListingRow | undefined;
 
 export function giftMarket(query: GiftMarketQuery, viewer: UserRow) {
@@ -357,14 +360,14 @@ function deliver(id: string, actor: UserRow, to: OwnerInfo & { manager: UserRow 
   return { messages: [row.id], chatId: chat.id };
 }
 
-function invalidate(after: Effect[], users: number[], isPublic = false, wallets: number[] = []) {
+export function invalidate(after: Effect[], users: number[], isPublic = false, wallets: number[] = []) {
   after.push(() => {
     for (const user of new Set(users)) toUser(user, EV.giftsUpdate, wallets.includes(user) ? { balanceChanged: true } : {});
     if (isPublic) toAll(EV.giftsUpdate, {});
   });
 }
 
-function updateDeliveryCards(gift: string, after: Effect[]) {
+export function updateDeliveryCards(gift: string, after: Effect[]) {
   after.push(() => {
     const deliveries = db.prepare('SELECT message_id, viewers FROM gift_deliveries WHERE gift_id = ?')
       .all(gift) as { message_id: number; viewers: string }[];
@@ -453,7 +456,7 @@ function chargeCatalogOrder(user: UserRow, quote: ReturnType<typeof quoteCatalog
   db.prepare('UPDATE gift_releases SET sold = sold + ? WHERE id = ?').run(count, terms.release);
 }
 
-function giftUpgrader(release: string, attributes: NonNullable<GiftReleaseTerms['traits']>) {
+export function giftUpgrader(release: string, attributes: NonNullable<GiftReleaseTerms['traits']>) {
   const next = db.prepare('UPDATE gift_releases SET numbered = numbered + 1 WHERE id = ? RETURNING numbered');
   const update = db.prepare('UPDATE gift_instances SET number = ?, traits = ? WHERE id = ?');
   return (id: string) => {
@@ -466,15 +469,15 @@ function giftUpgrader(release: string, attributes: NonNullable<GiftReleaseTerms[
   };
 }
 
-function catalogGiftFactory(user: UserRow, terms: GiftCatalogItem, t: number,
-  options: { greeting: string; anonymous: boolean; prepaid: number; upgrade: boolean }) {
+export function catalogGiftFactory(user: UserRow, terms: GiftReleaseTerms & { release: string; version: number }, t: number,
+  options: { greeting: string; anonymous: boolean; prepaid: number; upgrade: boolean; grant?: boolean }) {
   const greeting = encryptText(options.greeting);
   const upgrade = options.upgrade && terms.traits ? giftUpgrader(terms.release, terms.traits) : undefined;
   const insert = db.prepare(`INSERT INTO gift_instances(id, release_id, version, buyer_id, sender_id, profile_id, bought_at, prepaid, anonymous, greeting, visible)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   return (profile: ProfileRow) => {
     const gift = randomUUID();
-    insert.run(gift, terms.release, terms.version, user.id, user.id, profile.id, t, options.prepaid, Number(options.anonymous),
+    insert.run(gift, terms.release, terms.version, options.grant ? null : user.id, user.id, profile.id, t, options.prepaid, Number(options.anonymous),
       greeting, Number(prefs(profile).autoShow));
     upgrade?.(gift);
     return gift;
@@ -547,10 +550,11 @@ function buyListing(user: UserRow, command: Extract<GiftCommand, { action: 'buyL
   return { gift: gift.id, lot: lot.id, ...delivery, debited: lot.price, fee };
 }
 
-function manageShowcase(
-  user: UserRow, command: Extract<GiftCommand, { action: 'preferences' | 'collection' | 'removeCollection' }>, after: Effect[],
+export function saveShowcaseSettings(profile: ProfileRow, command:
+  { action: 'preferences'; preferences: GiftPreferences } |
+  { action: 'collection'; collection: string; name: string } |
+  { action: 'removeCollection'; collection: string },
 ) {
-  const profile = requireManager(command.owner, user);
   if (command.action === 'preferences') {
     db.prepare('UPDATE gift_profiles SET preferences = ? WHERE id = ?').run(JSON.stringify(command.preferences), profile.id);
   } else if (command.action === 'removeCollection') {
@@ -564,8 +568,6 @@ function manageShowcase(
     db.prepare(`INSERT INTO gift_collections(id, profile_id, name) VALUES (?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET name = excluded.name`).run(command.collection, profile.id, command.name);
   }
-  invalidate(after, [user.id], true);
-  return {};
 }
 
 function changeOwnedGift(user: UserRow, command: Exclude<GiftCommand,
@@ -659,7 +661,10 @@ export function giftCommand(user: UserRow, command: GiftCommand) {
       case 'buyLot': return buyListing(user, command, after);
       case 'preferences':
       case 'collection':
-      case 'removeCollection': return manageShowcase(user, command, after);
+      case 'removeCollection':
+        saveShowcaseSettings(requireManager(command.owner, user), command);
+        invalidate(after, [user.id], true);
+        return {};
       default: return changeOwnedGift(user, command, t, after);
     }
   });

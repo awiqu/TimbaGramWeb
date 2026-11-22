@@ -5,6 +5,7 @@ import {
   Banknote,
   Crown,
   Gamepad2,
+  Gift,
   KeyRound,
   LogIn,
   LogOut,
@@ -25,6 +26,7 @@ import { impersonate, toast, toastError, ui, upsertChat, useStore } from '../sto
 import { BankAccountModal } from './AdminBank';
 import { AdminProfile } from './AdminProfile';
 import { AdminRoleEditorModal } from './AdminRoles';
+import { AdminGiftInventory } from './gifts/AdminGiftInventory';
 import { ProfileTags } from './Awards';
 import { PremiumStar } from './Premium';
 import { UserName } from './UserName';
@@ -33,7 +35,7 @@ import { t } from '../strings';
 
 const dateTime = (ts: number) => new Date(ts).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' });
 
-type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | 'email' | 'bank' | 'role' | null;
+type Dialog = 'ban' | 'delete' | 'logout' | 'impersonate' | 'password' | 'email' | 'bank' | 'role' | 'gifts' | null;
 
 /** Everything an administrator can do with one account (gated by the caller's granular permissions). */
 export function AdminUserModal({ userId, onClose, onChanged }: { userId: number; onClose: () => void; onChanged?: () => void }) {
@@ -59,6 +61,7 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
       !u.isSuperAdmin &&
       (!u.isAdmin || me.isSuperAdmin),
   );
+  const canManageGifts = hasAdminPermission(me, 'gifts') && !u?.isBot && (u?.id === me?.id || canModerateTarget);
   const canEditAdminRole = Boolean(
     me &&
       u &&
@@ -232,6 +235,12 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
                 <span>{t.bank.title}</span>
               </button>
             )}
+            {canManageGifts && (
+              <button onClick={() => setDialog('gifts')}>
+                <Gift size={20} />
+                <span>{t.gifts.title}</span>
+              </button>
+            )}
             {canEditAdminRole && !u.isBanned && (
               <button onClick={() => setDialog('role')}>
                 <ShieldCheck size={20} />
@@ -339,6 +348,7 @@ export function AdminUserModal({ userId, onClose, onChanged }: { userId: number;
 
       {u && banDevice && <DeviceBanModal userId={u.id} device={banDevice} onClose={() => setBanDevice(null)} onDone={changed} />}
       {u && dialog === 'bank' && <BankAccountModal userId={u.id} onClose={() => setDialog(null)} />}
+      {u && me && dialog === 'gifts' && <AdminGiftInventory userId={u.id} username={u.username} viewer={me.id} close={() => setDialog(null)} />}
       {u && dialog === 'ban' && <BanModal user={u} onClose={() => setDialog(null)} onDone={changed} />}
       {u && dialog === 'password' && <PasswordModal user={u} onClose={() => setDialog(null)} />}
       {u && dialog === 'email' && <EmailModal user={u} onClose={() => setDialog(null)} onDone={changed} />}

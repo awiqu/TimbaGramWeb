@@ -921,7 +921,19 @@ const migrations: string[] = [
   ALTER TABLE gift_bot_orders ADD COLUMN invoice_id INTEGER REFERENCES bot_invoices(id) ON DELETE SET NULL;
   CREATE UNIQUE INDEX gift_bot_order_invoice ON gift_bot_orders(invoice_id) WHERE invoice_id IS NOT NULL;
   `,
+  // v38: distinguish administrative removals from exchanges in historical gift cards
+  `ALTER TABLE gift_instances ADD COLUMN removed_by_admin INTEGER NOT NULL DEFAULT 0;`,
 ];
+
+export function migrateDatabaseSchema(database: DB, targetVersion = migrations.length) {
+  const version = database.pragma('user_version', { simple: true }) as number;
+  for (let v = version; v < targetVersion; v++) {
+    database.transaction(() => {
+      database.exec(migrations[v]!);
+      database.pragma(`user_version = ${v + 1}`);
+    })();
+  }
+}
 
 export function initDb(file: string, targetVersion = migrations.length): DB {
   db = new Database(file);
@@ -933,13 +945,7 @@ export function initDb(file: string, targetVersion = migrations.length): DB {
   db.pragma('cache_size = -32768');
   db.pragma('temp_store = MEMORY');
   db.pragma('mmap_size = 134217728');
-  const version = db.pragma('user_version', { simple: true }) as number;
-  for (let v = version; v < targetVersion; v++) {
-    db.transaction(() => {
-      db.exec(migrations[v]!);
-      db.pragma(`user_version = ${v + 1}`);
-    })();
-  }
+  migrateDatabaseSchema(db, targetVersion);
   const userCols = new Set((db.pragma('table_info(users)') as { name: string }[]).map((c) => c.name));
   if (!userCols.has('email')) {
     db.exec('ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE;');

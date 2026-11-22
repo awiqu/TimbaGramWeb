@@ -34,6 +34,7 @@ export interface GiftRow {
   number: number | null;
   traits: string | null;
   destroyed_at: number | null;
+  removed_by_admin: number;
   visible: number;
   pinned: number;
   terms: string;
@@ -94,6 +95,7 @@ export function giftMessageCards(messageIds: number[], viewerId?: number): Map<n
       ...(viewerId === viewers[0] && row.kind !== 'transfer' ? { purchasedByViewer: true } : {}),
       ...(row.kind === 'buy' && row.number === null ? { purchasePrice: terms.price } : {}),
       card: giftCard(row, terms), greeting: decryptText(row.delivery_greeting), destroyed: row.destroyed_at !== null,
+      ...(row.removed_by_admin ? { removedByAdmin: true } : {}),
       kind: row.kind, recipient: JSON.parse(row.recipient) as GiftParty,
     });
   }

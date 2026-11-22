@@ -306,7 +306,7 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   const canStats = requireAdminPerm('stats');
   const canUsers = requireAdminPerm('users');
-  const canLookupUsers = requireAnyAdminPerm('users', 'badges', 'bank', 'games', 'manageAdmins');
+  const canLookupUsers = requireAnyAdminPerm('users', 'badges', 'bank', 'games', 'gifts', 'manageAdmins');
   const canImpersonate = requireAdminPerm('impersonate');
   const canChats = requireAdminPerm('chats');
   const canDeleteAnyMessages = requireAnyAdminPerm('chats', 'supergroup', 'groups');
@@ -465,6 +465,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     async (req) => {
       const q = escapeLike((req.query.q ?? '').trim().replace(/^@/, ''));
       const offset = Math.max(0, Number(req.query.offset) || 0);
+      const includeEmail = hasAdminPerm(req.auth.user, 'users') || hasAdminPerm(req.auth.user, 'supergroup');
       const filter =
         req.query.filter === 'banned' ? 'AND is_banned = 1' : req.query.filter === 'new' ? `AND created_at >= ${now() - 7 * DAY}` : '';
       const rows = db
@@ -472,11 +473,11 @@ export default async function adminRoutes(app: FastifyInstance) {
           `SELECT * FROM users WHERE (
              username LIKE @q ESCAPE '\\' OR
              (first_name || ' ' || last_name) LIKE @q ESCAPE '\\' OR
-             COALESCE(email, '') LIKE @q ESCAPE '\\'
+             (@includeEmail = 1 AND email LIKE @q ESCAPE '\\')
            ) ${filter}
            ORDER BY id DESC LIMIT 50 OFFSET @offset`,
         )
-        .all({ q: `%${q}%`, offset }) as UserRow[];
+        .all({ q: `%${q}%`, offset, includeEmail: Number(includeEmail) }) as UserRow[];
       let list = rows.map((r) => adminUserDTO(r, req.auth.user));
       if (req.query.filter === 'online') list = list.filter((u) => u.online);
       return list;

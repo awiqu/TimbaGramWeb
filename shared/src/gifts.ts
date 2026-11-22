@@ -76,6 +76,26 @@ export const giftAdminCommandSchema = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('moderate'), lot: uuid }),
   request.extend({ action: z.literal('rollout'), mode: z.enum(['off', 'test', 'all']), testers: z.array(id).max(500) }),
 ]);
+const distinctIds = (items: string[]) => new Set(items).size === items.length;
+const inventorySelection = z.union([
+  z.object({ all: z.literal(true), count: id }),
+  z.object({ ids: z.array(uuid).min(1).max(500).refine(distinctIds) }),
+]);
+const inventoryOperation = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('transfer'), username: z.string().trim().min(1).max(48) }),
+  z.object({ kind: z.enum(['delete', 'upgrade', 'show', 'hide', 'pin', 'unpin', 'unlist']) }),
+]);
+export const giftAdminInventorySchema = z.discriminatedUnion('action', [
+  request.extend({ action: z.literal('inventoryBatch'), selection: inventorySelection, operation: inventoryOperation }),
+  request.extend({ action: z.literal('inventoryEdit'), gift: uuid, visible: z.boolean(), pinned: z.boolean(),
+    anonymous: z.boolean(), prepaid: z.boolean(), greeting: z.string().trim().max(500), collectionIds: z.array(uuid).refine(distinctIds),
+    traits: z.object({ model: key, background: key, pattern: key }).nullable(),
+    listing: z.object({ revision: id, price }).nullable(),
+  }),
+  request.extend({ action: z.literal('inventoryGrant'), release: key, version: id, quantity: id.max(100), upgrade: z.boolean() }),
+  request.extend({ action: z.literal('inventoryPreferences'), preferences: giftPreferencesSchema }),
+  request.extend({ action: z.literal('inventoryCollection'), collection: uuid, name: z.string().trim().min(1).max(60).nullable() }),
+]);
 export const giftMarketFiltersQuerySchema = z.object({ release: key.optional() });
 export const giftMarketQuerySchema = giftMarketFiltersQuerySchema.extend({ model: z.string().trim().min(1).max(60).optional(), background: z.string().trim().min(1).max(60).optional(), pattern: z.string().trim().min(1).max(60).optional(),
   sort: z.enum(['price', 'priceDesc', 'number', 'recent']).default('recent'),
@@ -92,6 +112,9 @@ export type GiftReleaseTerms = z.infer<typeof giftReleaseSchema>;
 export type GiftPreferences = z.infer<typeof giftPreferencesSchema>;
 export type GiftCommand = z.infer<typeof giftCommandSchema>;
 export type GiftAdminCommand = z.infer<typeof giftAdminCommandSchema>;
+export type GiftAdminInventoryCommand = z.infer<typeof giftAdminInventorySchema>;
+export type GiftAdminInventorySelection = z.infer<typeof inventorySelection>;
+export type GiftAdminInventoryOperation = z.infer<typeof inventoryOperation>;
 export type GiftMarketQuery = z.infer<typeof giftMarketQuerySchema>;
 export type GiftAssetRequest = z.infer<typeof giftAssetSchema>;
 export type GiftRollout = { mode: 'off' | 'test' | 'all'; testers: number[] };
@@ -142,6 +165,7 @@ export interface GiftMessageDTO {
   purchasedByViewer?: boolean;
   greeting: string;
   destroyed: boolean;
+  removedByAdmin?: boolean;
 }
 
 export interface PublicGiftDTO extends GiftCardDTO {
@@ -181,6 +205,21 @@ export interface GiftEntryDTO {
   canSend: boolean;
   accepts: GiftKind[];
   hasVisible: boolean;
+  count: number;
+}
+
+export interface GiftAdminInventoryItem extends OwnedGiftDTO {
+  version: number;
+  boughtAt: number;
+  prepaid: boolean;
+  terms: GiftReleaseTerms;
+}
+
+export interface GiftAdminInventoryDTO {
+  count: number;
+  items: GiftAdminInventoryItem[];
+  preferences: GiftPreferences;
+  collections: GiftShowcaseDTO['collections'];
 }
 
 export interface GiftShowcaseDTO {
@@ -195,7 +234,7 @@ export interface GiftShowcaseDTO {
 
 export interface GiftReceipt {
   requestId: string;
-  action: GiftCommand['action'] | GiftAdminCommand['action'] | 'art' | 'botOrder';
+  action: GiftCommand['action'] | GiftAdminCommand['action'] | GiftAdminInventoryCommand['action'] | 'art' | 'botOrder';
   createdAt: number;
   gift?: string;
   lot?: string;
@@ -206,4 +245,6 @@ export interface GiftReceipt {
   credited?: number;
   fee?: number;
   image?: string;
+  affected?: number;
+  skipped?: number;
 }

@@ -488,3 +488,76 @@ it('issues GiftBot invoices before charging, fulfills atomically and paginates d
   ]);
   expect(balance(buyer.id)).toBe(471);
 });
+
+it('manages hidden and visible inventory, edits traits, and applies bulk actions without changing wallets', async () => {
+  const source = account();
+  const target = account();
+  const stranger = account();
+  const giftAdmin = account();
+  const inventory = `/api/admin/users/${source.id}/gifts`;
+  const targetInventory = `/api/admin/users/${target.id}/gifts`;
+  const entry = `/api/gifts/entry/user/${source.id}`;
+  const op = (payload: object, requestId = randomUUID()) => admin.req('POST', inventory, { ...payload, requestId });
+  expect((await stranger.req('GET', inventory)).status).toBe(403);
+  expect((await stranger.req('POST', inventory, {})).status).toBe(403);
+  db.prepare("INSERT INTO site_admins(user_id, permissions, created_at, updated_at) VALUES (?, '{\"gifts\":true}', ?, ?)")
+    .run(giftAdmin.id, now(), now());
+  db.prepare("UPDATE users SET email = 'private-gifts@example.test' WHERE id = ?").run(source.id);
+  expect((await giftAdmin.req('GET', `/api/admin/users?q=${source.username}`)).body)
+    .toEqual([expect.objectContaining({ id: source.id, email: null })]);
+  expect((await giftAdmin.req('GET', '/api/admin/users?q=private-gifts')).body).toEqual([]);
+  expect((await giftAdmin.req('GET', inventory)).status).toBe(200);
+  expect((await giftAdmin.req('GET', `/api/admin/users/${admin.id}/gifts`)).status).toBe(403);
+
+  await enableSales();
+  await publish('lantern');
+  const bought = await source.operation(buy('lantern', 1, 10, source.owner));
+  expect(bought.status).toBe(200);
+  const balanceBefore = balance(source.id);
+  expect(await op({ action: 'inventoryGrant', release: 'fox', version: 2, quantity: 2, upgrade: false }))
+    .toMatchObject({ status: 200, body: { affected: 2 } });
+  expect((await source.req('GET', entry)).body.count).toBe(3);
+  expect((await stranger.req('GET', entry)).body.count).toBe(0);
+
+  const all = { all: true, count: 3 };
+  const upgrade = { action: 'inventoryBatch', selection: all, operation: { kind: 'upgrade' } };
+  const requestId = randomUUID();
+  const improved = await op(upgrade, requestId);
+  expect(improved).toMatchObject({ status: 200, body: { affected: 2, skipped: 1 } });
+  expect((await op(upgrade, requestId)).body).toEqual(improved.body);
+  expect((await op({ ...upgrade, selection: { ...all, count: 2 } })).status).toBe(409);
+
+  const collection = randomUUID();
+  expect((await op({ action: 'inventoryCollection', collection, name: 'Проверка' })).status).toBe(200);
+  const { items } = (await admin.req('GET', inventory)).body;
+  const gift = items.find((item: { release: string }) => item.release === 'fox');
+  const oldNumber = gift.number;
+  const model = gift.terms.traits.model.find((trait: { key: string }) => trait.key !== gift.traits.model.key);
+  expect((await op({
+    action: 'inventoryEdit', gift: gift.id, visible: true, pinned: true, anonymous: true, prepaid: false,
+    greeting: 'Проверка', collectionIds: [collection], listing: null,
+    traits: { model: model.key, background: gift.traits.background.key, pattern: gift.traits.pattern.key },
+  })).status).toBe(200);
+  expect((await source.req('GET', `/api/gifts/inventory/${gift.id}`)).body).toMatchObject({
+    number: oldNumber, traits: { model }, greeting: 'Проверка', pinned: true, collectionIds: [collection],
+  });
+  expect((await stranger.req('GET', entry)).body.count).toBe(1);
+
+  expect((await source.operation({ action: 'list', gift: gift.id, price: 100, expectedRevision: null })).status).toBe(200);
+  expect((await target.operation(settings(target.owner, { autoShow: true }))).status).toBe(200);
+  const transfer = await op({ action: 'inventoryBatch', selection: all, operation: { kind: 'transfer', username: target.username } });
+  expect(transfer).toMatchObject({ status: 200, body: { affected: 3, skipped: 0 } });
+  expect((await admin.req('GET', inventory)).body.count).toBe(0);
+  expect((await admin.req('GET', targetInventory)).body).toMatchObject({
+    count: 3, items: expect.arrayContaining([expect.objectContaining({ id: gift.id, visible: true, listing: null, collectionIds: [] })]),
+  });
+
+  expect((await admin.req('POST', targetInventory, {
+    requestId: randomUUID(), action: 'inventoryBatch', selection: all, operation: { kind: 'delete' },
+  })).body.affected).toBe(3);
+  expect((await admin.req('GET', targetInventory)).body.count).toBe(0);
+  expect((await stranger.req('GET', `/api/gifts/public/${gift.id}`)).status).toBe(404);
+  expect(messageDTO(getMessageRow(bought.body.messages[0])!, source.id).gift).toMatchObject({ destroyed: true, removedByAdmin: true });
+  expect(balance(source.id)).toBe(balanceBefore);
+  expect(balance(target.id)).toBe(2000);
+});

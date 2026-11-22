@@ -1,5 +1,5 @@
 import {
-  giftAdminCommandSchema, giftAssetSchema, giftCommandSchema, giftMarketFiltersQuerySchema, giftMarketQuerySchema, giftOwnerSchema,
+  giftAdminCommandSchema, giftAdminInventorySchema, giftAssetSchema, giftCommandSchema, giftMarketFiltersQuerySchema, giftMarketQuerySchema, giftOwnerSchema,
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -8,6 +8,7 @@ import { assertDevice } from '../devices.js';
 import { db } from '../db.js';
 import { notFound } from '../errors.js';
 import { adminGiftCommand, saveGiftArt } from '../gifts/admin.js';
+import { adminGiftInventory, adminGiftInventoryCommand } from '../gifts/adminInventory.js';
 import { giftRollout } from '../gifts/data.js';
 import { allGiftReleases, findGiftRecipient, giftCatalog, giftChatRecipients, giftCommand, giftDetails, giftEntry, giftMarket, giftMarketFilters, giftShowcase, publicGift } from '../gifts/service.js';
 import { parse } from '../util.js';
@@ -70,6 +71,13 @@ export default async function giftRoutes(app: FastifyInstance) {
   });
   app.get('/api/gifts/admin', admin, async req => ({ releases: allGiftReleases(req.auth.user), rollout: giftRollout() }));
   app.post('/api/gifts/admin', admin, async req => adminGiftCommand(req.auth.user, parse(giftAdminCommandSchema, req.body)));
+  const inventoryParams = z.object({ id: paramsOwner.shape.id });
+  app.get('/api/admin/users/:id/gifts', admin, async req => adminGiftInventory(req.auth.user,
+    parse(inventoryParams, req.params).id, parse(showcaseQuery.pick({ offset: true }), req.query).offset));
+  app.post('/api/admin/users/:id/gifts', admin, async req => {
+    rateLimit(`gift-inventory:${req.auth.user.id}`, 60, 60_000);
+    return adminGiftInventoryCommand(req.auth.user, parse(inventoryParams, req.params).id, parse(giftAdminInventorySchema, req.body));
+  });
   app.post('/api/gifts/admin/art', { ...admin, bodyLimit: 4_205_000 }, async req => {
     rateLimit(`gift-art:${req.auth.user.id}`, 30, 60_000);
     return saveGiftArt(req.auth.user, parse(giftAssetSchema, req.body));

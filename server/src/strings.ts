@@ -282,6 +282,17 @@ export const txt = {
     notEditable: 'Стикер нельзя изменить',
   },
 
+  database: {
+    invalid: 'Файл не является исправной базой SQLite',
+    version: 'Эта версия базы TimbaGram не поддерживается для восстановления',
+    schema: 'Структура копии отличается от структуры текущей базы TimbaGram',
+    key: 'Ключ шифрования сервера не подходит к данным этой копии',
+    owner: 'В копии отсутствует активный главный администратор',
+    busy: 'Операция с базой данных уже выполняется',
+    password: 'Неверный пароль главного администратора',
+    unavailable: 'Восстановление через панель недоступно в этом режиме запуска',
+    tooLarge: 'Размер файла базы данных превышает 2 ГБ',
+  },
   gifts: {
     recipient: 'Получателю сейчас нельзя отправить этот подарок',
     chatRecipient: 'Выберите получателя из этого чата',
@@ -323,9 +334,10 @@ export const txt = {
       `Куплено: ${title} × ${quantity}${upgraded ? '\nВсе экземпляры улучшены' : ''}
 Списано: ${total} ТК`,
     botItems: (page: number, total: number) => `Подарки из заказа · ${page} / ${total}`,
-    botItem: (position: number, title: string, number: number | null, destroyed: boolean) =>
-      `${position}. ${title}${number === null ? '' : ` #${number}`}${destroyed ? ' · обменян на ТК' : ''}`,
+    botItem: (position: number, title: string, number: number | null, destroyed: boolean, removed: boolean) =>
+      `${position}. ${title}${number === null ? '' : ` #${number}`}${removed ? ' · удалён администратором' : destroyed ? ' · обменян на ТК' : ''}`,
     giftNotFound: 'Подарок не найден',
+    inventoryChanged: 'Инвентарь изменился. Обновите список и подтвердите операцию снова',
     collectionNotFound: 'Коллекция не найдена',
     collectionExists: 'Коллекция с таким названием уже существует',
     requestConflict: 'Этот запрос уже использован для другой операции',

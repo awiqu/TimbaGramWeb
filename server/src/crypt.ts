@@ -72,15 +72,28 @@ export function encryptText(text: string): string {
 
 let warned = false;
 
+function decryptEncrypted(value: string) {
+  const raw = Buffer.from(value.slice(PREFIX.length), 'base64url');
+  if (raw.length < 28) throw new Error('Invalid encrypted text');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', messageKey(), raw.subarray(0, 12));
+  decipher.setAuthTag(raw.subarray(12, 28));
+  return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+}
+
+export function canDecryptText(value: string) {
+  try {
+    decryptEncrypted(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** `enc1:...` -> text. Anything else (a legacy plain text) comes back as it is; so does what cannot be decrypted. */
 export function decryptText(value: string): string {
   if (!value.startsWith(PREFIX)) return value;
   try {
-    const raw = Buffer.from(value.slice(PREFIX.length), 'base64url');
-    if (raw.length < 28) return value;
-    const decipher = crypto.createDecipheriv('aes-256-gcm', messageKey(), raw.subarray(0, 12));
-    decipher.setAuthTag(raw.subarray(12, 28));
-    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+    return decryptEncrypted(value);
   } catch (e) {
     if (!warned) {
       warned = true;

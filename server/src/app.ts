@@ -23,6 +23,7 @@ import { startCampaignTimer, stopCampaignTimer } from './services/campaigns.js';
 import { applyServerLabels } from './labels.js';
 import { HttpError } from './errors.js';
 import adminRoutes from './routes/admin.js';
+import databaseRoutes from './routes/database.js';
 import botApiRoutes from './routes/botapi.js';
 import botRoutes from './routes/bots.js';
 import myBotRoutes from './routes/mybots.js';
@@ -55,10 +56,11 @@ import { txt } from './strings.js';
 /** the built files of the app and of the docs site: assets/<name>-<hash>.js */
 const HASHED_ASSET = /^\/(?:site\/)?assets\/[^?#]+\.[a-z0-9]+(?:[?#]|$)/i;
 
-export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {}) {
+export async function buildApp(opts: { dbFile?: string; logger?: boolean; restartDatabase?: () => void; restoreFailed?: boolean } = {}) {
   fs.mkdirSync(uploadsDir(), { recursive: true });
   fs.mkdirSync(config.publicDir, { recursive: true });
-  initDb(opts.dbFile ?? path.join(config.dataDir, 'timbagram.db'));
+  const dbFile = opts.dbFile ?? path.join(config.dataDir, 'timbagram.db');
+  initDb(dbFile);
   resetSettingsCache();
   resetPushCache();
   applyServerLabels();
@@ -156,6 +158,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean } = {})
   await app.register(pwaRoutes);
   await app.register(badgeRoutes);
   await app.register(adminRoutes);
+  await app.register(databaseRoutes, { dbFile, restartDatabase: opts.restartDatabase, restoreFailed: opts.restoreFailed });
   await app.register(bankRoutes);
   await app.register(giftRoutes);
   await app.register(cardRoutes);

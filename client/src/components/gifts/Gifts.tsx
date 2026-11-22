@@ -25,13 +25,13 @@ export function GiftEntry({ owner, preview = false }: { owner: GiftOwner; previe
   const { data } = useGiftEntry(owner, me);
   const { data: shelf } = useGiftShowcase(preview && data?.hasVisible ? owner : undefined, me, '?preview=1');
   const [selected, setSelected] = useState<PublicGiftDTO>();
-  if (!data || (!data.mine && !data.canSend && !data.hasVisible)) return null;
+  if (!data) return null;
   const visible = shelf?.items ?? [];
   return (
     <section className={preview ? 'profile-gifts' : undefined} aria-label={t.gifts.title}>
       <div className="gift-entry">
         <button className="btn" onClick={() => openGifts({ tab: 'showcase', owner })}>
-          <GiftIcon size={18} /> {t.gifts.title}
+          <GiftIcon size={18} /> {t.gifts.title} <span className="muted-text">{data.count.toLocaleString(t.locale)}</span>
         </button>
         {data.canSend && (!data.mine || owner.type === 'channel') && (
           <button className={`btn${data.mine ? '' : ' primary'}`} onClick={() => openGifts({ tab: 'catalog', owner })}>{t.gifts.send}</button>
@@ -96,7 +96,7 @@ export function GiftMessageCard({ gift, sentAt, disabled = false }: { gift: Gift
           {gift.greeting && <p className="gift-greeting">{gift.greeting}</p>}
           <button type="button" className="btn" disabled={disabled}
             onClick={e => { e.stopPropagation(); openGifts({ tab: 'inventory', id: gift.card.id, fallback: gift, sentAt }); }}>
-            {gift.destroyed ? t.gifts.exchangedLabel : t.gifts.open}
+            {gift.removedByAdmin ? t.gifts.removedLabel : gift.destroyed ? t.gifts.exchangedLabel : t.gifts.open}
           </button>
         </div>
       </div>

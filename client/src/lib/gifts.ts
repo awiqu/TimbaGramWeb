@@ -1,10 +1,11 @@
-import type { GiftAdminCommand, GiftCatalogItem, GiftCommand, GiftEntryDTO, GiftKind, GiftOwner, GiftReceipt, GiftShowcaseDTO } from '@timba/shared';
+import type { GiftAdminCommand, GiftAdminInventoryCommand, GiftCatalogItem, GiftCommand, GiftEntryDTO, GiftKind, GiftOwner, GiftReceipt, GiftShowcaseDTO } from '@timba/shared';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError, get, post } from './api';
 import { createRequestId } from './requestId';
 
 export type GiftInput = GiftCommand extends infer C ? C extends GiftCommand ? Omit<C, 'requestId'> : never : never;
 export type GiftAdminInput = GiftAdminCommand extends infer C ? C extends GiftAdminCommand ? Omit<C, 'requestId'> : never : never;
+export type GiftAdminInventoryInput = GiftAdminInventoryCommand extends infer C ? C extends GiftAdminInventoryCommand ? Omit<C, 'requestId'> : never : never;
 export type GiftScreen = { tab: 'catalog' | 'market' | 'showcase'; owner?: GiftOwner }
   | { tab: 'inventory'; id: string; fallback?: import('@timba/shared').GiftMessageDTO; sentAt?: number };
 
@@ -68,7 +69,7 @@ export function useGiftShowcase(owner: GiftOwner | undefined, viewer?: number, q
 }
 
 const pending = new Map<string, string>();
-async function receipt(viewer: number, path: string, payload: GiftInput | GiftAdminInput | { data: string }) {
+async function receipt(viewer: number, path: string, payload: GiftInput | GiftAdminInput | GiftAdminInventoryInput | { data: string }) {
   const serialized = JSON.stringify([viewer, path, payload]);
   const digest = await crypto.subtle?.digest('SHA-256', new TextEncoder().encode(serialized));
   const key = digest ? 'tg:gifts:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') : serialized;
@@ -94,4 +95,6 @@ async function receipt(viewer: number, path: string, payload: GiftInput | GiftAd
 
 export const sendGiftCommand = (viewer: number, payload: GiftInput) => receipt(viewer, '/api/gifts/operations', payload);
 export const sendGiftAdminCommand = (viewer: number, payload: GiftAdminInput) => receipt(viewer, '/api/gifts/admin', payload);
+export const sendGiftAdminInventoryCommand = (viewer: number, userId: number, payload: GiftAdminInventoryInput) =>
+  receipt(viewer, `/api/admin/users/${userId}/gifts`, payload);
 export const uploadGiftArt = (viewer: number, data: string) => receipt(viewer, '/api/gifts/admin/art', { data });

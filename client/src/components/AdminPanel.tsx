@@ -19,6 +19,7 @@ import {
   BarChart3,
   ChevronRight,
   CreditCard,
+  Database,
   FileText,
   Lock,
   Megaphone,
@@ -53,6 +54,7 @@ import { refreshSupportBadge, useSupport } from '../lib/support';
 import AdminBadges from './AdminBadges';
 import AdminBank from './AdminBank';
 import AdminGifts from './gifts/AdminGifts';
+import AdminDatabase from './AdminDatabase';
 import AdminBots from './AdminBots';
 import AdminGames from './AdminGames';
 import AdminLabels from './AdminLabels';
@@ -141,6 +143,7 @@ const sections = (): Section[] => [
       { label: t.admin.impersonate },
       { label: t.admin.deleteAccount },
       { label: t.premium.title },
+      { label: t.gifts.title },
     ],
   },
   {
@@ -322,6 +325,15 @@ const sections = (): Section[] => [
     items: [{ label: t.uploads.title }, { label: t.uploads.deleteSelected }, { label: t.uploads.sorts.size! }],
   },
   {
+    id: 'database',
+    group: 'app',
+    label: t.database.title,
+    hint: t.database.hint,
+    icon: <Database size={18} />,
+    color: '#64748b',
+    items: [{ label: t.database.download }, { label: t.database.restore }],
+  },
+  {
     id: 'labels',
     group: 'app',
     label: t.admin.tabLabels,
@@ -417,7 +429,7 @@ function canSeeAdminSection(me: MeDTO | null, id: AdminTab): boolean {
     case 'notifications':
       return hasAdminPermission(me, 'notifications');
     case 'users':
-      return hasAdminPermission(me, 'users');
+      return hasAdminPermission(me, 'users') || hasAdminPermission(me, 'gifts');
     case 'admins':
       return hasAdminPermission(me, 'manageAdmins');
     case 'badges':
@@ -434,6 +446,8 @@ function canSeeAdminSection(me: MeDTO | null, id: AdminTab): boolean {
       return hasAdminPermission(me, 'bank');
     case 'gifts':
       return hasAdminPermission(me, 'gifts');
+    case 'database':
+      return me.isSuperAdmin && !me.impersonator;
     case 'premium':
       return hasAdminPermission(me, 'users') || hasAdminPermission(me, 'bank');
     case 'payments':
@@ -591,6 +605,7 @@ export default function AdminPanel() {
               {shown === 'badges' && <AdminBadges />}
               {shown === 'labels' && <AdminLabels />}
               {shown === 'uploads' && <AdminUploads />}
+              {shown === 'database' && <AdminDatabase />}
               {shown === 'bots' && <AdminBots />}
               {shown === 'games' && (
                 <AdminGames
@@ -708,6 +723,7 @@ function StatsTab() {
 type UserFilter = 'all' | 'online' | 'banned' | 'new';
 
 function UsersTab() {
+  const canManageUsers = useStore(s => hasAdminPermission(s.me, 'users'));
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<UserFilter>('all');
   const [list, setList] = useState<AdminUserDTO[] | null>(null);
@@ -775,9 +791,9 @@ function UsersTab() {
             {label}
           </button>
         ))}
-        <button className="pill" onClick={() => setDevicesOpen(true)}>
+        {canManageUsers && <button className="pill" onClick={() => setDevicesOpen(true)}>
           {t.admin.bannedDevices}
-        </button>
+        </button>}
       </div>
       {devicesOpen && <BannedDevicesModal onClose={() => setDevicesOpen(false)} />}
       {!list && <Spinner />}

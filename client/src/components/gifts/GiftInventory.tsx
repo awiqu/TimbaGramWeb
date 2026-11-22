@@ -116,7 +116,7 @@ export function GiftInventory({ id, fallback, sentAt, me, close }: {
             <button className="btn" onClick={resource.reload}>{t.gifts.retry}</button></div>}
           {!task && <>
             {greeting && <p className="gift-greeting">{greeting}</p>}
-            {fallback?.destroyed && <p className="gift-notice">{t.gifts.exchangedLabel}</p>}
+            {fallback?.destroyed && <p className="gift-notice">{fallback.removedByAdmin ? t.gifts.removedLabel : t.gifts.exchangedLabel}</p>}
             <GiftFacts traits={card?.traits} rows={rows}
               trailing={canTrade && gift?.exchangeValue != null ? [[t.gifts.exchangeValue, t.gifts.coins(gift.exchangeValue)]] : []} />
           </>}
