@@ -3,7 +3,7 @@ import {
   type ChatDTO, type GiftCatalogItem, type GiftListingDTO, type GiftMarketFiltersDTO, type GiftMessageDTO, type GiftOwner, type GiftParty,
   type GiftKind, type GiftPreferences, type GiftRecipient, type GiftShowcaseDTO, type OwnedGiftDTO, type PublicGiftDTO,
 } from '@timba/shared';
-import { Coins, Gift as GiftIcon, LayoutGrid, Paperclip, Pin, Store } from 'lucide-react';
+import { Coins, Gift as GiftIcon, LayoutGrid, Paperclip, Store } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -46,13 +46,13 @@ export function GiftEntry({ owner, preview = false }: { owner: GiftOwner; previe
   );
 }
 
-export function GiftChatButton({ owner }: { owner?: GiftOwner }) {
+export function GiftChatButton({ owner }: { owner: GiftOwner }) {
   const me = useStore(s => s.me?.id);
   const { data } = useGiftEntry(owner, me);
   if (!data?.canSend || data.mine) return null;
   return (
     <button className="icon-btn" aria-label={t.gifts.send} title={t.gifts.send}
-      onClick={() => openGifts({ tab: 'catalog', owner })}>
+      onClick={() => openGifts({ tab: 'myGifts', owner })}>
       <GiftIcon size={21} />
     </button>
   );
@@ -236,12 +236,14 @@ export function GiftsHost() {
 function GiftBrowser({ initial, me }: { initial: Exclude<GiftScreen, { tab: 'inventory' }>; me: GiftParty }) {
   const [tab, setTab] = useState(initial.tab);
   const [checkout, setCheckout] = useState<{ choice: CheckoutItem; target: GiftParty }>();
-  const [inventory, setInventory] = useState<string>();
+  const [inventory, setInventory] = useState<{ id: string; transferTo?: GiftParty }>();
   const [publicCard, setPublicCard] = useState<PublicGiftDTO>();
   const owner = initial.owner ?? me;
   const entry = useGiftEntry(initial.owner, me.id);
   const recipient = entry.data?.owner;
   const accepts = new Set(initial.owner ? entry.data?.accepts ?? (entry.data?.canSend ? GIFT_KINDS : []) : GIFT_KINDS);
+  const inPrivateChat = initial.tab === 'myGifts';
+  const shop = tab === 'catalog' || tab === 'market';
   const catalog = useGiftCatalog(me.id);
   const balance = useStore(s => s.bank?.balance);
   useEffect(() => { void loadBank(); }, [me.id]);
@@ -253,26 +255,26 @@ function GiftBrowser({ initial, me }: { initial: Exclude<GiftScreen, { tab: 'inv
 
   return (
     <>
-      <Modal title={t.gifts.title} wide className="gift-dialog gift-browser" onClose={close}>
+      <Modal title={tab === 'myGifts' ? t.gifts.myGifts : t.gifts.title} wide className="gift-dialog gift-browser" onClose={close}>
         <div className="gift-stack">
           <div className="gift-browser-heading">
             <div className="gift-browser-icon" aria-hidden="true">
               {tab === 'catalog' ? <GiftIcon /> : tab === 'market' ? <Store /> : <LayoutGrid />}
             </div>
-            <h2>{tab === 'catalog' ? (recipient ? t.gifts.sendTitle : t.gifts.catalogTitle) : t.gifts[tab]}</h2>
-            {tab === 'catalog' && recipient && <p>{t.gifts.recipient} <strong>{recipient.name}</strong></p>}
+            {tab !== 'myGifts' && <h2>{tab === 'catalog' ? (recipient ? t.gifts.sendTitle : t.gifts.catalogTitle) : t.gifts[tab]}</h2>}
+            {(tab === 'catalog' || tab === 'myGifts') && recipient && <p>{t.gifts.recipient} <strong>{recipient.name}</strong></p>}
             {balance !== undefined && <div className="gift-balance">
               <span>{t.bank.balance}</span>
               {balance === -1 ? <span className="gift-price"><Coins size={15} aria-hidden="true" />{t.gifts.unlimitedBalance}</span> : <GiftPrice value={balance} />}
             </div>}
           </div>
           <nav className="gift-tabs" aria-label={t.gifts.title}>
-            {(['catalog', 'market', 'showcase'] as const).map(value => (
+            {(inPrivateChat ? ['myGifts', 'catalog', 'market'] as const : ['catalog', 'market', 'showcase'] as const).map(value => (
               <button className={`btn ${tab === value ? 'primary' : 'text'}`} key={value} aria-pressed={tab === value}
                 onClick={() => setTab(value)}>{t.gifts[value]}</button>
             ))}
           </nav>
-          {tab !== 'showcase' && <>
+          {(shop || tab === 'myGifts') && <>
             {catalog.error && <GiftLoadError error={catalog.error} reload={catalog.reload} />}
             {entry.error && <GiftLoadError error={entry.error} reload={entry.reload} />}
             {(!catalog.data && !catalog.error || initial.owner && !entry.data && !entry.error) && <Spinner />}
@@ -293,14 +295,21 @@ function GiftBrowser({ initial, me }: { initial: Exclude<GiftScreen, { tab: 'inv
             ready={!initial.owner || !!recipient} recipientBlocked={!!entry.data && !accepts.has('collectible')}
             pick={lot => pick({ lot })} />}
           {tab === 'showcase' && <Showcase owner={owner} me={me} open={(gift, mine) =>
-            mine ? setInventory(gift.id) : setPublicCard(gift)} />}
+            mine ? setInventory({ id: gift.id }) : setPublicCard(gift)} />}
+          {tab === 'myGifts' && <>
+            {catalog.data?.enabled === false && <p className="gift-notice">{t.gifts.closed}</p>}
+            {catalog.data?.enabled && recipient && !accepts.has('collectible') && <p className="gift-notice">{t.gifts.recipientUnavailable}</p>}
+            <Showcase owner={me} me={me} transfer
+              canTransfer={!!catalog.data?.enabled && !!recipient && accepts.has('collectible')}
+              open={gift => { if (recipient) setInventory({ id: gift.id, transferTo: recipient }); }} />
+          </>}
         </div>
       </Modal>
       {checkout && (
         <GiftPurchase choice={checkout.choice} target={checkout.target} me={me} close={() => setCheckout(undefined)}
           closeAll={close} onStale={() => { setCheckout(undefined); refreshGifts(); }} />
       )}
-      {inventory && <GiftInventory id={inventory} me={me} close={() => setInventory(undefined)} />}
+      {inventory && <GiftInventory {...inventory} me={me} close={() => setInventory(undefined)} />}
       {publicCard && <PublicGiftDialog gift={publicCard} close={() => setPublicCard(undefined)} />}
     </>
   );
@@ -410,7 +419,7 @@ function GiftMarket({ me, enabled, recipientBlocked, ready, pick }: {
         {!data.items.length && <p className="gift-notice">{t.gifts.noLots}</p>}
         <div className="gift-grid">
           {data.items.map(lot => (
-            <GiftTile key={lot.id} gift={lot.card} label={lot.mine ? `${lot.card.title} · ${t.gifts.ownLot}` : t.gifts.buy(lot.price)} price={lot.price}
+            <GiftTile key={lot.id} gift={lot.card} onSale label={lot.mine ? `${lot.card.title} · ${t.gifts.ownLot}` : t.gifts.buy(lot.price)} price={lot.price}
               disabled={!enabled || !ready || recipientBlocked || lot.mine} onClick={() => pick(lot)}>
               {lot.mine && <small>{t.gifts.ownLot}</small>}
             </GiftTile>
@@ -422,12 +431,14 @@ function GiftMarket({ me, enabled, recipientBlocked, ready, pick }: {
   );
 }
 
-function Showcase({ owner, me, open }: {
+function Showcase({ owner, me, open, transfer = false, canTransfer = false }: {
   owner: GiftOwner; me: GiftParty; open: (gift: PublicGiftDTO, mine: boolean) => void;
+  transfer?: boolean; canTransfer?: boolean;
 }) {
   const [offset, setOffset] = useState(0);
   const [collection, setCollection] = useState('');
   const params = new URLSearchParams({ offset: String(offset) });
+  if (transfer) params.set('collectible', '1');
   if (collection) params.set('collection', collection);
   const { data, error, reload } = useGiftShowcase(owner, me.id, `?${params}`);
   const [settings, setSettings] = useState(false);
@@ -436,7 +447,7 @@ function Showcase({ owner, me, open }: {
       {error && <GiftLoadError error={error} reload={reload} />}
       {!data && !error && <Spinner />}
       {data && <>
-        <div className="gift-actions">
+        {!transfer && <div className="gift-actions">
           <strong>{data.owner.name}</strong>
           {data.mine && <button className="btn" onClick={() => setSettings(true)}>{t.gifts.showcaseSettings}</button>}
           {!!data.collections.length && <select aria-label={t.gifts.collections} value={collection}
@@ -444,13 +455,13 @@ function Showcase({ owner, me, open }: {
             <option value="">{t.gifts.allGifts}</option>
             {data.collections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>}
-        </div>
-        {!data.items.length && <p className="gift-notice">{t.gifts.noGifts}</p>}
+        </div>}
+        {!data.items.length && <p className="gift-notice">{transfer ? t.gifts.noCollectibles : t.gifts.noGifts}</p>}
         <div className="gift-grid">
           {data.items.map(gift => {
             const owned = data.mine ? gift as OwnedGiftDTO : undefined;
-            return <GiftTile gift={gift} key={gift.id} onClick={() => open(gift, data.mine)}>
-              {owned?.pinned && <small><Pin size={13} /> {t.gifts.pinned}</small>}
+            const disabled = transfer && (!canTransfer || gift.number === null || !!(gift.onSale ?? owned?.listing));
+            return <GiftTile gift={gift} key={gift.id} disabled={disabled} onClick={() => open(gift, data.mine)}>
               {owned && !owned.visible && <small>{t.gifts.hidden}</small>}
             </GiftTile>;
           })}

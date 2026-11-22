@@ -251,6 +251,7 @@ it('limits the profile preview to public gifts with pinned gifts first, includin
   const preview = (await recipient.req('GET', `${path}?preview=1`)).body;
   expect(preview).toMatchObject({ mine: true, hasMore: true });
   expect(preview.items.map((item: { id: string }) => item.id)).toEqual([ids[0], ids[3], ids[2]]);
+  expect(preview.items[0]).toMatchObject({ pinned: true, onSale: false });
   expect(preview.items[0]).not.toHaveProperty('greeting');
   expect(preview.items[0]).not.toHaveProperty('sender');
   expect((await sender.req('GET', `${path}?preview=1`)).body.items).toEqual(preview.items);
@@ -258,6 +259,7 @@ it('limits the profile preview to public gifts with pinned gifts first, includin
   expect(full.items).toHaveLength(5);
   expect(full.items[0]).toMatchObject({ greeting: 'private', sender: { id: sender.id } });
   expect(full.items).toContainEqual(expect.objectContaining({ id: ids[4], visible: false }));
+  expect((await recipient.req('GET', `${path}?collectible=1`)).body).toMatchObject({ items: [], hasMore: false });
 });
 
 it('rolls back settlement after a receipt failure and sells a repriced lot once to a third party', async () => {
@@ -268,6 +270,13 @@ it('rolls back settlement after a receipt failure and sells a repriced lot once 
   await seller.operation({ action: 'upgrade', gift: item.gift, price: 0 });
   const list = { action: 'list', gift: item.gift, price: 38, expectedRevision: null };
   const listing = (await seller.operation(list)).body.lot;
+  const showcase = `/api/gifts/showcase/user/${seller.id}?collectible=1`;
+  expect((await seller.req('GET', showcase)).body.items).toMatchObject([{ id: item.gift, onSale: true, visible: false }]);
+  expect((await a.req('GET', showcase)).body.items).toEqual([]);
+  await seller.operation({ action: 'display', gift: item.gift, visible: true, pinned: true });
+  const shown = (await a.req('GET', showcase)).body.items;
+  expect(shown).toMatchObject([{ id: item.gift, onSale: true, pinned: true }]);
+  expect(shown[0]).not.toHaveProperty('listing');
   expect((await seller.operation({ action: 'transfer', gift: item.gift, recipient: a.owner })).status).toBe(409);
   await seller.operation({ ...list, price: 39, expectedRevision: 1 });
   expect((await seller.req('GET', '/api/gifts/market')).body.items[0].mine).toBe(true);

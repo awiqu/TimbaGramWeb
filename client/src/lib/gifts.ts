@@ -7,6 +7,7 @@ export type GiftInput = GiftCommand extends infer C ? C extends GiftCommand ? Om
 export type GiftAdminInput = GiftAdminCommand extends infer C ? C extends GiftAdminCommand ? Omit<C, 'requestId'> : never : never;
 export type GiftAdminInventoryInput = GiftAdminInventoryCommand extends infer C ? C extends GiftAdminInventoryCommand ? Omit<C, 'requestId'> : never : never;
 export type GiftScreen = { tab: 'catalog' | 'market' | 'showcase'; owner?: GiftOwner }
+  | { tab: 'myGifts'; owner: GiftOwner }
   | { tab: 'inventory'; id: string; fallback?: import('@timba/shared').GiftMessageDTO; sentAt?: number };
 
 export function giftKind(item: GiftCatalogItem): GiftKind {

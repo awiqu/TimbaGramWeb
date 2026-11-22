@@ -1,58 +1,140 @@
-import { GIFT_MAX_CHAT_RECIPIENTS, type GiftCatalogItem, type GiftListingDTO, type GiftParty, type GiftReceipt, type GiftRecipient } from '@timba/shared';
-import { ArrowRight } from 'lucide-react';
-import { useRef, useState } from 'react';
+import {
+  GIFT_MAX_CHAT_RECIPIENTS, type GiftCatalogItem, type GiftEntryDTO, type GiftKind, type GiftListingDTO,
+  type GiftParty, type GiftReceipt, type GiftRecipient, type SearchResult, type UserDTO,
+} from '@timba/shared';
+import { ArrowRight, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, get } from '../../lib/api';
-import { type GiftInput, giftKind, sendGiftCommand } from '../../lib/gifts';
+import { fullName } from '../../lib/format';
+import { type GiftInput, giftKind, sendGiftCommand, useGiftResource } from '../../lib/gifts';
 import { loadBank, useStore } from '../../store';
 import { t } from '../../strings';
 import { TopUpModal } from '../PupsoBank';
-import { Modal } from '../ui';
+import { Avatar, Modal, Spinner } from '../ui';
 import { GiftFacts, GiftHero } from './GiftArt';
 
 export function giftError(error: unknown) {
   return error instanceof Error ? error.message : t.gifts.error;
 }
 
-export function GiftTarget({ recipient, onChange, me, disabled }: {
-  recipient?: GiftParty; onChange: (target?: GiftParty) => void; me: GiftParty; disabled?: boolean;
-}) {
-  const [username, setUsername] = useState('');
-  const [error, setError] = useState('');
-  const [searching, setSearching] = useState(false);
-  const request = useRef(0);
+type TargetOption = GiftParty & { avatarFileId?: string | null };
 
-  async function resolve() {
-    const seq = ++request.current;
-    setError('');
-    setSearching(true);
+function userOption(user: UserDTO): TargetOption {
+  return { type: 'user', id: user.id, name: fullName(user), username: user.username, avatarFileId: user.avatarFileId };
+}
+
+function matchesRecipient(party: GiftParty, query: string) {
+  const search = query.trim().toLocaleLowerCase();
+  const username = party.username?.toLocaleLowerCase() ?? '';
+  return search.startsWith('@') ? username.includes(search.slice(1))
+    : party.name.toLocaleLowerCase().includes(search) || username.includes(search);
+}
+
+async function searchRecipients(query: string): Promise<TargetOption[]> {
+  const { users, groups } = await get<SearchResult>(`/api/search?q=${encodeURIComponent(query)}`);
+  const found: TargetOption[] = users.filter(user => !user.isBot).map(userOption);
+  for (const chat of groups) {
+    if (chat.type === 'channel') found.push({ type: 'channel', id: chat.id, name: chat.title, username: chat.publicUsername, avatarFileId: chat.avatarFileId });
+  }
+  const username = query.toLowerCase().replace(/^@/, '');
+  // The gift lookup also supports channels with a username that are visible only to their members.
+  if (/^[a-z0-9_]{1,48}$/.test(username) && !found.some(party => party.username?.toLowerCase() === username)) {
     try {
-      const party = await get<GiftParty>(`/api/gifts/recipient?username=${encodeURIComponent(username.trim())}`);
-      if (seq === request.current) onChange(party);
-    } catch (e) {
-      if (seq === request.current) setError(giftError(e));
+      found.unshift(await get<GiftParty>(`/api/gifts/recipient?username=${encodeURIComponent(username)}`));
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 404) throw error;
+    }
+  }
+  return found;
+}
+
+export function GiftTarget({ recipient, onChange, me, disabled, kind, allowSelf = true, initiallyExpanded = !recipient }: {
+  recipient?: GiftParty; onChange: (target?: GiftParty) => void; me: GiftParty; disabled?: boolean;
+  kind: GiftKind; allowSelf?: boolean; initiallyExpanded?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded);
+  const [input, setInput] = useState('');
+  const [result, setResult] = useState<{ query: string; options?: TargetOption[]; error?: string }>();
+  const [selectionError, setSelectionError] = useState('');
+  const [selecting, setSelecting] = useState(false);
+  const query = input.trim();
+  const contacts = useGiftResource<UserDTO[]>(expanded ? '/api/contacts' : null, me.id);
+  const currentSearch = result?.query === query ? result : undefined;
+  const searching = !!query && !currentSearch;
+  const isSelf = (party: GiftParty) => party.type === 'user' && party.id === me.id;
+  const selected = (party: GiftParty) => party.type === recipient?.type && party.id === recipient.id;
+  const options = new Map<string, TargetOption>();
+  for (const party of [...(contacts.data ?? []).map(userOption).filter(party => matchesRecipient(party, query)), ...(currentSearch?.options ?? [])]) {
+    if (!isSelf(party)) options.set(`${party.type}:${party.id}`, party);
+  }
+
+  useEffect(() => {
+    if (!expanded || !query || query === '@') return;
+    let active = true;
+    const timer = setTimeout(() => {
+      searchRecipients(query).then(
+        options => { if (active) setResult({ query, options }); },
+        error => { if (active) setResult({ query, error: giftError(error) }); },
+      );
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [expanded, query, me.id]);
+
+  async function choose(party: GiftParty) {
+    setSelectionError('');
+    setSelecting(true);
+    onChange(undefined);
+    try {
+      const entry = await get<GiftEntryDTO>(`/api/gifts/entry/${party.type}/${party.id}`);
+      if (!(entry.accepts?.includes(kind) ?? entry.canSend)) {
+        setSelectionError(t.gifts.recipientUnavailable);
+        return;
+      }
+      onChange(entry.owner);
+      setExpanded(false);
+      setInput('');
+    } catch (error) {
+      setSelectionError(giftError(error));
     } finally {
-      if (seq === request.current) setSearching(false);
+      setSelecting(false);
     }
   }
 
   return (
     <div className="gift-target">
-      <span className="muted-text">{t.gifts.recipient}</span>
-      {recipient && <strong>{recipient.name}{recipient.username ? ` · @${recipient.username}` : ''}</strong>}
-      <div className="gift-input-row">
-        <input aria-label={t.gifts.username} placeholder="@username" value={username} disabled={disabled}
-          onChange={e => { request.current++; setSearching(false); setError(''); setUsername(e.target.value); }}
-          onKeyDown={e => { if (e.key === 'Enter' && username.trim() && !searching) { e.preventDefault(); void resolve(); } }} />
-        <button className="btn" type="button" disabled={!username.trim() || searching || disabled} onClick={() => void resolve()}>
-          {t.gifts.find}
-        </button>
-        {recipient?.type !== 'user' || recipient.id !== me.id ? (
-          <button className="btn text" type="button" disabled={disabled}
-            onClick={() => { request.current++; setSearching(false); setError(''); onChange(me); }}>{t.gifts.self}</button>
-        ) : null}
+      <div className="gift-target-head">
+        <span className="muted-text">{t.gifts.recipient}</span>
+        {recipient && <strong>{isSelf(recipient) ? t.gifts.self : recipient.name}{!isSelf(recipient) && recipient.username ? ` · @${recipient.username}` : ''}</strong>}
+        {!expanded && <button className="btn" type="button" disabled={disabled} onClick={() => setExpanded(true)}>
+          {recipient ? t.gifts.changeRecipient : t.gifts.chooseRecipient}
+        </button>}
       </div>
-      {error && <p className="gift-error" role="alert">{error}</p>}
+      {expanded && <>
+        <div className="search-box inline gift-target-search">
+          <Search size={18} aria-hidden="true" />
+          <input type="search" aria-label={t.gifts.recipientSearch} placeholder={t.gifts.recipientSearch}
+            value={input} maxLength={80} disabled={disabled || selecting}
+            onChange={e => { setInput(e.target.value); setSelectionError(''); }} />
+        </div>
+        {!query && <span className="muted-text">{t.tabs.contacts}</span>}
+        <div className="gift-recipient-options">
+          {allowSelf && !query && <button type="button" className="gift-target-option" aria-pressed={!!recipient && isSelf(recipient)}
+            disabled={disabled || selecting} onClick={() => void choose(me)}>
+            <Avatar id={me.id} name={me.name} size={34} /> <strong>{t.gifts.self}</strong>
+          </button>}
+          {[...options.entries()].map(([key, party]) => <button key={key} type="button" className="gift-target-option"
+            aria-pressed={selected(party)} disabled={disabled || selecting} onClick={() => void choose(party)}>
+            <Avatar id={party.id} name={party.name} fileId={party.avatarFileId} size={34} />
+            <span><strong>{party.name}</strong>{party.username && <small className="muted-text">@{party.username}</small>}</span>
+          </button>)}
+        </div>
+        {(selecting || (searching && query !== '@') || (!query && !contacts.data && !contacts.error)) && <Spinner />}
+        {(!query && contacts.data || currentSearch?.options) && !options.size && <span className="muted-text">{t.common.nobodyFound}</span>}
+        {!query && contacts.error && <div className="gift-actions"><p className="gift-error" role="alert">{giftError(contacts.error)}</p>
+          <button className="btn" type="button" onClick={contacts.reload}>{t.gifts.retry}</button></div>}
+        {(currentSearch?.error || selectionError) && <p className="gift-error" role="alert">{selectionError || currentSearch?.error}</p>}
+      </>}
     </div>
   );
 }
@@ -86,8 +168,7 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale, cha
   const total = (price + prepaid) * recipients.length;
   const recipientLimit = lot ? 1 : Math.min(GIFT_MAX_CHAT_RECIPIENTS, item?.remaining ?? Infinity, item?.buyerRemaining ?? Infinity);
   const names = recipients.map(party => party.name).join(', ');
-  const visibleRecipients = chat?.recipients.filter(party =>
-    `${party.name} ${party.username ? '@' + party.username : ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const visibleRecipients = chat?.recipients.filter(party => matchesRecipient(party, query));
   const requiredKind = lot || (chat && prepay) ? 'collectible' : giftKind(item!);
   const eligible = new Set(chat?.recipients.filter(party => party.accepts?.includes(requiredKind) !== false).map(party => party.id));
   const unavailable = !!chat && selected.some(id => !eligible.has(id));
@@ -165,8 +246,8 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale, cha
               {chat ? (
                 chat.group ? <fieldset className="gift-recipient-list">
                   <legend>{t.gifts.recipient} {selected.length > 0 && `· ${selected.length}`}</legend>
-                  {chat.recipients.length > 6 && <input aria-label={t.gifts.findMember} placeholder={t.gifts.findMember}
-                    value={query} disabled={busy} onChange={e => setQuery(e.target.value)} />}
+                  <input aria-label={t.gifts.findMember} placeholder={t.gifts.recipientSearch}
+                    value={query} disabled={busy} onChange={e => setQuery(e.target.value)} />
                   <div className="gift-recipient-options">
                     {visibleRecipients?.map(party => <label key={party.id} className="gift-check">
                       <input type={lot ? 'radio' : 'checkbox'} name={lot ? 'gift-recipient' : undefined} checked={selected.includes(party.id)}
@@ -179,7 +260,8 @@ export function GiftPurchase({ choice, target, me, close, closeAll, onStale, cha
                     {!visibleRecipients?.length && <span className="muted-text">{t.common.nobodyFound}</span>}
                   </div>
                 </fieldset> : <p className="gift-review-recipient"><span className="muted-text">{t.gifts.recipient}</span> <strong>{names}</strong></p>
-              ) : !review && <GiftTarget recipient={recipient} onChange={setRecipient} me={me} disabled={busy} />}
+              ) : !review && <GiftTarget recipient={recipient} onChange={setRecipient} me={me} kind={requiredKind}
+                initiallyExpanded={!recipient || (recipient.type === 'user' && recipient.id === me.id)} disabled={busy} />}
               {unavailable && <div className="gift-stack">
                 <p className="gift-error" role="status">{chat?.group ? t.gifts.updateRecipients : t.gifts.recipientUnavailable}</p>
                 {chat?.group && <button type="button" className="btn text" disabled={busy}

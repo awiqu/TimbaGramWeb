@@ -1,5 +1,5 @@
 import { GIFT_MAX_PRICE, type GiftMessageDTO, type GiftParty, type OwnedGiftDTO } from '@timba/shared';
-import { ArrowLeftRight, CircleDollarSign, Gem, Tag } from 'lucide-react';
+import { ArrowLeftRight, CircleDollarSign, Gem, Pin, PinOff, Tag } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { copyText } from '../../lib/clipboard';
 import { fullDateTime } from '../../lib/format';
@@ -14,8 +14,8 @@ import { ApiError } from '../../lib/api';
 
 type Task = 'upgrade' | 'exchange' | 'transfer' | 'list' | 'unlist';
 
-export function GiftInventory({ id, fallback, sentAt, me, close }: {
-  id: string; fallback?: GiftMessageDTO; sentAt?: number; me: GiftParty; close: () => void;
+export function GiftInventory({ id, fallback, sentAt, me, close, transferTo }: {
+  id: string; fallback?: GiftMessageDTO; sentAt?: number; me: GiftParty; close: () => void; transferTo?: GiftParty;
 }) {
   const resource = useGiftResource<OwnedGiftDTO>(`/api/gifts/inventory/${id}`, me.id);
   const gift = resource.data;
@@ -26,7 +26,7 @@ export function GiftInventory({ id, fallback, sentAt, me, close }: {
   const { data: showcase } = useGiftShowcase(owner, me.id);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [task, setTask] = useState<Task>();
+  const [task, setTask] = useState<Task | undefined>(transferTo ? 'transfer' : undefined);
   const [target, setTarget] = useState<GiftParty>();
   const [price, setPrice] = useState('');
   const [topup, setTopup] = useState(0);
@@ -67,18 +67,20 @@ export function GiftInventory({ id, fallback, sentAt, me, close }: {
 
   const amount = Number(price);
   const validPrice = /^\d+$/.test(price) && Number.isSafeInteger(amount) && amount >= 1 && amount <= GIFT_MAX_PRICE;
+  const canTrade = !!catalog.data?.enabled;
+  const canTransfer = !!gift && canTrade && gift.number !== null && !gift.listing;
+  const recipient = transferTo ?? target;
   function confirm() {
     if (!gift) return;
     switch (task) {
       case 'upgrade': if (gift.upgradePrice !== null) void run({ action: task, gift: id, price: gift.upgradePrice }); break;
       case 'exchange': void run({ action: task, gift: id }); break;
-      case 'transfer': if (target) void run({ action: task, gift: id, recipient: { type: target.type, id: target.id } }); break;
+      case 'transfer': if (canTransfer && recipient) void run({ action: task, gift: id, recipient: { type: recipient.type, id: recipient.id } }); break;
       case 'list': if (validPrice) void run({ action: task, gift: id, price: amount, expectedRevision: gift.listing?.revision ?? null }); break;
       case 'unlist': if (gift.listing) void run({ action: task, gift: id, expectedRevision: gift.listing.revision }); break;
     }
   }
 
-  const canTrade = !!catalog.data?.enabled;
   const rows: GiftFact[] = [];
   if (owner) rows.push([t.gifts.owner, owner.name]);
   if (sender) rows.push([t.gifts.sender, sender.name]);
@@ -104,8 +106,11 @@ export function GiftInventory({ id, fallback, sentAt, me, close }: {
       <Modal title={card ? `${card.title}${card.number !== null ? ` #${card.number}` : ''}` : t.gifts.title}
         className={`gift-dialog${card ? ' gift-detail' : ''}`} onClose={close} dismissible={!busy} footer={task ? (
           <>
-            <button className="btn text" disabled={busy} onClick={() => { setTask(undefined); setError(''); }}>{t.common.back}</button>
-            <button className="btn primary" disabled={busy || !gift || (task === 'transfer' && !target) || (task === 'list' && !validPrice)}
+            <button className="btn text" disabled={busy} onClick={() => {
+              if (transferTo) close();
+              else { setTask(undefined); setError(''); }
+            }}>{t.common.back}</button>
+            <button className="btn primary" disabled={busy || !gift || (task === 'transfer' && (!recipient || !canTransfer)) || (task === 'list' && !validPrice)}
               onClick={confirm}>{t.gifts.confirm}</button>
           </>
         ) : <button className="btn primary" disabled={busy} onClick={close}>{t.common.done}</button>}>
@@ -124,7 +129,12 @@ export function GiftInventory({ id, fallback, sentAt, me, close }: {
             <div className="gift-stack gift-task">
               {task === 'upgrade' && <p>{t.gifts.upgradeReview(gift.upgradePrice ?? 0)}</p>}
               {task === 'exchange' && <p>{t.gifts.exchangeReview(gift.exchangeValue ?? 0)}</p>}
-              {task === 'transfer' && <GiftTarget recipient={target} onChange={setTarget} me={me} disabled={busy} />}
+              {task === 'transfer' && (transferTo ? (
+                <p>{t.gifts.transferTo(transferTo.username ? `@${transferTo.username}` : transferTo.name)}</p>
+              ) : <GiftTarget recipient={target} onChange={setTarget} me={me} allowSelf={owner?.type === 'channel'} kind="collectible" disabled={busy} />)}
+              {task === 'transfer' && catalog.data && !canTransfer && <p role="status">{t.gifts.transferUnavailable}</p>}
+              {task === 'transfer' && catalog.error && <div className="gift-stack"><p role="alert">{giftError(catalog.error)}</p>
+                <button className="btn" onClick={catalog.reload}>{t.gifts.retry}</button></div>}
               {task === 'list' && <>
                 <label className="field"><span>{t.gifts.price}</span>
                   <input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} disabled={busy} />
@@ -147,7 +157,8 @@ export function GiftInventory({ id, fallback, sentAt, me, close }: {
             <div className="gift-actions gift-inventory-tools">
               {gift.visible && <button className="btn" disabled={busy} onClick={() => void run({
                 action: 'display', gift: id, visible: true, pinned: !gift.pinned,
-              })}>{gift.pinned ? t.gifts.unpin : t.gifts.pin}</button>}
+              })}>{gift.pinned ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}
+                {gift.pinned ? t.gifts.unpin : t.gifts.pin}</button>}
               {gift.number !== null && <button className="btn" disabled={busy} onClick={async () =>
                 toast(await copyText(`${window.location.origin}/gift/${id}`) ? t.gifts.linkCopied : t.common.copyFailed)}>
                 {t.gifts.copyLink}</button>}

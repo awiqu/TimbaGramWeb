@@ -171,6 +171,8 @@ export interface GiftMessageDTO {
 export interface PublicGiftDTO extends GiftCardDTO {
   owner?: GiftParty;
   sender?: GiftParty;
+  pinned?: boolean;
+  onSale?: boolean;
 }
 
 export interface GiftMarketFiltersDTO {

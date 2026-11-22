@@ -97,6 +97,7 @@ async function run(width, admin) {
   const aliceBob = await alice.request('POST', '/api/chats/private', { userId: bob.id });
   const carolBob = await carol.request('POST', '/api/chats/private', { userId: bob.id });
   const channel = await carol.request('POST', '/api/chats/channel', { title: `Канал ${suffix}`, memberIds: [alice.id] });
+  if (width >= 768) await alice.request('POST', '/api/contacts', { userId: bob.id });
   const [buyer, recipient, owner] = await Promise.all([alice, bob, carol].map(actor => pageFor(actor, width)));
   try {
     await Promise.all([
@@ -132,7 +133,11 @@ async function run(width, admin) {
     await profileGift.waitFor();
     await buyer.locator('.gift-entry .muted-text').getByText('0', { exact: true }).waitFor();
     if (width < 768) await profileGift.click();
-    else await button(buyer.locator('.chat-head'), 'Подарить').click();
+    else {
+      await button(buyer.locator('.chat-head'), 'Подарить').click();
+      await buyer.getByRole('dialog', { name: 'Мои подарки' }).getByText('У вас пока нет коллекционных подарков').waitFor();
+      await button(dialog(buyer), 'Каталог').click();
+    }
     await choose(buyer, 80, false, async sheet => {
       await sheet.getByLabel('Поздравление').fill('Личное пожелание');
       await sheet.getByLabel('Скрыть моё имя на витрине').check();
@@ -168,6 +173,7 @@ async function run(width, admin) {
     const profile = profilePage.getByRole('dialog', { name: 'Мой профиль' });
     const shelfGift = profile.locator('.profile-gifts').getByRole('button', { name: /Лисий сон/ });
     await shelfGift.waitFor();
+    await shelfGift.getByRole('img', { name: 'Закреплён' }).waitFor();
     if (output) await profilePage.screenshot({ path: path.join(output, `profile-${width}.png`), animations: 'disabled' });
     await shelfGift.click();
     await dialog(profilePage).getByText('Модель', { exact: true }).waitFor();
@@ -185,12 +191,18 @@ async function run(width, admin) {
     assert.equal(await anonymous.getByText('Личное пожелание').count(), 0);
     await anonymous.close();
 
-    await button(dialog(recipient), 'Передать бесплатно').click();
-    await dialog(recipient).getByRole('textbox', { name: 'Имя пользователя или канала' }).fill(`@${carol.username}`);
-    await button(dialog(recipient), 'Найти').click();
-    await dialog(recipient).getByText(new RegExp(`@${carol.username}`)).waitFor();
+    await recipient.goto(`${base}/c/${carolBob.id}`);
+    await button(recipient.locator('.chat-head'), 'Подарить').click();
+    const myGifts = recipient.getByRole('dialog', { name: 'Мои подарки' });
+    const transferable = myGifts.getByRole('button', { name: /Лисий сон/ });
+    await transferable.click();
+    await dialog(recipient).getByText(`Передать коллекционный подарок пользователю @${carol.username}?`).waitFor();
+    await button(dialog(recipient), 'Назад').click();
+    await transferable.click();
     await button(dialog(recipient), 'Подтвердить').click();
-    await dialog(recipient).waitFor({ state: 'hidden' });
+    await myGifts.getByText('У вас пока нет коллекционных подарков').waitFor();
+    await escape(recipient);
+    await giftCard(recipient, /Лисий сон #/).getByText('Подарок передан').waitFor();
 
     await owner.locator('.chat-head-main').click();
     await owner.locator('.gift-entry').getByRole('button', { name: /^Подарки \d+$/ }).click();
@@ -216,6 +228,12 @@ async function run(width, admin) {
     await dialog(owner).getByLabel('Цена', { exact: true }).fill('39');
     await button(dialog(owner), 'Подтвердить').click();
     await dialog(owner).getByText('На рынке за 39 ТК').waitFor();
+    await escape(owner);
+    await button(owner.locator('.chat-head'), 'Подарить').click();
+    const listed = dialog(owner).getByRole('button', { name: /Лисий сон.*Продажа/ });
+    await listed.waitFor();
+    assert.equal(await listed.isDisabled(), true);
+    await escape(owner);
 
     await openSettings(buyer, width);
     await button(dialog(buyer), 'Рынок').click();
@@ -228,10 +246,11 @@ async function run(width, admin) {
     await market.getByRole('combobox', { name: 'Выпуск', exact: true }).selectOption('fox');
     await market.getByLabel('Сортировка').selectOption('price');
     await button(market, 'Применить').click();
+    await button(market, 'Купить · 39 ТК').getByText('Продажа', { exact: true }).waitFor();
     await choose(buyer, 39, false, async sheet => {
-      await sheet.getByRole('textbox', { name: 'Имя пользователя или канала' }).fill(bob.username);
-      await button(sheet, 'Найти').click();
-      await sheet.getByText(new RegExp(`@${bob.username}`)).waitFor();
+      if (width < 768) await sheet.getByRole('searchbox', { name: 'Имя или @юзернейм' }).fill(`@${bob.username.slice(0, -1)}`);
+      await sheet.getByRole('button', { name: new RegExp(`@${bob.username}`) }).click();
+      await sheet.getByText(`bob_${suffix} · @${bob.username}`, { exact: true }).waitFor();
     });
     await checkout(buyer, 39);
     const owned = await bob.request('GET', `/api/gifts/inventory/${gift}`);
@@ -377,6 +396,7 @@ async function availability(admin, manage) {
     await phone.goto(`${base}/c/${chat.id}`);
     await phone.locator('html[data-theme="light"]').waitFor();
     await button(phone.locator('.chat-head'), 'Подарить').click();
+    await button(dialog(phone), 'Каталог').click();
     const browser = dialog(phone);
     for (const label of [/Выпуск закончился · Тираж распродан/, /Покупка по лимиту · Ваш лимит исчерпан/,
       /Тёплый огонёк · Получатель не принимает такие подарки/]) {

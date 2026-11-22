@@ -161,7 +161,7 @@ export function giftEntry(owner: GiftOwner, viewer: UserRow): GiftEntryDTO {
 }
 
 export function giftShowcase(
-  owner: GiftOwner, user: UserRow, offset: number, collection?: string, preview = false,
+  owner: GiftOwner, user: UserRow, offset: number, collection?: string, preview = false, collectible = false,
 ): GiftShowcaseDTO {
   const info = ownerInfo(owner);
   if (!info || !canViewOwner(info, user)) throw notFound(txt.gifts.recipient);
@@ -175,15 +175,17 @@ export function giftShowcase(
                  WHERE ci.collection_id = c.id AND i.visible = 1 AND i.destroyed_at IS NULL)) ORDER BY c.name, c.id`)
     .all(profile?.id ?? null, Number(includePrivate)) as GiftShowcaseDTO['collections'];
   const rows = db.prepare(giftQuery + ` WHERE i.profile_id = ? AND i.destroyed_at IS NULL AND (? OR i.visible = 1)
+    AND (? = 0 OR i.number IS NOT NULL)
     AND (? IS NULL OR EXISTS(SELECT 1 FROM gift_collection_items ci
       WHERE ci.gift_id = i.id AND ci.collection_id = ? AND EXISTS(
         SELECT 1 FROM gift_collections c WHERE c.id = ci.collection_id AND c.profile_id = i.profile_id)))
     ORDER BY i.pinned DESC, i.bought_at DESC, i.id LIMIT ? OFFSET ?`)
-    .all(profile?.id ?? null, Number(includePrivate), collection ?? null, collection ?? null, limit + 1, offset) as GiftRow[];
+    .all(profile?.id ?? null, Number(includePrivate), Number(collectible), collection ?? null, collection ?? null, limit + 1, offset) as GiftRow[];
   return {
     mine, owner: info.party, canSend, ...(mine ? { preferences } : {}), collections,
     items: rows.slice(0, limit).map(row => includePrivate ? ownedGift(row, info.party, user.id) : {
       ...giftCard(row), sender: row.anonymous ? undefined : senderParty(row.sender_id, user),
+      pinned: !!row.pinned, onSale: row.number !== null && !!listingFor(row.id),
     }),
     hasMore: rows.length > limit,
   };
@@ -201,7 +203,7 @@ export function ownedGift(gift: GiftRow, owner: GiftParty, sellerId: number): Ow
     ...card, owner, sender: sender ? {
       type: 'user', id: sender.id, name: displayName(sender), username: sender.username,
     } : undefined,
-    visible: !!gift.visible, pinned: !!gift.pinned, anonymous: !!gift.anonymous, collectionIds,
+    visible: !!gift.visible, pinned: !!gift.pinned, onSale: !!listing, anonymous: !!gift.anonymous, collectionIds,
     greeting: decryptText(gift.greeting),
     upgradePrice: collectible ? null : gift.prepaid ? 0 : terms.upgradePrice,
     exchangeValue: collectible || now() >= gift.bought_at + GIFT_EXCHANGE_MS ? null : Math.floor(terms.price * 4 / 5),

@@ -1,5 +1,5 @@
 import type { GiftCardDTO, GiftReleaseTerms } from '@timba/shared';
-import { Coins } from 'lucide-react';
+import { Coins, Pin } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { API_BASE } from '../../lib/api';
 import { t } from '../../strings';
@@ -43,20 +43,25 @@ export function GiftPrice({ value }: { value: number }) {
   return <span className="gift-price"><Coins size={15} aria-hidden="true" />{t.gifts.coins(value)}</span>;
 }
 
-export function GiftTile({ gift, label, onClick, disabled, price, children, unavailable }: {
-  gift: Illustration; label?: string; onClick: () => void; disabled?: boolean; unavailable?: boolean; price?: number; children?: ReactNode;
+export function GiftTile({ gift, label, onClick, disabled, price, children, unavailable, onSale = gift.onSale }: {
+  gift: Illustration & { pinned?: boolean; onSale?: boolean }; label?: string; onClick: () => void;
+  disabled?: boolean; unavailable?: boolean; price?: number; children?: ReactNode; onSale?: boolean;
 }) {
   const number = 'number' in gift ? gift.number : null;
   const traits = 'number' in gift ? gift.traits : null;
   const descriptionId = useId();
   return (
     <button type="button" className={`gift-tile${traits ? ' collectible' : ''}${unavailable ? ' unavailable' : ''}`} onClick={onClick} disabled={disabled}
-      aria-label={label} aria-describedby={label ? descriptionId : undefined}>
+      aria-label={label} aria-describedby={label ? `${descriptionId}${onSale ? ` ${descriptionId}-sale` : ''}` : undefined}>
       <GiftBackdrop traits={traits} />
+      {gift.pinned && <span className="gift-pin" title={t.gifts.pinned}>
+        <Pin size={13} role="img" aria-label={t.gifts.pinned} />
+      </span>}
       {number !== null && <span className="gift-number">#{number.toLocaleString('ru-RU')}</span>}
       <GiftArt gift={gift} layered={false} />
       <span className="gift-tile-caption">
         <strong id={descriptionId}>{gift.title}</strong>
+        {onSale && <span id={`${descriptionId}-sale`} className="gift-sale-ribbon">{t.gifts.onSale}</span>}
         {children}
         {price !== undefined && <GiftPrice value={price} />}
       </span>

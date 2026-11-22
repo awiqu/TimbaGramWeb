@@ -19,6 +19,7 @@ const showcaseQuery = z.object({
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   collection: z.string().uuid().optional(),
   preview: z.literal('1').optional(),
+  collectible: z.literal('1').optional(),
 });
 const idParam = z.object({ id: z.string().uuid() });
 const artParam = z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) });
@@ -29,8 +30,8 @@ export default async function giftRoutes(app: FastifyInstance) {
   app.get('/api/gifts', auth, async req => giftCatalog(req.auth.user));
   app.get('/api/gifts/entry/:type/:id', auth, async req => giftEntry(parse(paramsOwner, req.params), req.auth.user));
   app.get('/api/gifts/showcase/:type/:id', auth, async req => {
-    const { offset, collection, preview } = parse(showcaseQuery, req.query);
-    return giftShowcase(parse(paramsOwner, req.params), req.auth.user, offset, collection, preview === '1');
+    const { offset, collection, preview, collectible } = parse(showcaseQuery, req.query);
+    return giftShowcase(parse(paramsOwner, req.params), req.auth.user, offset, collection, preview === '1', collectible === '1');
   });
   app.get('/api/gifts/chat/:id/recipients', auth, async req => {
     const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
