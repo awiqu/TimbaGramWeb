@@ -6,12 +6,13 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
-import { seedAdmin } from './auth.js';
+import { rateLimit, seedAdmin } from './auth.js';
 import { initBots } from './bots/index.js';
 import { seedTestData } from './testData.js';
 import { importLegacyBank, initPremiumBonus } from './bank/bank.js';
 import { config, uploadsDir } from './config.js';
 import { initDb } from './db.js';
+import { approveCurrentBrowser, denyDeviceAccess, enforceDeviceAccess, validDeviceAccessCode } from './deviceAccess.js';
 import { identifyDevice, sendDeviceCookie } from './devices.js';
 import { initGameSaves } from './gameSaves.js';
 import { warmAllStickers } from './services/stickers.js';
@@ -50,7 +51,7 @@ import secretRoutes from './routes/secret.js';
 import stickerRoutes from './routes/stickers.js';
 import userRoutes from './routes/users.js';
 import { resetPushCache } from './push.js';
-import { resetSettingsCache } from './settings.js';
+import { getSettings, resetSettingsCache, updateSettings } from './settings.js';
 import { txt } from './strings.js';
 
 /** the built files of the app and of the docs site: assets/<name>-<hash>.js */
@@ -62,6 +63,8 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean; restar
   const dbFile = opts.dbFile ?? path.join(config.dataDir, 'timbagram.db');
   initDb(dbFile);
   resetSettingsCache();
+  const settings = getSettings();
+  if (!settings.registrationOpen && !settings.deviceAccessClosedAt) updateSettings({ deviceAccessClosedAt: Date.now() });
   resetPushCache();
   applyServerLabels();
   await seedAdmin();
@@ -114,8 +117,11 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean; restar
   // every API request knows its device (a cookie, handed out on the first visit)
   app.decorateRequest('deviceId', '');
   app.decorateRequest('deviceFresh', false);
-  app.addHook('onRequest', async (req) => {
-    if (req.url.startsWith('/api/')) identifyDevice(req);
+  app.addHook('onRequest', async (req, reply) => {
+    const denied = enforceDeviceAccess(req, reply);
+    if (denied) return denied;
+    if (req.url.startsWith('/api/') && req.routeOptions.url !== '/api/health' &&
+        req.routeOptions.url !== '/api/device-access/check') identifyDevice(req);
   });
 
   // the app is never meant to be framed or to leak its addresses to other sites;
@@ -124,12 +130,14 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean; restar
     sendDeviceCookie(req, reply);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'SAMEORIGIN');
-    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (!reply.hasHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     reply.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()');
     reply.header('Content-Security-Policy', "base-uri 'self'; object-src 'none'; frame-ancestors 'self'");
     // files under assets/ carry a hash of their content in the name: they never change, so the browser asks for them once
     // (also in the answer "not modified" to a forced reload, or the browser would forget it; not the page that stands in for a file that is gone: it is HTML)
-    if ((reply.statusCode === 200 || reply.statusCode === 304) && HASHED_ASSET.test(req.url) && !String(reply.getHeader('content-type')).startsWith('text/html')) {
+    if (!req.routeOptions.config.skipDeviceAccess && !getSettings().registrationOpen) {
+      reply.header('Cache-Control', 'no-store');
+    } else if ((reply.statusCode === 200 || reply.statusCode === 304) && HASHED_ASSET.test(req.url) && !String(reply.getHeader('content-type')).startsWith('text/html')) {
       reply.header('Cache-Control', 'public, max-age=31536000, immutable');
     }
   });
@@ -144,6 +152,33 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean; restar
     const message =
       code === 'FST_REQ_FILE_TOO_LARGE' ? txt.errors.fileTooLarge : status >= 500 ? txt.errors.internal : (err as Error).message;
     return reply.status(status).send({ error: code ?? 'error', message });
+  });
+
+  app.get('/api/health', { config: { skipDeviceAccess: true } }, async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const { version, buildId, maintenance } = getSettings();
+    return { version, buildId, maintenance };
+  });
+
+  // Vite checks document requests before serving the development frontend.
+  app.get('/api/device-access/check', async (_req, reply) => reply.header('Cache-Control', 'no-store').code(204).send());
+
+  app.get<{ Querystring: { code?: unknown } }>('/secret/auth', {
+    config: { skipDeviceAccess: true },
+    exposeHeadRoute: false,
+  }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').header('X-Robots-Tag', 'noindex');
+    if (getSettings().registrationOpen) return reply.code(404).type('text/plain').send('404 Not Found');
+    try {
+      rateLimit(`device-access-code:${req.ip}`, 5, 15 * 60_000);
+      rateLimit('device-access-code', 20, 60 * 60_000);
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 429) throw error;
+      return denyDeviceAccess(reply);
+    }
+    if (!validDeviceAccessCode(req.query.code)) return denyDeviceAccess(reply);
+    approveCurrentBrowser(req, reply);
+    return reply.redirect('/');
   });
 
   await app.register(authRoutes);

@@ -1,5 +1,7 @@
+import fastifyCookie from '@fastify/cookie';
 import { EV } from '@timba/shared';
 import type { Server } from 'socket.io';
+import { deviceAccessAllowed } from './deviceAccess.js';
 
 let io: Server | null = null;
 const online = new Map<number, number>();
@@ -72,6 +74,13 @@ export async function disconnectAllExcept(keep: Set<number>) {
   const sockets = await io.fetchSockets();
   for (const s of sockets) {
     if (!keep.has(s.data.userId as number)) s.disconnect(true);
+  }
+}
+
+export async function disconnectUnapprovedBrowsers() {
+  if (!io) return;
+  for (const socket of await io.fetchSockets()) {
+    if (!deviceAccessAllowed(fastifyCookie.parse(socket.handshake.headers.cookie ?? ''))) socket.disconnect(true);
   }
 }
 

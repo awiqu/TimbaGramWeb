@@ -923,6 +923,18 @@ const migrations: string[] = [
   `,
   // v38: distinguish administrative removals from exchanges in historical gift cards
   `ALTER TABLE gift_instances ADD COLUMN removed_by_admin INTEGER NOT NULL DEFAULT 0;`,
+  // v39: browser requests and approvals for closed registration
+  `
+  CREATE TABLE device_access (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_agent TEXT NOT NULL,
+    ip TEXT NOT NULL,
+    requested_at INTEGER NOT NULL,
+    approved_at INTEGER
+  );
+  CREATE INDEX device_access_queue ON device_access(approved_at, id);
+  `,
 ];
 
 export function migrateDatabaseSchema(database: DB, targetVersion = migrations.length) {

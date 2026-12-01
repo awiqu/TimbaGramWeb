@@ -1,31 +1,17 @@
 import type { Server as HttpServer } from 'node:http';
+import fastifyCookie from '@fastify/cookie';
 import { EV } from '@timba/shared';
 import { Server } from 'socket.io';
 import { attachCalls } from './calls.js';
 import { attachGroupCalls } from './groupCalls.js';
 import { SESSION_COOKIE, assertAccess, resolveToken } from './auth.js';
 import { db, now } from './db.js';
-import { DEVICE_COOKIE, assertDevice, deviceFromCookies } from './devices.js';
+import { deviceAccessAllowed } from './deviceAccess.js';
+import { assertDevice, deviceFromCookies } from './devices.js';
 import { HttpError } from './errors.js';
 import { canView, getChat, getMember, membership } from './permissions.js';
 import { chatRoom, connectedUserIds, markOffline, markOnline, setIo, setSocketActive, toUser, userRoom } from './realtime.js';
 import { privacyAllows, blockedIdsOf, getUserRow, lastSeenApprox } from './serialize.js';
-
-function parseCookies(header: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const part of (header ?? '').split(';')) {
-    const i = part.indexOf('=');
-    if (i < 0) continue;
-    const value = part.slice(i + 1).trim();
-    try {
-      out[part.slice(0, i).trim()] = decodeURIComponent(value);
-    } catch {
-      // a malformed cookie must not break the handshake
-      out[part.slice(0, i).trim()] = value;
-    }
-  }
-  return out;
-}
 
 /** Online/offline, respecting "last seen" privacy and blocks. */
 function broadcastPresence(uid: number, online: boolean, lastSeenAt: number) {
@@ -40,14 +26,22 @@ function broadcastPresence(uid: number, online: boolean, lastSeenAt: number) {
 }
 
 export function attachSocket(server: HttpServer): Server {
-  const io = new Server(server, { serveClient: false, maxHttpBufferSize: 1e5 });
+  const io = new Server(server, {
+    serveClient: false,
+    maxHttpBufferSize: 1e5,
+    allowRequest: (req, callback) => {
+      const allowed = deviceAccessAllowed(fastifyCookie.parse(req.headers.cookie ?? ''));
+      callback(allowed ? null : 'Forbidden', allowed);
+    },
+  });
   setIo(io);
 
   io.use((socket, next) => {
-    const auth = resolveToken(parseCookies(socket.handshake.headers.cookie)[SESSION_COOKIE]);
+    const cookies = fastifyCookie.parse(socket.handshake.headers.cookie ?? '');
+    if (!deviceAccessAllowed(cookies)) return next(new Error('forbidden'));
+    const auth = resolveToken(cookies[SESSION_COOKIE]);
     if (!auth) return next(new Error('unauthorized'));
-    const cookies = parseCookies(socket.handshake.headers.cookie);
-    const deviceId = deviceFromCookies({ [DEVICE_COOKIE]: cookies[DEVICE_COOKIE] });
+    const deviceId = deviceFromCookies(cookies);
     try {
       assertAccess(auth.user, auth.session);
       if (deviceId) assertDevice(deviceId, auth.user, auth.session);

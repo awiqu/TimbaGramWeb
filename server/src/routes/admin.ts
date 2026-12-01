@@ -91,6 +91,7 @@ import {
   verifyPassword,
 } from '../auth.js';
 import { db, now } from '../db.js';
+import { approveCurrentBrowser, approveDeviceAccess, listDeviceAccess } from '../deviceAccess.js';
 import { banDevice, devicesOf, listBannedDevices, unbanDevice } from '../devices.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { isEmailActive, sendVerificationCode, verifyEmailCode } from '../mailer.js';
@@ -99,6 +100,7 @@ import {
   disconnectAllExcept,
   disconnectDevice,
   disconnectSessions,
+  disconnectUnapprovedBrowsers,
   disconnectUser,
   onlineCount,
   toAll,
@@ -862,7 +864,17 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   app.get('/api/admin/settings', { preHandler: canAnySettings }, async () => appStatus());
 
-  app.put('/api/admin/settings', { preHandler: canAnySettings }, async (req) => {
+  app.get('/api/admin/device-access', { preHandler: canSettings }, async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return listDeviceAccess();
+  });
+
+  app.post<{ Params: { id: string } }>('/api/admin/device-access/:id/approve', { preHandler: canSettings }, async (req) => {
+    if (!approveDeviceAccess(intParam(req.params.id))) throw notFound(txt.errors.deviceNotFound);
+    return { ok: true };
+  });
+
+  app.put('/api/admin/settings', { preHandler: canAnySettings }, async (req, reply) => {
     const actor = req.auth.user;
     const parsed = parse(adminSettingsSchema, req.body);
     const { forceReload, ...patch } = parsed;
@@ -881,8 +893,16 @@ export default async function adminRoutes(app: FastifyInstance) {
         }
       }
     }
-    updateSettings({ ...patch, ...(forceReload ? { buildId: getSettings().buildId + 1 } : {}) });
+    const before = getSettings();
+    const closingRegistration = before.registrationOpen && patch.registrationOpen === false;
+    if (closingRegistration) approveCurrentBrowser(req, reply);
+    updateSettings({
+      ...patch,
+      ...(closingRegistration ? { deviceAccessClosedAt: now() } : {}),
+      ...(forceReload ? { buildId: before.buildId + 1 } : {}),
+    });
     const status = appStatus();
+    if (closingRegistration) await disconnectUnapprovedBrowsers();
     toAll(EV.appStatus, status);
     if (status.maintenance) {
       await disconnectAllExcept(new Set(getAllAdminIds()));

@@ -7,6 +7,7 @@ interface Settings {
   maintenance: boolean;
   maintenanceMessage: string;
   registrationOpen: boolean;
+  deviceAccessClosedAt: number;
   maxUploadMb: number;
   appName: string;
   version: string;
@@ -37,6 +38,7 @@ const defaults: Settings = {
   maintenance: false,
   maintenanceMessage: txt.labels.defaultMaintenance,
   registrationOpen: true,
+  deviceAccessClosedAt: 0,
   maxUploadMb: 100,
   appName: APP_NAME,
   version: APP_VERSION,
@@ -80,7 +82,7 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 }
 
 export function appStatus(): AppStatus {
-  const { labels: _labels, ...s } = getSettings();
+  const { labels: _labels, deviceAccessClosedAt: _deviceAccessClosedAt, ...s } = getSettings();
   return {
     ...s,
     publicUrl: config.publicUrl,

@@ -120,11 +120,17 @@ async function start(sha: string, log: Log) {
   const deadline = Date.now() + 90_000;
   const web = `http://${webHost}:${webPort}`;
   while (child === proc && Date.now() < deadline) {
-    const results = await Promise.allSettled(['/api/app/status', '/site/'].map(async route => {
-      const result = await fetch(web + route, { signal: AbortSignal.timeout(2000) });
-      await result.body?.cancel();
-      return result.ok;
-    }));
+    const results = await Promise.allSettled([
+      fetch(web + '/api/health', { signal: AbortSignal.timeout(2000) }).then(async result => {
+        await result.body?.cancel();
+        if (result.status !== 404) return result.ok;
+        const legacy = await fetch(web + '/api/app/status', { signal: AbortSignal.timeout(2000) });
+        await legacy.body?.cancel();
+        return legacy.ok;
+      }),
+      fetch(web + '/site/', { method: 'HEAD', signal: AbortSignal.timeout(2000) })
+        .then(result => result.ok || result.status === 403),
+    ]);
     const ready = results.every(result => result.status === 'fulfilled' && result.value);
     if (ready && child === proc && proc.exitCode === null) {
       try {

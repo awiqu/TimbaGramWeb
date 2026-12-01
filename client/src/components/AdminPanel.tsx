@@ -5,6 +5,7 @@ import type {
   AdminUserDTO,
   AppStatus,
   ChatDTO,
+  DeviceAccessDTO,
   MeDTO,
   MessageDTO,
   UserDTO,
@@ -51,6 +52,7 @@ import { themedLogoUrl } from '../lib/branding';
 import { chatListTime, dayLabel, fileSize, fullName, lastSeen, messagePreview, nameColor, timeHM } from '../lib/format';
 import { type AdminTab, toast, toastError, ui, upsertChat, useStore } from '../store';
 import { refreshSupportBadge, useSupport } from '../lib/support';
+import { getSocket } from '../lib/socket';
 import AdminBadges from './AdminBadges';
 import AdminBank from './AdminBank';
 import AdminGifts from './gifts/AdminGifts';
@@ -286,6 +288,7 @@ const sections = (): Section[] => [
       { label: t.admin.maintenance, anchor: 'maintenance' },
       { label: t.admin.maintenanceMessage, anchor: 'maintenance' },
       { label: t.admin.registrationOpen, anchor: 'registration' },
+      { label: t.admin.deviceAccess, anchor: 'registration' },
     ],
   },
   {
@@ -1206,6 +1209,52 @@ type Patch = Partial<AppStatus> & { forceReload?: boolean };
 
 type SystemPart = 'payments' | 'brand' | 'access' | 'features' | 'messages';
 
+function DeviceAccessList() {
+  const [devices, setDevices] = useState<DeviceAccessDTO[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+
+  async function refresh(approve?: number) {
+    setBusy(true);
+    try {
+      if (approve !== undefined) await post(`/api/admin/device-access/${approve}/approve`);
+      setDevices(await get<DeviceAccessDTO[]>('/api/admin/device-access'));
+      setLoaded(true);
+    } catch (error) {
+      toastError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => { void refresh(); }, []);
+
+  return (
+    <>
+      <div className="settings-caption">{t.admin.deviceAccess}</div>
+      <div className="settings-group">
+        <div className="settings-row">
+          <small className="muted-text">{t.admin.deviceAccessHint}</small>
+          <button className="btn small" disabled={busy} onClick={() => void refresh()}>{t.admin.deviceAccessRefresh}</button>
+        </div>
+        {busy && !loaded && <Spinner />}
+        {loaded && !devices.some(d => d.approvedAt === null) && <small className="muted-text">{t.admin.deviceAccessEmpty}</small>}
+        {devices.map(device => (
+          <div className="settings-row" key={device.id}>
+            <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              <div>{device.ip} · {new Date(device.requestedAt).toLocaleString(t.locale)}</div>
+              <small className="muted-text">{device.userAgent}</small>
+            </div>
+            {device.approvedAt === null ? (
+              <button className="btn small" disabled={busy} onClick={() => void refresh(device.id)}>{t.admin.deviceAccessApprove}</button>
+            ) : <small className="muted-text">{t.admin.deviceAccessApproved}</small>}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function SystemTab({ part }: { part: SystemPart }) {
   const [s, setS] = useState<AppStatus | null>(null);
   const [message, setMessage] = useState('');
@@ -1219,6 +1268,7 @@ function SystemTab({ part }: { part: SystemPart }) {
   const [premiumPrice, setPremiumPrice] = useState('');
   const [broadcast, setBroadcast] = useState('');
   const [confirm, setConfirm] = useState<'maintenance' | 'reload' | 'broadcast' | null>(null);
+  const [savingRegistration, setSavingRegistration] = useState(false);
 
   useEffect(() => {
     get<AppStatus>('/api/admin/settings')
@@ -1242,6 +1292,7 @@ function SystemTab({ part }: { part: SystemPart }) {
       const st = await put<AppStatus>('/api/admin/settings', patch);
       setS(st);
       useStore.setState({ status: st });
+      if (patch.registrationOpen === false) getSocket()?.disconnect().connect();
       toast(done);
     } catch (e) {
       toastError(e);
@@ -1476,9 +1527,14 @@ function SystemTab({ part }: { part: SystemPart }) {
                 <div>{t.admin.registrationOpen}</div>
                 <small className="muted-text">{t.admin.registrationHint}</small>
               </div>
-              <Toggle checked={s.registrationOpen} onChange={(v) => save({ registrationOpen: v })} />
+              <Toggle checked={s.registrationOpen} label={t.admin.registrationOpen} disabled={savingRegistration} onChange={async (v) => {
+                setSavingRegistration(true);
+                await save({ registrationOpen: v });
+                setSavingRegistration(false);
+              }} />
             </div>
           </div>
+          {!s.registrationOpen && <DeviceAccessList />}
         </>
       )}
 

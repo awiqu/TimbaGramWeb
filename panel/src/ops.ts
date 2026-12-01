@@ -97,7 +97,7 @@ async function imageSha(imageId: string): Promise<string | null> {
   return null;
 }
 
-/** Проверка сайта: /api/app/status отвечает даже во время техработ и не требует входа. */
+/** Проверка сайта с поддержкой образов, выпущенных до появления /api/health. */
 export async function probe(baseUrl: string): Promise<Health> {
   const started = Date.now();
   const health: Health = {
@@ -110,10 +110,15 @@ export async function probe(baseUrl: string): Promise<Health> {
     error: null,
   };
   try {
-    const response = await fetch(`${baseUrl}/api/app/status`, {
+    const options = {
       signal: AbortSignal.timeout(5000),
       headers: { 'user-agent': 'TimbaGram-Panel/1.0' },
-    });
+    };
+    let response = await fetch(`${baseUrl}/api/health`, options);
+    if (response.status === 404) {
+      await response.body?.cancel();
+      response = await fetch(`${baseUrl}/api/app/status`, options);
+    }
     health.ms = Date.now() - started;
     if (!response.ok) {
       health.error = `HTTP ${response.status}`;

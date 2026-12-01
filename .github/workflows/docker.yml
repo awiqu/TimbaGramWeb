@@ -255,7 +255,7 @@ jobs:
           deadline=$((SECONDS + 180))
           while (( SECONDS < deadline )); do
             if timeout 8 docker exec timbagram node -e \
-              "fetch('http://localhost:3000/api/app/status',{signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+              "const root='http://localhost:3000', opts={signal:AbortSignal.timeout(5000)}; fetch(root+'/api/health',opts).then(r=>r.status===404?fetch(root+'/api/app/status',opts):r).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
               >/dev/null 2>&1; then
               echo "TimbaGram ${current_sha:0:12} запущен и отвечает"
               docker image rm ghcr.io/awiqu/timbagramweb:latest >/dev/null 2>&1 || true

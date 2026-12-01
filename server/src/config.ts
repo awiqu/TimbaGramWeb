@@ -91,6 +91,7 @@ export const config = {
   dataDir,
   publicDir: path.resolve(root, process.env.PUBLIC_DIR ?? 'client/dist'),
   adminPassword: process.env.ADMIN_PASSWORD ?? 'admin12345',
+  deviceAccessCode: process.env.DEVICE_ACCESS_CODE?.trim() ?? '',
   /** the PIN of /secret/blooms (a tower defence game) */
   bloomsPassword: process.env.BLOOMS_PASSWORD?.trim() || '5638',
   /** тестовый сервер (docker-compose: TEST_DATA=1): пустая база наполняется тестовыми данными */

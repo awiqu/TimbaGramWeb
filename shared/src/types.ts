@@ -846,6 +846,14 @@ export interface PremiumPromoDTO {
   createdAt: number;
 }
 
+export interface DeviceAccessDTO {
+  id: number;
+  userAgent: string;
+  ip: string;
+  requestedAt: number;
+  approvedAt: number | null;
+}
+
 /** a device (browser) an account was used on; the id is a cookie, see server/src/devices.ts */
 export interface AdminDeviceDTO {
   id: string;

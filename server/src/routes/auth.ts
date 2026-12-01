@@ -47,6 +47,7 @@ import {
 import { browserTrusted, challengeUser, forgetBrowsers, loginChallenge, trustBrowser } from '../twoFactor.js';
 import { config, isSmtpConfigured } from '../config.js';
 import { db, now } from '../db.js';
+import { approveSignedInBrowser } from '../deviceAccess.js';
 import { assertDevice, touchDevice } from '../devices.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
 import { sendVerificationCode, verifyEmailCode } from '../mailer.js';
@@ -245,6 +246,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const user = getUserRow(Number(res.lastInsertRowid))!;
     touchDevice(req.deviceId, user.id, req.headers['user-agent'] ?? '', req.ip, true);
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
+    approveSignedInBrowser(req, reply);
     settleAccounts(req, reply, user.id);
     openBankAccount(user);
     return meDTO(user);
@@ -266,6 +268,7 @@ export default async function authRoutes(app: FastifyInstance) {
     if (user.email_2fa && !browserTrusted(req, user.id)) return { ...await loginChallenge(req, user), maskedEmail: maskEmail(user.email!) };
     touchDevice(req.deviceId, user.id, req.headers['user-agent'] ?? '', req.ip, true);
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
+    approveSignedInBrowser(req, reply);
     settleAccounts(req, reply, user.id);
     return meDTO(user);
   });
@@ -280,6 +283,7 @@ export default async function authRoutes(app: FastifyInstance) {
     if (b.remember) trustBrowser(reply, user.id);
     touchDevice(req.deviceId, user.id, req.headers['user-agent'] ?? '', req.ip, true);
     setSessionCookie(reply, createSession(user.id, req.headers['user-agent'] ?? '', req.ip));
+    approveSignedInBrowser(req, reply);
     settleAccounts(req, reply, user.id);
     return meDTO(user);
   });
@@ -364,6 +368,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const updated = getUserRow(user.id)!;
     touchDevice(req.deviceId, updated.id, req.headers['user-agent'] ?? '', req.ip, true);
     setSessionCookie(reply, createSession(updated.id, req.headers['user-agent'] ?? '', req.ip));
+    approveSignedInBrowser(req, reply);
     settleAccounts(req, reply, updated.id);
     return meDTO(updated);
   });
@@ -427,7 +432,7 @@ export default async function authRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.get('/api/auth/me', async (req) => {
+  app.get('/api/auth/me', async (req, reply) => {
     const auth = resolveToken(req.cookies[SESSION_COOKIE]);
     if (!auth) throw unauthorized();
     assertAccess(auth.user, auth.session);
@@ -435,6 +440,7 @@ export default async function authRoutes(app: FastifyInstance) {
     if (!req.deviceFresh && !auth.session.impersonator_id) {
       touchDevice(req.deviceId, auth.user.id, req.headers['user-agent'] ?? '', req.ip);
     }
+    if (!auth.session.impersonator_id) approveSignedInBrowser(req, reply);
     return meDTO(auth.user, auth.session);
   });
 

@@ -3,6 +3,46 @@ import { type Plugin, defineConfig } from 'vite';
 
 const target = process.env.API_URL ?? 'http://localhost:3000';
 
+function deviceAccess(): Plugin {
+  return {
+    name: 'timba-device-access',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const pathname = req.url?.split('?', 1)[0] ?? '/';
+        if (/^\/(?:api(?:\/|$)|socket\.io(?:\/|$)|secret\/auth$)/.test(pathname)) return next();
+        if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+        const dest = req.headers['sec-fetch-dest'];
+        if (dest && dest !== 'document' && dest !== 'iframe') return next();
+        if (!dest && !req.headers.accept?.includes('text/html') && /\.[^/]+$/.test(pathname)) return next();
+
+        const headers = new Headers();
+        for (const name of ['cookie', 'user-agent', 'x-forwarded-proto', 'x-forwarded-for'] as const) {
+          const value = req.headers[name];
+          if (typeof value === 'string') headers.set(name, value);
+        }
+        if (!headers.has('x-forwarded-for') && req.socket.remoteAddress) {
+          headers.set('x-forwarded-for', req.socket.remoteAddress);
+        }
+        const check = await fetch(new URL('/api/device-access/check', target), {
+          method: req.method,
+          headers,
+          signal: AbortSignal.timeout(2000),
+        }).catch(() => null);
+        const cookies = check?.headers.getSetCookie();
+        if (cookies?.length) res.setHeader('Set-Cookie', cookies);
+        if (check?.status !== 403) {
+          await check?.body?.cancel();
+          return next();
+        }
+        res.statusCode = 403;
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Type', check.headers.get('Content-Type') ?? 'text/plain; charset=utf-8');
+        res.end(await check.text());
+      });
+    },
+  };
+}
+
 /**
  * main.tsx waits for the texts from the server and only then imports the app: without a hint the browser would start
  * downloading the app's files after that answer. These parts are announced in index.html, so that they download
@@ -36,13 +76,14 @@ function preloadStart(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), preloadStart()],
+  plugins: [react(), preloadStart(), deviceAccess()],
   server: {
     port: 5173,
     allowedHosts: ['.e2b.app'],
     proxy: {
       '/api': { target, changeOrigin: false },
       '/socket.io': { target, ws: true, changeOrigin: false },
+      '^/secret/auth(?:\\?|$)': { target, changeOrigin: false },
     },
   },
   build: {

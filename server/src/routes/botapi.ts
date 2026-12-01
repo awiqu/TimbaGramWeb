@@ -72,6 +72,7 @@ export default async function botApiRoutes(app: FastifyInstance) {
   app.route<TokenParams>({
     method: ['GET', 'POST'],
     url: '/bot:token/:method',
+    config: { skipDeviceAccess: true },
     handler: async (req, reply) => {
       let uploads = new Map<string, PendingUpload>();
       try {
@@ -102,7 +103,9 @@ export default async function botApiRoutes(app: FastifyInstance) {
     },
   });
 
-  app.get<{ Params: { token: string; '*': string } }>('/file/bot:token/*', async (req, reply) => {
+  app.get<{ Params: { token: string; '*': string } }>('/file/bot:token/*', {
+    config: { skipDeviceAccess: true },
+  }, async (req, reply) => {
     try {
       const bot = authorize(req.params.token);
       const rel = req.params['*'];
