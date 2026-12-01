@@ -187,6 +187,167 @@ for(const theme of ['light','dark']) {
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`no horizontal overflow on narrow ${theme} screen`);
  await page.screenshot({path:`/tmp/timba-composer-${theme}-320.png`});
 }
+
+const cursor = 1030;
+const historyStart = Date.now() - 200 * 60_000;
+const history = Array.from({ length: 200 }, (_, i) => ({
+  ...messages[0], id: 1001 + i, text: `Сообщение ${1001 + i}`, createdAt: historyStart + i * 60_000,
+})).filter(message => message.id !== cursor);
+Object.assign(chat, { lastReadId: cursor, lastMessage: history.at(-1), unreadCount: 170 });
+let failHistory = true;
+let finishNewer;
+const historyQueries = [];
+const receipts = [];
+await page.route('**/api/chats/1/messages?*', async route => {
+  const query = new URL(route.request().url()).searchParams;
+  const limit = Number(query.get('limit'));
+  historyQueries.push(query);
+  if (failHistory) {
+    failHistory = false;
+    return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+  }
+  const around = Number(query.get('around'));
+  const after = Number(query.get('after'));
+  const before = Number(query.get('before'));
+  let items = history;
+  if (around) {
+    const half = Math.floor(limit / 2);
+    items = [...history.filter(m => m.id <= around).slice(-(half + 1)), ...history.filter(m => m.id > around).slice(0, half)];
+  } else if (after) {
+    await new Promise(resolve => { finishNewer = resolve; });
+    items = history.filter(m => m.id > after).slice(0, limit);
+  } else {
+    items = (before ? history.filter(m => m.id < before) : history).slice(-limit);
+  }
+  return route.fulfill({ json: items });
+});
+await page.route('**/api/chats/1/read', async route => {
+  receipts.push(route.request().postDataJSON().messageId);
+  await route.fulfill({ json: {} });
+});
+const chatUrl = new URL('/c/1', process.env.SMOKE_URL || 'http://localhost:5173').href;
+await page.setViewportSize({ width: 390, height: 720 });
+await page.goto(chatUrl);
+await page.getByText('Не удалось загрузить переписку').waitFor();
+await page.getByRole('button', { name: 'Повторить', exact: true }).click();
+const separator = page.locator('.messages .unread-sep');
+const latest = page.getByRole('button', { name: 'К последним сообщениям' });
+await separator.waitFor();
+assert.equal(historyQueries[1].get('around'), String(cursor), 'opening uses the read cursor, including when that row is gone');
+assert.equal(await separator.evaluate(node => node.nextElementSibling.id), 'msg-1031');
+const divider = await separator.boundingBox();
+const feed = await page.locator('.messages').boundingBox();
+assert.ok(divider.y >= feed.y && divider.y + divider.height < feed.y + feed.height, 'the first unread divider is in view');
+assert.equal(await page.locator('#msg-1200').count(), 0, 'opening does not jump to the last page');
+
+await page.locator('.composer textarea').fill(Array(8).fill('Строка длинного черновика').join('\n'));
+for (const [width, theme] of [[390, 'dark'], [1568, 'light']]) {
+  await page.setViewportSize({ width, height: 720 });
+  await page.evaluate(async theme => (await import('/src/lib/theme.ts')).applyPrefs({ theme, colorTheme: 'slate' }), theme);
+  const button = await latest.boundingBox();
+  const footer = await page.locator('.chat-foot').boundingBox();
+  assert.ok(button.y + button.height < footer.y, `latest button is above expanded composer at ${width}px`);
+}
+const scrollToPageEnd = async id => {
+  const request = page.waitForRequest(request => new URL(request.url()).searchParams.get('after') === String(id));
+  await page.locator('.messages').evaluate(node => { node.scrollTop = 0; });
+  await request;
+};
+await scrollToPageEnd(1055);
+const anchorBefore = await page.locator('#msg-1055').boundingBox();
+finishNewer();
+await page.locator('#msg-1105').waitFor({ state: 'attached' });
+const anchorAfter = await page.locator('#msg-1055').boundingBox();
+assert.ok(Math.abs(anchorAfter.y - anchorBefore.y) < 3, 'paging forward keeps the previously visible messages in place');
+await scrollToPageEnd(1105);
+await latest.click();
+assert.ok(await latest.isDisabled(), 'the latest jump waits for paging already in flight');
+assert.deepEqual(receipts, [], 'reaching the end of a detached page does not mark the chat read');
+const readResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/chats/1/read');
+finishNewer();
+await page.locator('#msg-1200').waitFor();
+await latest.waitFor({ state: 'hidden' });
+await readResponse;
+assert.deepEqual(receipts, [1200]);
+assert.equal(await separator.count(), 0, 'the divider does not move to a later unread message');
+await page.locator('.composer textarea').fill('');
+
+await page.goto(`${chatUrl}/m/1015`);
+await page.locator('#msg-1015.flash').waitFor({ state: 'attached' });
+assert.equal(await separator.count(), 0, 'a direct message link takes precedence over unread placement');
+assert.deepEqual(receipts, [1200]);
+
+const listChats = [
+  { id: 2, title: 'Прочитанный чат' },
+  { id: 3, title: 'Без звука', unreadCount: 2, me: { ...chat.me, notificationsMuted: true } },
+  { id: 4, title: 'Отмечен вручную', markedUnread: true },
+  { id: 5, title: 'Новый в архиве', unreadCount: 1, archived: true },
+  { id: 6, title: 'Прочитан в архиве', archived: true },
+  { id: 7, title: 'С упоминанием', unreadMentions: [1210] },
+].map((item) => ({
+  ...chat, unreadCount: 0, ...item,
+  peer: { ...user, id: item.id + 10, username: `peer_${item.id}` },
+}));
+await page.route('**/api/chats', route => route.fulfill({ json: listChats }));
+const folderFilters = { private: false, groups: false, channels: false, excludeRead: false, excludeMuted: false, excludeArchived: true };
+await page.route('**/api/folders', route => route.fulfill({ json: [
+  { id: 1, title: 'Рабочие', filters: folderFilters, includeIds: [2, 3], excludeIds: [] },
+  { id: 2, title: 'Личные', filters: folderFilters, includeIds: [2], excludeIds: [] },
+] }));
+await page.route('**/api/chats/4/unread', async route => {
+  const marked = listChats.find(item => item.id === 4);
+  marked.markedUnread = route.request().postDataJSON().unread;
+  await route.fulfill({ json: marked });
+});
+await page.route('**/api/search?*', route => route.fulfill({ json: { users: [], groups: [] } }));
+await page.route('**/api/search/messages?*', route => route.fulfill({ json: { messages: [], hasMore: false } }));
+await page.setViewportSize({ width: 320, height: 640 });
+await page.goto(new URL('/', chatUrl).href);
+const chatList = page.locator('.chat-list');
+const row = id => chatList.locator(`.chat-swipe[data-chat="${id}"]`);
+const rowIds = () => chatList.locator('.chat-swipe[data-chat]').evaluateAll(rows => rows.map(node => Number(node.dataset.chat)).sort());
+const tabSearch = page.locator('.sidebar .tab-search');
+const filter = tabSearch.getByRole('button', { name: 'Непрочитанные', exact: true });
+await row(2).waitFor();
+await page.getByRole('button', { name: 'Новый чат', exact: true }).focus();
+await page.keyboard.press('Tab');
+assert.equal(await filter.evaluate(node => document.activeElement === node), true, 'the unread filter is in the tab order');
+await page.keyboard.press('Space');
+assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+assert.deepEqual(await rowIds(), [3, 4, 7], 'muted chats, manual unread marks and mentions remain visible');
+
+const tabs = page.locator('.folder-tabs');
+await tabs.getByRole('button', { name: /^Рабочие/ }).click();
+assert.deepEqual(await rowIds(), [3], 'filter applies within the current folder');
+await tabs.getByRole('button', { name: /^Личные/ }).click();
+await chatList.getByRole('status').getByText('Непрочитанных чатов нет').waitFor();
+await tabs.getByRole('button', { name: /^Все чаты/ }).click();
+await row(4).locator('.chat-row').click({ button: 'right' });
+const markedRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/chats/4/unread');
+await page.getByRole('menuitem', { name: 'Пометить прочитанным', exact: true }).click();
+assert.equal((await markedRead).request().postDataJSON().unread, false);
+await row(4).waitFor({ state: 'detached' });
+
+await chatList.locator('.archive-row').click();
+assert.deepEqual(await rowIds(), [5]);
+assert.equal(await filter.getAttribute('aria-pressed'), 'true', 'the filter stays on in the archive');
+for (const [width, theme] of [[320, 'dark'], [1568, 'light']]) {
+  await page.setViewportSize({ width, height: 720 });
+  await page.evaluate(async theme => (await import('/src/lib/theme.ts')).applyPrefs({ theme, colorTheme: 'slate' }), theme);
+  const button = await filter.boundingBox();
+  const search = await tabSearch.locator('.search-box').boundingBox();
+  assert.ok(button.x + button.width <= search.x && search.x + search.width <= width, `archive toolbar fits at ${width}px`);
+}
+await filter.click();
+assert.deepEqual(await rowIds(), [5, 6]);
+await filter.click();
+await tabSearch.getByRole('button', { name: 'Назад', exact: true }).click();
+await tabSearch.getByPlaceholder('Поиск').fill('Прочитанный чат');
+await row(2).waitFor();
+await tabSearch.getByRole('button', { name: 'Отмена', exact: true }).click();
+assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+assert.deepEqual(await rowIds(), [3, 7], 'clearing search restores the unread filter');
+
 assert.deepEqual(errors,[]);
 await browser.close();
-console.log('PASS profile ordering, OTP, overlay keyboard/menu navigation, short-screen menus, long-press cleanup, uploads/retry, single send/failure recovery, schedule draft preservation, light/dark 320px');
+console.log('PASS profile ordering, OTP, overlay keyboard/menu navigation, short-screen menus, long-press cleanup, uploads/retry, single send/failure recovery, schedule draft preservation, narrow themes, unread history, latest jump and unread chat filter');

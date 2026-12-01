@@ -119,6 +119,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const [savedMeta, setSavedMeta] = useState<MessageDTO | null>(null);
   const me = useStore((s) => s.me)!;
   const msgs = useStore((s) => s.messages[feedKey(chatId, threadId)]);
+  const pendingJump = useStore((s) => s.pendingJump);
   const users = useStore((s) => s.users);
   const typing = useStore((s) => s.typing[chatId]);
   const typingAction = useStore((s) => s.typingAction[chatId]);
@@ -134,6 +135,9 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const [viewer, setViewer] = useState<{ files: FileDTO[]; index: number; meta: ViewerMeta[] } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [showDown, setShowDown] = useState(false);
+  const [opening, setOpening] = useState<'pending' | 'loading' | 'ready' | 'error'>('pending');
+  const [unreadMessageId, setUnreadMessageId] = useState<number>();
+  const [goLatest, setGoLatest] = useState(false);
   const [pinIndex, setPinIndex] = useState(0);
   const [stopPollMsg, setStopPollMsg] = useState<MessageDTO | null>(null);
   const [reactorsMsg, setReactorsMsg] = useState<MessageDTO | null>(null);
@@ -147,12 +151,14 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
-  const firstUnreadRef = useRef<number>(
-    chat.unreadCount > 0 && !inThread ? chat.lastReadId : Number.MAX_SAFE_INTEGER,
-  );
+  const [firstUnreadAfter] = useState(() => chat.unreadCount > 0 && !inThread ? chat.lastReadId : null);
+  const didInitialScroll = useRef(false);
+  const jumpingUntil = useRef(0);
+  const newerAnchor = useRef<{ row: Element; offset: number } | null>(null);
   const dragDepth = useRef(0);
 
   const items = msgs?.items ?? [];
+  const showHistory = opening === 'ready' || (opening === 'error' && msgs?.loaded);
   const selectionMode = selected.size > 0;
   const peer = chat.peer ? (users[chat.peer.id] ?? chat.peer) : null;
   const saved = chat.type === 'private' && peer?.id === me.id;
@@ -164,7 +170,6 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const channelView = isChannel && !inThread;
   const superGroup = hasAdminPermission(me, 'supergroup');
   const canWrite = inThread ? chat.commentsEnabled && (chat.me.isMember || superGroup) : chat.me.canSend;
-  const readChat = () => !inThread && markRead(chatId);
   // the header's call buttons: a person (not a bot or "Избранное") or a group we are in
   const canCall =
     !impersonating && ((chat.type === 'private' && !!peer && !peer.isBot && !saved) || (isGroup && chat.me.isMember));
@@ -221,11 +226,21 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   }, [threadId, me.id, updateThreadCoinReactions]);
   const threadPost = storedPost ?? fetchedPost;
 
-  // initial load
   useEffect(() => {
-    if (!useStore.getState().messages[feedKey(chatId, threadId)]?.loaded) loadMessages(chatId, false, threadId).catch(toastError);
-    else loadMessages(chatId, false, threadId).catch(() => {});
-  }, [chatId, threadId]);
+    if (opening !== 'pending' || msgs?.loading) return;
+    setOpening('loading');
+    const unreadCursor = pendingJump?.chatId === chatId ? null : firstUnreadAfter;
+    const request = unreadCursor !== null
+      ? loadAround(chatId, { id: Math.max(1, unreadCursor) })
+      : loadMessages(chatId, false, threadId);
+    void request.then(() => {
+      if (unreadCursor !== null) {
+        const first = useStore.getState().messages[chatId]?.items.find((m) => m.id > unreadCursor && m.senderId !== me.id);
+        setUnreadMessageId(first?.id);
+      }
+      setOpening('ready');
+    }, () => setOpening('error'));
+  }, [opening, msgs?.loading, firstUnreadAfter, pendingJump, chatId, threadId, me.id]);
 
   useEffect(() => {
     const onTag = (e: Event) => {
@@ -260,56 +275,92 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     return () => window.removeEventListener('tg-edit', onEdit);
   });
 
-  // mark as read when visible and near bottom
-  const nearBottom = () => (scrollRef.current ? scrollRef.current.scrollTop > -150 : true);
-  useEffect(() => {
-    if (document.visibilityState === 'visible' && nearBottom()) readChat();
-  }, [items.length, chatId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const onVis = () => document.visibilityState === 'visible' && nearBottom() && readChat();
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('focus', onVis);
-    return () => {
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('focus', onVis);
-    };
-  }, [chatId]);
-
-  // scroll to first unread on open
-  const didInitialScroll = useRef(false);
   useLayoutEffect(() => {
-    if (didInitialScroll.current || !msgs?.loaded) return;
+    if (didInitialScroll.current || opening !== 'ready') return;
     didInitialScroll.current = true;
-    const el = document.querySelector('.unread-sep');
-    if (el) el.scrollIntoView({ block: 'center' });
-  }, [msgs?.loaded]);
+    const el = scrollRef.current;
+    const separator = el?.querySelector('.unread-sep');
+    if (!el || !separator || pendingJump?.chatId === chatId) return;
+    const offset = separator.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    el.scrollTop += offset - Math.min(64, el.clientHeight / 4);
+  }, [opening, pendingJump, chatId]);
 
-  // no automatic paging while a jump scrolls to its target
-  const jumpingUntil = useRef(0);
+  useLayoutEffect(() => {
+    const anchor = newerAnchor.current;
+    if (!anchor || msgs?.loading) return;
+    newerAnchor.current = null;
+    const el = scrollRef.current;
+    if (el?.contains(anchor.row)) {
+      // Appending rows below a reversed feed moves the old page upward, even at scrollTop 0.
+      el.scrollTop += anchor.row.getBoundingClientRect().top - el.getBoundingClientRect().bottom - anchor.offset;
+    }
+  }, [msgs?.loading, msgs?.items]);
+
+  const readAtEnd = useCallback(() => {
+    const el = scrollRef.current;
+    if (inThread || opening !== 'ready' || !el || el.scrollTop < -2 || pendingJump?.chatId === chatId) return;
+    if (Date.now() < jumpingUntil.current || document.visibilityState !== 'visible') return;
+    if (!useStore.getState().messages[chatId]?.hasNewer) markRead(chatId);
+  }, [chatId, inThread, opening, pendingJump]);
+
+  useEffect(() => {
+    readAtEnd();
+  }, [msgs?.items, msgs?.hasNewer, readAtEnd]);
+
+  useEffect(() => {
+    document.addEventListener('visibilitychange', readAtEnd);
+    window.addEventListener('focus', readAtEnd);
+    return () => {
+      document.removeEventListener('visibilitychange', readAtEnd);
+      window.removeEventListener('focus', readAtEnd);
+    };
+  }, [readAtEnd]);
 
   const onScroll = () => {
     const el = scrollRef.current;
-    if (!el) return;
-    if (Date.now() < jumpingUntil.current) return;
+    if (!el || opening !== 'ready') return;
+    const anchor = newerAnchor.current;
+    if (anchor?.row.isConnected) anchor.offset = anchor.row.getBoundingClientRect().top - el.getBoundingClientRect().bottom;
+    setShowDown(el.scrollTop < -300);
+    if (goLatest || Date.now() < jumpingUntil.current) return;
     const fromTop = el.scrollHeight - el.clientHeight + el.scrollTop;
-    if (fromTop < 400 && msgs?.hasMore && !msgs.loading) loadMessages(chatId, true, threadId).catch(() => {});
     // the column is reversed: scrollTop 0 is the bottom
-    if (el.scrollTop > -400 && msgs?.hasNewer && !msgs.loading) loadNewer(chatId, threadId).catch(() => {});
-    setShowDown(el.scrollTop < -300 || !!msgs?.hasNewer);
-    if (el.scrollTop > -150) readChat();
+    const feed = useStore.getState().messages[feedKey(chatId, threadId)];
+    if (feed && !feed.loading) {
+      if (el.scrollTop > -400 && feed.hasNewer) {
+        const lastId = [...feed.items].reverse().find((m) => m.id > 0)?.id;
+        const row = lastId && el.querySelector(`#msg-${lastId}`);
+        if (row) newerAnchor.current = { row, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().bottom };
+        void loadNewer(chatId, threadId).catch(() => {});
+      } else if (fromTop < 400 && feed.hasMore) {
+        void loadMessages(chatId, true, threadId).catch(() => {});
+      }
+    }
+    readAtEnd();
   };
 
-  const scrollToBottom = async () => {
-    if (useStore.getState().messages[feedKey(chatId, threadId)]?.hasNewer) {
-      await loadMessages(chatId, false, threadId).catch(toastError);
-      setShowDown(false);
+  const scrollToBottom = () => setGoLatest(true);
+
+  useEffect(() => {
+    if (!goLatest || opening !== 'ready' || msgs?.loading) return;
+    if (msgs?.hasNewer) {
+      void loadMessages(chatId, false, threadId).catch((error) => {
+        setGoLatest(false);
+        toastError(error);
+      });
+      return;
     }
-    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+    jumpingUntil.current = 0;
+    scrollRef.current?.scrollTo({ top: 0 });
+    setShowDown(false);
+    setGoLatest(false);
+    readAtEnd();
+  }, [goLatest, opening, msgs?.loading, msgs?.hasNewer, chatId, threadId, readAtEnd]);
 
   const flash = (el: HTMLElement) => {
     jumpingUntil.current = Date.now() + 1200;
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    el.scrollIntoView({ block: 'center', behavior });
     el.classList.add('flash');
     setTimeout(() => el.classList.remove('flash'), 1500);
   };
@@ -317,8 +368,13 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   /** Scroll to a message, loading the part of the history around it if needed. */
   const jumpTo = useCallback(
     async (id: number) => {
-      const el = document.getElementById(`msg-${id}`);
+      const selector = `#${CSS.escape(`msg-${id}`)}`;
+      const el = scrollRef.current?.querySelector<HTMLElement>(selector);
       if (el) return flash(el);
+      if (opening !== 'ready' || useStore.getState().messages[feedKey(chatId, threadId)]?.loading) {
+        setPendingJump({ chatId, messageId: id });
+        return;
+      }
       jumpingUntil.current = Date.now() + 2000;
       try {
         await loadAround(chatId, { id }, threadId);
@@ -326,13 +382,11 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         return toastError(e);
       }
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
-      const loaded = document.getElementById(`msg-${id}`);
-      if (loaded) {
-        setShowDown(true);
-        flash(loaded);
-      } else toast(t.chat.messageNotFound);
+      const loaded = scrollRef.current?.querySelector<HTMLElement>(selector);
+      if (loaded) flash(loaded);
+      else if (scrollRef.current) toast(t.chat.messageNotFound);
     },
-    [chatId, threadId],
+    [chatId, threadId, opening],
   );
 
   /** Calendar: first message of the day. */
@@ -362,12 +416,11 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   }, []);
 
   // opened from the global message search
-  const pendingJump = useStore((s) => s.pendingJump);
   useEffect(() => {
-    if (!pendingJump || pendingJump.chatId !== chatId || !msgs?.loaded) return;
+    if (!pendingJump || pendingJump.chatId !== chatId || opening !== 'ready' || msgs?.loading) return;
     setPendingJump(null);
     void jumpTo(pendingJump.messageId);
-  }, [pendingJump, chatId, msgs?.loaded, jumpTo]);
+  }, [pendingJump, chatId, opening, msgs?.loading, jumpTo]);
 
   function startEdit(m: MessageDTO) {
     setReply(null);
@@ -646,14 +699,14 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
 
   const rendered = useMemo(() => {
     const days: { key: string; rows: React.ReactNode[] }[] = [];
-    let unreadShown = false;
+    if (!showHistory) return [];
     items.forEach((m, i) => {
       const prev = items[i - 1];
       const next = items[i + 1];
       const newDay = !prev || !isSameDay(prev.createdAt, m.createdAt);
       // channel posts are separate bubbles, never grouped
       const groupBreak = (a: MessageDTO | undefined, b: MessageDTO | undefined) =>
-        channelView || !a || !b || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || a.kind === 'gift' || b.kind === 'gift' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
+        channelView || !a || !b || b.id === unreadMessageId || a.senderId !== b.senderId || a.kind === 'service' || b.kind === 'service' || a.kind === 'gift' || b.kind === 'gift' || !isSameDay(a.createdAt, b.createdAt) || Math.abs(b.createdAt - a.createdAt) > 5 * 60_000;
       if (newDay) {
         days.push({
           key: new Date(m.createdAt).toDateString(),
@@ -669,8 +722,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         });
       }
       const out = days.at(-1)!.rows;
-      if (!unreadShown && m.id > firstUnreadRef.current && m.senderId !== me.id && m.id > 0) {
-        unreadShown = true;
+      if (m.id === unreadMessageId) {
         out.push(
           <div key="unread" className="unread-sep">
             {t.chat.unreadMessages}
@@ -706,7 +758,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       );
     });
     return days.map(({ key, rows }) => <div className="message-day" key={key}>{rows}</div>);
-  }, [items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
+  }, [showHistory, unreadMessageId, items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
 
   return (
     <div className="chat-view" ref={viewRef} {...dropHandlers}>
@@ -833,68 +885,82 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         </div>
       )}
 
-      <div className="messages scroll" ref={scrollRef} onScroll={onScroll}>
-        <div className="messages-inner">
-          {msgs?.loading && msgs.hasMore && (
-            <div className="list-loader">
-              <Spinner size={24} />
-            </div>
-          )}
-          {inThread && threadPost && msgs?.loaded && !msgs.hasMore && (
-            <>
-              <MessageBubble
-                msg={threadPost}
-                isGroup={false}
-                isChannel
-                mine={false}
-                read={false}
-                first
-                last
-                selected={false}
-                selectionMode={selectionMode}
-                onMenu={() => {}}
-                onToggleSelect={() => {}}
-                onReplyClick={() => {}}
-                onOpenMedia={onOpenMedia}
-                onSwipeReply={() => {}}
-                onUserClick={onUserClick}
-                canReact={canReact}
-                onReact={onReact}
-                onShowReactors={onShowReactors}
-                onCoinReactionChange={updateThreadCoinReactions}
-              />
-              <div className="unread-sep thread-start">{t.comments.start}</div>
-            </>
-          )}
-          {msgs?.loaded && !items.length && !inThread && (
-            <div className="empty-chat">
-              {botPeer ? <BotIntro bot={botPeer} /> : <div className="empty-pill">{saved ? t.chat.savedEmpty : isChannel ? t.chat.channelEmpty : t.chat.empty}</div>}
-            </div>
-          )}
-          {rendered}
-        </div>
-      </div>
-
-      <div className="float-btns">
-        {chat.unreadMentions.length > 0 && !inThread && (
-          <button
-            className="down-btn"
-            aria-label={t.chat.nextMention}
-            onClick={() => {
-              const id = chat.unreadMentions[0]!;
-              consumeMention(chatId, id);
-              void jumpTo(id);
-            }}
-          >
-            <AtSign size={22} />
-            <span className="badge">{chat.unreadMentions.length}</span>
-          </button>
+      <div className="message-pane">
+        {opening === 'error' && (
+          <div className="chat-load-error">
+            <span className="empty-pill" role="status">{t.chat.historyLoadFailed}</span>
+            <button className="btn text" onClick={() => setOpening('pending')}>{t.chat.retryHistory}</button>
+          </div>
         )}
-        {showDown && (
-          <button className="down-btn" onClick={() => void scrollToBottom()} aria-label={t.chat.scrollDown}>
-            <ArrowDown size={22} />
-            {chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
-          </button>
+        <div className="messages scroll" ref={scrollRef} onScroll={onScroll}>
+          {(opening === 'pending' || opening === 'loading') && <div className="empty-chat"><Spinner /></div>}
+          {showHistory && (
+            <div className="messages-inner">
+              {msgs?.loading && msgs.hasMore && (
+                <div className="list-loader">
+                  <Spinner size={24} />
+                </div>
+              )}
+              {inThread && threadPost && msgs?.loaded && !msgs.hasMore && (
+                <>
+                  <MessageBubble
+                    msg={threadPost}
+                    isGroup={false}
+                    isChannel
+                    mine={false}
+                    read={false}
+                    first
+                    last
+                    selected={false}
+                    selectionMode={selectionMode}
+                    onMenu={() => {}}
+                    onToggleSelect={() => {}}
+                    onReplyClick={() => {}}
+                    onOpenMedia={onOpenMedia}
+                    onSwipeReply={() => {}}
+                    onUserClick={onUserClick}
+                    canReact={canReact}
+                    onReact={onReact}
+                    onShowReactors={onShowReactors}
+                    onCoinReactionChange={updateThreadCoinReactions}
+                  />
+                  <div className="unread-sep thread-start">{t.comments.start}</div>
+                </>
+              )}
+              {msgs?.loaded && !items.length && !inThread && (
+                <div className="empty-chat">
+                  {botPeer ? <BotIntro bot={botPeer} /> : <div className="empty-pill">{saved ? t.chat.savedEmpty : isChannel ? t.chat.channelEmpty : t.chat.empty}</div>}
+                </div>
+              )}
+              {rendered}
+            </div>
+          )}
+        </div>
+
+        {opening === 'ready' && (
+          <div className="float-btns">
+            {chat.unreadMentions.length > 0 && !inThread && (
+              <button
+                className="down-btn"
+                aria-label={t.chat.nextMention}
+                title={t.chat.nextMention}
+                onClick={() => {
+                  const id = chat.unreadMentions[0]!;
+                  consumeMention(chatId, id);
+                  void jumpTo(id);
+                }}
+              >
+                <AtSign size={22} />
+                <span className="badge">{chat.unreadMentions.length}</span>
+              </button>
+            )}
+            {(showDown || msgs?.hasNewer) && (
+              <button className="down-btn" onClick={scrollToBottom} disabled={goLatest} aria-label={t.chat.scrollDown} title={t.chat.scrollDown}>
+                {goLatest ? <Spinner size={20} /> : <ArrowDown size={22} />}
+                {!inThread && chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
+              </button>
+            )}
+          </div>
         )}
       </div>
 

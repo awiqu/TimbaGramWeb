@@ -90,7 +90,7 @@ export function connectSocket() {
       void loadChats().catch(() => {});
       const id = activeChatId();
       if (id) {
-        void loadMessages(id).catch(() => {});
+        if (!useStore.getState().messages[id]?.hasNewer) void loadMessages(id).catch(() => {});
         s.emit('chat:watch', { chatId: id });
       }
     }

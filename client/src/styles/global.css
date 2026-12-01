@@ -989,6 +989,13 @@ a.btn.primary {
   text-overflow: ellipsis;
 }
 
+.message-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
 .messages {
   flex: 1;
   min-height: 0;
@@ -1014,6 +1021,14 @@ a.btn.primary {
   display: flex;
   justify-content: center;
   padding: 40px 0;
+}
+.chat-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  padding: 8px;
 }
 .message-day { display: flow-root; }
 .day-sep {
@@ -1448,7 +1463,7 @@ a.btn.primary {
 .float-btns {
   position: absolute;
   right: 18px;
-  bottom: calc(84px + var(--safe-bottom));
+  bottom: 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;

@@ -1,5 +1,9 @@
 import type { ChatDTO, FolderDTO, FolderFilters } from '@timba/shared';
 
+export function isUnreadChat(chat: ChatDTO): boolean {
+  return chat.unreadCount > 0 || !!chat.markedUnread || chat.unreadMentions.length > 0;
+}
+
 /** Same rules as Telegram folders: explicit exclusions win, then inclusions, then the filters. */
 export function inFolder(chat: ChatDTO, f: FolderDTO): boolean {
   if (!chat.me.isMember) return false;
@@ -10,7 +14,7 @@ export function inFolder(chat: ChatDTO, f: FolderDTO): boolean {
     (chat.type === 'private' && fl.private) || (chat.type === 'group' && fl.groups) || (chat.type === 'channel' && fl.channels);
   if (!typeOk) return false;
   if (fl.excludeMuted && chat.me.notificationsMuted) return false;
-  if (fl.excludeRead && chat.unreadCount === 0 && !chat.markedUnread && !chat.unreadMentions.length) return false;
+  if (fl.excludeRead && !isUnreadChat(chat)) return false;
   if (fl.excludeArchived && chat.archived) return false;
   return true;
 }

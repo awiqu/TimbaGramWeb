@@ -28,7 +28,7 @@ import { useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { LIST_VIEWS, PARENT_VIEW, useDesktop } from '../lib/desktop';
 import { chatListTime, fullName, messagePreview } from '../lib/format';
-import { inFolder, sortChats } from '../lib/folders';
+import { inFolder, isUnreadChat, sortChats } from '../lib/folders';
 import {
   archiveChat,
   fetchChat,
@@ -110,6 +110,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
   const loaded = useStore((s) => s.chatsLoaded);
   const meId = useStore((s) => s.me?.id);
   const [query, setQuery] = useState('');
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [found, setFound] = useState<MessageDTO[]>([]);
@@ -168,6 +169,9 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
   }, [query, inSupport, params]);
 
   const q = query.trim().toLowerCase().replace(/^@/, '');
+  const searching = searchFocused || !!q || !!params;
+  const showUnreadFilter = !searching && !editing && !inSupport;
+  const filterUnread = showUnreadFilter && unreadOnly;
   const local: ChatDTO[] = q
     ? chats.filter(
         (c) =>
@@ -175,7 +179,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           c.peer?.username.toLowerCase().includes(q) ||
           c.publicUsername?.toLowerCase().includes(q),
       )
-    : params ? [] : visible;
+    : params ? [] : filterUnread ? visible.filter(isUnreadChat) : visible;
 
   const localIds = new Set(local.map((c) => c.id));
   const peerIds = new Set(local.map((c) => c.peer?.id).filter(Boolean));
@@ -191,7 +195,6 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
     }
   };
 
-  const searching = searchFocused || !!q || !!params;
   // one function for every row: a row redraws only when its own chat changes
   const openChat = useCallback(
     (id: number) => {
@@ -280,6 +283,19 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
             <ArrowLeft size={22} />
           </button>
         )}
+        {showUnreadFilter && (
+          <button
+            type="button"
+            className="unread-filter"
+            aria-pressed={unreadOnly}
+            onClick={() => {
+              setUnreadOnly((enabled) => !enabled);
+              listRef.current?.scrollTo({ top: 0 });
+            }}
+          >
+            {t.sidebar.unreadFilter}
+          </button>
+        )}
         <div className="search-box">
           <Search size={18} />
           <input
@@ -354,8 +370,9 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           </button>
         )}
         {!loaded && <div className="list-hint">{t.common.loading}</div>}
-        {loaded && !q && chats.length > 0 && folder && !visible.length && <div className="list-hint">{t.folders.empty}</div>}
-        {loaded && !q && chats.length === 0 && (
+        {loaded && filterUnread && !local.length && <div className="list-hint" role="status">{t.sidebar.noUnreadChats}</div>}
+        {loaded && !filterUnread && !q && chats.length > 0 && folder && !visible.length && <div className="list-hint">{t.folders.empty}</div>}
+        {loaded && !filterUnread && !q && chats.length === 0 && (
           <div className="list-hint">
             {t.sidebar.emptyTitle}
             <br />

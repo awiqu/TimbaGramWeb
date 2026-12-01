@@ -53,6 +53,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .large-head h1 { font-size: 27px; letter-spacing: -.7px; }
 .tab-search { padding: 10px 14px; }
 .tab-search .search-box { height: 44px; }
+.tab-search .unread-filter {
+  flex: none;
+  min-height: 44px;
+  max-inline-size: 45%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-search .unread-filter:hover { background: var(--hover); }
+.tab-search .unread-filter[aria-pressed='true'] {
+  background: var(--active-item);
+  border-color: var(--accent);
+  color: var(--text);
+}
 .search-box { background: var(--fill); border: 1px solid transparent; border-radius: 16px; }
 .search-box:focus-within { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 .round-plus { border-radius: 14px; background: var(--active-item); color: var(--accent); }
