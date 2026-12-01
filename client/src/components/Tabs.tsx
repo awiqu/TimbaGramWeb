@@ -43,7 +43,7 @@ import { UserName } from './UserName';
 function ProfileIcon({ me }: { me: { id: number; firstName: string; lastName: string; username: string; avatarFileId: string | null } | null }) {
   if (!me) return <UserRound size={26} />;
   return (
-    <span className="tab-avatar">
+    <span className="tab-avatar" aria-hidden="true">
       <Avatar id={me.id} name={fullName(me)} fileId={me.avatarFileId} size={26} />
     </span>
   );
@@ -93,15 +93,21 @@ export function TabBar() {
     ['settings', t.tabs.profile, <ProfileIcon me={me} key="s" />],
   ];
   return (
-    <nav className="tab-bar">
+    <nav className="tab-bar no-swipe" aria-label={t.tabs.navigation}>
       {tabs.map(([id, label, icon]) => (
-        <button key={id} className={view === id ? 'on' : ''} onClick={() => ui.setSidebar(id)} {...(id === 'settings' ? press : {})}>
+        <button
+          key={id}
+          className={view === id ? 'on' : ''}
+          aria-current={view === id ? 'page' : undefined}
+          onClick={() => ui.setSidebar(id)}
+          {...(id === 'settings' ? press : {})}
+        >
           <span className="tab-icon">
             {icon}
             {id === 'chats' && unread > 0 && <span className="tab-badge">{countBadge(unread)}</span>}
             {id === 'settings' && settingsBadge > 0 && <span className="tab-badge">{countBadge(settingsBadge)}</span>}
           </span>
-          <span>{label}</span>
+          <span className="tab-label">{label}</span>
         </button>
       ))}
       {menu}

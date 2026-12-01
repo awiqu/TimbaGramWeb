@@ -418,6 +418,7 @@ export const t = {
     emerald: 'Изумруд',
   } as Record<string, string>,
   tabs: {
+    navigation: 'Основные разделы',
     contacts: 'Контакты',
     calls: 'Звонки',
     chats: 'Чаты',

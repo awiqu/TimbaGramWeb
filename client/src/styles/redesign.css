@@ -150,10 +150,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .ctx-item { border-radius: 10px; min-height: 44px; }
 .auth-page { background: var(--wallpaper); padding: 24px; }
 .auth-card { background: var(--bg); border: 1px solid var(--border); border-radius: 28px; box-shadow: var(--shadow); padding: 32px; }
-.tab-bar { background: var(--bg-2); padding-top: 9px; }
-.tab-bar button { min-height: 46px; gap: 5px; }
-.tab-bar button.on { background: var(--active-item); border-radius: 14px; }
-
 /* Desktop menu and persistent account footer. */
 .desktop-navigation { position: absolute; left: 12px; top: 13px; z-index: 12; }
 .navigation-trigger { background: var(--active-item); color: var(--accent); }
@@ -238,11 +234,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .desktop-sidebar:has(> .tab-search):not(:has(> .large-head)) > .tab-search { padding-left: 62px; min-height: 64px; }
 }
 
-/* Navigation needs breathing room around both icon and label, not a tight badge. */
-.tab-bar { gap: 6px; padding: 8px 10px calc(8px + var(--safe-bottom)); align-items: stretch; }
+/* Shared mobile navigation across the four main sections. */
+.tab-bar { background: var(--bg-2); gap: 6px; padding: 8px 10px calc(8px + var(--safe-bottom)); align-items: stretch; }
 .tab-bar button { min-width: 0; min-height: 62px; padding: 10px 6px 8px; gap: 7px; line-height: 1.2; }
-.tab-bar button.on { border-radius: 18px; }
+.tab-bar button.on { background: var(--active-item); border-radius: 18px; }
 .tab-bar .tab-icon { min-height: 28px; align-items: center; justify-content: center; }
+.tab-bar .tab-label { max-width: 100%; overflow-wrap: anywhere; }
 
 /* A compound input owns ONE focus ring around the complete field, including its prefix. */
 .field input:focus-visible, .field textarea:focus-visible { outline: none; }
@@ -683,14 +680,5 @@ button.profile-fact:focus-visible { outline-offset: -3px; }
 @media (max-width: 767px) {
   .sidebar:has(.profile-form) { background: var(--feature-canvas); }
   .profile-form .avatar-edit { padding: 20px 12px; border-radius: 20px; background: var(--feature-surface); }
-  .settings-menu + .tab-bar {
-    gap: 3px;
-    margin: 0 10px var(--safe-bottom);
-    padding: 4px;
-    background: var(--feature-surface);
-    border: 1px solid var(--feature-line);
-    border-radius: 24px;
-  }
-  .settings-menu + .tab-bar button.on { color: var(--feature-primary-text); background: var(--feature-raised); }
   .modal:is(.my-profile, .profile-preview):not(.game-modal):not(.rating-modal) .modal-head .icon-btn { display: grid; }
 }

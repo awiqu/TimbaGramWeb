@@ -22,10 +22,48 @@ await page.route('**/api/**',async r=>{
  else if(path==='/api/chats/1/search')body={messages:[],hasMore:false,nextBefore:null,incomplete:false};
  else if(path.includes('/messages'))body=messages;
  else if(path==='/api/users/2')body={...user,phone:'+7 921 555-14-22',isContact:true};
+ else if(path.startsWith('/api/gifts/entry/user/')){
+  const owner=path.endsWith(`/${me.id}`)?me:user;
+  body={owner:{type:'user',id:owner.id,name:`${owner.firstName} ${owner.lastName}`,username:owner.username},mine:owner.id===me.id,canSend:false,accepts:[],hasVisible:false,count:0};
+ }
  else if(path.includes('/notifications'))body={items:[],unread:0};
  else if(path.includes('/logo'))return r.fulfill({status:204});
  await r.fulfill({json:body});
 });
+await page.emulateMedia({reducedMotion:'reduce'});
+for (const [width,theme] of [[320,'light'],[390,'dark']]) {
+ me.prefs.theme=theme;
+ await page.setViewportSize({width,height:720});
+ await page.goto(process.env.SMOKE_URL || 'http://localhost:5173');
+ await page.waitForSelector('.chat-row');
+ assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
+ await page.evaluate(()=>document.documentElement.style.setProperty('--safe-bottom','20px'));
+ const nav=page.locator('.tab-bar');
+ const appearance=()=>nav.evaluate(async el=>{
+  // Let the reduced-motion transitions settle before reading the layout and colors.
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const {x,y,width,height}=el.getBoundingClientRect();
+  const {backgroundColor,borderRadius,paddingBottom}=getComputedStyle(el);
+  const active=getComputedStyle(el.querySelector('button.on'));
+  return {x,y,width,height,backgroundColor,borderRadius,paddingBottom,activeBackground:active.backgroundColor,activeColor:active.color};
+ });
+ const chats=await appearance();
+ assert.equal(chats.width,width,'navigation spans the whole viewport');
+ assert.equal(chats.y+chats.height,720,'navigation sits at the bottom of the viewport');
+ assert.equal(chats.paddingBottom,'28px','navigation leaves room for the bottom safe area');
+ for (const label of ['Профиль','Контакты','Звонки','Чаты']) {
+  const tab=nav.getByRole('button',{name:label,exact:true});
+  await tab.press('Enter');
+  await nav.locator('button.on').getByText(label,{exact:true}).waitFor();
+  assert.deepEqual(await appearance(),chats,`${label} shares chat navigation styling at ${width}px in ${theme} mode`);
+  assert.equal(await nav.locator('[aria-current="page"]').count(),1);
+  assert.equal(await tab.getAttribute('aria-current'),'page');
+  assert.equal(await tab.evaluate(el=>el===document.activeElement),true,'view change keeps keyboard focus');
+ }
+ assert.equal(await page.getByRole('navigation',{name:'Основные разделы'}).count(),1);
+}
+await page.emulateMedia({reducedMotion:'no-preference'});
+console.log('PASS consistent mobile navigation, safe area and keyboard focus in both themes');
 for (const width of [1568,1024,768,390,320]) {
  await page.setViewportSize({width,height:900});
  await page.goto(process.env.SMOKE_URL || 'http://localhost:5173');
@@ -136,6 +174,10 @@ async function swipe(x,y,dx,dy=0) {
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
  await page.waitForTimeout(500);
 }
+await setView('settings');
+const bar = await page.locator('.tab-bar').boundingBox();
+await swipe(60,bar.y+bar.height/2,160);
+await viewIs('settings'); // swiping on navigation leaves the current tab open
 await setView('appearance');
 const colors=page.getByRole('switch',{name:'Разноцветные иконки'});
 await colors.click();
