@@ -58,6 +58,8 @@ Workflow [`.github/workflows/docker.yml`](.github/workflows/docker.yml) боль
 
 Сборка по-прежнему выполняется только на домашнем сервере; образ никуда не публикуется. Типы, серверные тесты и production-сборка идут внутри Dockerfile до остановки работающего контейнера. Перед пересборкой образ текущего прода помечается `timbagram:prev`, а новый — `timbagram:sha-<коммит>`: по этим тегам панель показывает версии и умеет откатиться без пересборки.
 
+Compose собирает образ `timbagram` в сети Linux-хоста, чтобы `apt` и `npm` могли пользоваться его DNS. Запущенное приложение работает в сети `timbagram_default`.
+
 Добавьте в **GitHub → Settings → Secrets and variables → Actions**:
 
 - `DEPLOY_HOST` — домен или IP домашнего сервера, доступный GitHub runner по SSH;
