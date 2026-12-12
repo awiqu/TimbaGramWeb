@@ -12,6 +12,7 @@ import {
   CircleDot,
   Eraser,
   FolderPlus,
+  Mail,
   Megaphone,
   Menu,
   Pencil,
@@ -110,7 +111,12 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
   const loaded = useStore((s) => s.chatsLoaded);
   const meId = useStore((s) => s.me?.id);
   const [query, setQuery] = useState('');
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [quick, setQuick] = useState<'unread' | 'mentions' | 'drafts' | 'pinned' | null>(null);
+  const drafts = useStore(s => quick === 'drafts' ? s.drafts : null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [retry, setRetry] = useState(0);
+  const [directoryFailed, setDirectoryFailed] = useState(false);
+  const [messagesFailed, setMessagesFailed] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [found, setFound] = useState<MessageDTO[]>([]);
@@ -139,39 +145,63 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
   const folder = typeof tab === 'number' ? (folders.find((f) => f.id === tab) ?? null) : null;
   const archived = chats.filter((c) => c.archived);
   const visible = showArchive ? archived : folder ? chats.filter((c) => inFolder(c, folder)) : chats.filter((c) => !c.archived);
-  const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
+  const unreadIn = (list: ChatDTO[]) => list.filter((c) => isUnreadChat(c) && !c.me.notificationsMuted).length;
+
+  const term = query.trim();
+  const q = term.toLowerCase().replace(/^@/, '');
+  const searching = searchFocused || !!term || !!params;
+  const showUnreadFilter = !searching && !editing && !inSupport;
+  const activeFilter = showUnreadFilter ? quick : null;
+  const searchActive = !inSupport && (!!term || !!params);
+  const directoryPending = !!q && !result && !directoryFailed;
+  const messagesPending = !searchPage && !messagesFailed;
+  const closeSearch = useCallback(() => {
+    setQuery('');
+    setFilters(emptyFilters);
+    setSearchFocused(false);
+    searchInput.current?.blur();
+  }, []);
 
   useEffect(() => {
-    searchVersion.current++;
-    const q = query.trim();
-    // in the tickets the box filters the tickets on the screen
-    if ((!q && !params) || inSupport) {
-      setResult(null);
-      setFound([]);
-      setSearchPage(null);
-      return;
-    }
-    setSearchPage(null); setFound([]); setResult(null);
-    // answers of an older query must not overwrite the newer ones
-    let stale = false;
+    const version = ++searchVersion.current;
+    setMoreBusy(false);
+    setSearchPage(null);
+    setFound([]);
+    setResult(null);
+    setDirectoryFailed(false);
+    setMessagesFailed(false);
+    if (!searchActive) return;
     const timer = setTimeout(() => {
-      get<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`)
-        .then((r) => !stale && setResult(r))
-        .catch(() => {});
+      if (q) {
+        get<SearchResult>(`/api/search?q=${encodeURIComponent(term)}`)
+          .then(r => { if (version === searchVersion.current) setResult(r); })
+          .catch(() => { if (version === searchVersion.current) setDirectoryFailed(true); });
+      }
       get<MessageSearchResult>(messageUrl)
-        .then((r) => { if (!stale) { setFound(r.messages); setSearchPage(r); } })
-        .catch(() => {});
+        .then(r => {
+          if (version !== searchVersion.current) return;
+          setFound(r.messages);
+          setSearchPage(r);
+        })
+        .catch(() => { if (version === searchVersion.current) setMessagesFailed(true); });
     }, 250);
     return () => {
-      stale = true;
+      searchVersion.current++;
       clearTimeout(timer);
     };
-  }, [query, inSupport, params]);
+  }, [term, q, searchActive, messageUrl, retry]);
 
-  const q = query.trim().toLowerCase().replace(/^@/, '');
-  const searching = searchFocused || !!q || !!params;
-  const showUnreadFilter = !searching && !editing && !inSupport;
-  const filterUnread = showUnreadFilter && unreadOnly;
+  const unreadTotal = showUnreadFilter ? visible.filter(isUnreadChat).length : 0;
+  const quickFilters = ['mentions', 'drafts', 'pinned'] as const;
+  const matchesQuick = (c: ChatDTO) => {
+    switch (activeFilter) {
+      case 'unread': return isUnreadChat(c);
+      case 'mentions': return c.unreadMentions.length > 0;
+      case 'drafts': return !!drafts?.[draftKey(c.id)]?.trim();
+      case 'pinned': return !!c.pinnedAt;
+      default: return true;
+    }
+  };
   const local: ChatDTO[] = q
     ? chats.filter(
         (c) =>
@@ -179,7 +209,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           c.peer?.username.toLowerCase().includes(q) ||
           c.publicUsername?.toLowerCase().includes(q),
       )
-    : params ? [] : filterUnread ? visible.filter(isUnreadChat) : visible;
+    : searchActive ? [] : visible.filter(matchesQuick);
 
   const localIds = new Set(local.map((c) => c.id));
   const peerIds = new Set(local.map((c) => c.peer?.id).filter(Boolean));
@@ -188,7 +218,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
     try {
       const c = await post<ChatDTO>('/api/chats/private', { userId });
       upsertChat(c);
-      setQuery('');
+      closeSearch();
       navigate(`/c/${c.id}`);
     } catch (e) {
       toastError(e);
@@ -198,10 +228,10 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
   // one function for every row: a row redraws only when its own chat changes
   const openChat = useCallback(
     (id: number) => {
-      setQuery('');
+      closeSearch();
       navigate(`/c/${id}`);
     },
-    [navigate],
+    [navigate, closeSearch],
   );
 
   // Alt+↑ / Alt+↓ open the chat above or below the open one, like in Telegram Desktop
@@ -226,6 +256,9 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
 
   // when the order changes (a chat is pinned, a new message lifts a chat) the rows glide to their places instead of jumping
   const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    listRef.current?.scrollTo({ top: 0 });
+  }, [quick, tab, showArchive, messageUrl]);
   const tops = useRef(new Map<number, number>());
   const order = local.map((c) => c.id).join(',');
   const lastOrder = useRef(order);
@@ -287,13 +320,15 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           <button
             type="button"
             className="unread-filter"
-            aria-pressed={unreadOnly}
+            aria-label={t.sidebar.unreadFilter}
+            title={t.sidebar.unreadFilter}
+            aria-pressed={quick === 'unread'}
             onClick={() => {
-              setUnreadOnly((enabled) => !enabled);
-              listRef.current?.scrollTo({ top: 0 });
+              setQuick(old => old === 'unread' ? null : 'unread');
             }}
           >
-            {t.sidebar.unreadFilter}
+            <Mail size={20} aria-hidden="true" />
+            {unreadTotal > 0 && <span aria-hidden="true">{unreadTotal > 99 ? '99+' : unreadTotal}</span>}
           </button>
         )}
         <div className="search-box">
@@ -302,11 +337,15 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onFocus={() => setSearchFocused(true)}
-            onBlur={() => !query && setSearchFocused(false)}
+            ref={searchInput}
+            aria-label={t.sidebar.search}
+            onKeyDown={e => {
+              if (e.key === 'Escape' && !e.nativeEvent.isComposing) closeSearch();
+            }}
             placeholder={t.sidebar.search}
           />
           {query && (
-            <button className="icon-btn small" onClick={() => setQuery('')} aria-label={t.common.clear}>
+            <button className="icon-btn small" onClick={() => { setQuery(''); searchInput.current?.focus(); }} aria-label={t.common.clear}>
               <X size={16} />
             </button>
           )}
@@ -315,17 +354,23 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           <button
             className="head-text-btn"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              setQuery('');
-              setSearchFocused(false);
-              (document.activeElement as HTMLElement | null)?.blur();
-            }}
+            onClick={closeSearch}
           >
             {t.common.cancel}
           </button>
         )}
       </div>
 
+      {showUnreadFilter && (
+        <div className="chat-quick no-swipe" role="group" aria-label={t.enhance.filters}>
+          {quickFilters.map(key => (
+            <button type="button" key={key} aria-pressed={quick === key}
+              onClick={() => setQuick(old => old === key ? null : key)}>
+              {t.sidebar.quick[key]}
+            </button>
+          ))}
+        </div>
+      )}
       {searching && !inSupport && <SearchFilters value={filters} onChange={setFilters} />}
       {(folders.length > 0 || showSupport) && !searching && !showArchive && (
         <div className="folder-tabs">
@@ -353,7 +398,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
       ) : (
       <div className="chat-list scroll" ref={listRef}>
         {showArchive && !searching && <div className="list-section">{t.folders.archive}</div>}
-        {!showArchive && !q && !folder && archived.length > 0 && (
+        {!showArchive && !searching && !folder && archived.length > 0 && (
           <button className="chat-item archive-row" onClick={() => setShowArchive(true)}>
             <span className="avatar archive-avatar">
               <Archive size={24} />
@@ -370,9 +415,14 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           </button>
         )}
         {!loaded && <div className="list-hint">{t.common.loading}</div>}
-        {loaded && filterUnread && !local.length && <div className="list-hint" role="status">{t.sidebar.noUnreadChats}</div>}
-        {loaded && !filterUnread && !q && chats.length > 0 && folder && !visible.length && <div className="list-hint">{t.folders.empty}</div>}
-        {loaded && !filterUnread && !q && chats.length === 0 && (
+        {loaded && activeFilter && !local.length && (
+          <div className="list-hint" role="status">
+            <span>{activeFilter === 'unread' ? t.sidebar.noUnreadChats : t.sidebar.quickEmpty[activeFilter]}</span>
+            <button className="btn text block" onClick={() => setQuick(null)}>{t.enhance.resetFilters}</button>
+          </div>
+        )}
+        {loaded && !activeFilter && !searchActive && chats.length > 0 && (folder || showArchive) && !visible.length && <div className="list-hint">{t.folders.empty}</div>}
+        {loaded && !activeFilter && !searchActive && chats.length === 0 && (
           <div className="list-hint">
             {t.sidebar.emptyTitle}
             <br />
@@ -389,13 +439,13 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           ))
         )}
 
-        {(q || params) && result && (
+        {searchActive && (
           <>
             {[
               { bots: false, title: t.sidebar.users },
               { bots: true, title: t.sidebar.bots },
             ].map(({ bots, title }) => {
-              const list = result.users.filter((u) => !peerIds.has(u.id) && !!u.isBot === bots);
+              const list = (result?.users ?? []).filter((u) => !peerIds.has(u.id) && !!u.isBot === bots);
               if (!list.length) return null;
               return (
                 <div key={title}>
@@ -419,7 +469,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
               );
             })}
             {(['group', 'channel'] as const).map((kind) => {
-              const list = result.groups.filter((g) => !localIds.has(g.id) && g.type === kind);
+              const list = (result?.groups ?? []).filter((g) => !localIds.has(g.id) && g.type === kind);
               if (!list.length) return null;
               return (
                 <div key={kind}>
@@ -430,7 +480,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
                   className="chat-item"
                   onClick={() => {
                     upsertChat(g);
-                    setQuery('');
+                    closeSearch();
                     navigate(`/c/${g.id}`);
                   }}
                 >
@@ -464,7 +514,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
                   className="chat-item"
                   onClick={() => {
                     setPendingJump({ chatId: m.chatId, messageId: m.id });
-                    setQuery('');
+                    closeSearch();
                     navigate(m.threadId ? `/c/${m.chatId}/t/${m.threadId}` : `/c/${m.chatId}`);
                   }}
                 >
@@ -498,9 +548,19 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
               const page = searchPage, searchUrl = messageUrl, version = searchVersion.current; setMoreBusy(true);
               try { const r = await get<MessageSearchResult>(`${searchUrl}&before=${page.nextBefore}`);
                 if (version === searchVersion.current) { setSearchPage(r); setFound(old => [...old, ...r.messages]); }
-              } catch(e) { toastError(e); } finally { setMoreBusy(false); }
+              } catch(e) { if (version === searchVersion.current) toastError(e); }
+              finally { if (version === searchVersion.current) setMoreBusy(false); }
             }}>{t.enhance.continueSearch}</button>}
-            {!local.length && !result.users.length && !result.groups.length && !found.length && !searchPage?.hasMore && (
+            {(directoryPending || messagesPending || moreBusy) && <div className="list-hint" role="status">{t.common.loading}</div>}
+            {(directoryFailed || messagesFailed) && (
+              <div className="list-hint" role="alert">
+                {directoryFailed && <div>{t.search.directoryFailed}</div>}
+                {messagesFailed && <div>{t.search.messagesFailed}</div>}
+                <button className="btn text block" onClick={() => setRetry(n => n + 1)}>{t.search.retry}</button>
+              </div>
+            )}
+            {!directoryPending && !directoryFailed && searchPage && !local.length &&
+              !result?.users.length && !result?.groups.length && !found.length && !searchPage.hasMore && (
               <div className="list-hint">{t.common.nothingFound}</div>
             )}
           </>
@@ -525,7 +585,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
               icon: <Search size={18} />,
               onClick: () => {
                 setSearchFocused(true);
-                setTimeout(() => document.querySelector<HTMLInputElement>('.search-box input')?.focus(), 50);
+                searchInput.current?.focus();
               },
             },
           ]}

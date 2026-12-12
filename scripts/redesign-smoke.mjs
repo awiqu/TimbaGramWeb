@@ -58,6 +58,10 @@ for (const [width,theme] of [[320,'light'],[390,'dark']]) {
   assert.deepEqual(await appearance(),chats,`${label} shares chat navigation styling at ${width}px in ${theme} mode`);
   assert.equal(await nav.locator('[aria-current="page"]').count(),1);
   assert.equal(await tab.getAttribute('aria-current'),'page');
+  const indicator = await nav.locator('.tab-track > span').boundingBox();
+  const current = await tab.boundingBox();
+  assert.ok(Math.abs(indicator.x - current.x) < 1 && Math.abs(indicator.width - current.width) < 1,
+    'indicator follows the active tab');
   assert.equal(await tab.evaluate(el=>el===document.activeElement),true,'view change keeps keyboard focus');
  }
  assert.equal(await page.getByRole('navigation',{name:'Основные разделы'}).count(),1);
@@ -220,7 +224,7 @@ await viewIs('privacy');
 // Both the real info panel and a shared modal must dismiss on phones.
 await page.goto(new URL('/c/1', process.env.SMOKE_URL || 'http://localhost:5173').href);
 await page.waitForSelector('.composer');
-await page.evaluate(async()=>{(await import('/src/store/index.ts')).ui.openInfo({kind:'chat'})});
+await page.locator('button.chat-head-main').press('Enter');
 await page.waitForSelector('.info-panel');
 await swipe(60,300,170);
 await page.waitForSelector('.info-panel',{state:'detached'});
