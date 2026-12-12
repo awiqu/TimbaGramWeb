@@ -48,9 +48,20 @@ for (const [width,theme] of [[320,'light'],[390,'dark']]) {
   return {x,y,width,height,backgroundColor,borderRadius,paddingBottom,activeBackground:active.backgroundColor,activeColor:active.color};
  });
  const chats=await appearance();
- assert.equal(chats.width,width,'navigation spans the whole viewport');
- assert.equal(chats.y+chats.height,720,'navigation sits at the bottom of the viewport');
- assert.equal(chats.paddingBottom,'28px','navigation leaves room for the bottom safe area');
+ assert.ok(chats.x >= 10 && Math.abs(2 * chats.x + chats.width - width) < 1, 'island floats between equal side margins');
+ assert.equal(chats.y + chats.height, 700, '20px safe area stays below the island');
+ assert.ok(parseFloat(chats.borderRadius) >= chats.height / 2, 'island has rounded ends');
+ assert.ok(await nav.evaluate(el => getComputedStyle(el).backdropFilter.includes('blur(')), 'navigation blurs scrolling content');
+ const list = page.locator('.chat-list');
+ await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+ const last = await list.locator('.chat-row').last().boundingBox();
+ assert.ok(last.y + last.height <= chats.y, 'last chat can scroll above the island');
+ await list.locator('.chat-row').last().click({button:'right'});
+ const menu = page.locator('.ctx-menu.ready');
+ await menu.waitFor();
+ assert.ok(await menu.evaluate(el => getComputedStyle(el).backdropFilter.includes('blur(')), 'context menu uses glass');
+ await page.keyboard.press('Escape');
+ await menu.waitFor({state:'detached'});
  for (const label of ['Профиль','Контакты','Звонки','Чаты']) {
   const tab=nav.getByRole('button',{name:label,exact:true});
   await tab.press('Enter');

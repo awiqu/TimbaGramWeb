@@ -38,7 +38,8 @@ Verification on 2026-11-12 passed all workspace typechecks, the complete product
 
 ## Mobile polish follow-up
 
-- Bottom navigation now reserves 10px above icons and 8px below labels, plus the device safe area.
+- The four mobile tabs float above the list. TabBar measures its own height with ResizeObserver and sets --island-height on the sidebar. Scroll padding and trailing space keep the last row reachable above the device safe area.
+- The glass fill and blur use --glass-fill and --glass-blur in redesign.css. Reduced transparency and browsers without backdrop-filter use solid panels. Check the context menu over colorful avatars in both themes.
 - Compound fields use a single external focus ring; the inner input no longer draws its own outline. Keyboard focus is retained on other controls.
 - Appearance → «Разноцветные иконки» controls `Prefs.colorfulIcons` (boolean, off by default), persisted by the existing preferences API. Section icon colors are semantic and independent of the selected chat theme.
 - On phones, a rightward swipe returns settings subpages to their parent, top-level sections to chats, nested group profiles to group info, and closes shared dialogs/context menus. Form inputs, toggles, sliders, media controls and horizontally scrolling regions retain their own gestures. Short swipes snap back; vertical scroll is not intercepted.

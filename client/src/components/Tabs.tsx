@@ -19,7 +19,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { del, get, post } from '../lib/api';
 import { startCall, useCall } from '../lib/call';
@@ -79,6 +79,24 @@ export function useAccountsPress() {
 const countBadge = (n: number) => (n > 99 ? '99+' : n);
 
 export function TabBar() {
+  const island = useRef<HTMLElement>(null);
+  // Translated labels and larger fonts can change the height of the floating bar.
+  useLayoutEffect(() => {
+    const bar = island.current;
+    const sidebar = bar?.parentElement;
+    if (!bar || !sidebar) return;
+    const measure = () => {
+      if (bar.offsetHeight) sidebar.style.setProperty('--island-height', `${bar.offsetHeight}px`);
+    };
+    measure();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    observer?.observe(bar);
+    return () => {
+      observer?.disconnect();
+      sidebar.style.removeProperty('--island-height');
+    };
+  }, []);
+
   const view = useStore((s) => s.sidebar);
   const chatsUnread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && isUnreadChat(c) && !c.me.notificationsMuted).length);
   // the admin's support tickets are among the chats
@@ -93,7 +111,7 @@ export function TabBar() {
     ['settings', t.tabs.profile, <ProfileIcon me={me} key="s" />],
   ];
   return (
-    <nav className="tab-bar no-swipe" aria-label={t.tabs.navigation}>
+    <nav ref={island} className="tab-bar no-swipe" aria-label={t.tabs.navigation}>
       <span className="tab-track" aria-hidden="true">
         <span style={{ transform: `translateX(${ROOT_VIEWS.indexOf(view) * 100}%)` }} />
       </span>
