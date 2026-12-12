@@ -20,7 +20,9 @@ const theme = (id: string, accent: string, light: string, dark: string): ColorTh
 
 /** Ready-made themes: an accent color with a matching chat background (Профиль → Оформление). The first one is the default. */
 export const COLOR_THEMES: ColorTheme[] = [
-  theme('slate', '#4da3ff', 'radial-gradient(ellipse at 90% 0%, #d5e6f6, transparent 55%), #edf3f8', 'radial-gradient(ellipse at 90% 0%, #19334b, transparent 55%), radial-gradient(ellipse at 10% 100%, #142037, transparent 45%), #09141c'),
+  theme('slate', '#3398ed',
+    'radial-gradient(ellipse at 96% 5%, #b8dafa, transparent 60%), radial-gradient(ellipse at 10% 96%, #c1e8dc, transparent 62%), #e2e8fc',
+    'radial-gradient(ellipse at 96% 5%, #1c3e60, transparent 62%), radial-gradient(ellipse at 10% 96%, #123a40, transparent 60%), #10192b'),
   theme('aurora', '#18c29c', 'linear-gradient(135deg, #b9f6e0 0%, #b5dcff 50%, #e1c9ff 100%)', 'linear-gradient(135deg, #062a26 0%, #0b1f3a 50%, #221338 100%)'),
   theme('classic', '#3390ec', PATTERN_LIGHT, PATTERN_DARK),
   theme('simple', '#2f6bf0', '#e7ebf0', '#0b0b0d'),

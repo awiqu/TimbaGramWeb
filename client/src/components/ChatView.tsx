@@ -810,7 +810,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           <button className="icon-btn back-btn" onClick={() => navigate('/')} aria-label={t.common.back}>
             <ArrowLeft size={22} />
           </button>
-          <div className="chat-head-main" onClick={() => ui.openInfo({ kind: 'chat' })}>
+          <button type="button" className="chat-head-main" onClick={() => ui.openInfo({ kind: 'chat' })}>
             <Avatar
               id={peer && !isGroup ? peer.id : chat.id}
               name={chat.title}
@@ -824,7 +824,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
               </div>
               <div className="chat-head-sub">{subtitle}</div>
             </div>
-          </div>
+          </button>
           {chat.type === 'private' && peer && !saved && !peer.isBot && !impersonating && (
             <GiftChatButton owner={{ type: 'user', id: peer.id }} />
           )}

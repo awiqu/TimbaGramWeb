@@ -12,6 +12,7 @@ import {
   CircleDot,
   Eraser,
   FolderPlus,
+  Mail,
   Megaphone,
   Menu,
   Pencil,
@@ -190,6 +191,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
     };
   }, [term, q, searchActive, messageUrl, retry]);
 
+  const unreadTotal = showUnreadFilter ? visible.filter(isUnreadChat).length : 0;
   const quickFilters = ['mentions', 'drafts', 'pinned'] as const;
   const matchesQuick = (c: ChatDTO) => {
     switch (activeFilter) {
@@ -318,12 +320,15 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           <button
             type="button"
             className="unread-filter"
+            aria-label={t.sidebar.unreadFilter}
+            title={t.sidebar.unreadFilter}
             aria-pressed={quick === 'unread'}
             onClick={() => {
               setQuick(old => old === 'unread' ? null : 'unread');
             }}
           >
-            {t.sidebar.unreadFilter}
+            <Mail size={20} aria-hidden="true" />
+            {unreadTotal > 0 && <span aria-hidden="true">{unreadTotal > 99 ? '99+' : unreadTotal}</span>}
           </button>
         )}
         <div className="search-box">
@@ -357,7 +362,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
       </div>
 
       {showUnreadFilter && (
-        <div className="chat-quick" role="group" aria-label={t.enhance.filters}>
+        <div className="chat-quick no-swipe" role="group" aria-label={t.enhance.filters}>
           {quickFilters.map(key => (
             <button type="button" key={key} aria-pressed={quick === key}
               onClick={() => setQuick(old => old === key ? null : key)}>

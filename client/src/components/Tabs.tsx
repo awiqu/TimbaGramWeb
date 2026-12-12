@@ -25,7 +25,7 @@ import { del, get, post } from '../lib/api';
 import { startCall, useCall } from '../lib/call';
 import { copyText } from '../lib/clipboard';
 import { addContact, inviteFriends } from '../lib/contacts';
-import { inFolder } from '../lib/folders';
+import { inFolder, isUnreadChat } from '../lib/folders';
 import { fullName, lastSeen, timeHM } from '../lib/format';
 import { joinGroupCall, useGroupCall } from '../lib/groupCall';
 import { useNotificationsUnread } from '../lib/notifications';
@@ -80,7 +80,7 @@ const countBadge = (n: number) => (n > 99 ? '99+' : n);
 
 export function TabBar() {
   const view = useStore((s) => s.sidebar);
-  const chatsUnread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length);
+  const chatsUnread = useStore((s) => Object.values(s.chats).filter((c) => c.me.isMember && isUnreadChat(c) && !c.me.notificationsMuted).length);
   // the admin's support tickets are among the chats
   const unread = chatsUnread + useSupportFolderBadge();
   const settingsBadge = useSettingsBadge();
@@ -94,6 +94,9 @@ export function TabBar() {
   ];
   return (
     <nav className="tab-bar no-swipe" aria-label={t.tabs.navigation}>
+      <span className="tab-track" aria-hidden="true">
+        <span style={{ transform: `translateX(${ROOT_VIEWS.indexOf(view) * 100}%)` }} />
+      </span>
       {tabs.map(([id, label, icon]) => (
         <button
           key={id}
@@ -122,7 +125,7 @@ export function Rail() {
   const folders = useStore((s) => s.folders);
   const folderTab = useStore((s) => s.folderTab);
   const chats = useMemo(() => Object.values(chatsMap).filter((c) => c.me.isMember), [chatsMap]);
-  const unreadIn = (list: ChatDTO[]) => list.filter((c) => (c.unreadCount > 0 || c.markedUnread) && !c.me.notificationsMuted).length;
+  const unreadIn = (list: ChatDTO[]) => list.filter((c) => isUnreadChat(c) && !c.me.notificationsMuted).length;
   const showSupport = useSupportFolder();
   const supportBadge = useSupportFolderBadge();
   // a folder that was deleted shows as "all"
