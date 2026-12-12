@@ -60,8 +60,13 @@ for (const [width,theme] of [[320,'light'],[390,'dark']]) {
  const menu = page.locator('.ctx-menu.ready');
  await menu.waitFor();
  assert.ok(await menu.evaluate(el => getComputedStyle(el).backdropFilter.includes('blur(')), 'context menu uses glass');
+ assert.ok(await page.locator('#root').evaluate(el => getComputedStyle(el).filter.includes('blur(')), 'defocus the list behind the menu');
+ const bounds = await menu.boundingBox();
+ assert.ok(bounds.y + bounds.height <= chats.y - 7, 'context menu clears the navigation island');
  await page.keyboard.press('Escape');
  await menu.waitFor({state:'detached'});
+ // Even reduced motion uses a short CSS transition. Wait for the settled frame.
+ await page.waitForFunction(() => getComputedStyle(document.getElementById('root')).filter === 'none', null, {timeout: 1000});
  for (const label of ['Профиль','Контакты','Звонки','Чаты']) {
   const tab=nav.getByRole('button',{name:label,exact:true});
   await tab.press('Enter');
@@ -194,6 +199,11 @@ const bar = await page.locator('.tab-bar').boundingBox();
 await swipe(60,bar.y+bar.height/2,160);
 await viewIs('settings'); // swiping on navigation leaves the current tab open
 await setView('appearance');
+const glassModes = page.getByRole('group', {name:'Прозрачность панелей'});
+await glassModes.getByText('Плотный').click();
+assert.equal(await page.locator('.settings-section-head').evaluate(el=>getComputedStyle(el).backdropFilter),'none');
+await glassModes.getByText('Стекло').click();
+assert.ok(await page.locator('.settings-section-head').evaluate(el=>getComputedStyle(el).backdropFilter.includes('blur(')));
 const colors=page.getByRole('switch',{name:'Разноцветные иконки'});
 await colors.click();
 await page.waitForFunction(()=>document.documentElement.dataset.colorfulIcons==='true');
@@ -203,6 +213,8 @@ await page.reload();
 await page.waitForSelector('.chat-row');
 assert.equal(await page.locator('html').getAttribute('data-colorful-icons'),'true');
 await setView('appearance');
+assert.equal(await glassModes.getByText('Стекло').getAttribute('aria-pressed'),'true');
+await glassModes.getByText('Авто').click();
 await colors.click();
 assert.equal(await page.locator('html').getAttribute('data-colorful-icons'),'false');
 await swipe(60,130,160);

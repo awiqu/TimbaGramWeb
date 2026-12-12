@@ -65,7 +65,7 @@ import {
   pushSupported,
   secureUrl,
 } from '../lib/push';
-import { COLOR_THEMES, currentTheme, resolvedTheme } from '../lib/theme';
+import { COLOR_THEMES, currentTheme, resolvedTheme, readGlassMode, setGlassMode } from '../lib/theme';
 import { type SidebarView, loadBank, logout, setBlocked, setMe, toast, toastError, ui, updatePrefs, upsertChat, useIsPremium, useStore } from '../store';
 import { PARENT_VIEW, sectionOf } from '../lib/desktop';
 import { AccountsGroup } from './Accounts';
@@ -587,6 +587,7 @@ const FONT_MIN = 13;
 const FONT_MAX = 21;
 
 function Appearance() {
+  const [glass, setGlass] = useState(readGlassMode);
   const prefs = useStore((s) => s.prefs);
   const theme = prefs.theme ?? 'dark';
   const dark = resolvedTheme(prefs) === 'dark';
@@ -606,6 +607,16 @@ function Appearance() {
           <span className="ios-icon" style={{ '--icon-color': '#9b73eb' } as React.CSSProperties}><Heart size={20} /></span>
         </div>
       </div>
+      <div className="ios-caption" id="glass-label">{t.settings.glassTitle}</div>
+      <div className="segmented" role="group" aria-labelledby="glass-label">
+        {(['auto', 'glass', 'solid'] as const).map(mode => (
+          <button type="button" key={mode} aria-pressed={glass === mode} className={glass === mode ? 'on' : ''}
+            onClick={() => { setGlassMode(mode); setGlass(mode); }}>
+            {t.settings.glassModes[mode]}
+          </button>
+        ))}
+      </div>
+      <div className="ios-footnote">{t.settings.glassHint}</div>
       <div className="ios-caption">{t.settings.textSize}</div>
       <div className="ios-group font-size-card">
         <span className="font-a small">A</span>

@@ -289,13 +289,16 @@ export function ContextMenu({
     const viewport = window.visualViewport;
     const vw = window.visualViewport?.width ?? window.innerWidth;
     const vh = window.visualViewport?.height ?? window.innerHeight;
-    el.style.maxHeight = `${Math.max(0, vh - 32)}px`;
-    const r = { width: el.offsetWidth, height: el.offsetHeight };
     const originX = viewport?.offsetLeft ?? 0;
     const originY = viewport?.offsetTop ?? 0;
     const pad = 8;
     // the bottom edge keeps clear of the home indicator and the browser bars
-    const bottom = originY + vh - 24;
+    const island = document.querySelector<HTMLElement>('.sidebar > .tab-bar')?.getBoundingClientRect();
+    const limit = originY + vh - 24;
+    const bottom = island?.height && island.top > originY + 160
+      ? Math.min(limit, island.top - pad) : limit;
+    el.style.maxHeight = `${Math.max(0, bottom - originY - pad)}px`;
+    const r = { width: el.offsetWidth, height: el.offsetHeight };
     let left = x;
     let top = y;
     if (left + r.width > originX + vw - pad) left = x - r.width;

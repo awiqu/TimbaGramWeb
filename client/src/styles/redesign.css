@@ -850,29 +850,37 @@ button.profile-fact:focus-visible { outline-offset: -3px; }
 /* Frosted surfaces share the same tint and rim. Keep the opaque base on older devices. */
 :root {
   --glass-base: #f7fbff;
-  --glass-rim: #ffffffcf;
-  --glass-shine: #ffffff87;
-  --glass-shadow: 0 9px 28px #102f5629, 0 2px 6px #15395414;
+  --glass-tint: 246, 251, 255;
+  --glass-rim: #ffffffa6;
+  --glass-shine: #ffffff96;
+  --glass-shadow: 0 8px 26px #102f5621, 0 2px 6px #15395412;
   --glass-fill: linear-gradient(var(--glass-base), var(--glass-base));
   --glass-blur: none;
-  --glass-ink: #172f47;
+  --menu-defocus: none;
+  --glass-ink: #132d44;
 }
 :root[data-theme='dark'] {
-  --glass-base: #1b2b3c;
-  --glass-rim: #c9e6ff47;
+  --glass-base: #172635;
+  --glass-tint: 13, 26, 42;
+  --glass-rim: #cee8ff2b;
   --glass-shine: #e0f2ff24;
-  --glass-shadow: 0 10px 32px #0006, 0 2px 6px #0003;
+  --glass-shadow: 0 10px 32px #0005, 0 2px 6px #0002;
   --glass-ink: #f1f7ff;
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  @media not all and (prefers-reduced-transparency: reduce) {
-    :root {
-      --glass-fill: linear-gradient(145deg,
-        color-mix(in srgb, var(--glass-base) 70%, transparent),
-        color-mix(in srgb, var(--glass-base) 48%, transparent) 55%,
-        color-mix(in srgb, var(--glass-base) 65%, transparent));
-      --glass-blur: blur(22px) saturate(175%);
-    }
+  :root:not([data-glass="solid"]) {
+    --glass-fill:
+      linear-gradient(155deg, #ffffff1a, transparent 33%, transparent 76%, #a9d8ff12),
+      linear-gradient(120deg, rgba(var(--glass-tint), .52), rgba(var(--glass-tint), .32));
+    --glass-blur: blur(15px) saturate(185%);
+    --menu-defocus: blur(5px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:not([data-glass="glass"]) {
+    --glass-fill: linear-gradient(var(--glass-base), var(--glass-base));
+    --glass-blur: none;
+    --menu-defocus: none;
   }
 }
 .sidebar > .tab-bar, .menu-backdrop > .ctx-menu, .navigation-panel,
@@ -896,7 +904,7 @@ button.profile-fact:focus-visible { outline-offset: -3px; }
 .settings-menu .profile-cover[data-tone] { box-shadow: var(--glass-shadow); }
 .settings-menu .ios-row + .ios-row::before { opacity: .7; }
 .settings-top .head-pill { color: var(--panel-action); }
-.sidebar > .large-head .round-plus {
+.sidebar > .large-head :is(.round-plus, .notify-bell) {
   background: var(--glass-fill);
   border: 1px solid var(--glass-rim);
   border-radius: 50%;
@@ -932,24 +940,50 @@ button.profile-fact:focus-visible { outline-offset: -3px; }
 @media (max-width: 350px) {
   .chat-view > .chat-head { padding-inline: 2px; margin-inline: 4px; gap: 0; }
 }
-.menu-backdrop { background: #04152b17; }
+/* Keep the counter outside the bell silhouette, including two-digit counts. */
+.head-actions .notify-bell .badge {
+  box-sizing: border-box;
+  top: -4px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 4px;
+  border: 1px solid var(--bg-2);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 650;
+}
+.head-actions .notify-bell svg { width: 20px; height: 20px; }
+.sidebar > .tab-search { padding-block: 6px; }
+.sidebar > .chat-quick { border-bottom: 0; }
+.sidebar > .folder-tabs { padding-block: 3px 7px; }
+.sidebar > .folder-tabs button { border-radius: 18px; padding-block: 7px; }
+/* Some WebKit compositors report backdrop-filter support but leave text sharp.
+   The menu lives in a body portal, so defocusing the app never blurs the controls. */
+body:has(> .menu-backdrop) > #root { filter: var(--menu-defocus); }
+.menu-backdrop { background: #04152b20; }
+.menu-backdrop > .ctx-menu, .sidebar > .tab-bar {
+  box-shadow: var(--glass-shadow), inset 0 1px var(--glass-shine), inset 0 -1px #ffffff12;
+}
+
 .menu-backdrop > .ctx-menu {
-  border-radius: 26px;
-  padding: 6px;
+  background-color: rgba(var(--glass-tint), .20);
+  border-radius: 23px;
+  padding: 5px;
   color: var(--glass-ink);
 }
 .ctx-menu .ctx-item {
   position: relative;
   border-radius: 18px;
-  padding: 12px 14px;
+  padding: 10px 13px;
   text-align: start;
-  gap: 14px;
+  gap: 12px;
   font-size: 15px;
   line-height: 1.3;
 }
 .ctx-item > span { min-width: 0; overflow-wrap: anywhere; }
 .ctx-menu .ctx-item:not(.danger) svg { color: currentColor; flex: none; }
-.ctx-item + .ctx-item::before {
+.ctx-item:not(.danger) + .ctx-item.danger::before {
   content: '';
   position: absolute;
   inset: 0 14px auto 46px;

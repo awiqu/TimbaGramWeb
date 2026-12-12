@@ -107,7 +107,25 @@ export function resolvedTheme(p: Prefs): 'light' | 'dark' {
   return theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
 }
 
+type GlassMode = 'auto' | 'glass' | 'solid';
+const GLASS_KEY = 'tg_glass_mode';
+export function readGlassMode(): GlassMode {
+  const active = document.documentElement.dataset.glass;
+  if (active === 'auto' || active === 'glass' || active === 'solid') return active;
+  try {
+    const saved = localStorage.getItem(GLASS_KEY);
+    if (saved === 'glass' || saved === 'solid') return saved;
+  } catch { /* Storage is optional in private WebViews. */ }
+  return 'auto';
+}
+
+export function setGlassMode(mode: GlassMode) {
+  document.documentElement.dataset.glass = mode;
+  try { localStorage.setItem(GLASS_KEY, mode); } catch { /* Keep this session's choice. */ }
+}
+
 export function applyPrefs(p: Prefs) {
+  document.documentElement.dataset.glass = readGlassMode();
   const root = document.documentElement;
   const mode = resolvedTheme(p);
   root.dataset.theme = mode;
