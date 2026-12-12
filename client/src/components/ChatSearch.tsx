@@ -8,6 +8,24 @@ import { Spinner } from './ui';
 import { t } from '../strings';
 import { emptyFilters, filterParams, SearchFilters } from './SearchFilters';
 
+function SearchExcerpt({ message, query }: { message: MessageDTO; query: string }) {
+  const preview = messagePreview(message) || t.enhance.result;
+  const term = query.trim().toLowerCase();
+  if (!term) return <span>{preview}</span>;
+  const text = message.text?.toLowerCase().includes(term) ? message.text : preview;
+  const index = text.toLowerCase().indexOf(term);
+  if (index < 0) return <span>{preview}</span>;
+  const start = Math.max(0, index - 14);
+  const end = index + term.length;
+  return (
+    <span>
+      {start > 0 && '…'}{text.slice(start, index)}
+      <mark>{text.slice(index, end)}</mark>
+      {text.slice(end, end + 100)}
+    </span>
+  );
+}
+
 export default function ChatSearch({ chatId, initialQuery = '', byAuthor = false, onClose, onJump, onQuery }: {
   chatId: number; initialQuery?: string; byAuthor?: boolean; onClose: () => void;
   onJump: (message: MessageDTO) => void; onQuery: (q: string) => void; onDate: (ts: number) => void;
@@ -17,6 +35,7 @@ export default function ChatSearch({ chatId, initialQuery = '', byAuthor = false
   const [result, setResult] = useState<MessageSearchResult | null>(null), [loading, setLoading] = useState(false);
   const [error, setError] = useState(false), [retry, setRetry] = useState(0);
   const version = useRef(0), moreBusy = useRef(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const params = filterParams(filters);
   const url = `/api/chats/${chatId}/search?q=${encodeURIComponent(q.trim())}&${params}`;
   useEffect(() => {
@@ -26,6 +45,7 @@ export default function ChatSearch({ chatId, initialQuery = '', byAuthor = false
   }, [chatId, byAuthor]);
   useEffect(() => {
     const current = ++version.current;
+    resultsRef.current?.scrollTo({ top: 0 });
     onQuery(q.trim()); moreBusy.current = false; setResult(null); setError(false);
     // An empty search should not flash a loading indicator or fetch an empty archive.
     if (!q.trim() && !params) { setLoading(false); return () => { version.current++; }; }
@@ -42,7 +62,7 @@ export default function ChatSearch({ chatId, initialQuery = '', byAuthor = false
   }
   return <div className="chat-search-panel"><header className="chat-head search-head"><button className="icon-btn" onClick={onClose} aria-label={t.common.back}><ArrowLeft /></button><div className="search-box"><Search size={18} /><input autoFocus value={q} aria-label={t.search.inChat} placeholder={t.search.inChat} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') onClose(); }} />{q && <button className="icon-btn" aria-label={t.common.clear} onClick={e => { setQ(''); e.currentTarget.parentElement?.querySelector('input')?.focus(); }}><X size={18} /></button>}</div></header>
     <SearchFilters value={filters} onChange={setFilters} people={members?.map(m => m.user)} />
-    <div className="chat-search-results">{result?.messages.map(m => <button key={m.id} onClick={() => onJump(m)}><span>{messagePreview(m) || t.enhance.result}</span><small>{new Date(m.createdAt).toLocaleDateString(t.locale)}{m.threadId ? ` · ${t.comments.title(0)}` : ''}</small></button>)}
+    <div ref={resultsRef} className="chat-search-results" aria-busy={loading}>{result?.messages.map(m => <button key={m.id} onClick={() => onJump(m)}><SearchExcerpt message={m} query={q} /><small>{new Date(m.createdAt).toLocaleString(t.locale, { dateStyle: 'short', timeStyle: 'short' })}{m.threadId ? ` · ${t.comments.title(0)}` : ''}</small></button>)}
     {loading && <Spinner />}{error && <button className="btn text" onClick={() => setRetry(n => n + 1)}>{t.search.retry}</button>}{result?.incomplete && <small className="muted-text">{t.enhance.partial}</small>}{result?.hasMore && <button className="btn text" disabled={loading} onClick={() => void more()}>{t.enhance.continueSearch}</button>}{result && !result.messages.length && !result.hasMore && <small className="muted-text">{t.common.nothingFound}</small>}</div>
   </div>;
 }

@@ -133,6 +133,12 @@ export const t = {
   sidebar: {
     menu: 'Меню',
     search: 'Поиск',
+    quick: { mentions: 'Упоминания', drafts: 'Черновики', pinned: 'Закреплённые' },
+    quickEmpty: {
+      mentions: 'Нет непрочитанных упоминаний',
+      drafts: 'Нет текстовых черновиков',
+      pinned: 'Нет закреплённых чатов',
+    },
     unreadFilter: 'Непрочитанные',
     noUnreadChats: 'Непрочитанных чатов нет',
     emptyTitle: 'Здесь пока пусто.',
@@ -631,6 +637,12 @@ export const t = {
   },
 
   search: {
+    directoryFailed: 'Не удалось найти людей и чаты',
+    messagesFailed: 'Не удалось загрузить сообщения',
+    authorFailed: 'Не удалось загрузить авторов',
+    today: 'Сегодня',
+    week: '7 дней',
+    month: '30 дней',
     retry: 'Повторить поиск',
     inChat: 'Поиск',
     counter: (i: number, n: number, more: boolean) => `${i} из ${n}${more ? '+' : ''}`,

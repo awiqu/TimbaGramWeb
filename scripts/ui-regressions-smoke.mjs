@@ -278,7 +278,7 @@ assert.equal(await separator.count(), 0, 'a direct message link takes precedence
 assert.deepEqual(receipts, [1200]);
 
 const listChats = [
-  { id: 2, title: 'Прочитанный чат' },
+  { id: 2, title: 'Прочитанный чат', pinnedAt: 1 },
   { id: 3, title: 'Без звука', unreadCount: 2, me: { ...chat.me, notificationsMuted: true } },
   { id: 4, title: 'Отмечен вручную', markedUnread: true },
   { id: 5, title: 'Новый в архиве', unreadCount: 1, archived: true },
@@ -347,6 +347,27 @@ await row(2).waitFor();
 await tabSearch.getByRole('button', { name: 'Отмена', exact: true }).click();
 assert.equal(await filter.getAttribute('aria-pressed'), 'true');
 assert.deepEqual(await rowIds(), [3, 7], 'clearing search restores the unread filter');
+
+const quick = page.locator('.chat-quick');
+await quick.getByText('Упоминания').click();
+assert.deepEqual(await rowIds(), [7]);
+await quick.getByText('Закреплённые').click();
+assert.deepEqual(await rowIds(), [2]);
+const input = tabSearch.getByPlaceholder('Поиск');
+await input.click();
+await page.locator('.sidebar .search-filter-panel summary').click();
+const period = page.locator('.sidebar .search-periods').getByText('7 дней');
+const dated = page.waitForRequest(request => request.url().includes('/search/messages?') && request.url().includes('since='));
+await period.click();
+const dates = new URL((await dated).url()).searchParams;
+assert.ok(Number(dates.get('until')) > Number(dates.get('since')));
+await tabSearch.getByText('Отмена').click();
+assert.deepEqual(await rowIds(), [2], 'cancel clears dates and restores pinned selection');
+await input.fill('Прочитанный');
+await tabSearch.getByRole('button', { name: 'Очистить' }).click();
+assert.ok(await input.evaluate(el => document.activeElement === el));
+await input.press('Escape');
+await quick.waitFor();
 
 assert.deepEqual(errors,[]);
 await browser.close();

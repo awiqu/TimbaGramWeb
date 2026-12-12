@@ -702,3 +702,132 @@ button.profile-fact:focus-visible { outline-offset: -3px; }
   .profile-form .avatar-edit { padding: 20px 12px; border-radius: 20px; background: var(--feature-surface); }
   .modal:is(.my-profile, .profile-preview):not(.game-modal):not(.rating-modal) .modal-head .icon-btn { display: grid; }
 }
+
+.chat-quick, .search-periods {
+  display: flex;
+  gap: 6px;
+  flex: none;
+  align-items: stretch;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.chat-quick { padding: 2px 12px 9px; }
+.chat-quick button, .search-periods button {
+  flex: 1 0 auto;
+  background: var(--fill);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 6px 8px;
+  min-height: 38px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-quick button:focus-visible, .search-periods button:focus-visible { outline-offset: -3px; }
+.search-filter-panel { flex: none; max-height: 45dvh; overflow-y: auto; }
+.chat-search-panel { max-height: 85dvh; overflow-y: auto; }
+.search-filters .author-fields {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.author-fields > span, .author-fields > button, .search-periods,
+.search-filters .author-fields + .search-periods + label { grid-column: 1/-1; }
+@media (max-width: 600px) {
+  .search-filters input, .search-filters select, .tab-search input, .search-head input { font-size: 16px; }
+  .chat-quick { padding-inline: 8px; gap: 4px; }
+  .chat-quick button { padding-inline: 5px; }
+}
+.chat-search-results mark {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  color: var(--text);
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+/* Common chrome. Keep the profile cover and optional per-icon colors personal. */
+:root {
+  --panel-surface: color-mix(in srgb, var(--bg) 42%, white);
+  --panel-tint: color-mix(in srgb, var(--accent) 10%, var(--panel-surface));
+  --panel-action: color-mix(in srgb, var(--accent) 40%, var(--text));
+  --panel-shadow: 0 3px 12px #102e4708;
+}
+:root[data-theme='dark'] {
+  --panel-surface: color-mix(in srgb, var(--bg) 94%, white);
+  --panel-action: color-mix(in srgb, var(--accent) 55%, var(--text));
+  --panel-shadow: 0 3px 12px #0001;
+  --active-item: color-mix(in srgb, var(--accent) 18%, var(--bg));
+}
+.sidebar, .settings-content, .profile-panel, .my-profile, .profile-preview {
+  --feature-canvas: var(--bg-2);
+  --feature-surface: var(--panel-surface);
+  --feature-raised: var(--panel-tint);
+  --feature-line: var(--border);
+  --feature-ink: var(--text);
+  --feature-muted: var(--text-2);
+  --feature-primary-text: var(--panel-action);
+}
+.sidebar:has(> :is(.settings-top, .large-head, .settings-section-head)) {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 9%, var(--bg-2)), var(--bg-2) 32%);
+}
+.sidebar > .settings-top .side-title { font-size: 27px; letter-spacing: -.7px; }
+.desktop-sidebar > .settings-top .side-title { font-size: 21px; }
+.settings-top .head-pill, .tab-search .unread-filter, .tab-search .search-box,
+.chat-quick button, .search-periods button {
+  background-color: var(--panel-surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+.tab-search .search-box:focus-within { border-color: var(--accent); }
+.tab-search .unread-filter[aria-pressed=true],
+.chat-quick button[aria-pressed=true], .search-periods button[aria-pressed=true] {
+  background: var(--active-item);
+  border-color: var(--accent);
+  color: var(--panel-action);
+}
+.sidebar .ios-group, .settings-content .ios-group, .settings-content .profile-form {
+  border-radius: var(--r-card);
+  box-shadow: var(--panel-shadow);
+  background: var(--panel-surface);
+}
+.settings-menu .ios-row.open { box-shadow: inset 3px 0 var(--accent); }
+.settings-menu .ios-row.open .ios-icon { background-color: var(--panel-surface) !important; }
+.chat-list .chat-swipe { overflow: hidden; margin-bottom: 5px; box-shadow: var(--panel-shadow); }
+.chat-list .chat-swipe .sw-front, .chat-list .chat-swipe .chat-item:not(.active):not(:hover) {
+  background: var(--panel-surface);
+}
+.chat-list .chat-swipe .chat-item:focus-visible { outline-offset: -3px; }
+.tab-bar button.on { color: var(--panel-action); }
+.tab-bar { box-shadow: 0 -4px 20px #0e223309; }
+.tab-bar, .chat-head, .settings-top, .sidebar .settings-section-head, .composer-wrap {
+  background-color: var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media not all and (prefers-reduced-transparency: reduce) {
+    .tab-bar, .chat-head, .settings-top, .sidebar .settings-section-head, .composer-wrap {
+      background: linear-gradient(120deg, color-mix(in srgb, var(--panel-surface) 86%, transparent),
+        color-mix(in srgb, var(--bg) 78%, transparent));
+      -webkit-backdrop-filter: saturate(135%) blur(16px);
+      backdrop-filter: saturate(135%) blur(16px);
+    }
+  }
+}
+
+.settings-menu .profile-cover[data-tone] {
+  --cover-start: color-mix(in srgb, var(--accent) 54%, #112138);
+  --cover-end: color-mix(in srgb, var(--accent) 14%, #0c192c);
+  --cover-glow: color-mix(in srgb, var(--accent) 60%, white);
+}
+.settings-menu .profile-cover > .avatar {
+  box-shadow: 0 0 0 2px #ffffff90, 0 0 0 7px #ffffff20, 0 10px 24px #08162638;
+}
+@media (hover: hover) {
+  .chat-quick button:hover, .search-periods button:hover,
+  .settings-menu .ios-row:hover:not(.open) { background: var(--panel-tint); }
+}
