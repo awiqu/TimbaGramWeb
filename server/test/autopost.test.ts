@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
-import { autopostSchema, MAX_MESSAGE_LENGTH } from '@timba/shared';
+import { autopostSchema, MAX_MESSAGE_LENGTH, notebookTables } from '@timba/shared';
 import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { db, initDb, migrateDatabaseSchema } from '../src/db.js';
@@ -307,4 +307,67 @@ it('groups legacy imports without needing a cached document', async () => {
   expect(legacy.messages.length).toBeGreaterThan(1);
   expect(legacy.messages[0].article.title).toBe('Пример');
   expect(legacy.messages.at(-1).article.item).toBe(legacy.messages[0].article.item);
+});
+
+it('retains table structure, captions, merged cells and non-table specification rows', async () => {
+  const page = new URL('https://www.notebookcheck.net/review');
+  vi.mocked(net.fetchPage).mockResolvedValueOnce({
+    url: page,
+    contentType: 'text/html',
+    body: Buffer.from(`<h1>Tablet</h1><article>
+      <div class="toc">Unwanted contents</div>
+      <div class="specs_element"><div class="specs_element_caption">Processor</div><div>MediaTek</div></div>
+      <div class="specs_element"><div class="specs_element_caption">Memory</div><div>12 GB</div></div>
+      <dl><dt>Battery</dt><dd>8000 mAh</dd></dl>
+      <div role="table"><div role="row"><div role="rowheader">Size</div><div role="cell">12 inches</div></div></div>
+      <table><caption>Comparison</caption><thead><tr><th colspan="2">Test</th></tr></thead>
+      <tbody><tr><td rowspan="2">Model</td><td>First</td></tr><tr><td>Second</td></tr></tbody>
+      <tfoot><tr><td colspan="99999">Total</td></tr></tfoot></table>
+      </article>`),
+  });
+  const result = await article(autopostSchema.parse({ url: page.href }), page.href);
+  const tables = result.document.nodes.filter((n) => typeof n !== 'string' && n.tag === 'table');
+  expect(tables).toHaveLength(4);
+  const tree = JSON.stringify(tables);
+  expect(tree).toContain('"rowSpan":2');
+  expect(tree).toContain('"colSpan":2');
+  expect(tree).toContain('"tag":"caption"');
+  expect(tree).toContain('"tag":"tfoot"');
+  expect(tree).not.toContain('99999');
+  const text = result.parts.map((p) => p.text).join('\n');
+  expect(text).toContain('Processor | MediaTek');
+  expect(text).toContain('Memory | 12 GB');
+  expect(text).toContain('Battery | 8000 mAh');
+  expect(text).toContain('Size | 12 inches');
+  expect(text).not.toContain('Unwanted contents');
+});
+
+it('restores legacy Notebookcheck specifications without shifting missing values', () => {
+  const nodes = notebookTables([
+    'Intro',
+    'Processor',
+    'MediaTek',
+    'Graphics adapter',
+    'Memory',
+    '12 GB',
+    'Conclusion',
+  ]);
+  expect(nodes).toMatchObject([
+    'Intro',
+    {
+      tag: 'table',
+      children: [
+        {
+          tag: 'tbody',
+          children: [
+            { children: [{ children: ['Processor'] }, { children: ['MediaTek'] }] },
+            { children: [{ children: ['Graphics adapter'] }, { children: ['—'] }] },
+            { children: [{ children: ['Memory'] }, { children: ['12 GB'] }] },
+          ],
+        },
+      ],
+    },
+    'Conclusion',
+  ]);
+  expect(notebookTables(['Display', 'Some unrelated paragraph'])).toEqual(['Display', 'Some unrelated paragraph']);
 });

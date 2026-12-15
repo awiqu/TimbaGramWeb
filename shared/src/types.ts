@@ -1641,7 +1641,7 @@ export interface ArticlePreview {
   source?: string;
   parts: number;
 }
-export type ReaderNode = string | {tag: string; href?: string; image?: number; children?: ReaderNode[]};
+export type ReaderNode = string | {tag: string; href?: string; image?: number; colSpan?: number; rowSpan?: number; children?: ReaderNode[]};
 export interface ReaderDocument {
   title: string;
   byline: string;

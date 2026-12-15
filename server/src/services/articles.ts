@@ -124,11 +124,18 @@ function readTree(nodes: AnyNode[], base: URL, images: Map<AnyNode, number>, dep
         out.push({ tag: 'a', href, children });
       else for (const child of children) out.push(child);
     } else if (
-      /^(p|div|section|h[2-6]|b|strong|i|em|s|del|u|ul|ol|li|blockquote|pre|code|br|hr|table|thead|tbody|tr|th|td|figure|figcaption|sup|sub)$/.test(
+      /^(p|div|section|h[2-6]|b|strong|i|em|s|del|u|ul|ol|li|blockquote|pre|code|br|hr|table|caption|thead|tbody|tfoot|tr|th|td|figure|figcaption|sup|sub)$/.test(
         n.name,
       )
     ) {
-      out.push({ tag: n.name, children });
+      const cell: Exclude<ReaderNode, string> = { tag: n.name, children };
+      if (n.name === 'td' || n.name === 'th') {
+        for (const key of ['colSpan', 'rowSpan'] as const) {
+          const span = Number(n.attribs[key.toLowerCase()]);
+          if (Number.isInteger(span) && span > 1 && span <= 100) cell[key] = span;
+        }
+      }
+      out.push(cell);
     } else for (const child of children) out.push(child);
   }
   return out;
@@ -147,7 +154,7 @@ const sites = [
   {
     host: 'notebookcheck.net',
     body: '.tx-nbc2fe-pi1',
-    skip: '.news_footer, .socialshare, .authorinfo, .nbc-author',
+    skip: '#toc, .toc, .table-of-contents, .nbc-toc, .news_footer, .socialshare, .authorinfo, .nbc-author',
   },
   {
     host: 'beincrypto.com',
@@ -189,7 +196,8 @@ export async function article(c: Config, url: string) {
     : specific?.length
       ? specific
       : $('[itemprop=articleBody],.entry-content,.post-content,.topic-content').first();
-  let content = root.html() ?? (c.body ? null : $('article').first().html());
+  let content =
+    (root.is('table,dl') ? $.html(root) : root.html()) ?? (c.body ? null : $('article').first().html());
   if (!content && !c.body) {
     const { JSDOM } = await import('jsdom');
     const dom = new JSDOM($.html(), { url: base.href });
@@ -204,6 +212,67 @@ export async function article(c: Config, url: string) {
   if (doc('[itemprop=isAccessibleForFree][content=false], .paywall, [data-paywall]').length)
     throw Error(txt.auto.incomplete);
   doc('h1,[rel=author],time').remove();
+  // Keep the original child nodes (including links and images) when converting non-table layouts.
+  doc('dl').each((_, el) => {
+    const table = doc('<table><tbody></tbody></table>');
+    const body = table.find('tbody');
+    let valid = true;
+    doc(el)
+      .children()
+      .each((_, part) => {
+        if (part.name === 'dt')
+          body.append(doc('<tr><th></th><td></td></tr>').find('th').append(doc(part).contents().clone()).parent());
+        else if (part.name === 'dd' && body.children().length)
+          body
+            .find('td')
+            .last()
+            .append(doc('<div></div>').append(doc(part).contents().clone()));
+        else valid = false;
+      });
+    if (valid && body.children().length) doc(el).replaceWith(table);
+  });
+  const roles: Record<string, string> = {
+    table: 'table',
+    grid: 'table',
+    rowgroup: 'tbody',
+    row: 'tr',
+    columnheader: 'th',
+    rowheader: 'th',
+    cell: 'td',
+    gridcell: 'td',
+  };
+  doc('[role=table],[role=grid]').each((_, el) => {
+    const grid = doc(el);
+    if (!grid.find('[role=row]').length) return;
+    grid
+      .find('[role]')
+      .addBack()
+      .each((_, part) => {
+        const role = doc(part).attr('role') || '';
+        if (part.type === 'tag' && Object.hasOwn(roles, role)) part.name = roles[role];
+      });
+  });
+  if (site?.host === 'notebookcheck.net') {
+    doc('ul,ol').each((_, el) => {
+      const list = doc(el);
+      const links = list.find('a[href^="#"]');
+      if (links.length >= 3 && links.text().replace(/\s/g, '') === list.text().replace(/\s/g, '')) list.remove();
+    });
+    doc('.specs_element, .specs-row, .specs_row').each((_, el) => {
+      const line = doc(el);
+      if (line.closest('table').length) return;
+      const key = line.children('.specs_element_caption,.specs_label,.specs-label,.label').first();
+      if (!key.length) return;
+      const table = line.prev('table[data-reader-specs]');
+      if (!table.length) line.before('<table data-reader-specs><tbody></tbody></table>');
+      const row = doc('<tr><th></th><td></td></tr>');
+      row.find('th').append(key.contents());
+      key.remove();
+      row.find('td').append(line.contents());
+      line.prev().children('tbody').append(row);
+      line.remove();
+    });
+  }
   const images: string[] = [];
   const positions = new Map<AnyNode, number>();
   doc('img').each((_, el) => {
@@ -245,6 +314,12 @@ export async function article(c: Config, url: string) {
     nodes: readTree(doc('body').contents().toArray(), base, positions),
   };
   for (const [el, i] of positions) doc(el).replaceWith('\n\u0001' + (i + 1) + '\u0002\n');
+  doc('tr').each((_, el) => {
+    const cells = doc(el).children('th,td');
+    if (!cells.length || doc(el).find('table').length || doc(el).text().includes('\u0001')) return;
+    const values = cells.toArray().map((cell) => doc(cell).text().replace(/\s+/g, ' ').trim() || '—');
+    doc(el).text(values.join(' | '));
+  });
   doc('p,br,div,li,h2,h3,h4,blockquote,figcaption,tr,pre').each((_, e) => {
     doc(e).before('\n').after('\n');
   });

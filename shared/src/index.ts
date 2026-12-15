@@ -11,3 +11,4 @@ export * from './clicker.js';
 export * from './quiet.js';
 export * from './vcard.js';
 export * from './gifts.js';
+export * from './articleTables.js';

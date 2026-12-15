@@ -169,7 +169,7 @@ dialog.story-reader[open] {
 .story-scroll {
   overflow: auto;
   overscroll-behavior: contain;
-  touch-action: pan-y pinch-zoom;
+  touch-action: auto;
   flex: 1;
 }
 .story-scroll > article {
@@ -189,7 +189,7 @@ dialog.story-reader[open] {
   font-size: clamp(1.48em, 4vw, 2.1em);
   margin-top: 0;
 }
-.story-reader article :is(p, figure, pre, blockquote, table, .story-plain) {
+.story-reader article :is(p, figure, pre, blockquote, .story-table, .story-plain) {
   margin: 1em 0;
 }
 .story-reader article :is(ul, ol) {
@@ -222,7 +222,7 @@ dialog.story-reader[open] {
   padding: 0.5em 1em;
   background: var(--bg-2);
 }
-.story-reader article :is(pre, table) {
+.story-reader article pre {
   display: block;
   max-width: 100%;
   overflow-x: auto;
@@ -235,10 +235,64 @@ dialog.story-reader[open] {
   font: 0.88em monospace;
   background: var(--bg-2);
 }
-.story-reader article :is(th, td) {
-  padding: 6px 12px;
+.story-table {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  max-width: 100%;
+  border-radius: 12px;
   border: 1px solid var(--border);
+  scrollbar-color: var(--text-2) var(--bg-2);
 }
+.story-table table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-size: 0.86em;
+  line-height: 1.45;
+  text-align: left;
+}
+.story-table :is(th, td) {
+  min-width: 8em;
+  padding: 0.7em 0.85em;
+  vertical-align: top;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-inline-end: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.story-table :is(th, td):last-child {
+  border-inline-end: 0;
+}
+.story-table tbody:last-child tr:last-child > * {
+  border-bottom: 0;
+}
+.story-table th,
+.story-table thead,
+.story-table caption {
+  background: var(--bg-2);
+  font-weight: 650;
+}
+.story-table caption {
+  text-align: start;
+  padding: 0.75em;
+}
+.story-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--bg-2) 45%, transparent);
+}
+.story-table :is(td, th) > :first-child {
+  margin-top: 0;
+}
+.story-table :is(td, th) > :last-child {
+  margin-bottom: 0;
+}
+.story-table .story-table {
+  margin: 0;
+}
+.story-table img {
+  max-width: min(14em, 100%);
+}
+
 .story-plain {
   white-space: pre-wrap;
 }

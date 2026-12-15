@@ -1,7 +1,13 @@
 import { createElement, Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { stripFormatting, type ChannelArticle, type MessageDTO, type ReaderNode } from '@timba/shared';
-import { ArrowUpRight, BookOpen, ChevronRight, Minus, Plus, X } from 'lucide-react';
+import {
+  notebookTables,
+  stripFormatting,
+  type ChannelArticle,
+  type MessageDTO,
+  type ReaderNode,
+} from '@timba/shared';
+import { ArrowDownToLine, ArrowUpRight, BookOpen, ChevronRight, Minus, Plus, X } from 'lucide-react';
 import { fileUrl, get } from '../lib/api';
 import { useStore } from '../store';
 import { t } from '../strings';
@@ -22,7 +28,19 @@ function displayNode(node: ReaderNode, images: string[], key: number): ReactNode
     const id = images[node.image ?? -1];
     return id ? <img key={key} alt="" src={fileUrl(id)} loading="lazy" /> : null;
   }
-  const children = node.children?.map((child, i) => displayNode(child, images, i));
+  const structural = /^(table|thead|tbody|tfoot|tr)$/.test(node.tag);
+  const children = node.children?.map((child, i) =>
+    structural && typeof child === 'string' && !child.trim() ? null : displayNode(child, images, i),
+  );
+  if (node.tag === 'table')
+    return (
+      <div className="story-table" key={key} tabIndex={0} role="region" aria-label={a.table}>
+        <table>{children}</table>
+      </div>
+    );
+  if (node.tag === 'td' || node.tag === 'th')
+    return createElement(node.tag, { key, colSpan: node.colSpan, rowSpan: node.rowSpan }, children);
+
   if (node.tag === 'a' && node.href && /^https?:\/\//i.test(node.href))
     return (
       <a key={key} href={node.href} target="_blank" rel="noopener noreferrer">
@@ -30,7 +48,7 @@ function displayNode(node: ReaderNode, images: string[], key: number): ReactNode
       </a>
     );
   if (
-    !/^(p|div|section|h[2-6]|b|strong|i|em|s|del|u|ul|ol|li|blockquote|pre|code|br|hr|table|thead|tbody|tr|th|td|figure|figcaption|sup|sub)$/.test(
+    !/^(p|div|section|h[2-6]|b|strong|i|em|s|del|u|ul|ol|li|blockquote|pre|code|br|hr|caption|thead|tbody|tfoot|tr|figure|figcaption|sup|sub)$/.test(
       node.tag,
     )
   )
@@ -128,6 +146,14 @@ function Reader({
       active = false;
     };
   }, [msg.id, item, attempt]);
+  const followEnd = useRef(false);
+  function goToEnd() {
+    const el = scroll.current;
+    if (!el) return;
+    followEnd.current = true;
+    el.scrollTop = el.scrollHeight;
+    update();
+  }
   function update() {
     const el = scroll.current;
     if (!el || !progress.current) return;
@@ -135,7 +161,10 @@ function Reader({
     progress.current.value = range > 0 ? el.scrollTop / range : 1;
   }
   useEffect(() => {
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(() => {
+      if (followEnd.current) goToEnd();
+      else update();
+    });
     observer.observe(scroll.current!);
     observer.observe(scroll.current!.firstElementChild!);
     return () => observer.disconnect();
@@ -147,6 +176,25 @@ function Reader({
   }
   const messages = data?.messages ?? [msg];
   const doc = data?.document;
+  const notebook =
+    data?.url && URL.canParse(data.url) && /(^|\.)notebookcheck\.net$/i.test(new URL(data.url).hostname);
+  const nodes = doc && notebook ? notebookTables(doc.nodes) : doc?.nodes;
+  function legacyText(value: string) {
+    if (notebook) {
+      const blocks = notebookTables(
+        value
+          .split(/\n+/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      );
+      if (blocks.some((block) => typeof block !== 'string'))
+        return blocks.map((block, i) =>
+          typeof block === 'string' ? <p key={i}>{renderText(block)}</p> : displayNode(block, [], i),
+        );
+    }
+    return <div className="story-plain">{renderText(value)}</div>;
+  }
+
   const images = messages.flatMap((m) => m.attachments.map((f) => f.id));
   const title = doc?.title || data?.messages[0]?.article?.title || msg.article?.title;
   const legacyStart =
@@ -178,12 +226,23 @@ function Reader({
         <button type="button" aria-label={a.larger} disabled={size >= 30} onClick={() => resize(1)}>
           <Plus size={17} />
         </button>
+        <button type="button" aria-label={a.end} title={a.end} disabled={!!item && !data} onClick={goToEnd}>
+          <ArrowDownToLine size={20} />
+        </button>
         <button className="story-close" aria-label={a.close} onClick={close}>
           <X size={23} />
         </button>
         <progress ref={progress} aria-label={a.progress} max={1} value={0} />
       </header>
-      <div className="story-scroll" ref={scroll} onScroll={update}>
+      <div
+        className="story-scroll"
+        ref={scroll}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight > 2) followEnd.current = false;
+          update();
+        }}
+      >
         <article style={{ fontSize: size }}>
           {error ? (
             <p>
@@ -198,8 +257,8 @@ function Reader({
             <>
               {title && <h1>{title}</h1>}
               {doc?.byline && <p className="story-meta">{doc.byline}</p>}
-              {doc
-                ? doc.nodes.map((node, i) => displayNode(node, images, i))
+              {nodes
+                ? nodes.map((node, i) => displayNode(node, images, i))
                 : messages.map((m, i) => {
                     let value = m.text;
                     if (item) {
@@ -223,7 +282,7 @@ function Reader({
                           .map((f) => (
                             <img key={f.id} alt="" src={fileUrl(f.id)} loading="lazy" />
                           ))}
-                        <div className="story-plain">{renderText(lines.join('\n'))}</div>
+                        {legacyText(lines.join('\n'))}
                       </Fragment>
                     );
                   })}
