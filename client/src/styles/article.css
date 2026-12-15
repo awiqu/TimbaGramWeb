@@ -318,3 +318,17 @@ dialog.story-reader[open] {
 .story-reader footer .story-open {
   margin-top: 12px;
 }
+/* Benchmark rows keep the score in a narrow, right-aligned column. */
+.story-table tr > td:first-child:has(> strong:first-child) + td:last-child {
+  min-width: 6em;
+  width: 1%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-weight: 650;
+}
+.story-table td > strong + div {
+  color: var(--text-2);
+  font-size: .92em;
+  margin-top: .2em;
+}

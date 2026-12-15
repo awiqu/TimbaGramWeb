@@ -179,6 +179,18 @@ function Reader({
   const notebook =
     data?.url && URL.canParse(data.url) && /(^|\.)notebookcheck\.net$/i.test(new URL(data.url).hostname);
   const nodes = doc && notebook ? notebookTables(doc.nodes) : doc?.nodes;
+  // Legacy posts split at the message length limit can break a benchmark row.
+  // Join text up to the next attachment without changing the discussion threads.
+  const readingParts =
+    !nodes && notebook
+      ? messages.reduce<MessageDTO[]>((parts, m) => {
+          const previous = parts.at(-1);
+          if (previous && !m.attachments.length) {
+            previous.text = previous.text.replace(/\n\n\d+\/\d+\s*$/, '') + '\n\n' + m.text;
+          } else parts.push({ ...m });
+          return parts;
+        }, [])
+      : messages;
   function legacyText(value: string) {
     if (notebook) {
       const blocks = notebookTables(
@@ -259,7 +271,7 @@ function Reader({
               {doc?.byline && <p className="story-meta">{doc.byline}</p>}
               {nodes
                 ? nodes.map((node, i) => displayNode(node, images, i))
-                : messages.map((m, i) => {
+                : readingParts.map((m, i) => {
                     let value = m.text;
                     if (item) {
                       value = value.replace(/\n\n\d+\/\d+\s*$/, '');

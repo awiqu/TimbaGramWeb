@@ -407,3 +407,71 @@ it('restores legacy Notebookcheck specifications without shifting missing values
   ]);
   expect(notebookTables(['Display', 'Some unrelated paragraph'])).toEqual(['Display', 'Some unrelated paragraph']);
 });
+
+it('matches Notebookcheck scores to models and average rows without consuming the next model', () => {
+  const result = notebookTables([
+    'Samsung PM9A1 MZVL22T0HBLB',
+    '69.8 pt',
+    'Minisforum MS-S1 Max',
+    'Kingston OM8TAP42048K1-A00',
+    '62.4 pt',
+    'Average Micron 2500 2TB MTFDKBA2T0QGN-1BN1AABGA',
+    '62.3 pt',
+    'Minisforum M2 Pro',
+    'YMTC PC411-1TB',
+    '57.2 pt',
+    'Average of class Mini PC',
+    '55.6 pt',
+    'Acemagic M1A Pro+',
+  ]);
+  expect(result).toMatchObject([
+    {
+      tag: 'table',
+      children: [
+        {
+          tag: 'tbody',
+          children: [
+            {
+              children: [{ children: [{ children: ['Samsung PM9A1 MZVL22T0HBLB'] }] }, { children: ['69.8 pt'] }],
+            },
+            {
+              children: [
+                {
+                  children: [{ children: ['Minisforum MS-S1 Max'] }, { children: ['Kingston OM8TAP42048K1-A00'] }],
+                },
+                { children: ['62.4 pt'] },
+              ],
+            },
+            {
+              children: [
+                { children: [{ children: ['Average Micron 2500 2TB MTFDKBA2T0QGN-1BN1AABGA'] }] },
+                { children: ['62.3 pt'] },
+              ],
+            },
+            {
+              children: [
+                { children: [{ children: ['Minisforum M2 Pro'] }, { children: ['YMTC PC411-1TB'] }] },
+                { children: ['57.2 pt'] },
+              ],
+            },
+            { children: [{ children: [{ children: ['Average of class Mini PC'] }] }, { children: ['55.6 pt'] }] },
+          ],
+        },
+      ],
+    },
+    'Acemagic M1A Pro+',
+  ]);
+});
+
+it('recognizes nested benchmark rows and preserves isolated scores', () => {
+  const results = ['69.8 pt', '62.4 pt'].map((value) => ({
+    tag: 'div',
+    children: [
+      { tag: 'a', href: 'https://example.org/', children: ['Model'] },
+      'SSD',
+      { tag: 'div', children: [value] },
+    ],
+  }));
+  expect(notebookTables(results)).toMatchObject([{ tag: 'table' }]);
+  expect(notebookTables(['Title', '69.8 pt', 'Conclusion'])).toEqual(['Title', '69.8 pt', 'Conclusion']);
+});
