@@ -2,7 +2,7 @@
 
 The messenger's visual system lives in `client/src/styles/redesign.css`, imported after feature styles. It covers shared navigation, chat rows, messages, composer, profiles, settings, forms, authentication, menus and dialogs. Bank, support, admin and other utility screens inherit the shared tokens and controls; embedded games and media canvases retain their content-specific rendering.
 
-- New accounts default to dark mode and the «Север» blue/slate theme.
+- New accounts default to dark mode and the «Север» theme. Its dark phone palette uses violet accents at widths up to 767px.
 - Existing explicit theme and color choices are preserved. Select «Север» in Profile → Appearance to use the reference wallpaper and accent.
 - Desktop navigation uses the existing folder/account/badge logic inside a collapsible menu; mobile keeps the bottom tab bar and swipe gestures.
 - The desktop settings frame becomes full-width on smaller displays. Form fields are single-column on phones; dialogs keep their bottom-sheet behavior.
@@ -37,6 +37,9 @@ The smoke script checks chat layout at 320, 390, 768, 1024 and 1568px; menu open
 Verification on 2026-11-12 passed all workspace typechecks, the complete production build (client, documentation, SDK packaging and compression), all 346 server tests and the fixture browser smoke checks. The messaging tools smoke also uses a real isolated SQLite backend and two browser contexts, with only external email and AI providers mocked.
 
 ## Mobile polish follow-up
+
+- The mobile chat header combines search and actions above a horizontally scrollable row of folders and quick filters. The navigation bar hides while the search input is focused.
+- MainPage tracks VisualViewport height and vertical offset on phones. The first banner or header clears the top inset, and the composer is capped relative to the visible height. The redesign smoke test simulates viewport changes with a multiline draft. Check native keyboard dismissal and returning from a conversation on iOS separately.
 
 - The four mobile tabs float above the list. TabBar measures its own height with ResizeObserver and sets --island-height on the sidebar. Scroll padding and trailing space keep the last row reachable above the device safe area.
 - The glass fill and blur use --glass-fill and --glass-blur in redesign.css. Auto mode respects reduced transparency. Appearance can explicitly select glass or solid panels on this device. Browsers without backdrop-filter always use solid panels. Check the context menu over colorful avatars in both themes.

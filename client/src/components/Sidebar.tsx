@@ -283,7 +283,8 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
     tops.current = next;
   });
 
-  return (
+  // Keep the search field mounted when it gains focus, including on iOS.
+  const toolbar = (
     <>
       {!searching && !showArchive && (
         <LargeHead
@@ -360,37 +361,51 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
           </button>
         )}
       </div>
+    </>
+  );
+  const quickTabs = showUnreadFilter && (
+    <div className="chat-quick no-swipe" role="group" aria-label={t.enhance.filters}>
+      {quickFilters.map(key => (
+        <button type="button" key={key} aria-pressed={quick === key}
+          onClick={() => setQuick(old => old === key ? null : key)}>
+          {t.sidebar.quick[key]}
+        </button>
+      ))}
+    </div>
+  );
+  const folderTabs = (folders.length > 0 || showSupport) && !searching && !showArchive && (
+    <div className="folder-tabs">
+      {[{ id: 'all' as const, title: t.folders.all, list: chats.filter((c) => !c.archived) }, ...folders.map((f) => ({ id: f.id, title: f.title, list: chats.filter((c) => inFolder(c, f)) }))].map((f) => {
+        const n = unreadIn(f.list);
+        return (
+          <button key={f.id} className={tab === f.id || (f.id === 'all' && !folder && !inSupport) ? 'on' : ''} onClick={() => setTab(f.id)}>
+            {f.title}
+            {n > 0 && <span className="badge">{n}</span>}
+          </button>
+        );
+      })}
+      {showSupport && (
+        <button className={inSupport ? 'on' : ''} onClick={() => setTab('support')}>
+          {t.folders.support}
+          {supportBadge > 0 && <span className="badge">{supportBadge > 99 ? '99+' : supportBadge}</span>}
+        </button>
+      )}
+    </div>
+  );
 
-      {showUnreadFilter && (
-        <div className="chat-quick no-swipe" role="group" aria-label={t.enhance.filters}>
-          {quickFilters.map(key => (
-            <button type="button" key={key} aria-pressed={quick === key}
-              onClick={() => setQuick(old => old === key ? null : key)}>
-              {t.sidebar.quick[key]}
-            </button>
-          ))}
-        </div>
+  return (
+    <>
+      {desktop ? (
+        <>{toolbar}{quickTabs}{folderTabs}</>
+      ) : (
+        <header className="chats-header">
+          {toolbar}
+          {(folderTabs || quickTabs) && (
+            <div className="chats-tabs no-swipe">{folderTabs}{quickTabs}</div>
+          )}
+        </header>
       )}
       {searching && !inSupport && <SearchFilters value={filters} onChange={setFilters} />}
-      {(folders.length > 0 || showSupport) && !searching && !showArchive && (
-        <div className="folder-tabs">
-          {[{ id: 'all' as const, title: t.folders.all, list: chats.filter((c) => !c.archived) }, ...folders.map((f) => ({ id: f.id, title: f.title, list: chats.filter((c) => inFolder(c, f)) }))].map((f) => {
-            const n = unreadIn(f.list);
-            return (
-              <button key={f.id} className={tab === f.id || (f.id === 'all' && !folder && !inSupport) ? 'on' : ''} onClick={() => setTab(f.id)}>
-                {f.title}
-                {n > 0 && <span className="badge">{n}</span>}
-              </button>
-            );
-          })}
-          {showSupport && (
-            <button className={inSupport ? 'on' : ''} onClick={() => setTab('support')}>
-              {t.folders.support}
-              {supportBadge > 0 && <span className="badge">{supportBadge > 99 ? '99+' : supportBadge}</span>}
-            </button>
-          )}
-        </div>
-      )}
       {inSupport ? (
       <div className="chat-list scroll">
         <SupportFolder query={query} activeId={desktop ? activeTicketId : null} />
@@ -778,7 +793,7 @@ const ChatItem = memo(function ChatItem({
 
   return (
     <>
-      <div className="chat-swipe" ref={swipeRef} data-chat={chat.id}>
+      <div className="chat-swipe" data-pinned={chat.pinnedAt ? true : undefined} ref={swipeRef} data-chat={chat.id}>
         {canPin && (
           <div className="sw-pin">
             <span>
@@ -821,11 +836,11 @@ const ChatItem = memo(function ChatItem({
                   </span>
                 )}
                 {last && <span className="chat-item-time">{chatListTime(last.createdAt)}</span>}
+                {chat.pinnedAt && !chat.unreadCount && !chat.unreadMentions.length && <Pin size={14} className="muted-icon pin-mark" />}
               </div>
               <div className="chat-item-bottom">
                 <span className="chat-item-preview">{preview}</span>
                 {chat.unreadMentions.length > 0 && <span className="badge mention">@</span>}
-                {chat.pinnedAt && !chat.unreadCount && !chat.unreadMentions.length && <Pin size={15} className="muted-icon pin-mark" />}
                 {chat.unreadCount > 0 && (
                   <span className={`badge${chat.me.notificationsMuted ? ' muted' : ''}`}>
                     {chat.unreadCount > 999 ? '999+' : chat.unreadCount}

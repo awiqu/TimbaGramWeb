@@ -32,7 +32,7 @@ import {
   Strikethrough,
   X,
 } from 'lucide-react';
-import { type Ref, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { type Ref, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Upload, fileUrl, get, patch, post, uploadFile } from '../lib/api';
 import { type MenuCommand, commandText, useChatCommands } from '../lib/bots';
 import { addVideoMeta, compressImage, videoInfo } from '../lib/media';
@@ -336,6 +336,12 @@ export default function Composer({
       syncSelection();
     });
   }
+
+  // Dismiss the iOS input accessory bar before React removes the focused field.
+  useLayoutEffect(() => {
+    const field = taRef.current;
+    return () => field?.blur();
+  }, []);
 
   // drafts per chat, shown in the chat list like in Telegram
   useEffect(() => {

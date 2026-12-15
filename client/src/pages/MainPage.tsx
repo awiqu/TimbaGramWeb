@@ -2,7 +2,7 @@ import { GiftsHost } from '../components/gifts/Gifts';
 import type { ChatDTO, InvitePreview, JoinResult, UserDTO } from '@timba/shared';
 import { APP_NAME, hasAdminPermission } from '@timba/shared';
 import { Bell, LogOut, Megaphone, MessageCircle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import CallScreen from '../components/CallScreen';
 import GroupCallScreen, { JoinCallModal } from '../components/GroupCallScreen';
@@ -83,6 +83,27 @@ export default function MainPage() {
   const adminOpen = useStore((s) => s.adminOpen);
   // settings, games and the casino fill the window on a computer: no chat beside them
   const desktop = useDesktop();
+  const shell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const el = shell.current;
+    if (desktop || !viewport || !el) return;
+    // Safari can pan the visual viewport without resizing the layout viewport.
+    const sync = () => {
+      if (viewport.scale !== 1) return;
+      el.style.setProperty('--visible-height', `${viewport.height}px`);
+      el.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
+    };
+    sync();
+    viewport.addEventListener('resize', sync);
+    viewport.addEventListener('scroll', sync);
+    return () => {
+      viewport.removeEventListener('resize', sync);
+      viewport.removeEventListener('scroll', sync);
+      el.style.removeProperty('--visible-height');
+      el.style.removeProperty('--visible-top');
+    };
+  }, [desktop]);
   const sidebarView = useStore((s) => s.sidebar);
   const wide = desktop && !LIST_VIEWS.includes(sidebarView);
 
@@ -252,7 +273,7 @@ export default function MainPage() {
   const callMatch = matchPath('/call/:token', location.pathname);
 
   return (
-    <div className="app-shell">
+    <div ref={shell} className="app-shell">
       <Banners />
     <div className={`layout${chatId || ticketId ? ' has-chat' : ''}${info && chatId ? ' has-info' : ''}`}>
       <Sidebar activeChatId={chatId} activeTicketId={ticketId} />

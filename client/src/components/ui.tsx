@@ -33,7 +33,7 @@ export function Avatar({
   return (
     <div
       className={`avatar${onClick ? ' clickable' : ''}`}
-      style={{ width: size, height: size, fontSize: size * 0.38, background: saved ? 'linear-gradient(145deg, #65bdff, #2584df)' : `linear-gradient(145deg, color-mix(in srgb, ${avatarColor(id)} 65%, white), ${avatarColor(id)} 45%, color-mix(in srgb, ${avatarColor(id)} 70%, #34317b))` }}
+      style={{ width: size, height: size, fontSize: size * 0.38, background: saved ? 'linear-gradient(145deg, color-mix(in srgb, var(--accent) 75%, white), var(--accent))' : `linear-gradient(145deg, color-mix(in srgb, ${avatarColor(id)} 65%, white), ${avatarColor(id)} 45%, color-mix(in srgb, ${avatarColor(id)} 70%, #34317b))` }}
       onClick={onClick}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}

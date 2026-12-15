@@ -131,10 +131,11 @@ export function applyPrefs(p: Prefs) {
   root.dataset.theme = mode;
   root.dataset.colorfulIcons = p.colorfulIcons ? 'true' : 'false';
   const th = currentTheme(p);
-  root.style.setProperty('--accent', th.accent);
+  root.dataset.colorTheme = th.id;
+  root.style.setProperty('--accent', `var(--phone-accent, ${th.accent})`);
   root.style.setProperty('--font-size', `${p.fontSize ?? 15}px`);
-  root.style.setProperty('--wallpaper', mode === 'dark' ? th.dark : th.light);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#0d1821' : '#f8fbfe');
+  root.style.setProperty('--wallpaper', `var(--phone-wallpaper, ${mode === 'dark' ? th.dark : th.light})`);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg-2').trim());
 }
 
 media.addEventListener('change', () => applyPrefs(loadLocalPrefs()));

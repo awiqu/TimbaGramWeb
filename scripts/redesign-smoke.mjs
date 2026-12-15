@@ -38,6 +38,9 @@ for (const [width,theme] of [[320,'light'],[390,'dark']]) {
  await page.waitForSelector('.chat-row');
  assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
  await page.evaluate(()=>document.documentElement.style.setProperty('--safe-bottom','20px'));
+ await page.evaluate(()=>document.documentElement.style.setProperty('--safe-top','47px'));
+ const header = await page.locator('.chats-header').boundingBox();
+ assert.ok(header.y >= 47 && header.height < 115, 'compact header clears the notch');
  const nav=page.locator('.tab-bar');
  const appearance=()=>nav.evaluate(async el=>{
   // Let the reduced-motion transitions settle before reading the layout and colors.
@@ -97,6 +100,36 @@ for (const width of [1568,1024,768,390,320]) {
  }
  await page.locator('.chat-row').first().click(); await page.waitForSelector('.composer');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`chat overflow ${width}`);
+ if (width < 768) {
+   const field = page.locator('.composer textarea');
+   await field.fill('Строка\n'.repeat(12));
+   // Simulate Safari panning the page when the keyboard opens.
+   await page.evaluate(() => {
+     document.documentElement.style.setProperty('--safe-top', '47px');
+     document.documentElement.style.setProperty('--safe-bottom', '24px');
+     Object.defineProperty(visualViewport, 'height', {value: 390, configurable: true});
+     Object.defineProperty(visualViewport, 'offsetTop', {value: 65, configurable: true});
+     visualViewport.dispatchEvent(new Event('resize'));
+     visualViewport.dispatchEvent(new Event('scroll'));
+   });
+   const head = await page.locator('.chat-view > .chat-head').boundingBox();
+   const composer = await page.locator('.composer-wrap').boundingBox();
+   assert.ok(head.y >= 65 + 47 && composer.y > head.y + head.height, 'keyboard leaves header and messages visible');
+   assert.ok(composer.y + composer.height <= 65 + 390 - 24, 'composer clears keyboard and bottom inset');
+   await page.evaluate(() => {
+     delete visualViewport.height;
+     delete visualViewport.offsetTop;
+     visualViewport.dispatchEvent(new Event('resize'));
+   });
+   await page.locator('.chat-head .back-btn').click();
+   await page.locator('.tab-bar').waitFor();
+   assert.equal(await page.evaluate(()=>document.activeElement.matches('input, textarea')), false);
+   const search = page.locator('.chats-header input');
+   await search.focus();
+   await page.locator('.tab-bar').waitFor({state:'hidden'});
+   await search.press('Escape');
+   await page.locator('.tab-bar').waitFor();
+ }
  console.log(`PASS layout and chat ${width}px`);
 }
 await page.setViewportSize({width:1568,height:980});
