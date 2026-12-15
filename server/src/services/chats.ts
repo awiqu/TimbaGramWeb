@@ -145,6 +145,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     pinned: pinnedFor(chat.id, viewer.id),
     defaultPermissions: parsePerms(chat),
     signMessages: !!chat.sign_messages,
+    ...(chat.type === 'channel' ? { articleLimit: chat.article_limit } : {}),
     reactionsEnabled: !!chat.reactions_enabled,
     commentsEnabled: chat.type === 'channel' && !!chat.comments_enabled,
     pinnedAt: member?.pinned_at ?? null,
@@ -283,6 +284,7 @@ export function createGroup(
     publicUsername?: string | null;
     memberIds: number[];
     signMessages?: boolean;
+    articleLimit?: number;
   },
   type: 'group' | 'channel' = 'group',
 ): ChatRow {
@@ -313,6 +315,7 @@ export function createGroup(
         t,
       );
     const id = Number(res.lastInsertRowid);
+    if (channel && input.articleLimit !== undefined) db.prepare('UPDATE chats SET article_limit=? WHERE id=?').run(input.articleLimit, id);
     addMember(id, owner.id, 'owner');
     return id;
   })();

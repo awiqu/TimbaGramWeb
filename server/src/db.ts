@@ -964,6 +964,23 @@ const migrations: string[] = [
   );
   CREATE INDEX autopost_history ON autopost_logs(source,id);
   `,
+  // v41: channel reader. Existing imports retain their message and thread IDs.
+  `
+  ALTER TABLE chats ADD COLUMN article_limit INTEGER NOT NULL DEFAULT 300;
+  ALTER TABLE autopost_items ADD COLUMN reader TEXT;
+  ALTER TABLE autopost_items ADD COLUMN teaser TEXT;
+  ALTER TABLE autopost_items ADD COLUMN part_count INTEGER;
+  CREATE INDEX article_parts ON autopost_messages(item,message);
+  CREATE TRIGGER article_image_deleted AFTER DELETE ON message_files BEGIN
+    UPDATE autopost_items SET reader=NULL, teaser=NULL WHERE id=(SELECT item FROM autopost_messages WHERE message=OLD.message_id);
+  END;
+  CREATE TRIGGER article_deleted AFTER DELETE ON autopost_messages BEGIN
+    UPDATE autopost_items SET reader=NULL, teaser=NULL WHERE id=OLD.item;
+  END;
+  CREATE TRIGGER article_edited AFTER UPDATE OF text ON messages BEGIN
+    UPDATE autopost_items SET reader=NULL, teaser=NULL WHERE id=(SELECT item FROM autopost_messages WHERE message=NEW.id);
+  END;
+  `,
 ];
 
 export function migrateDatabaseSchema(database: DB, targetVersion = migrations.length) {

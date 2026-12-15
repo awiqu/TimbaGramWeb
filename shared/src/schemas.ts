@@ -13,6 +13,7 @@ import {
   BOT_CALLBACK_DATA_MAX,
   STICKER_PACK_TITLE_MAX,
   MAX_ATTACHMENTS,
+  MAX_CHANNEL_ARTICLE_LENGTH,
   MAX_MESSAGE_LENGTH,
   MAX_AI_TEXT_LENGTH,
   BANK_MESSAGE_MAX,
@@ -183,9 +184,9 @@ export const prefsSchema = z.object({
   quickReaction: z.enum(REACTIONS as unknown as [string, ...string[]]).optional(),
 });
 
-export const sendMessageSchema = z
+const postSchema = (limit: number) => z
   .object({
-    text: z.string().max(MAX_MESSAGE_LENGTH).optional().default(''),
+    text: z.string().max(limit).optional().default(''),
     replyToId: z.number().int().positive().nullable().optional(),
     fileIds: z.array(z.string().max(64)).max(MAX_ATTACHMENTS).optional().default([]),
     clientId: z.string().max(64).optional(),
@@ -199,6 +200,10 @@ export const sendMessageSchema = z
     stickerId: z.string().max(64).nullable().optional().default(null),
   })
   .refine((v) => v.text.trim().length > 0 || v.fileIds.length > 0 || !!v.stickerId, 'Пустое сообщение');
+export const sendMessageSchema = postSchema(MAX_MESSAGE_LENGTH);
+export const sendArticleSchema = postSchema(MAX_CHANNEL_ARTICLE_LENGTH).refine(v => !v.threadId && !v.stickerId);
+export const editArticleSchema = z.object({ text: z.string().max(MAX_CHANNEL_ARTICLE_LENGTH) });
+
 
 /** What the browser knows about a video it has just sent: its size, its length and a frame (a "data:image/jpeg;base64,…" picture). */
 export const fileMetaSchema = z.object({
@@ -354,6 +359,7 @@ export const createGroupSchema = z.object({
   memberIds: z.array(z.number().int().positive()).max(200).optional().default([]),
   /** channels only */
   signMessages: z.boolean().optional().default(false),
+  articleLimit: z.number().int().min(0).max(4096).optional(),
 });
 
 export const updateGroupSchema = z.object({
@@ -364,6 +370,7 @@ export const updateGroupSchema = z.object({
   publicUsername: usernameSchema.nullable().optional(),
   defaultPermissions: groupPermissionsSchema.optional(),
   signMessages: z.boolean().optional(),
+  articleLimit: z.number().int().min(0).max(4096).optional(),
   reactionsEnabled: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
   /** seconds between messages of a member; 0 = off */
@@ -916,6 +923,7 @@ export type AutopostConfig = z.infer<typeof autopostSchema>;
 export const autopostChannelSchema = z
   .object({
     enabled: z.boolean(),
+    articleLimit: z.number().int().min(0).max(4096).optional(),
     silent: z.boolean(),
     start_hour: z.number().int().min(0).max(23),
     end_hour: z.number().int().min(1).max(24),

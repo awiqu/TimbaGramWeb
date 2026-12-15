@@ -1,3 +1,4 @@
+import { ArticleCard } from './ArticleCard';
 import { GiftMessageCard } from './gifts/Gifts';
 import { SummaryText } from './SummaryText';
 import type { CoinReactionSummary, FileDTO, MessageDTO } from '@timba/shared';
@@ -276,6 +277,8 @@ export function FileRow({ f }: { f: FileDTO }) {
 }
 
 interface Props {
+  articleLimit?: number;
+  aliases?: number[];
   msg: MessageDTO;
   isGroup: boolean;
   isChannel?: boolean;
@@ -301,6 +304,8 @@ interface Props {
 }
 
 function MessageBubble({
+  articleLimit = 0,
+  aliases,
   msg,
   isGroup,
   isChannel,
@@ -340,7 +345,10 @@ function MessageBubble({
   };
 
   // a card for the first link of a text message
-  const preview = useLinkPreview(previewTarget(msg));
+  const compact = isChannel && articleLimit > 0 && msg.id > 0 && !msg.threadId &&
+    (msg.kind === 'text' || msg.kind === 'media') && msg.attachments.every(f=>f.kind==='photo') &&
+    ((msg.article?.parts ?? 0)>1 || (msg.article?.length ?? msg.text.length) >= articleLimit);
+  const preview = useLinkPreview(compact ? null : previewTarget(msg));
 
   if (msg.kind === 'service') {
     return (
@@ -453,11 +461,12 @@ function MessageBubble({
 
   return (
     <div
-      className={`msg-row${mine ? ' out' : ' in'}${last ? ' last' : ''}${first ? ' first' : ''}${selected ? ' selected' : ''}${selectionMode ? ' selecting' : ''}${giftMessage ? ' gift-row' : ''}`}
+      className={`msg-row${compact ? ' article-row' : isChannel && media.length && text.length > 100 ? ' channel-caption' : ''}${mine ? ' out' : ' in'}${last ? ' last' : ''}${first ? ' first' : ''}${selected ? ' selected' : ''}${selectionMode ? ' selecting' : ''}${giftMessage ? ' gift-row' : ''}`}
       id={`msg-${msg.id}`}
       ref={rowRef}
       onClick={() => selectionMode && onToggleSelect(msg)}
     >
+      {aliases?.map(id=><span className="article-anchor" key={id} id={`msg-${id}`}/>)}
       <div className="msg-shift" ref={shiftRef}>
         {selectionMode && <span className={`select-dot${selected ? ' on' : ''}`}>{selected && <Check size={14} />}</span>}
         {isGroup && !mine && !giftMessage && (
@@ -476,7 +485,7 @@ function MessageBubble({
         <div className="swipe-wrap">
           <div className={`bubble-stack${msg.replyMarkup?.rows.length ? ' has-kb' : ''}`}>
           <div
-            className={`bubble${mediaOnly ? ' media-only' : ''}${media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}${giftMessage ? ' gift-bubble' : ''}`}
+            className={`bubble${compact ? ' article-bubble' : ''}${!compact && mediaOnly ? ' media-only' : ''}${!compact && media.length ? ' has-media' : ''}${msg.poll ? ' has-poll' : ''}${jumbo ? ` jumbo jumbo-${jumbo}` : ''}${msg.fund || msg.checklist ? ' has-card' : ''}${sticker ? ' sticker-msg' : ''}${giftMessage ? ' gift-bubble' : ''}`}
             onContextMenu={press.onContextMenu}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest('a,button,video,input,.poll,.spoiler')) return;
@@ -515,7 +524,8 @@ function MessageBubble({
                 <span>{msg.replyTo.text || t.message.fallback}</span>
               </div>
             )}
-            {media.length > 0 && <MediaGrid files={media} onOpen={(i) => !selectionMode && onOpenMedia(media, i, msg)} />}
+            {compact && <ArticleCard msg={msg} canReact={canReact} onReact={onReact} onComments={onOpenComments} renderText={value=><RichText text={value} highlight={highlight}/>}/>}
+            {!compact && media.length > 0 && <MediaGrid files={media} onOpen={(i) => !selectionMode && onOpenMedia(media, i, msg)} />}
             {files.map((f) => (
               <FileRow key={f.id} f={f} />
             ))}
@@ -542,7 +552,7 @@ function MessageBubble({
                 <StickerImage sticker={sticker} size={160} />
               </button>
             )}
-            {text && (
+            {!compact && text && (
               <div className="msg-text">
                 <SummaryText key={`${msg.id}:${msg.editedAt}`} messageId={msg.id} text={text} disabled={selectionMode}>{value => <RichText text={value} highlight={highlight} />}</SummaryText>
                 {!msg.reactions.length && !hasCoinReaction && !preview && time}
@@ -557,7 +567,7 @@ function MessageBubble({
                 </div>
                 {time}
               </div>
-            ) : preview ? (
+            ) : preview || compact ? (
               <div className="msg-foot">{time}</div>
             ) : (
               !text && time

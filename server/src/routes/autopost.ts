@@ -9,6 +9,7 @@ import { assertFetchable } from '../linkPreview.js';
 import type { ChatRow } from '../permissions.js';
 import { parse, intParam } from '../util.js';
 import { article, discover } from '../services/articles.js';
+import { broadcastChat } from '../services/chats.js';
 import { eligible, requireChannel, run, scheduler, source, picture } from '../services/autopost.js';
 
 export default async function autopost(app: FastifyInstance) {
@@ -33,6 +34,7 @@ export default async function autopost(app: FastifyInstance) {
         return {
           chat: c.id,
           title: c.title,
+          articleLimit: c.article_limit,
           enabled: settings?.enabled !== 0,
           silent: !!settings?.silent,
           start_hour: settings?.start_hour ?? 0,
@@ -54,6 +56,10 @@ export default async function autopost(app: FastifyInstance) {
     db.prepare(
       'INSERT INTO autopost_channels VALUES(?,?,?,?,?) ON CONFLICT(chat) DO UPDATE SET enabled=excluded.enabled,silent=excluded.silent,start_hour=excluded.start_hour,end_hour=excluded.end_hour',
     ).run(chat, +c.enabled, +c.silent, c.start_hour, c.end_hour);
+    if (c.articleLimit !== undefined) {
+      db.prepare('UPDATE chats SET article_limit=? WHERE id=?').run(c.articleLimit, chat);
+      broadcastChat(chat);
+    }
     return { ok: true };
   });
   let previews = 0;

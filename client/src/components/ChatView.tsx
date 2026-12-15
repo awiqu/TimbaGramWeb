@@ -296,6 +296,15 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     }
   }, [msgs?.loading, msgs?.items]);
 
+  // A full page of imported parts may occupy just one card. Keep history reachable without a scrollbar.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!channelView || !chat.articleLimit || opening !== 'ready' || !el || msgs?.loading ||
+        !el.querySelector('.article-row') || el.scrollHeight > el.clientHeight + 1) return;
+    if (msgs?.hasNewer) void loadNewer(chatId).catch(() => {});
+    else if (msgs?.hasMore) void loadMessages(chatId, true).catch(() => {});
+  }, [channelView, chat.articleLimit, opening, chatId, msgs?.items, msgs?.hasMore, msgs?.hasNewer]);
+
   const readAtEnd = useCallback(() => {
     const el = scrollRef.current;
     if (inThread || opening !== 'ready' || !el || el.scrollTop < -2 || pendingJump?.chatId === chatId) return;
@@ -329,7 +338,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     if (feed && !feed.loading) {
       if (el.scrollTop > -400 && feed.hasNewer) {
         const lastId = [...feed.items].reverse().find((m) => m.id > 0)?.id;
-        const row = lastId && el.querySelector(`#msg-${lastId}`);
+        const row = lastId && el.querySelector(`#msg-${lastId}`)?.closest('.msg-row');
         if (row) newerAnchor.current = { row, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().bottom };
         void loadNewer(chatId, threadId).catch(() => {});
       } else if (fromTop < 400 && feed.hasMore) {
@@ -370,7 +379,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
     async (id: number) => {
       const selector = `#${CSS.escape(`msg-${id}`)}`;
       const el = scrollRef.current?.querySelector<HTMLElement>(selector);
-      if (el) return flash(el);
+      if (el) return flash(el.closest<HTMLElement>('.msg-row') ?? el);
       if (opening !== 'ready' || useStore.getState().messages[feedKey(chatId, threadId)]?.loading) {
         setPendingJump({ chatId, messageId: id });
         return;
@@ -383,7 +392,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       }
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
       const loaded = scrollRef.current?.querySelector<HTMLElement>(selector);
-      if (loaded) flash(loaded);
+      if (loaded) flash(loaded.closest<HTMLElement>('.msg-row') ?? loaded);
       else if (scrollRef.current) toast(t.chat.messageNotFound);
     },
     [chatId, threadId, opening],
@@ -700,9 +709,19 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
   const rendered = useMemo(() => {
     const days: { key: string; rows: React.ReactNode[] }[] = [];
     if (!showHistory) return [];
-    items.forEach((m, i) => {
-      const prev = items[i - 1];
-      const next = items[i + 1];
+    const limit = channelView && !selectionMode ? chat.articleLimit ?? 300 : 0;
+    const groups = new Map<number, number[]>();
+    const displayed = !limit ? items : items.filter(m => {
+      if (!m.article || m.article.parts < 2) return true;
+      const ids = groups.get(m.article.item);
+      if (ids) { ids.push(m.id); return false; }
+      groups.set(m.article.item, []);
+      return true;
+    });
+    displayed.forEach((m, i) => {
+      const aliases = m.article ? groups.get(m.article.item) : undefined;
+      const prev = displayed[i - 1];
+      const next = displayed[i + 1];
       const newDay = !prev || !isSameDay(prev.createdAt, m.createdAt);
       // channel posts are separate bubbles, never grouped
       const groupBreak = (a: MessageDTO | undefined, b: MessageDTO | undefined) =>
@@ -722,7 +741,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
         });
       }
       const out = days.at(-1)!.rows;
-      if (m.id === unreadMessageId) {
+      if (m.id === unreadMessageId || (unreadMessageId != null && aliases?.includes(unreadMessageId))) {
         out.push(
           <div key="unread" className="unread-sep">
             {t.chat.unreadMessages}
@@ -736,6 +755,8 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
           key={m.clientId && m.id < 0 ? m.clientId : m.id}
           msg={m}
           isGroup={groupView}
+          articleLimit={limit}
+          aliases={aliases}
           isChannel={channelView}
           mine={mine}
           read={mine && (inThread || chat.othersReadId >= m.id)}
@@ -758,7 +779,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       );
     });
     return days.map(({ key, rows }) => <div className="message-day" key={key}>{rows}</div>);
-  }, [showHistory, unreadMessageId, items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
+  }, [showHistory, unreadMessageId, chat.articleLimit, items, selected, selectionMode, chat.othersReadId, groupView, channelView, onOpenComments, me.id, canReact, onReact, onShowReactors, highlight, onMenu, toggleSelect, jumpTo, onOpenMedia, onSwipeReply, onUserClick, inThread, openCalendar]);
 
   return (
     <div className="chat-view" ref={viewRef} {...dropHandlers}>
@@ -907,6 +928,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
                     msg={threadPost}
                     isGroup={false}
                     isChannel
+                    articleLimit={chat.articleLimit}
                     mine={false}
                     read={false}
                     first

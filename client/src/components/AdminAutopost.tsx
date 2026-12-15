@@ -1,3 +1,4 @@
+import { ArticleSettings } from './ArticleSettings';
 import { useEffect, useState } from 'react';
 import { autopostSchema, type AutoChannel, type ArticlePart, type AutopostConfig } from '@timba/shared';
 import { get, post, del, put } from '../lib/api';
@@ -10,6 +11,26 @@ const a = t.autopost,
   path = '/api/admin/autopost';
 type Source = AutoChannel['sources'][number];
 type Preview = { urls: string[]; parts: ArticlePart[]; allowed: boolean };
+
+function ChannelReaderSettings({
+  channel,
+  save,
+}: {
+  channel: AutoChannel;
+  save: (v: Partial<AutoChannel>) => void;
+}) {
+  const [limit, setLimit] = useState(channel.articleLimit ?? 300);
+  return (
+    <div>
+      <ArticleSettings value={limit} onChange={setLimit} />
+      {limit !== channel.articleLimit && (
+        <button className="ap-main" onClick={() => save({ articleLimit: limit })}>
+          {a.save}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function AdminAutopost() {
   const [channels, set] = useState<AutoChannel[]>([]);
@@ -82,6 +103,7 @@ export default function AdminAutopost() {
               </small>
               <button onClick={() => save({ enabled: !c.enabled })}>{c.enabled ? a.pause : a.resume}</button>
             </div>
+            <ChannelReaderSettings key={c.articleLimit} channel={c} save={save} />
             <details>
               <summary>
                 {a.settings} · {c.start_hour}–{c.end_hour} UTC

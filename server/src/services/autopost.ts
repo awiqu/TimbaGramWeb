@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import sharp from 'sharp';
-import type { AutopostConfig, ArticlePart } from '@timba/shared';
+import type { AutopostConfig } from '@timba/shared';
+import { encryptText } from '../crypt.js';
 import { db, now } from '../db.js';
 import { hasAdminPerm } from '../adminRoles.js';
 import { getChat, membership, type ChatRow } from '../permissions.js';
@@ -75,7 +76,8 @@ export async function picture(url: string, width: number) {
 }
 
 // Stage only files on disk. Message, file metadata and deduplication commit together.
-async function send(s: Source, item: number, parts: ArticlePart[], manual: boolean) {
+async function send(s: Source, item: number, articleData: Awaited<ReturnType<typeof article>>, manual: boolean) {
+  const { parts, document, teaser } = articleData;
   const staged = new Map<
     string,
     ReturnType<typeof newUploadPath> & { width: number; height: number; size: number }
@@ -91,7 +93,12 @@ async function send(s: Source, item: number, parts: ArticlePart[], manual: boole
     }
     const { chat, user, s: current } = check(s, manual);
     const rows = db.transaction(() => {
-      db.prepare("UPDATE autopost_items SET status='sent' WHERE id=?").run(item);
+      db.prepare("UPDATE autopost_items SET status='sent',reader=?,teaser=?,part_count=? WHERE id=?").run(
+        encryptText(JSON.stringify(document)),
+        encryptText(JSON.stringify(teaser)),
+        parts.length,
+        item,
+      );
       return parts.map((p, i) => {
         const files = p.images.map((url) => {
           const f = staged.get(url)!;
@@ -163,7 +170,7 @@ async function processSource(s: Source, manual: boolean, history: number) {
           db.prepare("UPDATE autopost_items SET status='filtered' WHERE id=?").run(item.id);
           continue;
         }
-        await send(s, item.id, data.parts, manual);
+        await send(s, item.id, data, manual);
         sent++;
       } catch (e) {
         failure = describe(e) + ' · ' + item.url.slice(0, 180);

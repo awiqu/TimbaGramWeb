@@ -1,3 +1,4 @@
+import { ArticleSettings } from './ArticleSettings';
 import type { ChatDTO, UserDTO } from '@timba/shared';
 import { ArrowLeft, ArrowRight, Camera, Check } from 'lucide-react';
 import { useState } from 'react';
@@ -17,6 +18,7 @@ export default function NewChannel({ onDone }: { onDone?: (chat?: ChatDTO) => vo
   const [avatar, setAvatar] = useState<string | null>(null);
   const [isPublic, setIsPublic] = useState(false);
   const [publicUsername, setPublicUsername] = useState('');
+  const [articleLimit,setArticleLimit] = useState(300);
   const [signMessages, setSignMessages] = useState(false);
   const [selected, setSelected] = useState<Map<number, UserDTO>>(new Map());
   const [busy, setBusy] = useState(false);
@@ -42,6 +44,7 @@ export default function NewChannel({ onDone }: { onDone?: (chat?: ChatDTO) => vo
         isPublic,
         publicUsername: isPublic ? publicUsername : null,
         signMessages,
+        articleLimit,
         memberIds: [...selected.keys()],
       });
       upsertChat(c);
@@ -100,6 +103,7 @@ export default function NewChannel({ onDone }: { onDone?: (chat?: ChatDTO) => vo
             </label>
             <div className="muted-text small">{t.group.channelDescriptionHint}</div>
             <div className="settings-group">
+              <ArticleSettings value={articleLimit} onChange={setArticleLimit} />
               <div className="settings-row">
                 <div>
                   <div>{t.group.publicChannel}</div>

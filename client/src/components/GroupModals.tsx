@@ -1,3 +1,4 @@
+import { ArticleSettings } from './ArticleSettings';
 import type { AdminRights, BanDTO, ChatDTO, GroupPermissions, MemberDTO, SearchResult, UserDTO } from '@timba/shared';
 import { BOOST_MAX, SLOW_MODE_OPTIONS, hasAdminPermission } from '@timba/shared';
 import { Camera, Check, Search, TrendingUp } from 'lucide-react';
@@ -138,6 +139,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
   const [isPublic, setIsPublic] = useState(chat.isPublic);
   const [publicUsername, setPublicUsername] = useState(chat.publicUsername ?? '');
   const [perms, setPerms] = useState<GroupPermissions>(chat.defaultPermissions);
+  const [articleLimit,setArticleLimit] = useState(chat.articleLimit ?? 300);
   const [signMessages, setSignMessages] = useState(chat.signMessages);
   const [reactionsEnabled, setReactionsEnabled] = useState(chat.reactionsEnabled);
   const [commentsEnabled, setCommentsEnabled] = useState(chat.commentsEnabled);
@@ -159,7 +161,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
         publicUsername: isPublic ? publicUsername : null,
         reactionsEnabled,
         joinApproval,
-        ...(isChannel ? { signMessages, commentsEnabled } : { defaultPermissions: perms, slowMode }),
+        ...(isChannel ? { signMessages, commentsEnabled, articleLimit } : { defaultPermissions: perms, slowMode }),
       });
       upsertChat(c);
       onClose();
@@ -265,6 +267,7 @@ export function GroupEditModal({ chat, onClose }: { chat: ChatDTO; onClose: () =
 
       {isChannel ? (
         <div className="settings-group">
+          <ArticleSettings value={articleLimit} onChange={setArticleLimit} />
           <div className="settings-row">
             <div>
               <div>{t.group.signMessages}</div>

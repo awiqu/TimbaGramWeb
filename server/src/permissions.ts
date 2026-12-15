@@ -18,6 +18,7 @@ export interface ChatRow {
   owner_id: number | null;
   default_permissions: string;
   sign_messages: number;
+  article_limit: number;
   reactions_enabled: number;
   comments_enabled: number;
   auto_delete: number | null;

@@ -1,7 +1,7 @@
 import { AiEditor } from './AiEditor';
 import { loadDraftReply } from '../lib/drafts';
 import type { ChatDTO, FileDTO, MemberDTO, MessageDTO, StickerDTO, UserDTO } from '@timba/shared';
-import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR, hasAdminPermission, splitLongText } from '@timba/shared';
+import { MAX_ATTACHMENTS, MAX_CHANNEL_ARTICLE_LENGTH, MAX_MESSAGE_LENGTH, PREMIUM_UPLOAD_FACTOR, hasAdminPermission, splitLongText } from '@timba/shared';
 import {
   BarChart3,
   Bell,
@@ -527,7 +527,9 @@ export default function Composer({
 
   // close to the limit of one message: how much room is left, past it into how many messages the text goes
   const trimmedLength = text.trim().length;
-  const charsLeft = trimmedLength > MAX_MESSAGE_LENGTH - 200 ? MAX_MESSAGE_LENGTH - trimmedLength : null;
+  const postLimit = chat.type==='channel' && !threadId && (chat.articleLimit || (editing?.text.length ?? 0)>MAX_MESSAGE_LENGTH)
+    ? MAX_CHANNEL_ARTICLE_LENGTH : MAX_MESSAGE_LENGTH;
+  const charsLeft = trimmedLength > postLimit - 200 ? postLimit - trimmedLength : null;
 
   const uploading = atts.some((a) => !a.result && !a.error);
   // the whole queue: what has gone up and what is left
@@ -550,8 +552,8 @@ export default function Composer({
   async function performSubmit(opts: { silent?: boolean; sendAt?: number }) {
     const body = text.trim();
     // an edit stays one message; a new long text goes as several, like in Telegram
-    if (editing && body.length > MAX_MESSAGE_LENGTH) {
-      toast(t.composer.messageTooLong(MAX_MESSAGE_LENGTH), 'error');
+    if (editing && body.length > postLimit) {
+      toast(t.composer.messageTooLong(postLimit), 'error');
       return;
     }
     if (editing) {
@@ -572,7 +574,7 @@ export default function Composer({
     // a collage is one message; otherwise every picture goes in a message of its own (the caption with the first)
     const groups = grouped || fileIds.length < 2 ? [fileIds] : fileIds.map((id) => [id]);
     // a text too long for one message: its first piece is the caption, the others follow as messages of their own
-    const pieces = body.length > MAX_MESSAGE_LENGTH ? splitLongText(body, MAX_MESSAGE_LENGTH) : [body];
+    const pieces = body.length > postLimit ? splitLongText(body, postLimit) : [body];
     const parts = [...groups.map((ids, i) => ({ text: i === 0 ? pieces[0]! : '', ids })), ...pieces.slice(1).map((p) => ({ text: p, ids: [] as string[] }))];
     const replyTo = reply;
     const sentAttachments = atts;
@@ -1129,17 +1131,17 @@ export default function Composer({
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           // a longer text is sent in several messages; this only keeps a mistaken paste of a whole book away
-          maxLength={MAX_MESSAGE_LENGTH * 10}
+          maxLength={MAX_CHANNEL_ARTICLE_LENGTH}
         />
         {charsLeft !== null &&
           (charsLeft < 0 && editing ? (
             // an edit stays one message: how much has to go
-            <span className="chars-left too-long" title={t.composer.messageTooLong(MAX_MESSAGE_LENGTH)}>
+            <span className="chars-left too-long" title={t.composer.messageTooLong(postLimit)}>
               {charsLeft}
             </span>
           ) : (
-            <span className={`chars-left${charsLeft < 0 ? ' over' : ''}`} title={charsLeft < 0 ? t.composer.willSplit(splitLongText(text, MAX_MESSAGE_LENGTH).length) : undefined}>
-              {charsLeft < 0 ? t.composer.partsCount(splitLongText(text, MAX_MESSAGE_LENGTH).length) : charsLeft}
+            <span className={`chars-left${charsLeft < 0 ? ' over' : ''}`} title={charsLeft < 0 ? t.composer.willSplit(splitLongText(text, postLimit).length) : undefined}>
+              {charsLeft < 0 ? t.composer.partsCount(splitLongText(text, postLimit).length) : charsLeft}
             </span>
           ))}
         {!editing && canMedia && !recorder.state && !sendingRec && (

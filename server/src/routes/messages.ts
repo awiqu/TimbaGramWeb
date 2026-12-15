@@ -1,8 +1,13 @@
+import { articleRows } from '../services/channelArticles.js';
+import { messagesDTO } from '../serialize.js';
 import {
   createPollSchema,
   pollOptionSchema,
   deleteMessagesSchema,
   editMessageSchema,
+  editArticleSchema,
+  sendArticleSchema,
+  MAX_MESSAGE_LENGTH,
   forwardSchema,
   reactionSchema,
   coinReactionSchema,
@@ -11,7 +16,7 @@ import {
 } from '@timba/shared';
 import type { FastifyInstance } from 'fastify';
 import { rateLimit, requireAuth } from '../auth.js';
-import { requireView } from '../permissions.js';
+import { getChat, requireView } from '../permissions.js';
 import {
   deleteMessages,
   editMessage,
@@ -32,6 +37,15 @@ import { coinReactions, sendCoinReaction } from '../services/coinReactions.js';
 import { intParam, optInt, parse } from '../util.js';
 
 type IdParams = { Params: { id: string } };
+
+function channelBody(chatId: number, body: unknown) {
+  const text = (body as { text?: unknown } | null)?.text;
+  if (typeof text === 'string' && text.length > MAX_MESSAGE_LENGTH) {
+    const chat = getChat(chatId);
+    if (chat?.type === 'channel' && chat.article_limit) return parse(sendArticleSchema, body);
+  }
+  return parse(sendMessageSchema, body);
+}
 
 export default async function messageRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAuth);
@@ -65,6 +79,13 @@ export default async function messageRoutes(app: FastifyInstance) {
     });
   });
 
+  app.get<IdParams>('/api/messages/:id/article', async (req) => {
+    const user = req.auth.user;
+    const message = getMessage(intParam(req.params.id), user);
+    const { rows, document, url } = articleRows(message.id, message.chatId, user.id);
+    return { document, url, messages: messagesDTO(rows, user.id) };
+  });
+
   app.get<IdParams>('/api/messages/:id', async (req) => getMessage(intParam(req.params.id), req.auth.user));
 
   app.get<{ Params: { id: string }; Querystring: { q?: string; before?: string; from?: string; since?: string; until?: string; kind?: string; tag?: string } }>(
@@ -83,14 +104,14 @@ export default async function messageRoutes(app: FastifyInstance) {
 
   app.post<IdParams>('/api/chats/:id/messages', async (req) => {
     rateLimit(`send:${req.auth.user.id}`, 60, 10_000);
-    const body = parse(sendMessageSchema, req.body);
+    const body = channelBody(intParam(req.params.id), req.body);
     return sendMessage(intParam(req.params.id), req.auth.user, body);
   });
 
   app.get<IdParams>('/api/chats/:id/scheduled', async (req) => listScheduled(intParam(req.params.id), req.auth.user));
 
   app.post<IdParams>('/api/chats/:id/scheduled', async (req) => {
-    const body = parse(sendMessageSchema, req.body);
+    const body = channelBody(intParam(req.params.id), req.body);
     if (!body.sendAt) throw badRequest(txt.errors.scheduleTime);
     if (body.stickerId) throw badRequest(txt.stickers.noSchedule);
     return scheduleMessage(intParam(req.params.id), req.auth.user, { ...body, sendAt: body.sendAt });
@@ -142,7 +163,16 @@ export default async function messageRoutes(app: FastifyInstance) {
   app.get<IdParams>('/api/messages/:id/reactions', async (req) => listReactors(intParam(req.params.id), req.auth.user));
 
   app.patch<IdParams>('/api/messages/:id', async (req) => {
-    const { text } = parse(editMessageSchema, req.body);
+    let schema = editMessageSchema;
+    const value = (req.body as { text?: unknown } | null)?.text;
+    if (typeof value === 'string' && value.length > MAX_MESSAGE_LENGTH) {
+      const m = getMessage(intParam(req.params.id), req.auth.user);
+      const chat = getChat(m.chatId);
+      if (!m.threadId && chat?.type === 'channel' && (chat.article_limit || m.text.length > MAX_MESSAGE_LENGTH)) {
+        schema = editArticleSchema;
+      }
+    }
+    const { text } = parse(schema, req.body);
     return editMessage(intParam(req.params.id), req.auth.user, text);
   });
 

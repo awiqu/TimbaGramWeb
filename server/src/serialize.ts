@@ -1,3 +1,4 @@
+import { articlePreviews } from './services/channelArticles.js';
 import { giftMessageCards } from './gifts/data.js';
 import type {
   ChatTransferDTO,
@@ -530,6 +531,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
   const checklists = checklistsDTO(extraIds('checklist'));
   const livePacks = existingPacks(extraIds('sticker'));
 
+  const previews = articlePreviews(rows.filter(isPost).map(r => r.id), viewerId);
   return rows.map((r) => {
     let replyTo: MessageDTO['replyTo'] = null;
     if (r.reply_to_id) {
@@ -572,6 +574,7 @@ export function messagesDTO(rows: MessageRow[], viewerId?: number): MessageDTO[]
     return {
       id: r.id,
       chatId: r.chat_id,
+      article: previews.get(r.id),
       senderId: showSender ? r.sender_id : null,
       sender: sender ? userDTO(sender, { viewerId }) : null,
       kind: r.kind,

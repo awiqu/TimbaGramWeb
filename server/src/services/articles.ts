@@ -1,3 +1,5 @@
+import type { ReaderNode, ReaderDocument } from '@timba/shared';
+import type { AnyNode } from 'domhandler';
 import { Readability } from '@mozilla/readability';
 
 import { load } from 'cheerio';
@@ -101,8 +103,66 @@ export function splitArticle(blocks: ArticlePart[]) {
   return parts;
 }
 
+// Store structure, never the source HTML or remote image URLs.
+function readTree(nodes: AnyNode[], base: URL, images: Map<AnyNode, number>, depth = 0): ReaderNode[] {
+  if (depth > 60) throw Error(txt.auto.large);
+  const out: ReaderNode[] = [];
+  for (const n of nodes) {
+    if (n.type === 'text') {
+      out.push(n.data);
+      continue;
+    }
+    if (n.type !== 'tag') continue;
+    if (n.name === 'img') {
+      if (images.has(n)) out.push({ tag: 'img', image: images.get(n) });
+      continue;
+    }
+    const children = readTree(n.children, base, images, depth + 1);
+    if (n.name === 'a') {
+      const href = absolute(n.attribs.href, base);
+      if (href && !children.some((c) => typeof c !== 'string' && c.tag === 'img'))
+        out.push({ tag: 'a', href, children });
+      else for (const child of children) out.push(child);
+    } else if (
+      /^(p|div|section|h[2-6]|b|strong|i|em|s|del|u|ul|ol|li|blockquote|pre|code|br|hr|table|thead|tbody|tr|th|td|figure|figcaption|sup|sub)$/.test(
+        n.name,
+      )
+    ) {
+      out.push({ tag: n.name, children });
+    } else for (const child of children) out.push(child);
+  }
+  return out;
+}
+const sites = [
+  {
+    host: 'habr.com',
+    body: '#post-content-body, .article-formatted-body',
+    skip: '.tm-article-snippet__stats, .tm-article-snippet__hubs, .tm-article-snippet__author, .tm-article-snippet__reading-time, .tm-article-presenter__meta, .tm-article-snippet__coverage, .tm-user-info',
+  },
+  {
+    host: 'vc.ru',
+    body: '.content__body, .content-body, .content__blocks',
+    skip: '.content-header, .content-footer, .content-info, .author, .comments-link',
+  },
+  {
+    host: 'notebookcheck.net',
+    body: '.tx-nbc2fe-pi1',
+    skip: '.news_footer, .socialshare, .authorinfo, .nbc-author',
+  },
+  {
+    host: 'beincrypto.com',
+    body: '.entry-content, .article-content, .post-content',
+    skip: '.post-meta, .related-posts, .article-author, .share-buttons',
+  },
+  {
+    host: 'smart-lab.ru',
+    body: '.topic-content, .topic__content',
+    skip: '.topic-info, .topic-tags, .topic-footer, .vote, .topic-author',
+  },
+];
 export async function article(c: Config, url: string) {
   const { html, base } = await page(url);
+  const site = sites.find((s) => base.hostname === s.host || base.hostname.endsWith('.' + s.host));
   const $ = load(html);
   $(
     'script,style,noscript,nav,aside,footer,form,iframe,.comments,.advertisement,.related,.share,[role=navigation]',
@@ -116,9 +176,19 @@ export async function article(c: Config, url: string) {
   const title = field(c.title || 'h1') || field('meta[property="og:title"]') || field('title');
   const author = c.author ? field(c.byline || '[rel=author],meta[name=author],[itemprop=author]') : '';
   const date = field(c.date || 'time,meta[property="article:published_time"]');
+  const description = (field('meta[property="og:description"]') || field('meta[name=description]'))
+    .replace(/\s+/g, ' ')
+    .slice(0, 600);
+  if (site) $(site.skip).remove();
+  $(
+    '.avatar, .user-avatar, [class*="__avatar"], [class*="__share"], .social-buttons, .post-stats, .breadcrumbs, .tags, .reading-time, .post-views, .recommendations, button, svg',
+  ).remove();
+  const specific = site ? $(site.body).first() : null;
   const root = c.body
     ? $(c.body).first()
-    : $('[itemprop=articleBody],.entry-content,.post-content,.topic-content').first();
+    : specific?.length
+      ? specific
+      : $('[itemprop=articleBody],.entry-content,.post-content,.topic-content').first();
   let content = root.html() ?? (c.body ? null : $('article').first().html());
   if (!content && !c.body) {
     const { JSDOM } = await import('jsdom');
@@ -135,15 +205,46 @@ export async function article(c: Config, url: string) {
     throw Error(txt.auto.incomplete);
   doc('h1,[rel=author],time').remove();
   const images: string[] = [];
+  const positions = new Map<AnyNode, number>();
   doc('img').each((_, el) => {
     const img = doc(el);
-    const src = absolute(img.attr('data-src') || img.attr('data-original') || img.attr('src'), base);
+    const src = absolute(
+      img.attr('data-src') ||
+        img.attr('data-original') ||
+        img.attr('data-lazy-src') ||
+        img.attr('src') ||
+        img.attr('srcset')?.split(' ')[0],
+      base,
+    );
+    if (
+      /(?:avatar|gravatar|userpic|tracking.pixel|\/emoji\/)/i.test(src) ||
+      Number(img.attr('width') || 999) < 64 ||
+      Number(img.attr('height') || 999) < 48
+    ) {
+      img.remove();
+      return;
+    }
     if (c.images && src && (!c.image || img.is(c.image)) && !images.includes(src)) {
       if (images.length >= 40) throw Error(txt.auto.large);
+      positions.set(el, images.length);
       images.push(src);
-      img.replaceWith('\n\u0001' + images.length + '\u0002\n');
     } else img.remove();
   });
+  // Some publishers only provide a lead image in Open Graph.
+  if (!positions.size && c.images && !c.image) {
+    const cover = absolute(field('meta[property="og:image"]'), base);
+    if (cover && !/avatar|userpic|logo/i.test(cover)) {
+      doc('body').prepend('<img>');
+      positions.set(doc('body img').first()[0], 0);
+      images.push(cover);
+    }
+  }
+  const document: ReaderDocument = {
+    title,
+    byline: [author, date].filter(Boolean).join(' · '),
+    nodes: readTree(doc('body').contents().toArray(), base, positions),
+  };
+  for (const [el, i] of positions) doc(el).replaceWith('\n\u0001' + (i + 1) + '\u0002\n');
   doc('p,br,div,li,h2,h3,h4,blockquote,figcaption,tr,pre').each((_, e) => {
     doc(e).before('\n').after('\n');
   });
@@ -160,6 +261,7 @@ export async function article(c: Config, url: string) {
   const body = blocks
     .slice(1)
     .map((b) => b.text)
+    .filter(Boolean)
     .join(' ')
     .trim();
   if (!body || /(?:читать далее|read more|продолжение доступно по подписке)\s*$/i.test(body))
@@ -172,5 +274,16 @@ export async function article(c: Config, url: string) {
       .split(',')
       .some((w) => w.trim() && haystack.includes(w.trim()));
   blocks.push({ text: (c.name || base.hostname) + ' · ' + url, images: [] });
-  return { parts: splitArticle(blocks), allowed: (!c.include || matches(c.include)) && !matches(c.exclude) };
+  const teaser = {
+    title: title.slice(0, 250),
+    description: description || body.slice(0, 600),
+    words: body.split(/\s+/).length,
+    length: title.length + body.length,
+  };
+  return {
+    document,
+    teaser,
+    parts: splitArticle(blocks),
+    allowed: (!c.include || matches(c.include)) && !matches(c.exclude),
+  };
 }

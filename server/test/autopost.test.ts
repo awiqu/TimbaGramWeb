@@ -8,7 +8,7 @@ import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { db, initDb, migrateDatabaseSchema } from '../src/db.js';
 import * as net from '../src/linkPreview.js';
-import { discover, splitArticle } from '../src/services/articles.js';
+import { article, discover, splitArticle } from '../src/services/articles.js';
 import { getMessageRow } from '../src/serialize.js';
 import { scheduler } from '../src/services/autopost.js';
 
@@ -175,4 +175,136 @@ it('resumes scheduled sources after a timer restart without replaying the baseli
   db.prepare('UPDATE autopost_sources SET due=0 WHERE id=?').run(id);
   await tick();
   expect(published()).toEqual([{ url: url + 'scheduled-story' }]);
+});
+
+it('retains semantic blocks and in-place photos, removes Habr metadata and unsafe markup', async () => {
+  const chat = (await request('/api/chats/channel', { title: 'Reader', memberIds: [] })).json();
+  expect(chat.articleLimit).toBe(300);
+  const id = (await request(base + '/sources', { chat: chat.id, config: { url } })).json().id;
+  const fetch = vi.mocked(net.fetchPage);
+  const original = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (...args) => {
+    const u = args[0];
+    if (u.pathname === '/')
+      return {
+        url: u,
+        contentType: 'text/html',
+        body: Buffer.from('<article><a href="https://habr.com/ru/story">Article</a></article>'),
+      };
+    if (u.hostname === 'habr.com' && u.pathname === '/ru/story')
+      return {
+        url: u,
+        contentType: 'text/html',
+        body: Buffer.from(`
+ <meta property="og:description" content="Анонс с сайта">
+ <article><h1>Обзор</h1><div>Время чтения 3 мин</div><img src="/avatar.jpg">
+ <div id="post-content-body"><p>Первый <strong>абзац</strong></p><img src="/photo" onerror="evil()">
+ <h2>Раздел</h2><p>Секрет второго абзаца</p><a href="/ru/">Ссылка</a>
+ <a href="javascript:evil()">Не ссылка</a><script>evil()</script><ol><li>Пункт</li></ol><pre><code>print(1)</code></pre>
+ <table><tr><td>Значение</td></tr></table><blockquote>Цитата</blockquote></div></article>`),
+      };
+    return original(...args);
+  });
+  try {
+    const result = await request(base + '/run', { id, history: 1 });
+    expect(result.body).toContain('Опубликовано · 1');
+  } finally {
+    fetch.mockImplementation(original);
+  }
+  const rows = db
+    .prepare(
+      'SELECT p.message,i.reader,i.teaser FROM autopost_messages p JOIN autopost_items i ON i.id=p.item WHERE i.source=? ORDER BY p.message',
+    )
+    .all(id) as { message: number; reader: string; teaser: string }[];
+  expect(rows).toHaveLength(2);
+  expect(rows[0].reader).toMatch(/^enc1:/);
+  expect(rows[0].teaser).toMatch(/^enc1:/);
+  const endpoint = '/api/messages/' + rows[0].message + '/article';
+  const full = await request(endpoint);
+  expect(full.statusCode).toBe(200);
+  expect(full.json().messages[0].article).toMatchObject({
+    title: 'Обзор',
+    description: 'Анонс с сайта',
+    parts: 2,
+    source: 'habr.com',
+  });
+  expect(full.body).not.toMatch(/evil|Время чтения|avatar.jpg/);
+  expect(
+    full
+      .json()
+      .document.nodes.filter((n: unknown) => typeof n !== 'string')
+      .slice(0, 3)
+      .map((n: { tag: string }) => n.tag),
+  ).toEqual(['p', 'img', 'h2']);
+  expect(full.body).toContain('https://habr.com/ru/');
+  for (const tag of ['strong', 'blockquote', 'code', 'table', 'ol'])
+    expect(full.body).toContain('"tag":"' + tag + '"');
+  const owner = (db.prepare("SELECT id FROM users WHERE username='admin'").get() as { id: number }).id;
+  db.prepare('INSERT INTO message_hidden(message_id,user_id) VALUES(?,?)').run(rows[1].message, owner);
+  const hidden = await request(endpoint);
+  expect(hidden.json().document).toBeUndefined();
+  expect(hidden.body).not.toMatch(/Секрет второго абзаца|Анонс с сайта/);
+  expect((await request('/api/messages/' + rows[1].message + '/article')).statusCode).toBe(404);
+  db.prepare('DELETE FROM message_hidden WHERE message_id=?').run(rows[1].message);
+  db.prepare('DELETE FROM messages WHERE id=?').run(rows[1].message);
+  expect((await request(endpoint)).json().document).toBeUndefined();
+});
+
+it('synchronizes channel and admin settings and only extends the channel post limit when enabled', async () => {
+  const chat = (await request('/api/chats/channel', { title: 'Manual', memberIds: [], articleLimit: 0 })).json();
+  const route = '/api/chats/' + chat.id;
+  const send = () => request(route + '/messages', { text: 'a'.repeat(5000) });
+  expect((await send()).statusCode).toBe(400);
+  const saved = await app.inject({
+    method: 'PUT',
+    url: base + '/channels/' + chat.id,
+    headers: { cookie },
+    payload: { articleLimit: 450, enabled: true, silent: false, start_hour: 0, end_hour: 24 },
+  });
+  expect(saved.statusCode).toBe(200);
+  expect((await request(route)).json().articleLimit).toBe(450);
+  expect((await send()).statusCode).toBe(200);
+  expect(
+    (await app.inject({ method: 'PATCH', url: route, headers: { cookie }, payload: { articleLimit: 700 } })).json()
+      .articleLimit,
+  ).toBe(700);
+  expect((await request(base + '/')).json().find((c: { chat: number }) => c.chat === chat.id).articleLimit).toBe(
+    700,
+  );
+});
+
+it.each([
+  ['vc.ru', 'content__body', 'content-info'],
+  ['www.notebookcheck.net', 'tx-nbc2fe-pi1', 'authorinfo'],
+  ['ru.beincrypto.com', 'entry-content', 'post-meta'],
+  ['smart-lab.ru', 'topic-content', 'topic-tags'],
+])('extracts the article, ignoring site navigation and counters on %s', async (host, body, skip) => {
+  const page = new URL('https://' + host + '/story');
+  vi.mocked(net.fetchPage).mockResolvedValueOnce({
+    url: page,
+    contentType: 'text/html',
+    body: Buffer.from(`<h1>Заголовок</h1><article>Рекомендации<div class="${body}">
+      <div class="${skip}">Охват</div><p>Начало статьи</p>
+      <img src="/avatar.png"><img src="/photo.jpg"><p>Продолжение</p></div></article>`),
+  });
+  const result = await article(autopostSchema.parse({ url: page.href }), page.href);
+  expect(result.teaser.description).toBe('Начало статьи Продолжение');
+  expect(result.parts.flatMap((p) => p.images)).toEqual([new URL('/photo.jpg', page).href]);
+});
+
+it('groups legacy imports without needing a cached document', async () => {
+  const chat = (await request('/api/chats/channel', { title: 'Legacy', memberIds: [] })).json().id;
+  const id = (await request(base + '/sources', { chat, config: payload })).json().id;
+  await request(base + '/run', { id, history: 1 });
+  db.prepare('UPDATE autopost_items SET reader=NULL,teaser=NULL,part_count=NULL WHERE source=?').run(id);
+  const post = db
+    .prepare(
+      'SELECT p.message FROM autopost_messages p JOIN autopost_items i ON i.id=p.item WHERE i.source=? ORDER BY p.message DESC LIMIT 1',
+    )
+    .get(id) as { message: number };
+  const legacy = (await request('/api/messages/' + post.message + '/article')).json();
+  expect(legacy.document).toBeUndefined();
+  expect(legacy.messages.length).toBeGreaterThan(1);
+  expect(legacy.messages[0].article.title).toBe('Пример');
+  expect(legacy.messages.at(-1).article.item).toBe(legacy.messages[0].article.item);
 });

@@ -339,6 +339,7 @@ export interface PollVotersDTO {
 }
 
 export interface MessageDTO {
+  article?: ArticlePreview;
   gift?: GiftMessageDTO;
   id: number;
   chatId: number;
@@ -707,6 +708,7 @@ export interface ChatDTO {
   defaultPermissions: GroupPermissions;
   /** channels: show the author's name under posts */
   signMessages: boolean;
+  articleLimit?: number;
   reactionsEnabled: boolean;
   /** channels: comments under posts */
   commentsEnabled: boolean;
@@ -1628,3 +1630,25 @@ export interface AiTextEditRequest {
 }
 
 export type AiEditRequest = AiTextEditRequest | { mode: 'summarize'; messageId: number };
+
+export interface ArticlePreview {
+  item: number;
+  title: string;
+  description: string;
+  cover?: string;
+  words: number;
+  length: number;
+  source?: string;
+  parts: number;
+}
+export type ReaderNode = string | {tag: string; href?: string; image?: number; children?: ReaderNode[]};
+export interface ReaderDocument {
+  title: string;
+  byline: string;
+  nodes: ReaderNode[];
+}
+export interface ChannelArticle {
+  document?: ReaderDocument;
+  messages: MessageDTO[];
+  url?: string;
+}

@@ -20,6 +20,15 @@ const pl = (n: number, one: string, few: string, many: string) => {
 const secs = (n: number) => String(n).replace(".", ",");
 
 export const t = {
+  article: {
+    mode: 'Сворачивать длинные посты',
+    hint: 'Обложка и анонс в ленте, полный текст в режиме чтения',
+    limit: 'Порог сворачивания в символах (1–4096)',
+    read: 'Развернуть статью', close: 'Закрыть статью', original: 'Открыть оригинал',
+    smaller: 'Уменьшить шрифт', larger: 'Увеличить шрифт', reading: 'мин чтения',
+    loading: 'Загружаем статью…', failed: 'Не удалось открыть статью', retry: 'Повторить',
+    reactions: 'Реакции', part: 'Часть', progress: 'Прогресс чтения',
+  },
   autopost: {
     tab: 'Автопостинг',
     hint: 'Статьи с сайтов в каналах',
