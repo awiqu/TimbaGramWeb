@@ -1,3 +1,4 @@
+import AdminAutopost from './AdminAutopost';
 import type {
   AdminChatDTO,
   AdminGroupDTO,
@@ -169,6 +170,10 @@ const sections = (): Section[] => [
     icon: <Medal size={18} />,
     color: '#ff9f0a',
     items: [{ label: t.awards.badgeNew }, { label: t.awards.badgeName }],
+  },
+  {
+    id: 'autopost', group: 'people', label: t.autopost.tab, hint: t.autopost.hint,
+    icon: <FileText size={18} />, color: '#18ad90', items: [{ label: t.autopost.add }],
   },
   {
     id: 'chats',
@@ -437,6 +442,7 @@ function canSeeAdminSection(me: MeDTO | null, id: AdminTab): boolean {
       return hasAdminPermission(me, 'manageAdmins');
     case 'badges':
       return hasAdminPermission(me, 'badges');
+    case 'autopost':
     case 'chats':
       return hasAdminPermission(me, 'chats');
     case 'groups':
@@ -595,6 +601,7 @@ export default function AdminPanel() {
               {shown === 'notifications' && <AdminNotificationCenter />}
               {shown === 'users' && <UsersTab />}
               {shown === 'admins' && <AdminRoles />}
+              {shown === 'autopost' && <AdminAutopost />}
               {shown === 'chats' && (
                 <ChatsTab
                   key={target.userId ?? 0}

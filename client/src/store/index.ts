@@ -65,6 +65,7 @@ export type AdminTab =
   | 'users'
   | 'admins'
   | 'chats'
+  | 'autopost'
   | 'groups'
   | 'bank'
   | 'gifts'

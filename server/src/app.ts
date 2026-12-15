@@ -1,3 +1,4 @@
+import autopost from './routes/autopost.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -193,6 +194,7 @@ export async function buildApp(opts: { dbFile?: string; logger?: boolean; restar
   await app.register(pwaRoutes);
   await app.register(badgeRoutes);
   await app.register(adminRoutes);
+  await app.register(autopost, { prefix: '/api/admin/autopost' });
   await app.register(databaseRoutes, { dbFile, restartDatabase: opts.restartDatabase, restoreFailed: opts.restoreFailed });
   await app.register(bankRoutes);
   await app.register(giftRoutes);

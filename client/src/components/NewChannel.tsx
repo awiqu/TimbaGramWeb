@@ -10,7 +10,7 @@ import { Avatar, Toggle } from './ui';
 import { t } from '../strings';
 
 /** Like Telegram: name and type first, then (optionally) the first subscribers. */
-export default function NewChannel() {
+export default function NewChannel({ onDone }: { onDone?: (chat?: ChatDTO) => void }) {
   const [step, setStep] = useState<1 | 2>(1);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -45,6 +45,7 @@ export default function NewChannel() {
         memberIds: [...selected.keys()],
       });
       upsertChat(c);
+      if (onDone) return onDone(c);
       ui.setSidebar('chats');
       navigate(`/c/${c.id}`);
     } catch (e) {
@@ -58,7 +59,7 @@ export default function NewChannel() {
   return (
     <>
       <div className="side-head">
-        <button className="icon-btn" onClick={() => (step === 2 ? setStep(1) : ui.setSidebar('chats'))}>
+        <button className="icon-btn" onClick={() => (step === 2 ? setStep(1) : onDone ? onDone() : ui.setSidebar('chats'))}>
           <ArrowLeft size={22} />
         </button>
         <div className="side-title">{step === 1 ? t.group.newChannelTitle : t.group.addSubscribersTitle}</div>

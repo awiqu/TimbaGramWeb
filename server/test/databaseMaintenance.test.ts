@@ -90,6 +90,7 @@ it('exports committed WAL data and verifies a restore before replacing the live 
     fs.writeFileSync(copy, result.rawPayload);
     const legacy = new Database(copy);
     try {
+      legacy.exec('DROP TABLE autopost_logs; DROP TABLE autopost_messages; DROP TABLE autopost_items; DROP TABLE autopost_sources; DROP TABLE autopost_channels');
       legacy.exec('DROP TABLE device_access; ALTER TABLE gift_instances DROP COLUMN removed_by_admin; PRAGMA user_version = 37');
     } finally { legacy.close(); }
     live.prepare("UPDATE drafts SET text = 'more recent'").run();

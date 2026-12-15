@@ -1,0 +1,96 @@
+.auto-new {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 360px;
+}
+.autopost {
+  margin: auto;
+  padding: 16px;
+  max-width: 780px;
+  border: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.autopost section {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg);
+}
+.autopost article {
+  padding: 14px;
+  background: var(--bg-2);
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.autopost small,
+.autopost label {
+  display: block;
+  margin: 10px 0;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.autopost summary {
+  cursor: pointer;
+  margin: 14px 0;
+  font-size: 14px;
+}
+.ap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0 12px;
+}
+.ap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ap-row strong {
+  flex: 1;
+  font-size: 18px;
+}
+.autopost button,
+.autopost select,
+.autopost input:not([type='checkbox']) {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--fill);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font: inherit;
+  max-width: 100%;
+}
+.autopost label input:not([type='checkbox']),
+.autopost label select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.autopost button,
+.autopost select {
+  cursor: pointer;
+  font-size: 14px;
+}
+.autopost button:hover {
+  border-color: var(--accent);
+}
+.autopost button:disabled {
+  opacity: 0.55;
+}
+.autopost .ap-main {
+  color: white;
+  background: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+.autopost .ap-danger {
+  color: var(--danger);
+}
+.autopost img {
+  max-width: 100%;
+  border-radius: 10px;
+}

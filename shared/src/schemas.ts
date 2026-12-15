@@ -890,3 +890,45 @@ export const aiEditSchema = z.union([z.object({
   style: z.enum(['business', 'friendly', 'concise', 'polite']).default('business'),
   language: z.enum(['ru', 'en', 'de', 'fr', 'es', 'it', 'tr', 'zh']).default('en'),
 }), z.object({ mode: z.literal('summarize'), messageId: z.number().int().positive() })]);
+
+const selector = z.string().trim().max(250).default('');
+export const autopostSchema = z.object({
+  url: z.string().trim().max(2048).url(),
+  name: selector,
+  mode: z.enum(['auto', 'rss', 'html']).default('auto'),
+  enabled: z.boolean().default(true),
+  images: z.boolean().default(true),
+  author: z.boolean().default(true),
+  minutes: z.number().int().min(1).max(1440).default(5),
+  limit: z.number().int().min(1).max(50).default(10),
+  include: selector,
+  exclude: selector,
+  card: selector,
+  link: selector,
+  title: selector,
+  body: selector,
+  image: selector,
+  byline: selector,
+  date: selector,
+  remove: selector,
+});
+export type AutopostConfig = z.infer<typeof autopostSchema>;
+export const autopostChannelSchema = z
+  .object({
+    enabled: z.boolean(),
+    silent: z.boolean(),
+    start_hour: z.number().int().min(0).max(23),
+    end_hour: z.number().int().min(1).max(24),
+  })
+  .refine((c) => c.start_hour < c.end_hour);
+export type AutoChannel = z.infer<typeof autopostChannelSchema> & {
+  chat: number;
+  title: string;
+  sources: {
+    id: number;
+    config: AutopostConfig;
+    count: number;
+    logs: { stamp: number; result: string }[];
+  }[];
+};
+export type ArticlePart = { text: string; images: string[] };

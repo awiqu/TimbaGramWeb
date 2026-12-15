@@ -194,12 +194,12 @@ function get(url: URL, accept: string, max: number, strict: boolean, opts: Fetch
  * than the limit once unpacked (its tags are at the start), and a small download may hide a huge file.
  * A broken or cut archive gives whatever could be read from it.
  */
-function decode(body: Buffer, encoding: string | undefined, max: number): Promise<Buffer> {
+function decode(body: Buffer, encoding: string | undefined, max: number, strict: boolean): Promise<Buffer> {
   const enc = (encoding ?? '').toLowerCase().trim();
   const stream =
     enc === 'gzip' || enc === 'x-gzip' ? zlib.createGunzip() : enc === 'deflate' ? zlib.createInflate() : enc === 'br' ? zlib.createBrotliDecompress() : null;
   if (!stream) return Promise.resolve(body);
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const out: Buffer[] = [];
     let size = 0;
     let finished = false;
@@ -211,18 +211,19 @@ function decode(body: Buffer, encoding: string | undefined, max: number): Promis
     };
     stream.on('data', (c: Buffer) => {
       size += c.length;
-      if (size < max) return void out.push(c);
+      if (size <= max) return void out.push(c);
+      if (strict) { reject(new Error('too big')); return done(); }
       out.push(c.subarray(0, c.length - (size - max)));
       done();
     });
     stream.on('end', done);
-    stream.on('error', done);
+    stream.on('error', (err) => { if (strict) reject(err); done(); });
     stream.end(body);
   });
 }
 
 /** The page behind an address, following up to a few redirects by hand — every hop is checked again. */
-async function fetchPage(start: URL, accept: string, max: number, strict: boolean, opts: FetchOptions): Promise<Page> {
+export async function fetchPage(start: URL, accept: string, max: number, strict: boolean, opts: FetchOptions): Promise<Page> {
   let url = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (!opts.allowPrivate) assertFetchable(url);
@@ -233,7 +234,7 @@ async function fetchPage(start: URL, accept: string, max: number, strict: boolea
       continue;
     }
     if (status < 200 || status >= 300) throw new Error(`status ${status}`);
-    return { url, contentType: String(res.headers['content-type'] ?? ''), body: await decode(body, res.headers['content-encoding'], max) };
+    return { url, contentType: String(res.headers['content-type'] ?? ''), body: await decode(body, res.headers['content-encoding'], max, strict) };
   }
   throw new Error('too many redirects');
 }

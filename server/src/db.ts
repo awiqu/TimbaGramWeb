@@ -935,6 +935,35 @@ const migrations: string[] = [
   );
   CREATE INDEX device_access_queue ON device_access(approved_at, id);
   `,
+  // v40. Keep published URLs even if a source or its messages are removed.
+  `
+  CREATE TABLE autopost_channels (
+    chat INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL DEFAULT 1, silent INTEGER NOT NULL DEFAULT 0,
+    start_hour INTEGER NOT NULL DEFAULT 0, end_hour INTEGER NOT NULL DEFAULT 24
+  );
+  CREATE TABLE autopost_sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES autopost_channels(chat) ON DELETE CASCADE,
+    actor INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, config TEXT NOT NULL,
+    ready INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE autopost_items (
+    id INTEGER PRIMARY KEY, source INTEGER REFERENCES autopost_sources(id) ON DELETE SET NULL,
+    chat INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    url TEXT NOT NULL, stamp INTEGER NOT NULL, status TEXT NOT NULL, retry INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(source,url)
+  );
+  CREATE UNIQUE INDEX autopost_once ON autopost_items(chat,url) WHERE status='sent';
+  CREATE TABLE autopost_messages (
+    item INTEGER NOT NULL REFERENCES autopost_items(id) ON DELETE CASCADE,
+    message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+  );
+  CREATE TABLE autopost_logs (
+    id INTEGER PRIMARY KEY, source INTEGER NOT NULL REFERENCES autopost_sources(id) ON DELETE CASCADE,
+    stamp INTEGER NOT NULL, result TEXT NOT NULL
+  );
+  CREATE INDEX autopost_history ON autopost_logs(source,id);
+  `,
 ];
 
 export function migrateDatabaseSchema(database: DB, targetVersion = migrations.length) {
