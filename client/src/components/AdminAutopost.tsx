@@ -10,7 +10,7 @@ import '../styles/autopost.css';
 const a = t.autopost,
   path = '/api/admin/autopost';
 type Source = AutoChannel['sources'][number];
-type Preview = { urls: string[]; parts: ArticlePart[]; allowed: boolean };
+type Preview = { warning?: string; urls: string[]; parts: ArticlePart[]; allowed: boolean };
 
 function ChannelReaderSettings({
   channel,
@@ -318,6 +318,7 @@ function Editor({
               <small key={u}>{u}</small>
             ))}
             <b>{a.example}</b>
+            {preview.warning && <p role="status">{preview.warning}</p>}
             {!preview.allowed && <p>{a.filtered}</p>}
             {preview.parts.map((p, i) => (
               <article key={i}>

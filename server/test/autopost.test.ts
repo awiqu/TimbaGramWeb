@@ -131,27 +131,63 @@ it('checks permissions, pause, filters, retry, history selection and cross-sourc
   expect((await request(base + '/preview', { ...payload, body: '.missing' })).statusCode).toBe(400);
 });
 
-it('keeps failed images out of the channel and retries the whole article', async () => {
-  const chat = (await request('/api/chats/channel', { title: 'Photos', memberIds: [] })).json().id;
-  const id = (await request(base + '/sources', { chat, config: payload })).json().id;
-  const check = () => request(base + '/run', { id });
-  await check();
-  links.unshift('photos');
-  const before = db.prepare('SELECT id FROM messages WHERE chat_id=?').all(chat);
-  const fetch = vi.mocked(net.fetchPage);
-  const original = fetch.getMockImplementation()!;
-  fetch.mockImplementation(async (...args) => {
-    if (args[0].pathname === '/photo') throw Error('unavailable image');
-    return original(...args);
-  });
-  try {
-    expect((await check()).body).toContain('unavailable image');
-    expect(db.prepare('SELECT id FROM messages WHERE chat_id=?').all(chat)).toEqual(before);
-  } finally {
-    fetch.mockImplementation(original);
-  }
-  expect((await check()).body).toContain('Опубликовано · 1');
-});
+it.each([true, false])(
+  'skips HTTP 403 photos in preview and publication, surviving picture: %s',
+  async (mixed) => {
+    const chat = (await request('/api/chats/channel', { title: 'Photos', memberIds: [] })).json().id;
+    const id = (await request(base + '/sources', { chat, config: payload })).json().id;
+    const check = () => request(base + '/run', { id });
+    await check();
+    const slug = mixed ? 'mixed-photos' : 'no-photos';
+    links.unshift(slug);
+    const fetch = vi.mocked(net.fetchPage);
+    const original = fetch.getMockImplementation()!;
+    const origins: string[] = [];
+    fetch.mockImplementation(async (...args) => {
+      if (args[0].pathname === '/blocked') {
+        origins.push(args[4].articleOrigin ?? '');
+        throw Error('status 403');
+      }
+      if (args[0].pathname === '/' + slug)
+        return {
+          url: args[0],
+          contentType: 'text/html',
+          body: Buffer.from(
+            '<article><h1>Пример</h1><p>Начало</p><img src="/blocked"><p>Середина</p>' +
+              (mixed ? '<img src="/photo">' : '') +
+              '<p>Конец</p></article>',
+          ),
+        };
+      return original(...args);
+    });
+    try {
+      const preview = await request(base + '/preview', payload);
+      expect(preview.statusCode).toBe(200);
+      expect(preview.json().warning).toContain('HTTP 403');
+      expect(preview.body.includes('data:image/webp')).toBe(mixed);
+      const result = await check();
+      expect(result.body).toContain('Опубликовано · 1');
+      expect(result.body).toContain('HTTP 403');
+      expect(origins).toEqual(['https://example.org', 'https://example.org']);
+      const rows = db
+        .prepare(
+          'SELECT p.message FROM autopost_messages p JOIN autopost_items i ON i.id=p.item WHERE i.source=? ORDER BY p.message',
+        )
+        .all(id) as { message: number }[];
+      expect(rows.length).toBe(mixed ? 2 : 1);
+      const full = (await request('/api/messages/' + rows[0].message + '/article')).json();
+      expect(full.messages.at(-1).attachments).toHaveLength(mixed ? 1 : 0);
+      expect(full.messages.at(-1).text).toContain('Конец');
+      const nodes = full.document.nodes;
+      expect(nodes.map((n: { tag: string }) => n.tag)).toEqual(mixed ? ['p', 'p', 'img', 'p'] : ['p', 'p', 'p']);
+      if (mixed) expect(nodes[2].image).toBe(0);
+      expect(db.prepare('SELECT failures FROM autopost_sources WHERE id=?').get(id)).toEqual({ failures: 0 });
+    } finally {
+      fetch.mockImplementation(original);
+    }
+    expect((await check()).body).toContain('Опубликовано · 0');
+  },
+);
 
 it('resumes scheduled sources after a timer restart without replaying the baseline', async () => {
   const chat = (await request('/api/chats/channel', { title: 'Scheduled', memberIds: [] })).json().id;

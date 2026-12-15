@@ -10,7 +10,7 @@ import type { ChatRow } from '../permissions.js';
 import { parse, intParam } from '../util.js';
 import { article, discover } from '../services/articles.js';
 import { broadcastChat } from '../services/chats.js';
-import { eligible, requireChannel, run, scheduler, source, picture } from '../services/autopost.js';
+import { eligible, requireChannel, run, scheduler, source, loadPictures } from '../services/autopost.js';
 
 export default async function autopost(app: FastifyInstance) {
   app.addHook('preHandler', requireAdminPerm('chats'));
@@ -69,14 +69,9 @@ export default async function autopost(app: FastifyInstance) {
     previews++;
     try {
       const list = await discover(c);
-      const { parts, allowed } = await article(c, list[0].url);
-      let remaining = 8;
-      for (const part of parts)
-        for (const [i, url] of part.images.entries()) {
-          part.images[i] =
-            remaining-- > 0 ? 'data:image/webp;base64,' + (await picture(url, 360)).data.toString('base64') : '';
-        }
-      return { urls: list.slice(0, 5).map((x) => x.url), parts, allowed };
+      const data = await article(c, list[0].url);
+      const { parts, warning } = await loadPictures(data);
+      return { urls: list.slice(0, 5).map((x) => x.url), parts, allowed: data.allowed, warning };
     } catch (e) {
       throw badRequest(String(e).slice(0, 250));
     } finally {

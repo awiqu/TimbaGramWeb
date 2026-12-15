@@ -123,6 +123,7 @@ export const safeLookup: net.LookupFunction = makeSafeLookup();
 
 // ---------- fetching ----------
 export interface FetchOptions {
+  articleOrigin?: string;
   /** tests only: the routes never set these */
   allowPrivate?: boolean;
   timeoutMs?: number;
@@ -151,7 +152,10 @@ function get(url: URL, accept: string, max: number, strict: boolean, opts: Fetch
         method: 'GET',
         agent: false,
         lookup: opts.allowPrivate ? undefined : safeLookup,
-        headers: { 'User-Agent': UA, Accept: accept, 'Accept-Language': 'ru,en;q=0.8', 'Accept-Encoding': 'gzip, deflate, br' },
+        headers: {
+          ...(opts.articleOrigin && url.protocol === 'https:' ? { Referer: opts.articleOrigin + '/' } : {}),
+          'User-Agent': UA, Accept: accept, 'Accept-Language': 'ru,en;q=0.8', 'Accept-Encoding': 'gzip, deflate, br',
+        },
       },
       (res) => {
         const chunks: Buffer[] = [];

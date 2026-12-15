@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import sharp from 'sharp';
-import type { AutopostConfig } from '@timba/shared';
+import type { AutopostConfig, ReaderNode } from '@timba/shared';
 import { encryptText } from '../crypt.js';
 import { db, now } from '../db.js';
 import { hasAdminPerm } from '../adminRoles.js';
@@ -9,7 +9,7 @@ import { getUserRow, type UserRow, type FileRow } from '../serialize.js';
 import { conflict, forbidden, notFound } from '../errors.js';
 import { fetchPage } from '../linkPreview.js';
 import { txt } from '../strings.js';
-import { article, discover } from './articles.js';
+import { article, discover, splitArticle } from './articles.js';
 import { newUploadPath } from './files.js';
 import { insertMessage, publishMessage } from './messages.js';
 
@@ -64,8 +64,8 @@ function check(initial: Source, manual: boolean) {
   return { chat, user, s };
 }
 
-export async function picture(url: string, width: number) {
-  const { body } = await fetchPage(new URL(url), 'image/*', 8_000_000, true, { timeoutMs: 10000 });
+async function picture(url: string, width: number, articleOrigin: string) {
+  const { body } = await fetchPage(new URL(url), 'image/*', 8_000_000, true, { timeoutMs: 10000, articleOrigin });
   if (!['jpeg', 'webp', 'gif', 'png', 'heif'].includes((await sharp(body).metadata()).format || ''))
     throw Error(a.image);
   return sharp(body, { limitInputPixels: 32000000 })
@@ -75,22 +75,88 @@ export async function picture(url: string, width: number) {
     .toBuffer({ resolveWithObject: true });
 }
 
+type Article = Awaited<ReturnType<typeof article>>;
+type Photo = Awaited<ReturnType<typeof picture>>;
+
+// Image indexes in the reader must match the order of the surviving attachments.
+export async function loadPictures(
+  data: Article,
+  publish?: {
+    check: () => void;
+    save: (url: string, photo: Photo) => Promise<void>;
+  },
+) {
+  const kept = new Map<string, string>();
+  const errors = new Set<string>();
+  let skipped = 0,
+    previews = 0;
+  for (const url of data.images) {
+    if (!publish && previews++ >= 8) {
+      kept.set(url, '');
+      continue;
+    }
+    publish?.check();
+    let photo: Photo;
+    try {
+      photo = await picture(url, publish ? 2560 : 360, data.origin);
+    } catch (error) {
+      skipped++;
+      const status = error instanceof Error && /^status (\d{3})$/.exec(error.message);
+      errors.add(status ? 'HTTP ' + status[1] : a.image);
+      continue;
+    }
+    if (publish) {
+      // Disk and permission errors must still abort the transaction.
+      await publish.save(url, photo);
+      kept.set(url, url);
+    } else {
+      kept.set(url, 'data:image/webp;base64,' + photo.data.toString('base64'));
+    }
+  }
+  const blocks = data.blocks
+    .map((b) => ({ ...b, images: b.images.filter((url) => kept.has(url)) }))
+    .filter((b) => b.text || b.images.length);
+  const parts = splitArticle(blocks);
+  const urls = parts.flatMap((p) => p.images);
+  function remap(nodes: ReaderNode[]): ReaderNode[] {
+    const result: ReaderNode[] = [];
+    for (const node of nodes) {
+      if (typeof node === 'string') result.push(node);
+      else if (node.tag === 'img') {
+        const image = urls.indexOf(data.images[node.image ?? -1]);
+        if (image >= 0) result.push({ ...node, image });
+      } else result.push({ ...node, children: remap(node.children ?? []) });
+    }
+    return result;
+  }
+  if (!publish) for (const part of parts) part.images = part.images.map((url) => kept.get(url)!);
+  const document = skipped ? { ...data.document, nodes: remap(data.document.nodes) } : data.document;
+  const warning = skipped ? a.skipped + ' · ' + skipped + ' (' + [...errors].join(', ') + ')' : '';
+  return { parts, document, warning };
+}
+
 // Stage only files on disk. Message, file metadata and deduplication commit together.
-async function send(s: Source, item: number, articleData: Awaited<ReturnType<typeof article>>, manual: boolean) {
-  const { parts, document, teaser } = articleData;
+async function send(s: Source, item: number, articleData: Article, manual: boolean) {
+  const { teaser } = articleData;
   const staged = new Map<
     string,
     ReturnType<typeof newUploadPath> & { width: number; height: number; size: number }
   >();
   let committed = false;
   try {
-    for (const url of new Set(parts.flatMap((p) => p.images))) {
-      check(s, manual);
-      const { data, info } = await picture(url, 2560);
-      const file = { ...newUploadPath('article.webp'), width: info.width, height: info.height, size: data.length };
-      staged.set(url, file);
-      await fs.writeFile(file.abs, data);
-    }
+    const { parts, document, warning } = await loadPictures(articleData, {
+      check: () => check(s, manual),
+      save: async (url, { data, info }) => {
+        const file = {
+          ...newUploadPath('article.webp'),
+          width: info.width,
+          height: info.height,
+          size: data.length,
+        };
+        staged.set(url, file);
+        await fs.writeFile(file.abs, data);
+      },
+    });
     const { chat, user, s: current } = check(s, manual);
     const rows = db.transaction(() => {
       db.prepare("UPDATE autopost_items SET status='sent',reader=?,teaser=?,part_count=? WHERE id=?").run(
@@ -114,6 +180,7 @@ async function send(s: Source, item: number, articleData: Awaited<ReturnType<typ
     })();
     committed = true;
     for (const row of rows) publishMessage(chat, user, row);
+    return warning;
   } finally {
     if (!committed) await Promise.all([...staged.values()].map((f) => fs.rm(f.abs, { force: true })));
   }
@@ -129,6 +196,7 @@ export function run(s: Source, manual = true, history = 0) {
 async function processSource(s: Source, manual: boolean, history: number) {
   const c: AutopostConfig = JSON.parse(s.config);
   if (manual) check(s, manual);
+  const warnings: string[] = [];
   let result = '',
     failure = '',
     sent = 0;
@@ -170,7 +238,8 @@ async function processSource(s: Source, manual: boolean, history: number) {
           db.prepare("UPDATE autopost_items SET status='filtered' WHERE id=?").run(item.id);
           continue;
         }
-        await send(s, item.id, data, manual);
+        const warning = await send(s, item.id, data, manual);
+        if (warning) warnings.push(warning);
         sent++;
       } catch (e) {
         failure = describe(e) + ' · ' + item.url.slice(0, 180);
@@ -183,7 +252,7 @@ async function processSource(s: Source, manual: boolean, history: number) {
   } catch (e) {
     failure = describe(e);
   }
-  result = (result || a.sent + ' · ' + sent) + (failure ? ' · ' + failure : '');
+  result = [result || a.sent + ' · ' + sent, ...warnings, failure].filter(Boolean).join(' · ');
   const failures = failure ? s.failures + 1 : 0;
   const delay = failures ? Math.min(60, 2 ** Math.min(6, failures)) : c.minutes;
   if (

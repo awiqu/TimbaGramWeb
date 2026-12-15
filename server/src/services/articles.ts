@@ -358,6 +358,9 @@ export async function article(c: Config, url: string) {
   return {
     document,
     teaser,
+    origin: base.origin,
+    images,
+    blocks,
     parts: splitArticle(blocks),
     allowed: (!c.include || matches(c.include)) && !matches(c.exclude),
   };
