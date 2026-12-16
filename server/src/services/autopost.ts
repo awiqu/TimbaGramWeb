@@ -173,13 +173,13 @@ async function send(s: Source, item: number, articleData: Article, manual: boole
           ).run(f.id, user.id, f.rel, f.size, f.width, f.height, now());
           return db.prepare('SELECT * FROM files WHERE id=?').get(f.id) as FileRow;
         });
-        const row = insertMessage(chat, user, { text: p.text, files, silent: !!current.silent || i > 0 });
+        const row = insertMessage(chat, user, { text: p.text, files, autopost: true, silent: !!current.silent || i > 0 });
         db.prepare('INSERT INTO autopost_messages(item,message) VALUES(?,?)').run(item, row.id);
         return row;
       });
     })();
     committed = true;
-    for (const row of rows) publishMessage(chat, user, row);
+    rows.forEach((row, index) => publishMessage(chat, user, row, undefined, index));
     return warning;
   } finally {
     if (!committed) await Promise.all([...staged.values()].map((f) => fs.rm(f.abs, { force: true })));

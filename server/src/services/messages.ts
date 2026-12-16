@@ -177,6 +177,8 @@ export function insertMessage(
     pollId?: number | null;
     threadId?: number | null;
     silent?: boolean;
+    /** Background imports do not mean the publishing admin has opened the channel. */
+    autopost?: boolean;
     /** cards: transfer / fund / checklist with the id of their row; a sticker with its pack */
     kind?: 'transfer' | 'fund' | 'checklist' | 'sticker' | 'gift';
     extraId?: number | null;
@@ -217,7 +219,9 @@ export function insertMessage(
     const ins = db.prepare('INSERT INTO message_files (message_id, file_id, position) VALUES (?, ?, ?)');
     data.files.forEach((f, i) => ins.run(mid, f.id, i));
     if (!data.threadId) {
-      db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(mid, chat.id, sender.id);
+      if (!data.autopost) {
+        db.prepare('UPDATE chat_members SET last_read_id = ? WHERE chat_id = ? AND user_id = ?').run(mid, chat.id, sender.id);
+      }
       touchChat(chat.id, t);
       // a new message brings an archived chat back unless its notifications are off (Telegram)
       db.prepare(`UPDATE chat_members SET archived = 0 WHERE chat_id = ? AND archived = 1 AND ${notMutedSql()}`).run(chat.id);
@@ -264,12 +268,13 @@ export function mentionedIn(messageId: number): number[] {
  * the sender gets a personalized one (own poll votes, own authorship in channels).
  * Returns the sender's version.
  */
-export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, clientId?: string) {
+export function publishMessage(chat: ChatRow, sender: UserRow, row: MessageRow, clientId?: string, articlePart?: number) {
   const own = { ...messageDTO(row, sender.id), clientId };
   const pub = { ...messageDTO(row), clientId };
   toChatByViewer(chat.id, sender.id, EV.messageNew, viewerId => ({ ...messageDTO(row, viewerId), clientId }));
   toUser(sender.id, EV.messageNew, own);
-  notifyNewMessage(chat, sender, pub, mentionedIn(row.id));
+  // Every part reaches the feed, but only the first should create a push.
+  if (!articlePart) notifyNewMessage(chat, sender, pub, mentionedIn(row.id), articlePart !== undefined);
   botHooks.newMessage(chat, sender, row);
   return own;
 }

@@ -172,6 +172,8 @@
 
 ## 10. Автопостинг каналов
 
+- Автопост считается входящим и для публикующего администратора. В `insertMessage` передавай `autopost: true`, в `publishMessage` — индекс части с нуля. Только первая часть создаёт push, остальные идут без звука. Серверный `unreadMessages` и клиентский store учитывают статью один раз по `autopost_messages.item`.
+
 - «Админка → Автопостинг» — `AdminAutopost.tsx`, право сайта `chats` и членство с правами изменения информации и публикации. API `/api/admin/autopost` регистрируется в `server/src/routes/autopost.ts` вместе с планировщиком. Общие схемы в shared.
 - v40 добавляет `autopost_channels`, `autopost_sources`, `autopost_items`, `autopost_messages`, `autopost_logs`. В `services/autopost.ts` планировщик опрашивает очередь каждые 15 с, учитывает часы UTC и повторно проверяет права перед записью. Части статьи и локальные файлы регистрируются в одной транзакции, рассылка после commit. Уникальность отправленного URL сохраняется в канале после удаления источника.
 - `services/articles.ts` использует защищённый fetchPage, rss-parser, cheerio и Readability с jsdom. Первая проверка запоминает архив. Проверка — `npm run test -w server -- test/autopost.test.ts test/linkPreview.test.ts`, в браузере — создание канала, источник и пауза. Инструкция в `docs/guide/chats.md`.

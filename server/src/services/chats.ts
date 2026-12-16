@@ -11,6 +11,7 @@ import {
   getChat,
   getMember,
   membership,
+  notMutedSql,
   parsePerms,
   parseRights,
 } from '../permissions.js';
@@ -70,6 +71,23 @@ export function chatKeyboard(chatId: number): ChatKeyboardDTO | null {
   return { ...(JSON.parse(r.markup) as Omit<ChatKeyboardDTO, 'messageId' | 'botId'>), messageId: r.message_id ?? 0, botId: r.bot_id };
 }
 
+// A channel article is one incoming post even for the admin who configured it.
+// Negative item IDs keep them distinct from ordinary message IDs.
+export function unreadMessages(userId: number, chatId?: number): number {
+  const scope = chatId === undefined
+    ? `AND ${notMutedSql('cm')} AND (cm.muted_until IS NULL OR cm.muted_until < @time)`
+    : 'AND cm.chat_id = @chatId';
+  const params = { userId, time: now(), ...(chatId === undefined ? {} : { chatId }) };
+  const row = db.prepare(`SELECT COUNT(DISTINCT COALESCE(-p.item, m.id)) AS count
+    FROM chat_members cm JOIN messages m ON m.chat_id=cm.chat_id AND m.id>cm.last_read_id
+    LEFT JOIN autopost_messages p ON p.message=m.id
+    WHERE cm.user_id=@userId ${scope} AND m.thread_id IS NULL
+      AND (p.item IS NOT NULL OR m.sender_id IS NOT @userId)
+      AND (m.expires_at IS NULL OR m.expires_at>@time)
+      AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=@userId)`).get(params) as { count:number };
+  return row.count;
+}
+
 export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
   const member = getMember(chat.id, viewer.id);
   const me = membership(chat, viewer, member);
@@ -86,17 +104,7 @@ export function chatDTO(chat: ChatRow, viewer: UserRow): ChatDTO {
     .get(chat.id, viewer.id) as MessageRow | undefined;
 
   const lastReadId = member?.last_read_id ?? 0;
-  const unread = member
-    ? (
-        db
-          .prepare(
-            `SELECT COUNT(*) c FROM messages WHERE chat_id = ? AND id > ? AND thread_id IS NULL
-             AND (sender_id IS NULL OR sender_id != ?)
-             AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?)`,
-          )
-          .get(chat.id, lastReadId, viewer.id, viewer.id) as { c: number }
-      ).c
-    : 0;
+  const unread = member ? unreadMessages(viewer.id, chat.id) : 0;
 
   const unreadMentions = member
     ? (

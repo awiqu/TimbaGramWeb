@@ -92,16 +92,17 @@ function preview(m: MessageDTO): string {
  * Mentioned users (and people replied to) are notified even in muted chats; comments under
  * channel posts notify only them.
  */
-export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, mentioned: number[] = []) {
+export function notifyNewMessage(chat: ChatRow, sender: UserRow, m: MessageDTO, mentioned: number[] = [], autopost = false) {
   if (m.kind === 'service') return;
+  const exclude = autopost ? null : sender.id;
   const members = m.threadId
     ? []
     : (
         db
-          .prepare(`SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ? AND ${notMutedSql()}`)
-          .all(chat.id, sender.id) as { user_id: number }[]
+          .prepare(`SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id IS NOT ? AND ${notMutedSql()}`)
+          .all(chat.id, exclude) as { user_id: number }[]
       ).map((r) => r.user_id);
-  const recipients = [...new Set([...members, ...mentioned])].filter((id) => id !== sender.id && !isUserActive(id));
+  const recipients = [...new Set([...members, ...mentioned])].filter((id) => id !== exclude && !isUserActive(id));
   if (!recipients.length) return;
 
   const subs = db

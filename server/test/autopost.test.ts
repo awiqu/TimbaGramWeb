@@ -11,6 +11,8 @@ import * as net from '../src/linkPreview.js';
 import { article, discover, splitArticle } from '../src/services/articles.js';
 import { getMessageRow } from '../src/serialize.js';
 import { scheduler } from '../src/services/autopost.js';
+import { addMember, unreadMessages } from '../src/services/chats.js';
+import { deleteSubscription, saveSubscription, setPushSenderForTest } from '../src/push.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-'));
 let app: Awaited<ReturnType<typeof buildApp>>, cookie: string;
@@ -474,4 +476,59 @@ it('recognizes nested benchmark rows and preserves isolated scores', () => {
   }));
   expect(notebookTables(results)).toMatchObject([{ tag: 'table' }]);
   expect(notebookTables(['Title', '69.8 pt', 'Conclusion'])).toEqual(['Title', '69.8 pt', 'Conclusion']);
+});
+
+it('counts and notifies once per imported article, including the publishing admin', async () => {
+  const chat = (await request('/api/chats/channel', { title: 'Notifications', memberIds: [] })).json();
+  const admin = (db.prepare("SELECT id FROM users WHERE username='admin'").get() as { id: number }).id;
+  const reader = (await app.inject({
+    method: 'POST',
+    url: '/api/auth/register',
+    remoteAddress: '10.7.0.17',
+    payload: { username: 'post_reader', password: 'secret123', firstName: 'Reader', phone: '' },
+  })).json().id;
+  addMember(chat.id, reader);
+  const id = (await request(base + '/sources', { chat: chat.id, config: payload })).json().id;
+  const check = () => request(base + '/run', { id });
+  await check();
+  const pushes: string[] = [];
+  const users = [admin, reader];
+  const endpoint = (user: number) => url + user;
+  for (const user of users) {
+    const session = db.prepare('SELECT id FROM sessions WHERE user_id=?').get(user) as { id: string };
+    saveSubscription(user, session.id, { endpoint: endpoint(user), keys: { auth: 'a', p256dh: 'b' } });
+  }
+  setPushSenderForTest(async (target, body) => {
+    if (body.chatId === chat.id) pushes.push(target);
+  });
+  try {
+    const before = unreadMessages(admin);
+    links.unshift('notify-one');
+    await check();
+    const current = (await request('/api/chats/' + chat.id)).json();
+    expect(current.lastMessage.article.parts).toBeGreaterThan(1);
+    expect(current.lastReadId).toBe(chat.lastReadId);
+    expect(current.unreadCount).toBe(1);
+    expect(unreadMessages(admin)).toBe(before + 1);
+    expect(unreadMessages(reader, chat.id)).toBe(1);
+    expect(pushes.sort()).toEqual(users.map(endpoint).sort());
+
+    pushes.length = 0;
+    db.prepare('UPDATE chat_members SET notify_muted=1 WHERE chat_id=? AND user_id=?').run(chat.id, reader);
+    links.unshift('notify-two');
+    await check();
+    expect(pushes).toEqual([endpoint(admin)]);
+    expect(unreadMessages(reader, chat.id)).toBe(2);
+    expect(unreadMessages(admin, chat.id)).toBe(2);
+    const latest = (await request('/api/chats/' + chat.id)).json().lastMessage;
+    await request('/api/chats/' + chat.id + '/read', { messageId: latest.id });
+    expect(unreadMessages(admin, chat.id)).toBe(0);
+    expect((await request('/api/chats/' + chat.id + '/messages', { text: 'Manual' })).statusCode).toBe(200);
+    expect(unreadMessages(admin, chat.id)).toBe(0);
+    expect(unreadMessages(reader, chat.id)).toBe(3);
+    expect(pushes).toEqual([endpoint(admin)]);
+  } finally {
+    setPushSenderForTest(null);
+    for (const user of users) deleteSubscription(user, endpoint(user));
+  }
 });

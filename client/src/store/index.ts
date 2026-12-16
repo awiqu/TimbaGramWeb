@@ -690,7 +690,7 @@ export async function react(msg: MessageDTO, emoji: string) {
 
 export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
   rememberUsers([m.sender]);
-  const isOwn = m.senderId === st().me?.id || (!!m.clientId && ownClientIds.has(m.clientId));
+  const isOwn = !m.article && (m.senderId === st().me?.id || (!!m.clientId && ownClientIds.has(m.clientId)));
   const key = feedKey(m.chatId, m.threadId);
   const known = !!st().messages[key]?.items.some((x) => x.id === m.id) || st().chats[m.chatId]?.lastMessage?.id === m.id;
   set((s) => {
@@ -711,13 +711,14 @@ export function addMessage(m: MessageDTO, opts: { fromSelf?: boolean } = {}) {
     const chats = { ...s.chats };
     if (chat && m.id > 0 && !m.threadId) {
       const mine = isOwn;
+      const continuation = m.article && m.article.item === chat.lastMessage?.article?.item;
       const mention = !mine && !known && chat.type === 'group' && !!s.me && mentionsMe(m, s.me);
       const isNew = !chat.lastMessage || m.id > chat.lastMessage.id;
       chats[m.chatId] = {
         ...chat,
         lastMessage: isNew ? m : chat.lastMessage,
         lastActivityAt: isNew ? m.createdAt : chat.lastActivityAt,
-        unreadCount: isNew && !mine && !opts.fromSelf ? chat.unreadCount + 1 : chat.unreadCount,
+        unreadCount: isNew && !continuation && !mine && !opts.fromSelf ? chat.unreadCount + 1 : chat.unreadCount,
         lastReadId: mine && isNew ? m.id : chat.lastReadId,
         unreadMentions: mine && isNew ? [] : mention ? [...chat.unreadMentions, m.id] : chat.unreadMentions,
         // like the server: a new message brings the chat back from the archive unless it is muted
@@ -928,9 +929,9 @@ export function markReadLocal(chatId: number, userId: number, lastReadId: number
     const chat = s.chats[chatId];
     if (!chat) return {};
     if (userId === s.me?.id) {
-      const unread = (s.messages[chatId]?.items ?? []).filter(
-        (m) => m.id > lastReadId && m.senderId !== s.me?.id && m.id > 0,
-      ).length;
+      const unread = new Set((s.messages[chatId]?.items ?? [])
+        .filter(m => m.id > lastReadId && (m.article || m.senderId !== s.me?.id) && m.id > 0)
+        .map(m => m.article ? -m.article.item : m.id)).size;
       return {
         chats: {
           ...s.chats,

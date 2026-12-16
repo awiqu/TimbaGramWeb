@@ -235,7 +235,7 @@ function ChatInner({ chat, threadId }: { chat: ChatDTO; threadId?: number }) {
       : loadMessages(chatId, false, threadId);
     void request.then(() => {
       if (unreadCursor !== null) {
-        const first = useStore.getState().messages[chatId]?.items.find((m) => m.id > unreadCursor && m.senderId !== me.id);
+        const first = useStore.getState().messages[chatId]?.items.find((m) => m.id > unreadCursor && (m.article || m.senderId !== me.id));
         setUnreadMessageId(first?.id);
       }
       setOpening('ready');

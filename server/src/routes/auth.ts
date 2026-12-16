@@ -51,12 +51,11 @@ import { approveSignedInBrowser } from '../deviceAccess.js';
 import { assertDevice, touchDevice } from '../devices.js';
 import { HttpError, badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
 import { sendVerificationCode, verifyEmailCode } from '../mailer.js';
-import { notMutedSql } from '../permissions.js';
 import { connectedUserIds, disconnectSessions, toAll, toUser } from '../realtime.js';
 import { type UserRow, getUserByIdentifier, getUserRow, isPremium, parsePrivacy, userDTO, userDTOFor } from '../serialize.js';
 import { premiumPending } from '../premium.js';
 import { profileExtras } from '../profile.js';
-import { isUsernameTaken } from '../services/chats.js';
+import { isUsernameTaken, unreadMessages } from '../services/chats.js';
 import { requireOwnPhoto } from '../services/files.js';
 import { appStatus, getSettings } from '../settings.js';
 import { bankSettings, ensureAccount, premiumBonusAt } from '../bank/bank.js';
@@ -128,18 +127,6 @@ function openBankAccount(user: UserRow) {
   } catch {
     // the bank being unavailable must not break the sign-up; the account opens on first visit
   }
-}
-
-/** Unread messages of a signed-in account that is not open right now (chats with notifications on). */
-function accountUnread(userId: number): number {
-  const r = db
-    .prepare(
-      `SELECT COUNT(*) c FROM messages m JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
-       WHERE m.id > cm.last_read_id AND m.thread_id IS NULL AND (m.sender_id IS NULL OR m.sender_id != ?)
-       AND ${notMutedSql('cm')} AND (cm.muted_until IS NULL OR cm.muted_until < ?)`,
-    )
-    .get(userId, userId, now()) as { c: number };
-  return r.c;
 }
 
 /** The other accounts of this browser that are still signed in, one per user, never the current one. */
@@ -403,7 +390,7 @@ export default async function authRoutes(app: FastifyInstance) {
     }
     const list: AccountDTO[] = [];
     if (current) list.push({ ...userDTO(current.user, { self: true }), current: true, unread: 0 });
-    for (const a of stashed) list.push({ ...userDTO(a.auth.user, { self: true }), current: false, unread: accountUnread(a.auth.user.id) });
+    for (const a of stashed) list.push({ ...userDTO(a.auth.user, { self: true }), current: false, unread: unreadMessages(a.auth.user.id) });
     return list;
   });
 
