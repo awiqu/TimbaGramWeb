@@ -186,7 +186,8 @@ jobs:
             echo "В $DIR должна быть выбрана ветка main, сейчас: ${branch:-detached HEAD}"
             exit 1
           fi
-          if ! git diff --quiet || ! git diff --cached --quiet; then
+          # Локальная настройка Caddy не участвует в сборке приложения.
+          if ! git diff --cached --quiet || ! git diff --quiet -- . ':(exclude)Caddyfile'; then
             echo "В $DIR есть незакоммиченные изменения; деплой остановлен, чтобы их не затереть"
             git status --short
             exit 1
@@ -194,8 +195,7 @@ jobs:
 
           echo "Обновляю исходники в $DIR"
           git fetch --prune origin main
-          git checkout -f main
-          git reset --hard origin/main
+          revision=$(git rev-parse --verify origin/main^{commit})
 
           if [ -n "$TARGET_SHA" ]; then
             if ! printf '%s' "$TARGET_SHA" | grep -Eq '^[0-9a-fA-F]{7,40}$'; then
@@ -210,12 +210,21 @@ jobs:
               echo "Коммит $TARGET_SHA не входит в origin/main — деплой остановлен"
               exit 1
             fi
-            git reset --hard "$TARGET_SHA"
-            echo "Разворачиваю проверенный коммит ${TARGET_SHA:0:12}, а не самый свежий main"
+            revision=$(git rev-parse --verify "$TARGET_SHA^{commit}")
+            echo "Выбран проверенный коммит ${TARGET_SHA:0:12}, а не самый свежий main"
           else
-            echo "Разворачиваю последний main"
+            echo "Выбран последний main"
           fi
 
+          if ! git diff --quiet -- Caddyfile; then
+            if [ ! -f Caddyfile ] || [ -L Caddyfile ] || ! git diff --quiet HEAD "$revision" -- Caddyfile; then
+              echo "Конфликт локального Caddyfile с целевой версией. Требуется ручная проверка"
+              exit 1
+            fi
+            echo "Сохраняю локальный Caddyfile без изменений"
+          fi
+          # Один переход прямо к выбранному SHA. --keep не перезаписывает конфликтующие правки.
+          git reset --keep "$revision"
           current_sha=$(git rev-parse HEAD)
           # Панель может прислать короткий хеш: сверяем по префиксу, а теги образа всегда полные.
           if [ -n "$TARGET_SHA" ]; then

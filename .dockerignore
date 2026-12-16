@@ -7,3 +7,5 @@ client/dist
 *.log
 panel.env
 panel/.env
+
+Caddyfile
