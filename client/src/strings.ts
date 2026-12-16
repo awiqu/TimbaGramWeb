@@ -198,6 +198,8 @@ export const t = {
   sidebar: {
     menu: 'Меню',
     search: 'Поиск',
+    showQuick: 'Показать быстрые фильтры',
+    hideQuick: 'Скрыть быстрые фильтры',
     quick: { mentions: 'Упоминания', drafts: 'Черновики', pinned: 'Закреплённые' },
     quickEmpty: {
       mentions: 'Нет непрочитанных упоминаний',

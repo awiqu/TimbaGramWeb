@@ -14,7 +14,8 @@ import {
   FolderPlus,
   Mail,
   Megaphone,
-  Menu,
+  SlidersHorizontal,
+  AtSign,
   Pencil,
   Phone,
   Pin,
@@ -113,6 +114,11 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
   const [query, setQuery] = useState('');
   const [quick, setQuick] = useState<'unread' | 'mentions' | 'drafts' | 'pinned' | null>(null);
   const drafts = useStore(s => quick === 'drafts' ? s.drafts : null);
+  const [compact, setCompact] = useState(() => {
+    try { return localStorage.getItem('tg.compactChatFilters') === '1'; }
+    catch { return false; }
+  });
+  const FilterIcon = quick === 'mentions' ? AtSign : quick === 'drafts' ? Pencil : quick === 'pinned' ? Pin : SlidersHorizontal;
   const searchInput = useRef<HTMLInputElement>(null);
   const [retry, setRetry] = useState(0);
   const [directoryFailed, setDirectoryFailed] = useState(false);
@@ -234,11 +240,22 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
     [navigate, closeSearch],
   );
 
+  // The menu restores focus to its opener on unmount. Focus the field after that cleanup.
+  useEffect(() => {
+    if (searchFocused && !fabMenu) searchInput.current?.focus();
+  }, [searchFocused, fabMenu]);
+
   // Alt+↑ / Alt+↓ open the chat above or below the open one, like in Telegram Desktop
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || document.querySelector('.modal-backdrop, .ctx-menu, .navigation-panel, .viewer')) return;
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyF' && desktop && searchInput.current) {
+        e.preventDefault();
+        searchInput.current.focus();
+        searchInput.current.select();
+        return;
+      }
       if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-      if (document.querySelector('.modal-backdrop, .ctx-menu')) return;
       // in a field with text the keys move the caret (by paragraph on a Mac)
       const el = e.target as HTMLElement;
       if ((el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && el.value) return;
@@ -252,14 +269,23 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeChatId, navigate]);
+  }, [activeChatId, navigate, desktop]);
 
   // when the order changes (a chat is pinned, a new message lifts a chat) the rows glide to their places instead of jumping
-  const listRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    const strip = tabsRef.current;
+    if (!strip) return;
+    const active = strip.querySelector<HTMLElement>('.chat-quick [aria-pressed=true]') ?? strip.querySelector<HTMLElement>('.folder-tabs .on');
+    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [tab, searching, compact, quick, showArchive, folders]);
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const tops = useRef(new Map<number, number>());
+  useLayoutEffect(() => {
+    tops.current.clear();
     listRef.current?.scrollTo({ top: 0 });
   }, [quick, tab, showArchive, messageUrl]);
-  const tops = useRef(new Map<number, number>());
   const order = local.map((c) => c.id).join(',');
   const lastOrder = useRef(order);
   // every render notes where the rows stand; only a change of the order moves them
@@ -334,14 +360,38 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
         )}
         <div className="search-box">
           <Search size={18} />
+          {showUnreadFilter && (
+            <button type="button" className="quick-toggle"
+              aria-expanded={!compact}
+              aria-label={compact ? t.sidebar.showQuick : t.sidebar.hideQuick}
+              title={quick && quick !== 'unread' ? t.sidebar.quick[quick] : compact ? t.sidebar.showQuick : t.sidebar.hideQuick}
+              data-filtered={!!quick && quick !== 'unread'}
+              onClick={() => {
+                setCompact(!compact);
+                try { localStorage.setItem('tg.compactChatFilters', compact ? '0' : '1'); }
+                catch { /* Storage is optional in private browsing. */ }
+              }}>
+              <FilterIcon size={17} />
+            </button>
+          )}
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onFocus={() => setSearchFocused(true)}
             ref={searchInput}
             aria-label={t.sidebar.search}
+            aria-keyshortcuts={desktop ? 'Control+Shift+F Meta+Shift+F' : undefined}
+            enterKeyHint="search"
             onKeyDown={e => {
-              if (e.key === 'Escape' && !e.nativeEvent.isComposing) closeSearch();
+              if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+              if (e.key === 'Escape') closeSearch();
+              if (e.key === 'ArrowDown' || (e.key === 'Enter' && searchActive)) {
+                const first = listRef.current?.querySelector<HTMLButtonElement>('button.chat-item');
+                if (!first) return;
+                e.preventDefault();
+                if (e.key === 'Enter') first.click();
+                else first.focus();
+              }
             }}
             placeholder={t.sidebar.search}
           />
@@ -363,7 +413,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
       </div>
     </>
   );
-  const quickTabs = showUnreadFilter && (
+  const quickTabs = showUnreadFilter && !compact && (
     <div className="chat-quick no-swipe" role="group" aria-label={t.enhance.filters}>
       {quickFilters.map(key => (
         <button type="button" key={key} aria-pressed={quick === key}
@@ -395,25 +445,35 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
 
   return (
     <>
-      {desktop ? (
-        <>{toolbar}{quickTabs}{folderTabs}</>
-      ) : (
-        <header className="chats-header">
-          {toolbar}
-          {(folderTabs || quickTabs) && (
-            <div className="chats-tabs no-swipe">{folderTabs}{quickTabs}</div>
-          )}
-        </header>
-      )}
+      <header className="chats-header">
+        {toolbar}
+        {(folderTabs || quickTabs) && (
+          <div ref={tabsRef} className="chats-tabs no-swipe" onWheel={e => {
+            if (!e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaY;
+          }}>
+            {folderTabs}{quickTabs}
+          </div>
+        )}
+      </header>
       {searching && !inSupport && <SearchFilters value={filters} onChange={setFilters} />}
       {inSupport ? (
       <div className="chat-list scroll">
         <SupportFolder query={query} activeId={desktop ? activeTicketId : null} />
       </div>
       ) : (
-      <div className="chat-list scroll" ref={listRef}>
+      <div className="chat-list scroll" ref={listRef} onKeyDown={e => {
+        if (!searching || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (e.key === 'Escape') { closeSearch(); return; }
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button.chat-item')];
+        const index = rows.findIndex(row => row === e.target);
+        if (index < 0) return;
+        e.preventDefault();
+        if (index === 0 && e.key === 'ArrowUp') searchInput.current?.focus();
+        else rows[index + (e.key === 'ArrowUp' ? -1 : 1)]?.focus();
+      }}>
         {showArchive && !searching && <div className="list-section">{t.folders.archive}</div>}
-        {!showArchive && !searching && !folder && archived.length > 0 && (
+        {!showArchive && !searching && !editing && !folder && archived.length > 0 && (
           <button className="chat-item archive-row" onClick={() => setShowArchive(true)}>
             <span className="avatar archive-avatar">
               <Archive size={24} />
@@ -598,10 +658,7 @@ function ChatsView({ activeChatId, activeTicketId }: { activeChatId: number | nu
             {
               label: t.sidebar.newMessage,
               icon: <Search size={18} />,
-              onClick: () => {
-                setSearchFocused(true);
-                searchInput.current?.focus();
-              },
+              onClick: () => setSearchFocused(true),
             },
           ]}
         />
@@ -813,7 +870,7 @@ const ChatItem = memo(function ChatItem({
           </button>
         </div>
         <div className="sw-front">
-          <button className={`chat-item chat-row${active ? ' active' : ''}`} onClick={() => onOpen(chat.id)} {...press}>
+          <button className={`chat-item chat-row${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => onOpen(chat.id)} {...press}>
             <Avatar
               id={chat.type === 'private' && peer ? peer.id : chat.id}
               name={chat.title}
